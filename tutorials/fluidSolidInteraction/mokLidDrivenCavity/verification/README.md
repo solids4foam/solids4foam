@@ -138,8 +138,7 @@ is $$t = 20$$-$$70$$ s, after the start-up transient. For each member the driver
 records the mean peak and trough per lid period, the time-mean, their distance
 outside the group B envelope, and the largest distance of the history from the
 band between the Valdés and fixed-opening Kratos curves. In the tables below,
-"FSI its" is the mean/maximum number of coupling iterations per time step, and
-"Time" the wall-clock time in seconds.
+"FSI its" is the mean/maximum number of coupling iterations per time step.
 
 - `mesh`: the fluid and solid meshes are refined together (16, 32, 64 and 96
   cells across the cavity and along the membrane, eight cells through the
@@ -330,15 +329,16 @@ $$t = 10$$ s, before the periodic state, and checks only that they complete.
 
 ## Recorded results
 
-Recorded with OpenFOAM v2512 on Linux, on the UCD Sonic cluster (Intel Xeon
-Gold 6542Y nodes), with solids4foam `development` at `206437983` plus the
-outlet condition of PR #676 and this branch's verification scripts. The
-studies ran concurrently in two Slurm jobs: `mesh` on eight ranks, with the
-16 x 16 and 32 x 32 members rerun serially (`--cores 1`) because of
-solids4foam issue #696; `timestep` on four ranks; and `solid` on two. The
-combined summary was then written by `./Allverify --reuse`, which passes every
-check. The eight-rank `mesh` pass on its own reports FAIL only because its two coarsest
-members cannot complete there; the serial pass completes them.
+Recorded with OpenFOAM v2512 on Linux, on the UCD Sonic cluster (Intel Xeon Gold
+6542Y nodes), with solids4foam `development` at `206437983` (a clean checkout;
+the source tree also held the outlet condition of PR #676, which is not built
+into the solver library and not used by this case) and this branch's
+verification scripts. The studies ran concurrently in two Slurm jobs: `mesh` on
+eight ranks, with the 16 x 16 and 32 x 32 members rerun serially (`--cores 1`)
+because of solids4foam issue #696; `timestep` on four ranks; and `solid` on two.
+The combined summary was then written by `./Allverify --reuse`, which passes
+every check. The eight-rank `mesh` pass on its own reports FAIL only because its
+two coarsest members cannot complete there; the serial pass completes them.
 
 The margins of the finest members to the acceptance limits are:
 
@@ -358,12 +358,11 @@ The margins of the finest members to the acceptance limits are:
 | highOrder_ny8 | history band | 1.37% of peak | - | 8.63% |
 
 Every result lies inside, or within 1.3% of, the group B envelope; the peak
-is the binding check. The clock times in the study tables are not
-representative of the cost: the parallel members shared their nodes and were
-slowed by MPI overhead on Sonic. The serial 16 x 16 and 32 x 32 members took
-123 s and 227 s; in an earlier run on an Apple Silicon Mac Studio with two
-ranks (OpenFOAM v2412), the 64 x 64 and 96 x 96 members took 827 s and
-3729 s.
+is the binding check. Clock times are not given: the parallel
+members shared nodes on Sonic and were slowed by MPI overhead, so they do not
+represent the cost. As an indication only, in an earlier run on an Apple
+Silicon Mac Studio with two ranks (OpenFOAM v2412), the 64 x 64 and 96 x 96
+members took 827 s and 3729 s.
 
 With `--quick` the driver runs the two coarsest members of each study to
 $$t = 10$$ s, which took about 12 minutes on two ranks.
