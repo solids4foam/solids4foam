@@ -1,0 +1,56 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      mechanicalProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+planeStress     no;
+
+// The material of problem 3 of Land et al. (2015), as in
+// mechanicalProperties.default, except for the bulk modulus: 160 MPa, as in
+// the published mixed-formulation results (8e4 times k). The benchmark
+// material is incompressible; here the bulk modulus is a penalty, and the
+// mixed formulation solves for the pressure it implies
+mechanical
+(
+    heartTissue
+    {
+        type            electroMechanicalLaw;
+        rho             rho [1 -3 0 0 0 0 0] 3000;
+
+        // Active second Piola-Kirchhoff stress Ta f0 f0, ramped linearly
+        // from zero over rampTime, with the endocardial pressure
+        activeTension   activeTension [1 -1 -2 0 0 0 0] 60.0e3;
+        rampTime        1.0;
+
+        passiveMechanicalLaw
+        {
+            type            GuccioneElastic;
+            k               k [1 -1 -2 0 0 0 0] 2e3;
+            cf              8.0;
+            ct              2.0;
+            cfs             4.0;
+
+            // The fibre field f0 is read from 0/, where setFibreField writes
+            // it (system/setFibreFieldDict selects the analytic definition)
+            uniformFibreField no;
+            f0              (0 0 1);
+
+            bulkModulus     bulkModulus [1 -1 -2 0 0 0 0] 160e6;
+        }
+    }
+);
+
+// ************************************************************************* //

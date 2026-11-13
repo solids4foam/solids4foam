@@ -5,8 +5,25 @@
 
 cleanCase0
 
-# Remove the formulation symlinks created by Allrun (displacement/pressure)
-rm -f system/fvSolution constant/solidProperties
+# Remove the formulation symlinks created by Allrun, and link the shared
+# "*.default" files back into place. Only links are touched: a dictionary
+# whose link was replaced by a regular file is kept
+for file in system/fvSolution constant/solidProperties system/setFibreFieldDict
+do
+    if [ -L "$file" ]
+    then
+        rm -f "$file"
+    fi
+done
+for file in $(find ./system ./constant -name '*.default')
+do
+    if [ -L "${file%.*}" ] || [ ! -e "${file%.*}" ]
+    then
+        ln -nsf "${file##*/}" "${file%.*}"
+    fi
+done
+rm -f system/sampleMidLine midLine.png
+rm -f constant/*.withDefaultValues
 
 # Remove the regression test cases too with ./Allclean all
 if [ "${1:-}" = "all" ]
