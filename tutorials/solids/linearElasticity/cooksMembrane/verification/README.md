@@ -35,6 +35,15 @@ available, `cooksMembrane_mesh_convergence.pdf` plots the sweep against both
 series as a function of the average cell spacing. These series are reported
 for comparison only and do not enter the pass criterion.
 
+`./Allverify --approach petscSnesPressure` runs the same sweep with the
+nearly incompressible mixed displacement-pressure approach (see the tutorial
+README). Its entry in the reference file replaces the case name, the `Allrun`
+arguments and the references: it passes when the finest displacement is
+within 1% of 7.73 mm, the finest digitised value of Bijelonja et al. (2006),
+whose series (`reference/Bijelonja2006.csv`) is listed and plotted for
+comparison. Its cases and results are written to `work/petscSnesPressure/`
+and `postProcessing/petscSnesPressure/`.
+
 `verification/Allclean` removes the generated `work/` and `postProcessing/`
 directories, as does `./Allclean all` in the case directory; the plain case
 `./Allclean` keeps them.

@@ -16,11 +16,13 @@ Usage:
 Where [approach] is one of:
   segregated        (default)
   petscSnes
+  petscSnesPressure (mixed displacement-pressure, nearly incompressible)
   highOrder
 
 Examples:
   ./Allrun
   ./Allrun petscSnes
+  ./Allrun petscSnesPressure
   ./Allrun highOrder
 EOF
 }
@@ -48,7 +50,7 @@ fi
 APPROACH="${1:-segregated}"
 
 case "$APPROACH" in
-    segregated|petscSnes|highOrder) ;;
+    segregated|petscSnes|petscSnesPressure|highOrder) ;;
     *)
         echo "Error: Unknown approach '$APPROACH'"
         usage
@@ -77,13 +79,16 @@ link_files_for_suffix() {
 
 require_petsc_or_exit_silently() {
     case "$APPROACH" in
-        petscSnes|highOrder)
+        petscSnes|petscSnesPressure|highOrder)
             solids4Foam::requirePetscOrExitSilently
             ;;
     esac
 }
 
 select_approach() {
+    # The segregated files are the defaults, e.g. of mechanicalProperties,
+    # which only some approaches replace
+    link_files_for_suffix "segregated"
     case "$APPROACH" in
         segregated)
             echo "Using the segregated approach"
@@ -92,6 +97,10 @@ select_approach() {
         petscSnes)
             echo "Using the petscSnes approach"
             link_files_for_suffix "petscSnes"
+            ;;
+        petscSnesPressure)
+            echo "Using the petscSnesPressure approach"
+            link_files_for_suffix "petscSnesPressure"
             ;;
         highOrder)
             echo "Using the highOrder approach"

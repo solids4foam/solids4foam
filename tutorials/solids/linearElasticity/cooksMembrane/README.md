@@ -96,14 +96,42 @@ argument which specifies the solution approach:
 ./Allrun             # Defaults to the segregated approach
 ./Allrun segregated  # Segregated second-order approach
 ./Allrun petscSnes   # PETSc SNES second-order approach [5]
+./Allrun petscSnesPressure # mixed displacement-pressure, nearly incompressible
 ./Allrun highOrder   # PETSc SNES high-order approach [6]
 ```
 
 The `Allrun` script starts by updating the files in the case to match the
 selected approach; the following files are updated:
-`constant/solidProperties`, `system/fvSchemes`, and `system/fvSolution`.
+`constant/solidProperties`, `constant/mechanicalProperties` (the
+`segregated` file unless the approach has its own), `system/fvSchemes`, and
+`system/fvSolution`.
 Subsequently, the mesh is created with `blockMesh`, followed by running the
 solver `solids4Foam`.
+
+### Nearly incompressible mixed approach
+
+`./Allrun petscSnesPressure` solves the nearly incompressible membrane
+(`mechanicalProperties.petscSnesPressure`: ν = 0.4999, E = 250 MPa, with the
+same traction) with the mixed displacement-pressure formulation
+(`solvePressure yes`), the setting it is designed for, where a
+displacement-only formulation locks. With these values the top-right
+vertical displacement converges to the 7.73 mm of Bijelonja et al. [4]. The
+case uses one representative stabilisation configuration: momentum
+`diffStencilLaplacian` (scale factor 0.1), and pressure
+`generalisedEvenOrderLaplacian` with m = `laplacianPower` = 2 (counted from
+zero), spectrally normalised with two reference Nyquist directions (scale
+factor 10, Jacobian scale factor 1). It also selects
+`mixedImplicitStiffness twoMu` and `scaleMixedPETScFields yes`. The PETSc
+options are those of the published configuration: a Schur-complement field
+split with BoomerAMG blocks and a relative linear tolerance of 1e-3. For this
+material the linear iterations grow with refinement, to several hundred per
+solve on the finer meshes; no failed linear solve is allowed.
+
+The default 20 x 20 mesh gives 7.53 mm, and the regression test checks it.
+`verification/Allverify --approach petscSnesPressure` runs the 3 to 96 cells
+per side sweep against the digitised series of Bijelonja et al. [4]
+(`verification/reference/Bijelonja2006.csv`): the 96 x 96 mesh gives 7.722 mm,
+0.1% from the reference, with a net order of 1.69.
 
 ## Verification study
 

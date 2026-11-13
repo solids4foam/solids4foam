@@ -1,0 +1,15 @@
+# Bijelonja, Demirdzic and Muzaferija (2006), nearly incompressible linear
+# Cook's membrane (nu = 0.4999): vertical displacement of the top-right
+# corner against cells per side, digitised from the published figure (the
+# cell counts are rounded to integers). Displacements in mm of the
+# original load and modulus, written in m for this tutorial, whose traction
+# and E = 250 MPa give the same values. From the solid-benchmarks paper
+# scripts (papers/JFNK_mixed/linearElastic/cooksMembrane/plotScripts).
+cells_per_side,spacing_mm,displacement_m
+2,18.97,0.00350087
+4,9.487,0.0054766
+8,4.743,0.00679376
+17,2.232,0.00740035
+30,1.265,0.00766031
+50,0.7589,0.00772964
+65,0.5838,0.00772964
