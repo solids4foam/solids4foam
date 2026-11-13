@@ -11,6 +11,8 @@ cleanCase
 \rm -rf system/*Subset constant/*Subset VTK postProcessing/
 \rm -f constant/*.withDefaultValues
 
+\rm -f tipDisplacement.png system/blockMeshDict.refined
+
 # Restore the stored case format
 solids4Foam::restoreCaseFormat .
 
