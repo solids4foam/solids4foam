@@ -1,0 +1,57 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      solidProperties;
+}
+
+solidModel     linearGeometryTotalDisplacement;
+
+linearGeometryTotalDisplacementCoeffs
+{
+    solutionAlgorithm PETScSNES;
+
+    // Mixed displacement-pressure formulation, compression-positive pressure
+    solvePressure     yes;
+
+    // Implicit stiffness 2*mu, as declared by the law
+    mixedImplicitStiffness twoMu;
+
+    // Pressure unknown stored as p/(2*mu), pressure rows scaled by 2*mu
+    scaleMixedPETScFields yes;
+
+    // One representative stabilisation configuration: the pressure term is
+    // the generalised even-order Laplacian with m = laplacianPower = 2,
+    // spectrally normalised with two reference Nyquist directions
+    stabilisation
+    {
+        momentum
+        {
+            type        diffStencilLaplacian;
+            scaleFactor 0.1;
+        }
+
+        pressure
+        {
+            type                       generalisedEvenOrderLaplacian;
+            laplacianPower             2;
+            spectralNormalisation      true;
+            referenceNyquistDirections 2;
+            scaleFactor                10;
+            scaleFactorJacobian        1;
+        }
+    }
+}
+
+// ************************************************************************* //
