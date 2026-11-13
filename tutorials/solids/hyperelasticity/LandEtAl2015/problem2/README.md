@@ -61,11 +61,32 @@ the mixed and the pressure-displacement solution options:
 ```bash
 ./Allrun petsc
 ./Allrun petscPressure
+./Allrun petscPressureQuasiStatic
 ./Allrun pressureDisplacement
 ```
 
-The `petsc` and `petscPressure` cases require OpenFOAM.com with PETSc enabled.
+The `petsc`, `petscPressure` and `petscPressureQuasiStatic` cases require
+OpenFOAM.com with PETSc enabled.
 The `pressureDisplacement` option is foam-extend-only.
+
+`petscPressureQuasiStatic` (`caseOptions/petscPressureQuasiStatic`) solves
+the same problem quasi-statically, as published, with the mixed
+displacement-pressure formulation of the total-Lagrangian solid model,
+whereas `petsc` and `petscPressure` are dynamic. Only
+`constant/solidProperties`, `system/fvSchemes` and its PETSc options differ
+from the `petsc` case. It uses one representative stabilisation
+configuration: momentum
+`diffStencilLaplacian` (scale factor 20) and pressure
+`generalisedEvenOrderLaplacian` with m = `laplacianPower` = 2 (counted from
+zero), unnormalised (scale factor 0.1, Jacobian scale factor 1), with
+`mixedImplicitStiffness twoMu` and `scaleMixedPETScFields yes`, and the
+published PETSc settings (`petscOptions.split`: a Schur-complement field
+split with BoomerAMG blocks and a relative linear tolerance of 1e-3). The
+default mesh (1 620 cells) runs in under a minute in serial. Its apex
+position is -27.56 mm, and -27.66 mm on the 12 960-cell level, 1.9% and
+2.3% from the independent block-coupled solution below (which is fully
+incompressible, whereas this material has a bulk modulus of 1 MPa).
+`regressionTest.sh` checks it with the other approaches.
 
 The default approach can also be run in parallel using:
 
@@ -115,6 +136,7 @@ Land et al. [3], and checks self-convergence of that line:
 ```bash
 cd verification
 ./Allverify
+./Allverify --variants petscPressureQuasiStatic   # the quasi-static mixed approach
 ```
 
 The default sweep runs the 1 620-, 12 960-, and 103 680-cell levels; an

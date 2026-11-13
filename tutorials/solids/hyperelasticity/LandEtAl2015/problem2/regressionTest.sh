@@ -70,6 +70,15 @@ SIGMA_MAX=2.5e2
 SIGMA_PD_MIN=6.8e2
 SIGMA_PD_MAX=7.6e2
 
+# The petscPressureQuasiStatic arm (mixed displacement-pressure) is
+# quasi-static, as the published problem is, where the petsc and petscPressure
+# arms are dynamic, so at the shortened end time its peak von Mises stress is
+# that of the static solution at 2% of the pressure ramp, 298.298
+# (OpenFOAM.com v2312, PETSc 3.22, macOS), not the 155 of the petsc arm. The
+# band is +-5 %
+SIGMA_MIXED_MIN=2.83e2
+SIGMA_MIXED_MAX=3.13e2
+
 # The petsc arm's Max sigmaEq on the removed legacy mechanicalModel, from the
 # last commit that had it (mcl-stage8-coverage, c3a92b3d), on OpenFOAM.com
 # v2512, the one fork the petsc arm runs on. The framework is not expected to
@@ -105,6 +114,7 @@ ALLRUN_LOGFILE="log.Allrun"
 APPROACHES=(
     "petsc"
     "petscPressure"
+    "petscPressureQuasiStatic"
     "pressureDisplacement"
     "isotropicFung"
 )
@@ -172,8 +182,8 @@ prepare_case() {
     # The isotropicFung arm is not an Allrun option: it is the petsc case
     # with the material replaced, as the tutorial README describes
     local options="${approach}"
-    if [[ "${approach}" == "petscPressure" ]]; then
-        # The petsc case with the mixed formulation laid over it, which
+    if [[ "${approach}" == petscPressure* ]]; then
+        # The petsc case with a mixed formulation laid over it, which
         # keeps the petsc controlDict
         options="petsc"
     elif [[ "${approach}" == "isotropicFung" ]]; then
@@ -294,7 +304,7 @@ for approach in "${APPROACHES[@]}"; do
     fi
 
     # The mixed arm must have solved the mixed system, scaled as it always is
-    if [[ "${approach}" == "petscPressure" ]] \
+    if [[ "${approach}" == petscPressure* ]] \
         && ! grep -q "Mixed system pressure scale" \
             "${case_dir}/${SOLVER_LOGFILE}"
     then
@@ -327,6 +337,9 @@ for approach in "${APPROACHES[@]}"; do
     if [[ "${approach}" == "pressureDisplacement" ]]; then
         sigma_min="${SIGMA_PD_MIN}"
         sigma_max="${SIGMA_PD_MAX}"
+    elif [[ "${approach}" == "petscPressureQuasiStatic" ]]; then
+        sigma_min="${SIGMA_MIXED_MIN}"
+        sigma_max="${SIGMA_MIXED_MAX}"
     fi
 
     if awk "BEGIN {exit !(${sigma} >= ${sigma_min} && ${sigma} <= ${sigma_max})}"
