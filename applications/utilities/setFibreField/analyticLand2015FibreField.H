@@ -53,11 +53,8 @@ Description
     centres are within axisTolerance of the axis take the sign-aligned average
     of the neighbouring fibres instead.
 
-    Ported from the setLand2015FibreField utility written by Aaron
-    Mullen-Hales (UCD) for the solid-benchmarks JFNK_mixed ventricle cases.
-
 Author
-    Aaron Mullen-Hales, UCD. Ported to setFibreField.
+    Aaron Mullen-Hales, UCD.
 
 \*---------------------------------------------------------------------------*/
 
@@ -73,6 +70,11 @@ namespace Foam
 namespace analyticLand2015
 {
 
+/*---------------------------------------------------------------------------*\
+                          Struct geometry Declaration
+\*---------------------------------------------------------------------------*/
+
+//- Radii of the endocardial (t = 0) and epicardial (t = 1) ellipsoids
 struct geometry
 {
     scalar rShortEndo;
@@ -80,17 +82,19 @@ struct geometry
     scalar rLongEndo;
     scalar rLongEpi;
 
+    //- Short radius of the ellipsoid t
     scalar rs(const scalar t) const
     {
         return rShortEndo + (rShortEpi - rShortEndo)*t;
     }
 
+    //- Long radius of the ellipsoid t
     scalar rl(const scalar t) const
     {
         return rLongEndo + (rLongEpi - rLongEndo)*t;
     }
 
-    // g(t) of the description: positive outside the ellipsoid t
+    //- g(t) of the description: positive outside the ellipsoid t
     scalar g(const vector& X, const scalar t) const
     {
         return
@@ -99,7 +103,7 @@ struct geometry
           - 1.0;
     }
 
-    // Normal to the ellipsoid t through X (not normalised)
+    //- Normal to the ellipsoid t through X (not normalised)
     vector gradG(const vector& X, const scalar t) const
     {
         return vector
@@ -112,9 +116,11 @@ struct geometry
 };
 
 
-// Transmural coordinate of X by bisection. Points outside the wall by no
-// more than bracketTolerance (in units of g) are clamped to the nearer
-// surface and counted; points further outside are an error
+// * * * * * * * * * * * * * * * Functions * * * * * * * * * * * * * * * * //
+
+//- Transmural coordinate of X by bisection. Points outside the wall by no
+//  more than bracketTolerance (in units of g) are clamped to the nearer
+//  surface and counted; points further outside are an error
 inline scalar transmuralCoordinate
 (
     const vector& X,
@@ -178,7 +184,7 @@ inline scalar transmuralCoordinate
 }
 
 
-// Fibre angle in radians
+//- Fibre angle in radians
 inline scalar alpha
 (
     const scalar t,
@@ -190,8 +196,8 @@ inline scalar alpha
 }
 
 
-// Unit tangents n(dX/du) and n(dX/dv) of the description at a point off the
-// axis
+//- Unit tangents n(dX/du) and n(dX/dv) of the description at a point off
+//  the axis
 inline void tangents
 (
     const vector& X,
@@ -215,7 +221,7 @@ inline void tangents
 }
 
 
-// Fibre direction at a point off the axis
+//- Fibre direction at a point off the axis
 inline vector fibre
 (
     const vector& X,
@@ -237,13 +243,14 @@ inline vector fibre
 }
 
 
+//- True within axisTolerance of the axis, where the fibre is singular
 inline bool onAxis(const vector& X, const scalar axisTolerance)
 {
     return Foam::sqrt(sqr(X.x()) + sqr(X.y())) <= axisTolerance;
 }
 
 
-// Add value to sum with its sign aligned to the first value added
+//- Add value to sum with its sign aligned to the first value added
 inline void addSignAligned
 (
     vector& sum,
@@ -269,7 +276,7 @@ inline void addSignAligned
 }
 
 
-// Set and write t, alphaRadians, f0 and f0f
+//- Set and write t, alphaRadians, f0 and f0f
 inline void setFibreField(const fvMesh& mesh, const dictionary& coeffs)
 {
     const geometry geom
@@ -414,12 +421,12 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& coeffs)
 
         const scalar a = alpha(tX, alphaEndo, alphaEpi);
         const scalar recovered = Foam::atan2(f & eU, f & eV);
-        maxAngleError =
-            max
-            (
-                maxAngleError,
-                mag(Foam::atan2(Foam::sin(recovered - a), Foam::cos(recovered - a)))
-            );
+        const scalar angleError = Foam::atan2
+        (
+            Foam::sin(recovered - a),
+            Foam::cos(recovered - a)
+        );
+        maxAngleError = max(maxAngleError, mag(angleError));
     };
 
     // Cells
@@ -504,8 +511,13 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& coeffs)
         }
         else
         {
-            const scalar tF =
-                transmuralCoordinate(Cf[faceI], geom, bracketTolerance, nClamped);
+            const scalar tF = transmuralCoordinate
+            (
+                Cf[faceI],
+                geom,
+                bracketTolerance,
+                nClamped
+            );
 
             f0f[faceI] = fibre(Cf[faceI], tF, geom, alphaEndo, alphaEpi);
             check(Cf[faceI], tF, f0f[faceI]);
@@ -571,8 +583,8 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& coeffs)
     }
 
     Info<< "    points clamped to a surface within "
-        << "ellipsoidBracketTolerance: " << returnReduce(nClamped, sumOp<label>())
-        << nl
+        << "ellipsoidBracketTolerance: "
+        << returnReduce(nClamped, sumOp<label>()) << nl
         << "    cells on the axis: " << returnReduce(nAxisCells, sumOp<label>())
         << ", faces on the axis: " << returnReduce(nAxisFaces, sumOp<label>())
         << nl
@@ -590,6 +602,8 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& coeffs)
     f0.write();
     f0f.write();
 }
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 } // End namespace analyticLand2015
 } // End namespace Foam
