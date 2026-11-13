@@ -6,6 +6,7 @@ IFS=$'\n\t'
 # solids4Foam Allrun script
 # Allows selection of solution approach:
 #   petsc                 (default; PETSc SNES)
+#   petscPressure         (PETSc SNES; mixed displacement-pressure)
 #   pressureDisplacement  (foam-extend; coupled pressure-displacement)
 # -------------------------------------------------------------------------
 
@@ -16,6 +17,7 @@ Usage:
 
 Where [approach] is one of:
   petsc                                (default)
+  petscPressure                        (mixed displacement-pressure)
   pressureDisplacement
   parallel                             (shorthand for: petsc parallel)
 
@@ -23,6 +25,7 @@ Examples:
   ./Allrun
   ./Allrun petsc
   ./Allrun petsc parallel
+  ./Allrun petscPressure
   ./Allrun pressureDisplacement
   ./Allrun parallel
 EOF
@@ -58,7 +61,7 @@ elif [[ "${2:-}" == "parallel" ]]; then
 fi
 
 case "${APPROACH}" in
-    petsc)
+    petsc|petscPressure)
         solids4Foam::caseDoesNotRunWithFoamExtend
         solids4Foam::caseDoesNotRunWithOpenFOAMOrg
         solids4Foam::requirePetscOrExitSilently
@@ -144,6 +147,9 @@ select_pressure_displacement_case() {
 case "${APPROACH}" in
     petsc)
         select_petsc_case petsc
+        ;;
+    petscPressure)
+        select_petsc_case petscPressure
         ;;
     pressureDisplacement)
         select_pressure_displacement_case

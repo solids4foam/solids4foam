@@ -118,8 +118,11 @@ def parse_cores(requested: str, levels: list[int]) -> dict[int, int]:
     return {level: int(value) for level, value in zip(levels, values)}
 
 
-def set_resolution(run_dir: Path, level: int, reference: dict) -> tuple[int, int, int, int]:
-    """Refine the block divisions and the extrusion layers together."""
+def set_resolution(
+    run_dir: Path, level: int, reference: dict, options: str = "petsc"
+) -> tuple[int, int, int, int]:
+    """Refine the block divisions and the extrusion layers together, in the
+    caseOptions directory the Allrun approach copies from."""
     factor = 2 ** (level - 1)
     base_divisions = reference["base_divisions"]
     divisions = (
@@ -129,7 +132,7 @@ def set_resolution(run_dir: Path, level: int, reference: dict) -> tuple[int, int
     )
     layers = int(reference["base_extrude_layers"]) * factor
 
-    block_mesh_dict = run_dir / "caseOptions" / "petsc" / "system" / "blockMeshDict"
+    block_mesh_dict = run_dir / "caseOptions" / options / "system" / "blockMeshDict"
     text = block_mesh_dict.read_text()
     text, count = re.subn(
         r"(^\s*hex\s*\([^)]*\)\s*)\(\s*\d+\s+\d+\s+\d+\s*\)",
@@ -142,7 +145,7 @@ def set_resolution(run_dir: Path, level: int, reference: dict) -> tuple[int, int
         raise RuntimeError(f"could not set block divisions in {block_mesh_dict}")
     block_mesh_dict.write_text(text)
 
-    extrude_mesh_dict = run_dir / "caseOptions" / "petsc" / "system" / "extrudeMeshDict"
+    extrude_mesh_dict = run_dir / "caseOptions" / options / "system" / "extrudeMeshDict"
     text = extrude_mesh_dict.read_text()
     text, count = re.subn(
         r"(^\s*nLayers\s+)\d+\s*;",
@@ -158,9 +161,9 @@ def set_resolution(run_dir: Path, level: int, reference: dict) -> tuple[int, int
     return divisions[0], divisions[1], divisions[2], layers
 
 
-def set_cores(run_dir: Path, cores: int) -> None:
+def set_cores(run_dir: Path, cores: int, options: str = "petsc") -> None:
     decompose_par_dict = (
-        run_dir / "caseOptions" / "petsc" / "system" / "decomposeParDict"
+        run_dir / "caseOptions" / options / "system" / "decomposeParDict"
     )
     text = decompose_par_dict.read_text()
     text, count = re.subn(
@@ -286,13 +289,13 @@ def run_level(
 
     if completed_case:
         print(f"Reusing {variant_name} mesh{level} in {run_dir}")
-        divisions = set_resolution(run_dir, level, reference)
+        divisions = set_resolution(run_dir, level, reference, variant["approach"])
     else:
         if run_dir.exists():
             shutil.rmtree(run_dir)
         shutil.copytree(CASE_DIR, run_dir, ignore=ignored, symlinks=True)
-        divisions = set_resolution(run_dir, level, reference)
-        set_cores(run_dir, cores)
+        divisions = set_resolution(run_dir, level, reference, variant["approach"])
+        set_cores(run_dir, cores, variant["approach"])
         command = ["./Allrun", variant["approach"]]
         if cores > 1:
             command.append("parallel")
