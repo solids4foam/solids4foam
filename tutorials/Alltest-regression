@@ -128,6 +128,7 @@ REGRESSION_TESTS=(
     "solids/hyperelasticity/cylinderCrush"
     "solids/hyperelasticity/blockPunch"
     "solids/hyperelasticity/longWall"
+    "solids/hyperelasticity/LandEtAl2015/problem1"
     "solids/hyperelasticity/LandEtAl2015/problem2"
     "solids/hyperelasticity/LandEtAl2015/problem3"
     "solids/hyperelasticity/ArosticaEtAl2025/benchmark1"
