@@ -6,6 +6,13 @@
 cleanCase
 
 rm -rf 0
+rm -f system/blockMeshDict.petscSnesPressureMesh
+
+# Link files back to the default (coupled) settings
+for file in $(find ./constant ./system -name '*.coupled')
+do
+    ln -nsf "${file##*/}" "${file%.*}"
+done
 rm -rf postProcessing
 rm -rf 'history'
 

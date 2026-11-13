@@ -1,0 +1,27 @@
+#
+# Deformed z of the material point (10, 0.5, 1) mm from the petscSnesPressure
+# run (gnuplot -e "tipZ = ...; n = ..."), against the minimum, median and
+# maximum of the 23 solutions reported by Land et al. (2015)
+#
+
+reset
+set term pngcairo dashed size 1024,768 font "Arial,16"
+set output 'tipZ.png'
+
+landMin = 4.0246626984126985
+landMedian = 4.168147546897547
+landMax = 4.188913239538239
+
+set grid
+set key right bottom
+set xrange [0:2]
+set yrange [3.95:4.25]
+unset xtics
+set ylabel 'Deformed tip z (mm)'
+set title sprintf('Land et al. (2015) Problem 1, %d x %d x %d cells', 10*n, n, n)
+
+plot landMax w l lw 2 dt 2 lc rgb 'black' title 'Land et al. (2015): maximum', \
+     landMedian w l lw 2 lc rgb 'black' title 'median', \
+     landMin w l lw 2 dt 3 lc rgb 'black' title 'minimum', \
+     "+" using (1):(tipZ) every ::0::0 w points pt 7 ps 3 lc rgb 'blue' \
+         title 'solids4foam, petscSnesPressure'
