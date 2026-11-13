@@ -75,6 +75,7 @@ argument which specifies the solution approach:
 ./Allrun             # Defaults to the segregated approach
 ./Allrun segregated  # Segregated approach
 ./Allrun petscSnes   # PETSc SNES Jacobian-free Newton-Krylov approach [3]
+./Allrun petscSnesPressure # mixed displacement-pressure approach
 ```
 
 The `Allrun` script starts by updating the files in the case to match the
@@ -84,6 +85,24 @@ created with `blockMesh`, followed by running the solver `solids4Foam`. The
 `petscSnes` approach requires solids4foam to be built with PETSc; if PETSc is
 not available, the `Allrun` script exits without running the case. Both
 approaches take a few seconds to run in serial.
+
+`petscSnesPressure` solves the same problem with the mixed
+displacement-pressure formulation of the total-Lagrangian solid model
+(`solvePressure yes`), with one representative stabilisation configuration:
+momentum `diffStencilLaplacian` (scale factor 0.1) and pressure
+`generalisedEvenOrderLaplacian` with m = `laplacianPower` = 2 (counted from
+zero), unnormalised, with scale factor and Jacobian scale factor 0.125. It
+selects `mixedImplicitStiffness twoMu` and `scaleMixedPETScFields yes`, and
+the published PETSc settings: a Schur-complement field split with BoomerAMG
+blocks and a relative linear tolerance of 1e-3. On the default mesh it gives
+14.657 mm, within the regression band of the other approaches.
+
+The mesh can be refined with `CELLS_PER_SIDE`, e.g.
+`CELLS_PER_SIDE=48 ./Allrun petscSnesPressure`; 48 x 48 gives 14.713 mm,
+against 14.698 mm from Abaqus on a mesh with the same number of cells. With
+gnuplot, every run writes `tipDisplacement.png`: the reference-point
+displacement against the load increment, with the Abaqus value for the same
+number of cells, where there is one, and the converged deal.II value.
 
 ---
 
