@@ -106,6 +106,30 @@ release. For complete commit-level details and contributor information, see the
   `tractionPatchSurfaceGradient` (#756) and the outlet
   `fluxConsistentPatches` entry (#776). The coarse case is part of
   `tutorials/Alltest-regression`.
+- Mixed displacement-pressure arms, each with one representative
+  stabilisation configuration, `mixedImplicitStiffness twoMu` and the scaled
+  PETSc system, in the tutorials:
+  - `linearElasticity/cooksMembrane` (`petscSnesPressure`): the nearly
+    incompressible membrane (nu = 0.4999), with a verification approach
+    against Bijelonja et al. (2006);
+  - `hyperelasticity/cooksMembrane` (`petscSnesPressure`), with an optional
+    refinement (`CELLS_PER_SIDE`) and a plot against the Abaqus and deal.II
+    references;
+  - `LandEtAl2015/problem1` (`petscSnesPressure`), which previously ran on
+    foam-extend only, with a plot against the solutions of Land et al.
+    (2015) and a regression test;
+  - `LandEtAl2015/problem2` (`petscPressure`), quasi-static as published, with
+    a verification variant;
+  - `LandEtAl2015/problem3` (`petscSnesPressure`): the published
+    configuration, with the analytic fibre definition of the benchmark, a bulk
+    modulus of 160 MPa and quasi-static load steps, extracting the deformed
+    apices and mid-wall line, with a plot and a regression arm. The existing
+    `displacement` and `pressure` arms are unchanged.
+- An `analyticLand2015` method for the `setFibreField` utility, selected in
+  `system/setFibreFieldDict`: `t` and the fibre field of problem 3 of Land et
+  al. (2015), evaluated from the ellipsoid parametrisation of the problem
+  definition, by Aaron Mullen-Hales. The default method, `rossiLassila`, is
+  unchanged.
 - Cook's membrane verification studies now store the per-mesh tip
   displacements of the published references migrated from solid-benchmarks
   (Simo and Armero, César de Sá et al., Areias and Abaqus for the
