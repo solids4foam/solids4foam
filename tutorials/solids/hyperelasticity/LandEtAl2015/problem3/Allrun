@@ -87,6 +87,28 @@ do
     ln -vnsf "${file##*/}" "${file%.*}"
 done
 
+# With petscSnesPressure, stop at the first required step that fails, before
+# any step that depends on it. runApplication and runParallel return the exit
+# status of the command they run (mpirun for runParallel); they run it here,
+# since a case that has already been run is refused above. A completed OpenFOAM
+# application also writes "End" to its log, which is checked as well. This is
+# not a check of numerical convergence, which the solver log reports. The
+# displacement and pressure arms continue as before
+stopIfFailed()
+{
+    local status="$1"
+    local log="$2"
+
+    [[ "$APPROACH" == "petscSnesPressure" ]] || return 0
+
+    if [[ "$status" -ne 0 ]] || ! grep -q "^End" "$log" 2> /dev/null
+    then
+        echo "${log#log.} failed (exit status $status, see $log):" \
+            "the dependent steps are not run" >&2
+        exit 1
+    fi
+}
+
 # Restore 0 directory frm 0.orig
 restore0Dir
 
@@ -96,27 +118,35 @@ restore0Dir
 #     3. Remove empty patches
 runApplication blockMesh \
     -dict verification/mesh/blockMeshDict.$MESH_NUMBER
+stopIfFailed $? log.blockMesh
 runApplication extrudeMesh \
     -dict verification/mesh/extrudeMeshDict.$MESH_NUMBER
+stopIfFailed $? log.extrudeMesh
 runApplication createPatch -overwrite
+stopIfFailed $? log.createPatch
 
 # Set the fibre field
 runApplication setFibreField
+stopIfFailed $? log.setFibreField
 
 # Run the solver
 if [[ " $* " == *" parallel "* ]]
 then
     # Decompose the mesh
     runApplication decomposePar
+    stopIfFailed $? log.decomposePar
 
     # Run the solver in parallel
     runParallel solids4Foam
+    stopIfFailed $? log.solids4Foam
 
     # Reconstruct the results
     runApplication reconstructPar
+    stopIfFailed $? log.reconstructPar
 else
     # Run the solver in serial
     runApplication solids4Foam
+    stopIfFailed $? log.solids4Foam
 fi
 
 if [[ "$APPROACH" == "petscSnesPressure" ]]
@@ -149,12 +179,22 @@ then
         print "}"
     }' > system/sampleMidLine
     runApplication postProcess -func sampleMidLine -latestTime
+    stopIfFailed $? log.postProcess
 
-    # Deformed apex z coordinates (mm) from the final point displacements
-    endoZ=$(awk '!/^#/ {dz = $4} END {printf "%.4f", -17 + 1000*dz}' \
-        postProcessing/0/solidPointDisplacement_endoApex.dat)
-    epiZ=$(awk '!/^#/ {dz = $4} END {printf "%.4f", -20 + 1000*dz}' \
-        postProcessing/0/solidPointDisplacement_epiApex.dat)
+    # Deformed apex z coordinates (mm) from the final point displacements;
+    # awk fails if a probe file is missing or has no data line
+    apexZ()
+    {
+        awk -v z0="$1" '!/^#/ {dz = $4; n++}
+            END {if (!n) exit 1; printf "%.4f", z0 + 1000*dz}' "$2"
+    }
+    probe=postProcessing/0/solidPointDisplacement
+    if ! endoZ=$(apexZ -17 "${probe}_endoApex.dat") \
+    || ! epiZ=$(apexZ -20 "${probe}_epiApex.dat")
+    then
+        echo "Cannot read the apex displacements in postProcessing/0" >&2
+        exit 1
+    fi
     echo "Deformed endocardial apex z = $endoZ mm, epicardial apex z = $epiZ mm"
     echo "(the converged incompressible solution of one participant of Land et"
     echo "al. (2015), Simula-FEniCS, is -12.35 mm and -15.45 mm)"
@@ -163,6 +203,7 @@ then
     then
         echo "Generating midLine.png using gnuplot"
         gnuplot -e "endoZ = $endoZ; epiZ = $epiZ" plotMidLine.gnuplot \
-            &> /dev/null
+            &> /dev/null \
+            || echo "gnuplot failed; the results above are unaffected"
     fi
 fi

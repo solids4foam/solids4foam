@@ -177,7 +177,11 @@ particular before changing the configuration. `./Allrun` links the
 `*.<configuration>` files of the selected configuration into place, replacing
 what is there, and links the shared `*.default` files only where no regular
 file has replaced the link. `./Allclean` removes and restores links only, so a
-regular file put in place of a link is kept.
+regular file put in place of a link is kept. With `petscSnesPressure`,
+`./Allrun` stops at the first application that fails or does not complete,
+naming it, and exits with an error: no dependent application is launched and
+nothing is post-processed. It does not check numerical convergence; the
+solver log reports it, and `regressionTest.sh` checks it.
 
 ## References
 

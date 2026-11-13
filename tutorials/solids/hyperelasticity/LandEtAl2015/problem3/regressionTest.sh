@@ -504,6 +504,66 @@ if ! run_published_mixed; then
     failures=$((failures + 1))
 fi
 
+# ------------------------------------------------------------
+# A failed step of the published mixed configuration
+# ------------------------------------------------------------
+# With an epicardial radius smaller than the endocardial one, setFibreField
+# refuses the dictionary. ./Allrun petscSnesPressure must then exit nonzero,
+# name setFibreField, and neither launch the solver nor post-process
+run_published_mixed_failure() {
+    local d="${REGRESSION_ROOT}/petscSnesPressureFailure"
+
+    rm -rf "${d}"; mkdir -p "${d}"
+    for item in "${SCRIPT_DIR}"/*; do
+        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
+        cp -a "${item}" "${d}/"
+    done
+    "${SOLIDS4FOAM_SED}" -i 's/^\( *rShortEpi \+\).*/\10.005;/' \
+        "${d}/system/setFibreFieldDict.petscSnesPressure"
+
+    local rc=0
+    ( cd "${d}" && ./Allrun petscSnesPressure > "${ALLRUN_LOGFILE}" 2>&1 ) \
+        || rc=$?
+
+    if solids4Foam::regressionCaseSkipped "${d}/${ALLRUN_LOGFILE}"; then
+        echo "SKIP: published mixed failure arm (the tutorial skipped here)"
+        return 0
+    fi
+
+    local ok=0
+    if (( rc == 0 )); then
+        echo "FAIL: ./Allrun petscSnesPressure exited 0 after setFibreField" \
+            "failed"
+        ok=1
+    fi
+    if ! grep -q "^setFibreField failed" "${d}/${ALLRUN_LOGFILE}"; then
+        echo "FAIL: ./Allrun petscSnesPressure did not name setFibreField"
+        ok=1
+    fi
+    if [[ -e "${d}/${SOLVER_LOGFILE}" ]] \
+    || grep -q "Running solids4Foam" "${d}/${ALLRUN_LOGFILE}"
+    then
+        echo "FAIL: the solver was launched after setFibreField failed"
+        ok=1
+    fi
+    if grep -q "Deformed endocardial apex" "${d}/${ALLRUN_LOGFILE}" \
+    || [[ -e "${d}/postProcessing" || -e "${d}/log.postProcess" ]]
+    then
+        echo "FAIL: a failed run was post-processed"
+        ok=1
+    fi
+    if (( ok == 0 )); then
+        printf "PASS: failed setFibreField stops ./Allrun (exit %d): %s\n" \
+            "${rc}" "$(grep "^setFibreField failed" "${d}/${ALLRUN_LOGFILE}")"
+    fi
+
+    return ${ok}
+}
+
+if ! run_published_mixed_failure; then
+    failures=$((failures + 1))
+fi
+
 echo
 if (( failures == 0 )); then
     echo "============================================================"
