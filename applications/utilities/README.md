@@ -275,10 +275,10 @@ The mesh is overwritten!
 ## `setFibreField`
 
 - **Utility purpose**
-  Set the fibre field of a cardiac case. Both methods first solve
-  `laplacian(t) = 0` for the transmural coordinate `t`, which needs
-  `fixedValue 0` (endocardium) and `fixedValue 1` (epicardium) conditions in
-  `0/t`, and `zeroGradient` elsewhere.
+  Set the fibre field of a cardiac case. The `rossiLassila` and `ellipsoid`
+  methods first solve `laplacian(t) = 0` for the transmural coordinate `t`,
+  which needs `fixedValue 0` (endocardium) and `fixedValue 1` (epicardium)
+  conditions in `0/t`, and `zeroGradient` elsewhere.
 
   - `rossiLassila` (default): the fibre field `f0` (cell and face values) of
     the Land et al. (2015) ellipsoidal ventricle benchmarks; the longitudinal
@@ -290,6 +290,22 @@ The mesh is overwritten!
     definition of Aróstica et al. (2025), eq. (12)-(16), a port of the
     benchmark's reference implementation. The ellipsoid method was created by
     Claude Opus 5.5, supervised by Chanikya Valeti, UCD.
+  - `analyticLand2015`: `t` and the fibre `f0` (cell and face values) of
+    problem 3 of Land et al. (2015), evaluated directly from the ellipsoid
+    parametrisation of the problem definition, without the Laplace solve.
+    `t` is the root of the ellipsoid equation, found by bisection, and is
+    exactly 0 and 1 on the two patches. The fibre is
+    `sin(alpha) n(dX/du) + cos(alpha) n(dX/dv)`, with the parametrisation `u`
+    in `[-pi, 0)` of the problem definition. The log reports the largest
+    departures from unit length, from tangency to the ellipsoids and from the
+    prescribed angle.
+
+  Only the fibre direction, `f0 f0`, enters the `GuccioneElastic` and
+  `electroMechanicalLaw` laws, so the orientation (sign) of `f0` does not
+  matter. `rossiLassila` and `analyticLand2015` give different fibre fields:
+  on the default mesh of `LandEtAl2015/problem3` they differ by 12 degrees
+  (median) and up to 25 degrees, almost entirely through the transmural
+  coordinate `t`.
 
 - **Arguments**
   None
@@ -302,7 +318,8 @@ The mesh is overwritten!
   without it, `rossiLassila` is used:
 
   ```c++
-  method      ellipsoid;      // rossiLassila (default) or ellipsoid
+  method      ellipsoid;      // rossiLassila (default), ellipsoid or
+                              // analyticLand2015
 
   // Non-orthogonal correctors for the Laplace solve of t, default 0
   nCorrectors 3;
@@ -314,6 +331,20 @@ The mesh is overwritten!
   rLongEpi    0.097;
   alphaEndo   -60;
   alphaEpi    60;
+
+  // analyticLand2015 only, all optional: radii in m, fibre angles in
+  // degrees and patch names; the defaults are the values of the benchmark
+  analyticLand2015Coeffs
+  {
+      rShortEndo          0.007;
+      rShortEpi           0.010;
+      rLongEndo           0.017;
+      rLongEpi            0.020;
+      fibreAngleEndo      90;
+      fibreAngleEpi       -90;
+      endocardialPatch    inside;
+      epicardialPatch     outside;
+  }
   ```
 
 - **Example of usage**
@@ -322,8 +353,9 @@ The mesh is overwritten!
   setFibreField
   ```
 
-  See the `LandEtAl2015/problem3` (`rossiLassila`) and
-  `ArosticaEtAl2025/benchmark1` (`ellipsoid`) tutorials.
+  See the `LandEtAl2015/problem3` (`rossiLassila`; `analyticLand2015` with
+  `./Allrun petscSnesPressure`) and `ArosticaEtAl2025/benchmark1`
+  (`ellipsoid`) tutorials.
 
 ---
 

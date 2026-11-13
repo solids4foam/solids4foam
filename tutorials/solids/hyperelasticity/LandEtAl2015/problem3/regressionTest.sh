@@ -389,6 +389,121 @@ if [[ -n "${magD}" ]] && ! run_field_framework; then
     failures=$((failures + 1))
 fi
 
+# ------------------------------------------------------------
+# The published mixed configuration (./Allrun petscSnesPressure)
+# ------------------------------------------------------------
+# The analytic fibre definition of the benchmark (setFibreField, method
+# analyticLand2015), a bulk modulus of 160 MPa, quasi-static load steps, the
+# mixed formulation with mixedImplicitStiffness twoMu and the mixed system
+# scaling, and the generalised even-order Laplacian pressure stabilisation with
+# m = 2. On the default mesh (1 620 cells) the deformed apices are at
+# z = -11.9352 mm (endocardium) and -15.7802 mm (epicardium) (OpenFOAM.com
+# v2312, PETSc 3.22, macOS), against -12.35 mm and -15.45 mm for the converged
+# incompressible solution of one participant of Land et al. (2015). Every load
+# step must converge with no failed linear solve, and both apices must stay
+# within 1 % of the recorded values
+ENDO_APEX_Z_REF=-11.9352
+EPI_APEX_Z_REF=-15.7802
+APEX_REL_TOL=0.01
+
+run_published_mixed() {
+    local d="${REGRESSION_ROOT}/petscSnesPressure"
+
+    rm -rf "${d}"; mkdir -p "${d}"
+    for item in "${SCRIPT_DIR}"/*; do
+        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
+        cp -a "${item}" "${d}/"
+    done
+    "${SOLIDS4FOAM_SED}" -i 's/^writePrecision.*/writePrecision  14;/' \
+        "${d}/system/controlDict.petscSnesPressure"
+
+    ( cd "${d}" && ./Allrun petscSnesPressure > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+
+    if solids4Foam::regressionCaseSkipped "${d}/${ALLRUN_LOGFILE}"; then
+        echo "SKIP: published mixed arm (the tutorial skipped here)"
+        return 0
+    fi
+
+    # The fibre field must be the analytic one, a unit vector tangent to the
+    # ellipsoids
+    if ! grep -q "Analytic Land et al. (2015) fibre field" \
+        "${d}/log.setFibreField" 2>/dev/null
+    then
+        echo "FAIL: the published mixed arm did not use the analytic fibre field"
+        return 1
+    fi
+    local fn
+    fn=$(awk -F'= ' '/max \|f \. n\|/ {print $2}' "${d}/log.setFibreField")
+    if [[ -z "${fn}" ]] || ! awk "BEGIN {exit !(${fn} <= 1e-12)}"; then
+        echo "FAIL: the analytic fibres are not tangent to the ellipsoids (${fn})"
+        return 1
+    fi
+    echo "PASS: analytic fibre field (max |f . n| = ${fn})"
+
+    if ! grep -q "Mixed system scaling: pressure unknown scale" \
+        "${d}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: the published mixed arm did not scale the mixed system"
+        return 1
+    fi
+
+    if ! grep -q "^End" "${d}/${SOLVER_LOGFILE}"; then
+        echo "FAIL: the published mixed arm did not run to completion"
+        return 1
+    fi
+
+    # Every load step converged, and no linear solve failed
+    if grep -qE "Nonlinear solve did not converge|SNES convergence error" \
+        "${d}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: a load step of the published mixed arm did not converge"
+        return 1
+    fi
+    local nfail
+    nfail=$(grep -c "Linear solve did not converge" "${d}/${SOLVER_LOGFILE}" || true)
+    if (( nfail > 0 )); then
+        echo "FAIL: ${nfail} failed linear solve(s) in the published mixed arm"
+        return 1
+    fi
+    echo "PASS: every load step converged, with no failed linear solve"
+
+    local endoZ epiZ ok=0
+    endoZ=$(awk '!/^#/ {dz = $4} END {printf "%.6f", -17 + 1000*dz}' \
+        "${d}/postProcessing/0/solidPointDisplacement_endoApex.dat" 2>/dev/null)
+    epiZ=$(awk '!/^#/ {dz = $4} END {printf "%.6f", -20 + 1000*dz}' \
+        "${d}/postProcessing/0/solidPointDisplacement_epiApex.dat" 2>/dev/null)
+    if [[ -z "${endoZ}" || -z "${epiZ}" ]]; then
+        echo "FAIL: no apex displacement history"
+        return 1
+    fi
+    for pair in "endocardial ${endoZ} ${ENDO_APEX_Z_REF}" \
+                "epicardial ${epiZ} ${EPI_APEX_Z_REF}"; do
+        IFS=' ' read -r name val ref <<< "${pair}"
+        if awk "BEGIN {exit !((${val} - (${ref}))^2 <= (${APEX_REL_TOL}*(${ref}))^2)}"
+        then
+            printf "PASS: deformed %s apex z = %.4f mm (reference %.4f mm)\n" \
+                "${name}" "${val}" "${ref}"
+        else
+            printf "FAIL: deformed %s apex z = %.4f mm (reference %.4f mm)\n" \
+                "${name}" "${val}" "${ref}"
+            ok=1
+        fi
+    done
+
+    # The mid-wall line was sampled
+    if ! ls "${d}"/postProcessing/sampleMidLine/*/midLine_D.xy > /dev/null 2>&1
+    then
+        echo "FAIL: the mid-wall line was not sampled"
+        return 1
+    fi
+
+    return ${ok}
+}
+
+if ! run_published_mixed; then
+    failures=$((failures + 1))
+fi
+
 echo
 if (( failures == 0 )); then
     echo "============================================================"
