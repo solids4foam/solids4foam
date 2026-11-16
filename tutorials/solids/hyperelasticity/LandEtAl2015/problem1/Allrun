@@ -72,10 +72,48 @@ fi
 if [[ "$APPROACH" == "petscSnesPressure" ]]
 then
     # Deformed z of the material point (10, 0.5, 1) mm, against the range of
-    # the 23 solutions reported by Land et al. (2015)
-    dz=$(awk '!/^#/ {v = $4} END {print v}' \
-        postProcessing/0/solidPointDisplacement_tipPointDisp-1.dat)
-    tipZ=$(awk -v dz="$dz" 'BEGIN {printf "%.4f", 1 + 1000*dz}')
+    # the 23 solutions reported by Land et al. (2015). The final Dz (m) of the
+    # solidPointDisplacement file (columns Time Dx Dy Dz magD) is used; blank
+    # and comment lines are skipped, and a missing file, a malformed or
+    # nonnumeric data line, or a file without data is an error
+    probe=postProcessing/0/solidPointDisplacement_tipPointDisp-1.dat
+    if [[ ! -r "$probe" ]]
+    then
+        echo "$probe: missing" >&2
+        exit 1
+    fi
+    if ! tipZ=$(awk \
+        -v num='^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$' '
+        /^[ \t]*$/ || /^[ \t]*#/ {next}
+        {
+            ok = (NF == 5)
+            for (i = 1; ok && i <= NF; i++)
+            {
+                ok = ($i ~ num)
+            }
+            if (!ok)
+            {
+                printf "%s: malformed data line %d\n", FILENAME, FNR \
+                    > "/dev/stderr"
+                bad = 1
+                exit 1
+            }
+            dz = $4
+            n++
+        }
+        END {
+            if (bad) exit 1
+            if (!n)
+            {
+                printf "%s: no data\n", FILENAME > "/dev/stderr"
+                exit 1
+            }
+            printf "%.4f", 1 + 1000*dz
+        }' "$probe")
+    then
+        echo "Cannot read the tip displacement in $probe" >&2
+        exit 1
+    fi
     echo "Deformed tip z = $tipZ mm (Land et al. (2015): 4.025 to 4.189 mm," \
         "median 4.168 mm)"
     if command -v gnuplot &> /dev/null
