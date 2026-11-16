@@ -181,12 +181,45 @@ then
     runApplication postProcess -func sampleMidLine -latestTime
     stopIfFailed $? log.postProcess
 
-    # Deformed apex z coordinates (mm) from the final point displacements;
-    # awk fails if a probe file is missing or has no data line
+    # Deformed apex z coordinate (mm) from the final point displacement (m)
+    # of a solidPointDisplacement file: columns Time Dx Dy Dz magD. Blank and
+    # comment lines are skipped; a missing file, a malformed or nonnumeric
+    # data line, or a file without data is an error
     apexZ()
     {
-        awk -v z0="$1" '!/^#/ {dz = $4; n++}
-            END {if (!n) exit 1; printf "%.4f", z0 + 1000*dz}' "$2"
+        if [[ ! -r "$2" ]]
+        then
+            echo "$2: missing" >&2
+            return 1
+        fi
+        awk -v z0="$1" \
+            -v num='^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$' '
+            /^[ \t]*$/ || /^[ \t]*#/ {next}
+            {
+                ok = (NF == 5)
+                for (i = 1; ok && i <= NF; i++)
+                {
+                    ok = ($i ~ num)
+                }
+                if (!ok)
+                {
+                    printf "%s: malformed data line %d\n", FILENAME, FNR \
+                        > "/dev/stderr"
+                    bad = 1
+                    exit 1
+                }
+                dz = $4
+                n++
+            }
+            END {
+                if (bad) exit 1
+                if (!n)
+                {
+                    printf "%s: no data\n", FILENAME > "/dev/stderr"
+                    exit 1
+                }
+                printf "%.4f", z0 + 1000*dz
+            }' "$2"
     }
     probe=postProcessing/0/solidPointDisplacement
     if ! endoZ=$(apexZ -17 "${probe}_endoApex.dat") \
