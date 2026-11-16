@@ -74,14 +74,18 @@ benchmark results of Land et al. [1]; see
 
 `./Allrun petscSnesPressure` solves the benchmark as published with the mixed
 displacement-pressure formulation. It differs from the two arms above in
-four ways:
+four ways (the `displacement` and `pressure` arms first, then
+`petscSnesPressure`):
 
-| | `displacement`, `pressure` | `petscSnesPressure` |
-| --- | --- | --- |
-| Fibre field | `setFibreField`, Laplace-based `t` | `setFibreField` with `method analyticLand2015`: the analytic definition of the benchmark |
-| Bulk modulus | 16 MPa | 160 MPa |
-| Load steps | dynamic (`backward`, rho = 3000 kg/m^3) | quasi-static (`d2dt2Schemes steadyState`) |
-| Pressure stabilisation | `RhieChow` (`pressure` arm) | `generalisedEvenOrderLaplacian`, m = `laplacianPower` = 2 (counted from zero) |
+- **Fibre field:** `setFibreField` with the Laplace-based `t`; then
+  `setFibreField` with `method analyticLand2015`, the analytic definition of
+  the benchmark.
+- **Bulk modulus:** 16 MPa; then 160 MPa.
+- **Load steps:** dynamic (`backward`, rho = 3000 kg/m^3); then quasi-static
+  (`d2dt2Schemes steadyState`).
+- **Pressure stabilisation:** `RhieChow` (`pressure` arm); then
+  `generalisedEvenOrderLaplacian`, m = `laplacianPower` = 2 (counted from
+  zero).
 
 The active tension and endocardial pressure ramp together over 100 load
 steps. The solid model uses `mixedImplicitStiffness twoMu` and
@@ -108,17 +112,24 @@ samples the displacement along the undeformed mid-wall line
 `postProcessing/sampleMidLine/1/midLine_D.xy`), and plots the deformed
 mid-wall line to `midLine.png` with gnuplot.
 
-| Mesh | Cells | Endocardial apex z (mm) | Epicardial apex z (mm) | Newton iterations | Krylov iterations per solve (mean, max) | Wall time |
-| --- | ---: | ---: | ---: | ---: | --- | ---: |
-| 1 (default) | 1 620 | -11.935 | -15.780 | 435 | 58, 113 | 70 s |
-| 2 | 12 960 | -12.022 | -15.654 | 394 | 115, 313 | 22 min |
+| Mesh | Cells | Endocardial apex z (mm) | Epicardial apex z (mm) |
+| --- | ---: | ---: | ---: |
+| 1 (default) | 1 620 | -11.935 | -15.780 |
+| 2 | 12 960 | -12.022 | -15.654 |
+
+| Mesh | Newton iterations | Krylov iterations per solve (mean, max) | Wall |
+| --- | ---: | --- | ---: |
+| 1 (default) | 435 | 58, 113 | 70 s |
+| 2 | 394 | 115, 313 | 22 min |
 
 For comparison, the converged incompressible solution of one participant of
 Land et al. [1] (Simula-FEniCS) is -12.35 mm and -15.45 mm; refinement moves
 both apices towards it. Every load step converges with no failed linear
-solve. PETSc reports two convergence reasons:
+solve. PETSc reports two convergence reasons, `CONVERGED_FNORM_RELATIVE`
+(`FNORM`, `snes_rtol` 1e-6) and `CONVERGED_SNORM_RELATIVE` (`SNORM`,
+`snes_stol`, default 1e-8):
 
-| Mesh | `CONVERGED_FNORM_RELATIVE` (`snes_rtol` 1e-6) | `CONVERGED_SNORM_RELATIVE` (`snes_stol`, default 1e-8) | Final over initial residual norm at the `SNORM` steps |
+| Mesh | `FNORM` steps | `SNORM` steps | Final/initial norm at `SNORM` steps |
 | --- | ---: | ---: | --- |
 | 1 | 89 | 11 | 1.1e-6 to 3.7e-4 |
 | 2 | 52 | 48 | at most 1.1e-5 |
