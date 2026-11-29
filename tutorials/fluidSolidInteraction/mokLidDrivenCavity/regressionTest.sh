@@ -18,10 +18,10 @@ REG_END_TIME=5
 # Reference values at REG_END_TIME and tolerances for each fork. The force
 # reference is the total vertical force on the interface.
 #
-# OpenFOAM.com: v2412 and v2512 agree to 5e-5 in Uy and 1.4e-6 in Fy; the
+# OpenFOAM.com: v2412 and v2512 give the same values to six digits; the
 # references are the v2512 values.
-REF_MID_UY=0.136377
-REF_FY=1.69653e-04
+REF_MID_UY=0.136209
+REF_FY=1.75938e-04
 DISP_TOL=2e-4
 FY_TOL=1e-5
 

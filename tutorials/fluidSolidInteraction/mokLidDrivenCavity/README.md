@@ -84,6 +84,16 @@ available as an alternative. Because the membrane rises by about a quarter of
 the cavity height, the fluid mesh motion uses a uniform diffusivity, which
 spreads the compression over the whole cavity.
 
+In each coupling iteration the non-final PIMPLE outer correctors are
+under-relaxed (pressure 0.3, velocity 0.7) and repeated, up to 30 times, until
+the pressure and velocity residuals fall below $$10^{-4}$$ and $$10^{-6}$$; the
+final corrector is not relaxed (`system/fluid/fvSolution`). This converges the
+fluid response to each interface displacement tightly enough for the
+coupling: with four unrelaxed outer correctors, IQN-ILS stagnates above its
+tolerance in some time steps on several meshes of the verification study when
+every residual measure must meet it (`requireAllResidualMeasures` in
+`fsiProperties`).
+
 ---
 
 ## Running the Case
@@ -109,7 +119,7 @@ history, which is written to
 
 The case requires solids4foam built with PETSc. It runs on all three forks,
 but the results differ between them. At t = 5 s, the end of the regression
-test, OpenFOAM.com gives a midpoint displacement of 0.1364 m. OpenFOAM-9 gives
+test, OpenFOAM.com gives a midpoint displacement of 0.1362 m. OpenFOAM-9 gives
 0.1360-0.1373 m depending on the machine. foam-extend 4.1 gives 0.1326 m, with
 a lower pressure next to the membrane and about a tenth of the vertical force
 on it; the cause has not been investigated. The verification study was run
@@ -123,7 +133,7 @@ After a start-up transient of about 20 s, in which the membrane is first
 pushed down slightly and then lifted by the developing cavity flow, the
 membrane oscillates with the 5 s period of the lid (Figure 2). On the tutorial
 mesh the midpoint oscillates between 0.198 m and 0.289 m, about a mean of
-0.243 m; on the finest mesh of the verification study (96 x 96) it oscillates
+0.242 m; on the finest mesh of the verification study (96 x 96) it oscillates
 between 0.204 m and 0.286 m.
 
 ![Figure 1: Geometry and boundary conditions](images/mokLidDrivenCavity-geometry.png)
@@ -138,17 +148,17 @@ published solutions**
 
 | Solution | Peak (m) | Trough (m) | Mean (m) |
 | :--- | ---: | ---: | ---: |
-| solids4foam, tutorial (32 x 32) | 0.289 | 0.198 | 0.243 |
-| solids4foam, 96 x 96 | 0.286 | 0.204 | 0.245 |
+| solids4foam, tutorial (32 x 32) | 0.289 | 0.198 | 0.242 |
+| solids4foam, 96 x 96 | 0.286 | 0.204 | 0.244 |
 | Valdés [3] | 0.270 | 0.197 | 0.232 |
 | Kratos Multiphysics [4] | 0.262 | 0.203 | 0.232 |
 | Mok [2] (other opening definition) | 0.215 | 0.143 | 0.177 |
 
 **Table 2: Periodic response of the midpoint for $$t = 20$$-$$70$$ s.**
 
-The trough and the mean lie within, or within 0.6% of, the range of the
+The trough and the mean lie within, or within 0.5% of, the range of the
 published group B solutions (Valdés [3], Kratos Multiphysics [4] and Tiba et
-al. [5]), and the phase of the oscillation agrees closely. The peak is 6.2%
+al. [5]), and the phase of the oscillation agrees closely. The peak is 6.1%
 above the solution of Valdés and 9.2% above the Kratos solution, and 3.3%
 above the highest group B value: the solids4foam oscillation has a somewhat
 larger amplitude. The published solutions themselves differ by about 6% in
@@ -157,7 +167,7 @@ their peaks and 20% in their amplitudes.
 None of the published solutions demonstrates mesh or time-step insensitivity:
 each is a single computation on one mesh with one time step. The solids4foam
 solution is mesh- and time-step-converged: the response changes by 0.8% of the
-peak between the 64 x 64 and 96 x 96 meshes (the peak by 0.3%), and by 0.04%
+peak between the 64 x 64 and 96 x 96 meshes (the peak by 0.3%), and by 0.05%
 between time steps of 0.05 s and 0.025 s. The 6-9% difference in the peak
 therefore cannot be attributed to the solids4foam discretisation, and the
 solids4foam result may be the more accurate one, but this cannot be decided
@@ -169,9 +179,9 @@ The solution of Mok [2] lies about 25% lower, because his openings are defined
 by unconstrained mesh nodes rather than a prescribed inflow; see the
 verification README.
 
-With IQN-ILS coupling a time step needs about four coupling iterations; Aitken
-relaxation (`./Allrun aitken`) gives the same result with about ten. The
-tutorial takes about 6 minutes in serial with the high-order solid and 3
+With IQN-ILS coupling a time step needs about 2.5 coupling iterations; Aitken
+relaxation (`./Allrun aitken`) gives the same result with about five. The
+tutorial takes about 6 minutes in serial with the high-order solid and 4
 minutes with the standard solid.
 
 ---
@@ -191,12 +201,11 @@ cd verification
 
 The time step of 0.1 s is converged to 0.2% of the peak, the response changes
 by 0.8% of the peak between the two finest meshes, and the standard and the
-high-order solids agree to 0.04%. For this tension-dominated membrane the
+high-order solids agree to 0.03%. For this tension-dominated membrane the
 high-order solid gives no accuracy benefit: the standard solid reaches the same
 answer with two cells through the thickness, whereas the high-order solid needs
-eight and costs 1.5 times as much. A 128 x 128 mesh level could not be
-completed: the partitioned coupling diverges at that resolution, with either
-solid, and the cause has not been found. The study is separate from
+eight and costs 1.2 times as much. A separate 128 x 128 run gives a peak 0.4%
+below the 96 x 96 level. The study is separate from
 `regressionTest.sh` and is not run by the normal tutorial test suites. See the
 verification README for the benchmark definition, the reference quality, the
 acceptance criteria and the recorded results.

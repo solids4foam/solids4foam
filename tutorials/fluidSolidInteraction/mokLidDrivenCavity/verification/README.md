@@ -104,8 +104,9 @@ periods agree (5 s), and in every curve the membrane rises into the cavity.
 ## Studies
 
 All members use the IQN-ILS coupling with the interface predictor, the FSI
-tolerance $$10^{-5}$$, `pimpleFluid` with the second-order backward scheme, and
-a uniform mesh-motion diffusivity, as the tutorial does. The comparison window
+tolerance $$10^{-5}$$, `pimpleFluid` with the second-order backward scheme and
+the tutorial's under-relaxed non-final PIMPLE outer correctors, and a uniform
+mesh-motion diffusivity, as the tutorial does. The comparison window
 is $$t = 20$$-$$70$$ s, after the start-up transient. For each member the driver
 records the mean peak and trough per lid period, the time-mean, their distance
 outside the group B envelope, and the largest distance of the history from the
@@ -127,54 +128,57 @@ wall-clock time in seconds.
 
 | Mesh | $$\Delta t$$ (s) | Peak (m) | Trough (m) | Mean (m) | FSI its | Time |
 |---|---|---|---|---|---|---|
-| 16 x 16 | 0.2 | 0.2934 | 0.1942 | 0.2426 | 5.6/15 | 83 |
-| 32 x 32 | 0.1 | 0.2890 | 0.1986 | 0.2427 | 4.3/11 | 239 |
-| 64 x 64 | 0.05 | 0.2870 | 0.2022 | 0.2437 | 3.1/7 | 827 |
-| 96 x 96 | 0.025 | 0.2861 | 0.2044 | 0.2445 | 2.5/6 | 3729 |
+| 16 x 16 | 0.2 | 0.2932 | 0.1939 | 0.2423 | 3.7/8 | 222 |
+| 32 x 32 | 0.1 | 0.2886 | 0.1982 | 0.2423 | 2.5/6 | 323 |
+| 64 x 64 | 0.05 | 0.2868 | 0.2019 | 0.2435 | 2.2/6 | 1495 |
+| 96 x 96 | 0.025 | 0.2860 | 0.2041 | 0.2443 | 1.9/5 | 8421 |
 
-The response changes by 1.56%, 1.26% and 0.78% of the peak between successive
+The response changes by 1.61%, 1.29% and 0.77% of the peak between successive
 levels. The mean is mesh-independent to 0.8%, and the peak converges at an
-observed order of about 1.2 (from the 16, 32 and 64 levels) towards about
-0.285 m. The trough converges more slowly, at an observed order below 0.5, and
+observed order of about 1.4 (from the 16, 32 and 64 levels) towards about
+0.286 m. The trough converges more slowly, at an observed order below 0.5, and
 is still rising by 0.8% of the peak at the finest level; it is uncertain by
 about 1-2% of the peak. The time step matters much less than the mesh (see
 below), so halving it with each mesh level only removes a small contribution.
 
-A 128 x 128 level was attempted and could not be completed. With both the
-standard and the high-order solid, with $$\Delta t = 0.1$$ and 0.025 s, with an
-initial relaxation factor of 0.02 and with eight PIMPLE outer correctors, the
-coupled iteration diverges within a single time step and the solid PETSc SNES
-solve then fails: at $$t = 4.3$$ s with $$\Delta t = 0.1$$ s, and at
-$$t = 13.925$$ s in all three runs with $$\Delta t = 0.025$$ s. The 96 x 96
-level therefore stands in for it. The cause was not isolated, and the
-divergence is recorded as a known limitation.
+A 128 x 128 level at $$\Delta t = 0.025$$ s, run separately on four ranks
+(3.5 hours) and not part of the study, completes: peak 0.2848 m, trough
+0.2058 m and mean 0.2446 m, with 1.9/6 coupling iterations. The response
+changes by 0.59% of the peak from the 96 level, continuing the decrease, but
+the peak falls by 0.42%, more than between the 64 and 96 levels and below the
+0.286 m extrapolated from the coarser levels: the peak, too, is still changing
+by about 0.4% per refinement. Before the non-final PIMPLE outer correctors
+were relaxed, this level could not be completed: with both solids, with
+$$\Delta t = 0.1$$ and 0.025 s, with an initial relaxation factor of 0.02 and
+with eight unrelaxed outer correctors, the coupled iteration diverged within
+a single time step and the solid PETSc SNES solve then failed.
 
 ### Time-step study (64 mesh, high-order solid, 2 ranks)
 
 | $$\Delta t$$ (s) | Peak (m) | Trough (m) | Mean (m) | FSI its | Time |
 |---|---|---|---|---|---|
-| 0.1 | 0.2871 | 0.2027 | 0.2440 | 4.8/23 | 654 |
-| 0.05 | 0.2870 | 0.2022 | 0.2437 | 3.1/7 | 829 |
-| 0.025 | 0.2870 | 0.2021 | 0.2437 | 2.4/6 | 1225 |
+| 0.1 | 0.2869 | 0.2024 | 0.2438 | 2.5/7 | 1197 |
+| 0.05 | 0.2868 | 0.2019 | 0.2435 | 2.2/6 | 1493 |
+| 0.025 | 0.2868 | 0.2018 | 0.2435 | 1.9/5 | 2244 |
 
-The response changes by 0.17% and then 0.04% of the peak: the benchmark time
+The response changes by 0.18% and then 0.05% of the peak: the benchmark time
 step of 0.1 s is already converged to well within the reference spread.
 
 ### Solid discretisation study (64 mesh, $$\Delta t = 0.1$$ s, serial)
 
 | Solid | Cells in $$h$$ | Peak (m) | Trough (m) | Mean (m) | FSI its | Time |
 |---|---|---|---|---|---|---|
-| standard | 2 | 0.2870 | 0.2028 | 0.2441 | 4.8/32 | 828 |
-| standard | 8 | 0.2870 | 0.2028 | 0.2441 | 4.8/18 | 845 |
-| high-order | 8 | 0.2871 | 0.2027 | 0.2440 | 4.8/19 | 1268 |
+| standard | 2 | 0.2868 | 0.2025 | 0.2438 | 2.5/6 | 1334 |
+| standard | 8 | 0.2868 | 0.2025 | 0.2439 | 2.5/6 | 1348 |
+| high-order | 8 | 0.2869 | 0.2024 | 0.2438 | 2.5/7 | 1610 |
 
-The standard and the high-order solids give the same response to 0.04% of the
+The standard and the high-order solids give the same response to 0.03% of the
 peak, and the standard solid needs only two cells through the thickness. The
 membrane carries the pressure almost entirely through tension (its bending
 stiffness is $$h^2 / (12 L^2) \approx 3 \times 10^{-7}$$ of $$EA L^2$$), so the
 second-order finite volume solid does not suffer the slow convergence seen for
 bending-dominated slender structures. The high-order solid gives no accuracy
-benefit here and costs 1.5 times as much. It is also more demanding of the
+benefit here and costs 1.2 times as much. It is also more demanding of the
 mesh: on the 32 mesh, with two or four cells through the thickness its PETSc
 SNES solve stalls within the first second, whereas eight cells work, so the
 tutorial and the studies use eight. The high-order solid is the tutorial default
@@ -183,12 +187,13 @@ with the same result.
 
 ### FSI iterations
 
-With IQN-ILS and the predictor, a time step needs 4.3 coupling iterations on
-average on the 32 mesh at $$\Delta t = 0.1$$ s (at most 11), and 4.8 on the 64
-mesh at $$\Delta t = 0.1$$ s; halving the time step reduces this to 3.1 and
-2.4. Aitken relaxation
-(`./Allrun aitken`) gives the same response with 9.9 iterations per step on the
-32 mesh. For comparison, at $$\Delta t = 0.1$$ s Mok (2001) reports 15
+With IQN-ILS and the predictor, a time step needs 2.5 coupling iterations on
+average on the 32 mesh at $$\Delta t = 0.1$$ s (at most 6), and 2.5 on the 64
+mesh at $$\Delta t = 0.1$$ s; halving the time step reduces this to 2.2 and
+1.9. Aitken relaxation
+(`./Allrun aitken`) gives the same response with 5.1 iterations per step on the
+32 mesh.
+For comparison, at $$\Delta t = 0.1$$ s Mok (2001) reports 15
 iterations in the first step without relaxation and 8 with the best fixed
 relaxation factor 0.825, with Aitken and steepest-descent relaxation 1-2
 iterations cheaper than that over the run; Küttler and Wall (2008, Fig. 4,
@@ -198,7 +203,19 @@ a mean of 17 for Aitken at tolerance $$10^{-7}$$; Valdés (2007) reports 6-8
 for Aitken at $$\Delta t = 0.01$$ s. Bogaers et al. (2014) do not use this
 case. The residual definitions and tolerances differ, so the comparison is
 indicative only: IQN-ILS needs fewer iterations than the published
-relaxation methods, whereas the solids4foam Aitken implementation needs more.
+relaxation methods, and the solids4foam Aitken implementation about as many.
+
+The relaxed PIMPLE outer correctors make each fluid solve more expensive: the
+tutorial (32 mesh, serial) takes 1.5 times as long as with four unrelaxed outer
+correctors, and on the 64 and 96 meshes about one fluid solve per time step
+reaches the limit of 30 outer correctors. In exchange the coupling converges
+also when every residual measure must meet the tolerance
+(`requireAllResidualMeasures`): with four unrelaxed correctors, IQN-ILS then
+stagnates above the tolerance in some time steps on the 16, 96 and 128 meshes
+and on the 64 mesh at $$\Delta t = 0.1$$ s, whereas with the relaxed
+correctors these runs meet it in every time step to $$t = 70$$ s. The
+relaxation changes the peak, trough and mean of the tutorial by 0.10%, 0.21%
+and 0.14%.
 
 ## Acceptance criteria
 
@@ -238,9 +255,9 @@ $$t = 10$$ s, before the periodic state, and checks only that they complete.
   step.
 - The solids4foam solution is mesh- and time-step-converged: the peak changes
   by 0.3% of itself between the 64 and 96 meshes (the whole response by
-  0.8% of the peak), and by 0.04% of the peak between
+  0.8% of the peak), and by 0.05% of the peak between
   $$\Delta t = 0.05$$ and 0.025 s. The standard and the high-order solids
-  agree to 0.04%.
+  agree to 0.03%.
 - The peak therefore lies 6-9% above the Valdés and Kratos peaks for reasons
   that cannot be attributed to the solids4foam discretisation. The trough and
   the mean lie inside the group B envelope, and the peak lies 3.3% above its
@@ -255,40 +272,37 @@ $$t = 10$$ s, before the periodic state, and checks only that they complete.
 
 ## Recorded results
 
-Recorded with OpenFOAM v2412 on an Apple Silicon Mac Studio shared with other
-jobs. The three studies were run concurrently with
-`./Allverify --study mesh --cores 2`, `./Allverify --study timestep --cores 2`
-and `./Allverify --study solid`, and the combined summary was then written by
-`./Allverify --reuse`, which passes every check. (These runs predate the
-`verification_member.json` records, which were written for them afterwards
-from the same settings.) The margins of the finest members to the acceptance
-limits are:
+Recorded with OpenFOAM v2512 on the UCD Sonic cluster. Each member ran as its
+own single-node job, with the rank count of its study (two for `mesh` and
+`timestep`, one for `solid`) and the driver's own case set-up, and the combined
+summary was then written by `./Allverify --reuse`, which passes every check.
+The margins of the finest members to the acceptance limits are:
 
 | Member | Check | Value | Outside envelope | Margin to limit |
 |---|---|---|---|---|
-| mesh96 | peak | 0.2861 m | +3.32% | 1.68% |
-| mesh96 | trough | 0.2044 m | +0.56% | 4.44% |
-| mesh96 | mean | 0.2445 m | inside | 5.85% |
-| mesh96 | history band | 8.42% of peak | - | 1.58% |
-| dt0.025 | peak | 0.2870 m | +3.64% | 1.36% |
-| dt0.025 | trough | 0.2021 m | inside | 5.60% |
-| dt0.025 | mean | 0.2437 m | inside | 6.18% |
-| dt0.025 | history band | 8.70% of peak | - | 1.30% |
-| highOrder_ny8 | peak | 0.2871 m | +3.68% | 1.32% |
-| highOrder_ny8 | trough | 0.2027 m | inside | 5.30% |
-| highOrder_ny8 | mean | 0.2440 m | inside | 6.06% |
-| highOrder_ny8 | history band | 8.95% of peak | - | 1.05% |
+| mesh96 | peak | 0.2860 m | +3.28% | 1.72% |
+| mesh96 | trough | 0.2041 m | +0.41% | 4.59% |
+| mesh96 | mean | 0.2443 m | inside | 5.93% |
+| mesh96 | history band | 8.40% of peak | - | 1.60% |
+| dt0.025 | peak | 0.2868 m | +3.58% | 1.42% |
+| dt0.025 | trough | 0.2018 m | inside | 5.75% |
+| dt0.025 | mean | 0.2435 m | inside | 6.27% |
+| dt0.025 | history band | 8.66% of peak | - | 1.34% |
+| highOrder_ny8 | peak | 0.2869 m | +3.60% | 1.40% |
+| highOrder_ny8 | trough | 0.2024 m | inside | 5.43% |
+| highOrder_ny8 | mean | 0.2438 m | inside | 6.14% |
+| highOrder_ny8 | history band | 8.90% of peak | - | 1.10% |
 
 The peak and the history are the binding checks; the trough and the mean lie
-inside, or within 0.6% of, the group B envelope.
+inside, or within 0.5% of, the group B envelope.
 
 With `--quick` the driver runs the two coarsest members of each study to
-$$t = 10$$ s, which took about 7 minutes on two ranks.
+$$t = 10$$ s, which took about 12 minutes on two ranks.
 
 ## Known limitations
 
-- A 128 x 128 mesh level could not be completed (see the mesh study), so the
-  finest mesh level is 96 x 96.
+- The finest level of the mesh study is 96 x 96; a separate 128 x 128 run
+  (see the mesh study) is not part of it.
 - The study was run on OpenFOAM.com only. The tutorial also runs on
   OpenFOAM.org and foam-extend, but their results differ (see the tutorial
   README): on foam-extend the midpoint displacement at t = 5 s is 3% smaller
