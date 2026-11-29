@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Generator of reference/results/controls/steady-extended.csv and of
-history-extended.csv: the steady-state diagnostics of the 20 s runs.
+"""Generator of reference/results/controls/steady-extended.csv (the
+steady-state diagnostics of the 20 s runs) and, with --history-out, of the
+torque histories of the cases that are not steady at 10 s (not tracked; read
+by 'scripts/plot_controls.py --history').
 
 The cases are those of the named run 'steady20' of the driver, which writes
 endTime 20 into controlDict:
@@ -47,7 +49,7 @@ SNAPSHOTS = (10, 15, 20)
 COLUMNS = ["case", "T_8_10", "T_13_15", "T_18_20", "drift_13_15_to_18_20",
            "dU_10_15", "dU_15_20", "dLdt_10_15_rel", "dLdt_15_20_rel",
            "steady_by_criterion"]
-# the cases whose torque histories are tracked in history-extended.csv
+# the cases whose torque histories --history-out writes
 HISTORY_CASES = ("TC-incremental-L1-np1-dt0025-t20",
                  "TC-incremental-L1-np1-dt005-t20",
                  "TC-incremental-L1-np1-dt01-t20",

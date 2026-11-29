@@ -13,9 +13,14 @@ filtered or shifted.
                               velocity field and the audit recipe, per level
     controls_steady           torque windows and drift of the t = 20 s runs
     controls_histories        torque histories to 20 s of the cases that are
-                              not steady at 10 s
+                              not steady at 10 s (only with --history: the
+                              history is not tracked; write it with
+                              'scripts/taylor_couette_steady.py --history-out')
+
+The figures are not tracked; they are written to figures/ by default.
 
 Usage: python3 scripts/plot_controls.py [--out DIR] [--dpi N] [--png-only]
+                                        [--history CSV]
 """
 
 import argparse
@@ -178,8 +183,8 @@ def steady(plt, out, dpi, png_only):
     pv.save(plt, fig, out, "controls_steady", dpi, png_only)
 
 
-def histories(plt, out, dpi, png_only):
-    rows = tc.read_rows(tc.CONTROLS / "history-extended.csv")
+def histories(plt, path, out, dpi, png_only):
+    rows = tc.read_rows(path)
     cases = sorted({r["case"] for r in rows})
     fig, axes = plt.subplots(len(cases), 1, figsize=(7.0, 1.7 * len(cases)), sharex=True)
     exact = float(tc.read_rows(tc.RESULTS / "cases.csv")[0]["T_exact"])
@@ -197,9 +202,12 @@ def histories(plt, out, dpi, png_only):
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--out", type=Path, default=pv.VERIFICATION_DIR / "images")
+    parser.add_argument("--out", type=Path, default=Path("figures"))
     parser.add_argument("--dpi", type=int, default=200)
     parser.add_argument("--png-only", action="store_true")
+    parser.add_argument("--history", type=Path, default=None,
+                        help="torque histories of the 20 s runs (written by "
+                        "taylor_couette_steady.py --history-out)")
     args = parser.parse_args(argv)
     try:
         import matplotlib
@@ -213,8 +221,8 @@ def main(argv=None) -> int:
     for fn in (torque_vs_mesh, torque_vs_dt, velocity_mesh, estimators):
         fn(plt, rows, args.out, args.dpi, args.png_only)
     steady(plt, args.out, args.dpi, args.png_only)
-    if (tc.CONTROLS / "history-extended.csv").exists():
-        histories(plt, args.out, args.dpi, args.png_only)
+    if args.history is not None:
+        histories(plt, args.history, args.out, args.dpi, args.png_only)
     print(f"figures written to {args.out}")
     return 0
 
