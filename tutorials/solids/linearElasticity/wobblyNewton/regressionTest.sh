@@ -371,8 +371,14 @@ else
     fi
 fi
 
+# Allrun exits silently, without running the solver, on foam-extend and
+# OpenFOAM.org and without cartesianMesh, so skip the restart check there
 if [[ -z "${PETSC_DIR:-}" ]]; then
     echo "SKIP: restart (PETSc is not available)"
+elif [[ "$(solids4Foam::foamFlavour)" != "com" ]]; then
+    echo "SKIP: restart (the case runs only with OpenFOAM.com)"
+elif ! command -v cartesianMesh >/dev/null 2>&1; then
+    echo "SKIP: restart (cartesianMesh is not available)"
 elif [ "$CHECK_ONLY" = false ] && ! run_restart_cases; then
     failures=$((failures + 1))
 elif ! check_restart_cases; then
