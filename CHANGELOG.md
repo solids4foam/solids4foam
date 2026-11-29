@@ -8,6 +8,12 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- The `radialTorsionalRing` fluid-solid interaction tutorial: a neo-Hookean
+  ring in a viscous annulus, driven in torsion at its inner surface and by a
+  pressure ramp at the outer fluid boundary, with a semi-analytical
+  finite-amplitude reference solution, a regression test and an opt-in
+  `verification/` mesh and drive study.
+
 - `logStrain` mechanical constitutive law: a finite-strain composite that
   drives a small-strain sub-law with the elastic logarithmic strain, by the
   exponential-map return mapping of Eterovic and Bathe and of Simo, ported
