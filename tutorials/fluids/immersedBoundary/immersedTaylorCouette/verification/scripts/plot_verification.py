@@ -101,9 +101,24 @@ def h_of(level):
     return 0.32 / (32 * 2 ** (level - 1))
 
 
+def quantize_png(path):
+    """Rewrite a PNG with a 256-colour palette (about a quarter of the size;
+    only anti-aliased edges change). Pillow is a dependency of matplotlib."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return
+    with Image.open(path) as im:
+        q = im.convert("RGB").quantize(colors=256,
+                                       method=Image.Quantize.MEDIANCUT,
+                                       dither=Image.Dither.NONE)
+    q.save(path, optimize=True)
+
+
 def save(plt, fig, out, name, dpi, png_only):
     out.mkdir(parents=True, exist_ok=True)
     fig.savefig(out / f"{name}.png", dpi=dpi)
+    quantize_png(out / f"{name}.png")
     if not png_only:
         fig.savefig(out / f"{name}.pdf")
     plt.close(fig)
