@@ -122,8 +122,10 @@ but the results differ between them. At t = 5 s, the end of the regression
 test, OpenFOAM.com gives a midpoint displacement of 0.1362 m. OpenFOAM-9 gives
 0.1360-0.1373 m depending on the machine. foam-extend 4.1 gives 0.1326 m, with
 a lower pressure next to the membrane and about a tenth of the vertical force
-on it; the cause has not been investigated. The verification study was run
-on OpenFOAM.com.
+on it; the cause has not been investigated. On foam-extend 4.1 the final
+PIMPLE outer corrector is relaxed too, because there `pimpleFluid` does not
+select the `pFinal` and `UFinal` factors. The verification study was run on
+OpenFOAM.com.
 
 ---
 
