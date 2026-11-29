@@ -29,6 +29,10 @@ Description
     would not be consistent with the fluid ddt. These sites call this check
     until they take their weights from bdfDdtScheme::fieldWeights instead.
 
+    The scheme is checked for both ddt(U), used by pimpleFluid, and
+    ddt(rho,U), used by interFluid, so that BDF selected for either key is
+    caught whatever the fluid model.
+
     Fluid-only cases, on static or moving meshes, do not reach these sites
     unless they use newMovingWallVelocity; OpenFOAM's movingWallVelocity,
     whose normal wall velocity comes from meshPhi, can be used with BDF.
@@ -43,6 +47,7 @@ Author
 
 #include "error.H"
 #include "word.H"
+#include "fvMesh.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -67,6 +72,48 @@ inline void bdfFsiCheck
             << nl << "Use Euler or backward for " << ddtName
             << " in fluid-solid interaction cases."
             << exit(FatalError);
+    }
+}
+
+
+//- Stop if the ddt scheme of the momentum equation, ddt(UName) or
+//  ddt(rho,UName), is BDF
+inline void bdfFsiCheck
+(
+    const fvMesh& mesh,
+    const word& UName,
+    const char* functionName
+)
+{
+    // Filled element by element: foam-extend would read a two-element
+    // initialiser list as an iterator range
+    wordList ddtNames(2);
+    ddtNames[0] = "ddt(" + UName + ')';
+    ddtNames[1] = "ddt(rho," + UName + ')';
+
+    // Read the dictionary rather than look the schemes up, as a case need
+    // not give a scheme for a key its fluid model does not use
+#ifdef OPENFOAM_NOT_EXTEND
+    const dictionary& ddtDict = mesh.schemesDict().subDict("ddtSchemes");
+#else
+    const dictionary& ddtDict =
+        mesh.schemesDict().schemesDict().subDict("ddtSchemes");
+#endif
+
+    forAll(ddtNames, i)
+    {
+        word ddtScheme;
+
+        if (ddtDict.found(ddtNames[i]))
+        {
+            ddtScheme = word(ddtDict.lookup(ddtNames[i]));
+        }
+        else if (ddtDict.found("default"))
+        {
+            ddtScheme = word(ddtDict.lookup("default"));
+        }
+
+        bdfFsiCheck(ddtScheme, ddtNames[i], functionName);
     }
 }
 

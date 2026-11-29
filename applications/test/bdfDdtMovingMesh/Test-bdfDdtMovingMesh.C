@@ -59,6 +59,16 @@ Description
     exact one, but the implicit form and the geometric conservation law
     must still hold to round-off.
 
+    With -ddtBeforeMove, ddt terms are also evaluated before the mesh is
+    moved on each step, as a function object or a solver may evaluate them
+    before the mesh update. The scheme is first used on the second step,
+    before the move, so that the volume history is created then, while
+    fvMesh's V0 still holds older volumes. On every other step the mesh
+    flux is also read (fvMesh::phi()) before those evaluations, which marks
+    the mesh as moved on the step before it has moved. The evaluations
+    before the move are not measured, but the results after it must be
+    those of a run without them.
+
     With -lateMeshPhi, meshPhi is first called in the second half of the
     run, after the order of the ddt terms has ramped up, and the
     conservation law is measured from then on. The mesh flux must then have
@@ -67,8 +77,8 @@ Description
     on its first steps.
 
     Usage: Test-bdfDdtMovingMesh [-deltaT dt] [-endTime T] [-poly]
-    [-moveAfterDdt] [-lateMeshPhi] prints one line per order; see
-    case/regressionTest.sh for the convergence study.
+    [-moveAfterDdt] [-ddtBeforeMove] [-lateMeshPhi] prints one line per
+    order; see case/regressionTest.sh for the convergence study.
 
 \*---------------------------------------------------------------------------*/
 
@@ -104,6 +114,12 @@ int main(int argc, char *argv[])
     );
     argList::addBoolOption
     (
+        "ddtBeforeMove",
+        "also evaluate the ddt terms before the mesh is moved on each step,"
+        " first on the second step"
+    );
+    argList::addBoolOption
+    (
         "lateMeshPhi",
         "call meshPhi only from the second half of the run, and measure the"
         " conservation law from then on"
@@ -123,6 +139,7 @@ int main(int argc, char *argv[])
     }
     const bool poly = args.found("poly");
     const bool moveAfterDdt = args.found("moveAfterDdt");
+    const bool ddtBeforeMove = args.found("ddtBeforeMove");
     const bool lateMeshPhi = args.found("lateMeshPhi");
 
     const scalar deltaT = runTime.deltaTValue();
@@ -251,8 +268,29 @@ int main(int argc, char *argv[])
 
     for (label step = 1; step <= nSteps; ++step)
     {
-        runTime++;
+        ++runTime;
         const scalar t = runTime.value();
+
+        // With -ddtBeforeMove the scheme is first used on the second step,
+        // before the move, which creates the volume history then. On the
+        // first step only the fields are set.
+        if (ddtBeforeMove && step > 1)
+        {
+            // Reading the mesh flux sets its time index to this step's
+            if (step % 2 == 1)
+            {
+                mesh.phi();
+            }
+
+            for (label q = maxOrder; q >= 1; --q)
+            {
+                IStringStream is(Foam::name(q));
+                fv::bdfDdtScheme<scalar> scheme(mesh, is);
+
+                scheme.fvcDdt(psis[q - 1]);
+                scheme.fvcDdt(dimensionedScalar(dimless, 1));
+            }
+        }
 
         moveMesh(moveAfterDdt ? 1.02*g(t) : g(t));
 
@@ -265,6 +303,11 @@ int main(int argc, char *argv[])
             // The "solution" of this step; assigning it shifts the old levels
             psi.primitiveFieldRef() = f(t, q)*(1 + Xc);
             psi.correctBoundaryConditions();
+
+            if (ddtBeforeMove && step == 1)
+            {
+                continue;
+            }
 
             IStringStream is(Foam::name(q));
             fv::bdfDdtScheme<scalar> scheme(mesh, is);
@@ -362,6 +405,7 @@ int main(int argc, char *argv[])
     Info<< "deltaT " << deltaT << " steps " << nSteps
         << " motion " << (poly ? "polynomial" : "smooth")
         << (moveAfterDdt ? ", moved after the ddt terms" : "")
+        << (ddtBeforeMove ? ", ddt terms before the move" : "")
         << (lateMeshPhi ? ", meshPhi first called late" : "")
         << " geometry error " << geomErr << nl;
 

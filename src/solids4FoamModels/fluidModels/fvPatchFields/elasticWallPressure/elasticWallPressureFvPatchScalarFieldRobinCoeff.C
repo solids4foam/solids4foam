@@ -240,8 +240,8 @@ scalar elasticWallPressureFvPatchScalarField::effectiveDeltaT() const
 
     bdfFsiCheck
     (
-        ddtScheme,
-        "ddt(U)",
+        mesh,
+        "U",
         "elasticWallPressureFvPatchScalarField::effectiveDeltaT"
     );
 

@@ -202,8 +202,8 @@ void newMovingWallVelocityFvPatchVectorField::updateCoeffs()
 
     bdfFsiCheck
     (
-        ddtScheme,
-        "ddt(" + U.name() + ')',
+        mesh,
+        U.name(),
         "newMovingWallVelocityFvPatchVectorField::updateCoeffs"
     );
 

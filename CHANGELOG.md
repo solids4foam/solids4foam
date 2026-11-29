@@ -125,21 +125,23 @@ release. For complete commit-level details and contributor information, see the
   exactly, reducing to `backward`'s at order 2. The volume history holds the
   volumes each step ended with, also when the mesh moves again after the last
   ddt call of a step (`additionalMeshCorrection`). The mesh-flux history
-  starts with the volume history, and the order of the mesh flux is limited
-  by its genuine old levels, so the conservation law also holds when
-  `meshPhi` is first called late. On a moving mesh a restart ramps the order
-  up from Euler again. The Robin-Neumann FSI coupling and the FSI wall
-  conditions select their form by the names `Euler` and `backward`, so they
-  now stop with a fatal error if the fluid ddt is `BDF`, rather than quietly
-  taking their Euler form. `fieldWeights(vf)` returns the weights the scheme
-  applies to `vf` on the current step, for code that must use the same
-  ones. The `bdfDdtMovingMesh` regression test
+  starts with the volume history, and the order of the mesh flux, and of the
+  ddt terms once the mesh has moved on the step, is limited by its genuine
+  old levels, so the conservation law also holds when `meshPhi` is first
+  called late. On a moving mesh a restart ramps the order up from Euler
+  again. The Robin-Neumann FSI coupling and the FSI wall conditions select
+  their form by the names `Euler` and `backward`, so they now stop with a
+  fatal error if the fluid ddt, `ddt(U)` or `ddt(rho,U)`, is `BDF`, rather
+  than quietly taking their Euler form. `fieldWeights(vf)` returns the
+  weights the scheme applies to `vf` on the current step, for code that must
+  use the same ones. The `bdfDdtMovingMesh` regression test
   (`applications/test/bdfDdtMovingMesh/case`) runs `Test-bdfDdtMovingMesh`,
   which checks the observed orders 1 to 6, the conservation law, the
   agreement of the implicit and explicit forms and exactness for time
   polynomials on a prescribed mesh motion, against the exact rate of change
   of the cell integrals, the conservation law with the mesh moved after the
-  last ddt call of each step and with `meshPhi` first called late, and the
+  last ddt call of each step, with ddt terms evaluated before the mesh moves
+  and with `meshPhi` first called late, and the
   weights returned by `fieldWeights`.
 - A method of manufactured solutions tutorial for finite strains,
   `tutorials/solids/hyperelasticity/manufacturedSolution`, with a

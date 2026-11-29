@@ -33,9 +33,17 @@ for each order:
    (`-lateMeshPhi`), after the order of the ddt terms has ramped up: the
    conservation law from then on, to `1e-9`, which holds only if `meshPhi`
    finds a genuine history of mesh fluxes as deep as the volumes';
-6. in every run, that `fvc::ddt(psi)` rebuilt from the weights returned by
+6. with ddt terms also evaluated before the mesh moves on each step
+   (`-ddtBeforeMove`), the first of them creating the scheme's volume
+   history on the second step: the ddt error of the run without them at
+   the same time step, to a relative `1e-6`, and the implicit form and the
+   conservation law, to `1e-9`;
+7. in every run, that `fvc::ddt(psi)` rebuilt from the weights returned by
    `fieldWeights(psi)` and the scheme's volume levels agrees with
    `fvc::ddt(psi)` to `1e-9`, and that the order of the final step is `q`.
+
+An order fails its checks if a log lacks it, or if one of its metrics is
+missing or is not a finite number.
 
 The errors are relative to the largest value of the quantity compared, and
 the derivative errors are measured over the second half of the run, after

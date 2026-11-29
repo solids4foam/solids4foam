@@ -178,7 +178,19 @@ label bdfDdtScheme<Type>::order(const GeoField& vf) const
     {
         // The volumes may have fewer genuine old levels than the field, if
         // the mesh started moving after the field's history was built
-        return min(q, levels(cellVolumes()));
+        label qMoving = min(q, levels(cellVolumes()));
+
+        // meshPhi is limited by the genuine old mesh fluxes; limit the ddt
+        // terms in the same way, so that they and meshPhi share one order
+        // and the conservation law holds. The mesh flux is read only once
+        // it has been set on this step, when fvMesh::phi() has no side
+        // effect.
+        if (meshMoved())
+        {
+            qMoving = min(qMoving, meshFluxLevels() + 1);
+        }
+
+        return qMoving;
     }
 
     return q;
@@ -195,12 +207,13 @@ const volScalarField& bdfDdtScheme<Type>::cellVolumes() const
 
     if (!ptr)
     {
-        // Created on the first call of a step on which the mesh has moved,
-        // so fvMesh's V0 holds the volumes the previous step ended with.
-        // Start the field from them, stamped with the previous step, so that
-        // its history is one level deeper than a field created now would
-        // be, like the fields', whose old levels were copied before this
-        // step's update.
+        // Start the field from the volumes the previous step ended with,
+        // stamped with the previous step, so that its history is one level
+        // deeper than a field created now would be, like the fields', whose
+        // old levels were copied before this step's update. Once the mesh
+        // has moved on this step they are fvMesh's V0; before that (a ddt
+        // term evaluated before the mesh update) they are the current
+        // volumes, and V0 is older.
         ptr = new volScalarField
         (
             IOobject
@@ -215,7 +228,14 @@ const volScalarField& bdfDdtScheme<Type>::cellVolumes() const
             mesh(),
             dimensionedScalar(dimVolume, Zero)
         );
-        ptr->primitiveFieldRef() = mesh().V0();
+        if (meshMoved())
+        {
+            ptr->primitiveFieldRef() = mesh().V0();
+        }
+        else
+        {
+            ptr->primitiveFieldRef() = mesh().V();
+        }
         ptr->timeIndex() = mesh().time().timeIndex() - 1;
         regIOobject::store(ptr);
     }
@@ -1209,7 +1229,8 @@ tmp<surfaceScalarField> bdfDdtScheme<Type>::meshPhi
     // must not be weighted as an older flux. The history of the mesh flux
     // starts with that of the volumes (see cellVolumes), so this limit only
     // acts if the mesh flux has fewer levels, e.g. if no ddt term saw the
-    // moved mesh before meshPhi was first called.
+    // moved mesh before meshPhi was first called. order() applies the same
+    // limit to the ddt terms once the mesh flux has been set on the step.
     const label q = order(vf);
     const surfaceScalarField& phi = mesh().phi();
     const scalarList a(weights(min(q, meshFluxLevels() + 1)));

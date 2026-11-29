@@ -10,7 +10,8 @@ IFS=$'\n\t'
 # and, with the mesh moved again after the last ddt call of each step, the
 # implicit form, the geometric conservation law and the weights returned by
 # fieldWeights; the conservation law also with meshPhi first called late in
-# the run. See README.md
+# the run; and the same results with ddt terms also evaluated before the
+# mesh moves on each step. See README.md
 # ============================================================
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -79,6 +80,16 @@ do
         || failed "${APP} -deltaT ${dt} -lateMeshPhi"
 done
 
+# ddt terms also evaluated before the mesh moves on each step, at a time
+# step of the convergence study (the third)
+BEFORE_DTS=(0.025)
+for dt in "${BEFORE_DTS[@]}"
+do
+    solids4Foam::runApplication -s "ddtBeforeMove.dt${dt}" "${APP}" \
+        -deltaT "${dt}" -ddtBeforeMove \
+        || failed "${APP} -deltaT ${dt} -ddtBeforeMove"
+done
+
 LOGS=()
 for dt in "${DELTA_TS[@]}"
 do
@@ -93,6 +104,10 @@ for dt in "${LATE_DTS[@]}"
 do
     LOGS+=("log.${APP}.lateMeshPhi.dt${dt}")
 done
+for dt in "${BEFORE_DTS[@]}"
+do
+    LOGS+=("log.${APP}.ddtBeforeMove.dt${dt}")
+done
 
 # Each log has one line per order,
 # "BDF q: [ddt error e] fvm-fvc f GCL g weights w order o".
@@ -105,9 +120,13 @@ done
 #     below 1e-9;
 #   - the runs with meshPhi first called late have fvm-fvc and GCL below
 #     1e-9;
+#   - the run with ddt terms also evaluated before the move has the ddt
+#     error of the convergence run at the same time step (relative
+#     difference below 1e-6), and fvm-fvc and GCL below 1e-9;
 #   - in every run, fvc::ddt rebuilt from the weights of fieldWeights agrees
 #     with fvc::ddt to 1e-9 and the order of the final step is q
-# The checks fail if a log does not have all six orders.
+# The checks fail if a log does not have all six orders, or if a line lacks
+# a metric or gives one that is not a finite number.
 # The time steps as one string, for the table heading
 DT_LIST=$(printf '%s ' "${DELTA_TS[@]}")
 
@@ -115,18 +134,38 @@ awk \
     -v nConv="${#DELTA_TS[@]}" \
     -v nMove="${#MOVE_DTS[@]}" \
     -v nLate="${#LATE_DTS[@]}" \
+    -v nBefore="${#BEFORE_DTS[@]}" \
+    -v beforeConv=3 \
     -v dtList="${DT_LIST% }" \
 '
-function value(name,    i)
+# The value after the token name, or "" if name is missing or not followed
+# by a finite number, e.g. "nan" or "inf"
+function token(name,    i)
 {
     for (i = 3; i < NF; i++)
     {
         if ($i == name)
         {
-            return $(i + 1) + 0
+            if ($(i + 1) ~ number)
+            {
+                return $(i + 1)
+            }
+            return ""
         }
     }
-    return 0
+    return ""
+}
+
+# Records the value of name for the current line, or marks it missing
+function value(name,    v)
+{
+    v = token(name)
+    if (v == "")
+    {
+        missing[file, q] = missing[file, q] " " name
+        return 0
+    }
+    return v + 0
 }
 
 function check(ok, message)
@@ -156,12 +195,24 @@ function maxOver(values, first, last, q,    f, m)
     return m
 }
 
-FNR == 1 { file++ }
+BEGIN {
+    number = "^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$"
+}
+
+FNR == 1 {
+    file++
+    isMoveFile[file] = (file > nConv + 1 && file <= nConv + 1 + nMove)
+}
 
 /^BDF [1-6]:/ {
     q = $2 + 0
     seen[file, q] = 1
-    ddt[file, q] = value("error")
+    # The runs with the mesh moved after the ddt terms do not measure the
+    # ddt error
+    if (!isMoveFile[file])
+    {
+        ddt[file, q] = value("error")
+    }
     fvm[file, q] = value("fvm-fvc")
     gcl[file, q] = value("GCL")
     wts[file, q] = value("weights")
@@ -172,7 +223,8 @@ END {
     tol = 1e-9
     roundOff = 1e-9
     poly = nConv + 1
-    nRuns = nConv + 1 + nMove + nLate
+    nRuns = nConv + 1 + nMove + nLate + nBefore
+    lastLate = poly + nMove + nLate
     gsub(" ", ", ", dtList)
 
     printf "order | ddt error at dt = %s | observed orders\n", dtList
@@ -182,14 +234,15 @@ END {
         complete = 1
         for (f = 1; f <= nRuns; f++)
         {
-            if (!seen[f, q])
+            if (!seen[f, q] || missing[f, q] != "")
             {
                 complete = 0
             }
         }
         if (!complete)
         {
-            check(0, "BDF " q ": missing from a log")
+            check(0, "BDF " q ": missing, or a metric missing or not a" \
+                " finite number, in a log")
             continue
         }
 
@@ -229,11 +282,27 @@ END {
             sprintf("BDF %d: moved after ddt, fvm-fvc %.1e, GCL %.1e < %g", \
                 q, mf, mg, tol))
 
-        mf = maxOver(fvm, poly + nMove + 1, nRuns, q)
-        mg = maxOver(gcl, poly + nMove + 1, nRuns, q)
+        mf = maxOver(fvm, poly + nMove + 1, lastLate, q)
+        mg = maxOver(gcl, poly + nMove + 1, lastLate, q)
         check(mf < tol && mg < tol, \
             sprintf("BDF %d: meshPhi first called late, fvm-fvc %.1e, " \
                 "GCL %.1e < %g", q, mf, mg, tol))
+
+        mf = maxOver(fvm, lastLate + 1, nRuns, q)
+        mg = maxOver(gcl, lastLate + 1, nRuns, q)
+        dd = 0
+        for (f = lastLate + 1; f <= nRuns; f++)
+        {
+            d = ddt[f, q] - ddt[beforeConv, q]
+            d = (d < 0 ? -d : d)/ddt[beforeConv, q]
+            if (d > dd)
+            {
+                dd = d
+            }
+        }
+        check(dd < 1e-6 && mf < tol && mg < tol, \
+            sprintf("BDF %d: ddt before the move, ddt error change %.1e, " \
+                "fvm-fvc %.1e, GCL %.1e", q, dd, mf, mg))
 
         mw = maxOver(wts, 1, nRuns, q)
         orderReached = 1
@@ -251,7 +320,7 @@ END {
 
     print "BDF moving-mesh checks: " (nPass + 0) " passed, " \
         (nFail + 0) " failed"
-    exit (nFail > 0 || nPass != 36)
+    exit (nFail > 0 || nPass != 42)
 }
 ' "${LOGS[@]}" > log.checks || status=$?
 

@@ -103,8 +103,8 @@ void interFluid::updateRobinFsiInterfacePhi
 
             bdfFsiCheck
             (
-                ddtScheme,
-                "ddt(" + U.name() + ')',
+                mesh(),
+                U.name(),
                 "interFluid::updateRobinFsiInterfacePhi"
             );
 
@@ -221,8 +221,8 @@ void interFluid::updateRobinFsiInterfaceRAU
 
             bdfFsiCheck
             (
-                ddtScheme,
-                "ddt(" + U.name() + ')',
+                mesh(),
+                U.name(),
                 "interFluid::updateRobinFsiInterfaceRAU"
             );
 

@@ -339,8 +339,8 @@ void Foam::fluidModel::updateRobinFsiInterface
 
             bdfFsiCheck
             (
-                ddtScheme,
-                "ddt(" + U.name() + ')',
+                mesh(),
+                U.name(),
                 "fluidModel::updateRobinFsiInterface"
             );
 
