@@ -19,7 +19,7 @@ Prepared by Ivan Batistić,  Pablo Castrillo and Philip Cardiff
   and `NewmarkBeta` second time derivative schemes on a fixed mesh
   (`dynamic` mode).
 - Compare the segregated, Jacobian-free Newton-Krylov (PETSc SNES), and
-  high-order (cubic `movingLeastSquares`, `leastSquares` and
+  high-order (cubic `movingLeastSquares`, `pointLeastSquares` and
   `kExactLeastSquares` reconstruction) solution approaches.
 
 ---
@@ -113,7 +113,7 @@ for the dynamic mode, the time scheme:
 ./Allrun steady segregated unstructTet
 ./Allrun steady highOrder-movingLeastSquares
 ./Allrun steady highOrder-kExactLeastSquares
-./Allrun steady highOrder-leastSquares
+./Allrun steady highOrder-pointLeastSquares
 ./Allrun dynamic
 ./Allrun dynamic segregated hex Euler
 ./Allrun dynamic petscSnes hex NewmarkBeta

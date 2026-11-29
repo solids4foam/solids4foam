@@ -17,18 +17,13 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-solidModel     nonLinearGeometryTotalLagrangianTotalDisplacement;
+solidModel     linearGeometryTotalDisplacement;
 
-nonLinearGeometryTotalLagrangianTotalDisplacementCoeffs
+linearGeometryTotalDisplacementCoeffs
 {
-    // Solve the momentum equation monolithically using a Jacobian-free
-    // Newton-Krylov method via PETSc SNES; the PETSc options are specified in
-    // system/fvSolution
-    solutionAlgorithm   PETScSNES;
+    // Solution algorithm
+    solutionAlgorithm    PETScSNES;
 
-    // High-order residual: cubic leastSquares reconstruction of the
-    // displacement with face quadrature, and volume integration of the
-    // manufactured body force
     highOrderCoeffs
     {
         highOrderJacobian false;
@@ -36,7 +31,7 @@ nonLinearGeometryTotalLagrangianTotalDisplacementCoeffs
 
         displacement
         {
-            type leastSquares;
+            type pointLeastSquares;
 
             // Polynomial order of displacement field
             polynomialOrder 3;
@@ -50,7 +45,6 @@ nonLinearGeometryTotalLagrangianTotalDisplacementCoeffs
                 type radiallySymmetricExponential;
                 k 6;
             }
-
             calcConditionNumber false;
         }
     }
@@ -63,9 +57,6 @@ nonLinearGeometryTotalLagrangianTotalDisplacementCoeffs
             scaleFactor 0.1;
         }
     }
-
-    // Predict D at the start of each time step
-    predictor           yes;
 }
 
 // ************************************************************************* //

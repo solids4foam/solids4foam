@@ -26,7 +26,7 @@ APPROACHES=(
     petscSnes
     highOrder-movingLeastSquares
     highOrder-kExactLeastSquares
-    highOrder-leastSquares
+    highOrder-pointLeastSquares
 )
 MODES=(steady dynamic)
 

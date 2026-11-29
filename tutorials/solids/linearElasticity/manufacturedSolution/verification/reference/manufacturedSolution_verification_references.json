@@ -15,22 +15,22 @@
     "distHex-petscSnes",
     "hex-highOrder-movingLeastSquares-p1",
     "hex-highOrder-kExactLeastSquares-p1",
-    "hex-highOrder-leastSquares-p1",
+    "hex-highOrder-pointLeastSquares-p1",
     "tet-structured-highOrder-movingLeastSquares-p1",
     "tet-structured-highOrder-kExactLeastSquares-p1",
-    "tet-structured-highOrder-leastSquares-p1",
+    "tet-structured-highOrder-pointLeastSquares-p1",
     "hex-highOrder-movingLeastSquares-p2",
     "hex-highOrder-kExactLeastSquares-p2",
-    "hex-highOrder-leastSquares-p2",
+    "hex-highOrder-pointLeastSquares-p2",
     "tet-structured-highOrder-movingLeastSquares-p2",
     "tet-structured-highOrder-kExactLeastSquares-p2",
-    "tet-structured-highOrder-leastSquares-p2",
+    "tet-structured-highOrder-pointLeastSquares-p2",
     "hex-highOrder-movingLeastSquares-p3",
     "hex-highOrder-kExactLeastSquares-p3",
-    "hex-highOrder-leastSquares-p3",
+    "hex-highOrder-pointLeastSquares-p3",
     "tet-structured-highOrder-movingLeastSquares-p3",
     "tet-structured-highOrder-kExactLeastSquares-p3",
-    "tet-structured-highOrder-leastSquares-p3"
+    "tet-structured-highOrder-pointLeastSquares-p3"
   ],
   "variants": {
     "hex-segregated": {
@@ -117,9 +117,9 @@
         "stress": 0.5
       }
     },
-    "hex-highOrder-leastSquares-p1": {
+    "hex-highOrder-pointLeastSquares-p1": {
       "mesh": "hex",
-      "approach": "highOrder-leastSquares",
+      "approach": "highOrder-pointLeastSquares",
       "p": 1,
       "stencil_extra_cells": 45,
       "minimum_net_order": {
@@ -147,9 +147,9 @@
         "stress": 0.5
       }
     },
-    "tet-structured-highOrder-leastSquares-p1": {
+    "tet-structured-highOrder-pointLeastSquares-p1": {
       "mesh": "tet-structured",
-      "approach": "highOrder-leastSquares",
+      "approach": "highOrder-pointLeastSquares",
       "p": 1,
       "stencil_extra_cells": 45,
       "minimum_net_order": {
@@ -177,9 +177,9 @@
         "stress": 1.5
       }
     },
-    "hex-highOrder-leastSquares-p2": {
+    "hex-highOrder-pointLeastSquares-p2": {
       "mesh": "hex",
-      "approach": "highOrder-leastSquares",
+      "approach": "highOrder-pointLeastSquares",
       "p": 2,
       "stencil_extra_cells": 55,
       "minimum_net_order": {
@@ -207,9 +207,9 @@
         "stress": 1.5
       }
     },
-    "tet-structured-highOrder-leastSquares-p2": {
+    "tet-structured-highOrder-pointLeastSquares-p2": {
       "mesh": "tet-structured",
-      "approach": "highOrder-leastSquares",
+      "approach": "highOrder-pointLeastSquares",
       "p": 2,
       "stencil_extra_cells": 55,
       "minimum_net_order": {
@@ -237,9 +237,9 @@
         "stress": 2.5
       }
     },
-    "hex-highOrder-leastSquares-p3": {
+    "hex-highOrder-pointLeastSquares-p3": {
       "mesh": "hex",
-      "approach": "highOrder-leastSquares",
+      "approach": "highOrder-pointLeastSquares",
       "p": 3,
       "stencil_extra_cells": 65,
       "minimum_net_order": {
@@ -267,9 +267,9 @@
         "stress": 2.5
       }
     },
-    "tet-structured-highOrder-leastSquares-p3": {
+    "tet-structured-highOrder-pointLeastSquares-p3": {
       "mesh": "tet-structured",
-      "approach": "highOrder-leastSquares",
+      "approach": "highOrder-pointLeastSquares",
       "p": 3,
       "stencil_extra_cells": 65,
       "minimum_net_order": {

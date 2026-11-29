@@ -17,7 +17,7 @@ License
 
 \*---------------------------------------------------------------------------*/
 
-#include "leastSquares.H"
+#include "pointLeastSquares.H"
 #include "addToRunTimeSelectionTable.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -27,18 +27,18 @@ namespace Foam
 
 // * * * * * * * * * * * * * * Static Data Members * * * * * * * * * * * * * //
 
-defineTypeNameAndDebug(leastSquares, 0);
+defineTypeNameAndDebug(pointLeastSquares, 0);
 addToRunTimeSelectionTable
 (
     leastSquaresScheme,
-    leastSquares,
+    pointLeastSquares,
     dictionary
 );
 
 
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
-leastSquares::leastSquares
+pointLeastSquares::pointLeastSquares
 (
     const fvMesh& mesh,
     const boolList& includePatchInStencils,
@@ -51,7 +51,7 @@ leastSquares::leastSquares
 
 // * * * * * * * * * * * * * * * * Destructor  * * * * * * * * * * * * * * //
 
-leastSquares::~leastSquares()
+pointLeastSquares::~pointLeastSquares()
 {}
 
 

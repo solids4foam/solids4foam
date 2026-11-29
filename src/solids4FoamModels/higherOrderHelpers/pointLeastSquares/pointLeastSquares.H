@@ -16,7 +16,7 @@ License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 
 Class
-    Foam::leastSquares
+    Foam::pointLeastSquares
 
 Description
     Point-value least-squares reconstruction with one polynomial per cell.
@@ -33,14 +33,14 @@ Description
     scheme is the kExactLeastSquares formulation with every positive-order
     cell moment set to zero, so no cell moments are computed or exchanged.
 
-    Selected with "type leastSquares;" in the reconstruction dictionary. This
-    is unrelated to the OpenFOAM gradient scheme of the same name, which lives
-    in a different run-time selection table.
+    Selected with "type pointLeastSquares;" in the reconstruction dictionary.
+    The name avoids confusion with the OpenFOAM leastSquares gradient scheme,
+    to which it is unrelated.
 
     The per-cell polynomial machinery is implemented in cellLeastSquares.
 
 SourceFiles
-    leastSquares.C
+    pointLeastSquares.C
 
 Author
     Ivan Batistic, UCD.
@@ -48,8 +48,8 @@ Author
 
 \*---------------------------------------------------------------------------*/
 
-#ifndef leastSquares_H
-#define leastSquares_H
+#ifndef pointLeastSquares_H
+#define pointLeastSquares_H
 
 #include "cellLeastSquares.H"
 
@@ -59,32 +59,32 @@ namespace Foam
 {
 
 /*---------------------------------------------------------------------------*\
-                        Class leastSquares Declaration
+                     Class pointLeastSquares Declaration
 \*---------------------------------------------------------------------------*/
 
-class leastSquares
+class pointLeastSquares
 :
     public cellLeastSquares
 {
     // Private Member Functions
 
         //- Disallow default bitwise copy construct
-        leastSquares(const leastSquares&);
+        pointLeastSquares(const pointLeastSquares&);
 
         //- Disallow default bitwise assignment
-        void operator=(const leastSquares&);
+        void operator=(const pointLeastSquares&);
 
 
 public:
 
     //- Runtime type information
-    TypeName("leastSquares");
+    TypeName("pointLeastSquares");
 
 
     // Constructors
 
         //- Construct from components
-        leastSquares
+        pointLeastSquares
         (
             const fvMesh& mesh,
             const boolList& includePatchInStencils,
@@ -93,7 +93,7 @@ public:
 
 
     //- Destructor
-    virtual ~leastSquares();
+    virtual ~pointLeastSquares();
 
 
     // Member Functions

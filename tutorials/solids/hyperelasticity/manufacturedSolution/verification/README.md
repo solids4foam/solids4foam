@@ -46,7 +46,7 @@ The default variants, named `<mesh>-<approach>`, combine the `segregated` and
 `petscSnes` approaches with all four mesh types, the regular (`hex`) and
 distorted (`distHex`) hexahedral meshes and the structured (`structTet`) and
 unstructured (`unstructTet`) tetrahedral meshes, and the
-`highOrder-movingLeastSquares`, `highOrder-leastSquares` and
+`highOrder-movingLeastSquares`, `highOrder-pointLeastSquares` and
 `highOrder-kExactLeastSquares` approaches with the `hex`, `structTet`, and
 `unstructTet` meshes. The tetrahedral meshes
 require Gmsh, and the PETSc SNES and high-order approaches require a

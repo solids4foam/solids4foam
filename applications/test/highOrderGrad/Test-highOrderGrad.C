@@ -20,7 +20,7 @@ Application
 
 Description
     Tests cell-centred and face-quadrature gradients reconstructed by
-    a leastSquaresScheme (kExactLeastSquares, leastSquares,
+    a leastSquaresScheme (kExactLeastSquares, pointLeastSquares,
     movingLeastSquares) for linear, quadratic and cubic scalar and vector
     polynomials on a two- or three-dimensional mesh. The reconstruction
     settings are read from constant/solidProperties.

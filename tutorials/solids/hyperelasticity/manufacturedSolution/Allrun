@@ -14,7 +14,7 @@ approach:   segregated (default),
             petscSnes,
             highOrder-movingLeastSquares,
             highOrder-kExactLeastSquares,
-            highOrder-leastSquares
+            highOrder-pointLeastSquares
 
 mesh:       hex (default),
             distHex,
@@ -48,7 +48,7 @@ esac
 
 case "$APPROACH" in
     segregated|petscSnes) ;;
-    highOrder-movingLeastSquares|highOrder-kExactLeastSquares|highOrder-leastSquares) ;;
+    highOrder-movingLeastSquares|highOrder-kExactLeastSquares|highOrder-pointLeastSquares) ;;
     *)
         echo "Error: unknown approach '$APPROACH'"
         usage

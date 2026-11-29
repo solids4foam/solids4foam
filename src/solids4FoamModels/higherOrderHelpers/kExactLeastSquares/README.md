@@ -4,11 +4,11 @@
 > `calcFaceGradCoeffs`, `cellValueCoeffsAtPoint`, `cellGradCoeffsAtPoint`,
 > `valueAtPoint`, `fGrad`, ...) are implemented in the abstract base
 > `cellLeastSquares`, which builds one polynomial per cell and is shared with
-> the point-value scheme `leastSquares`. `kExactLeastSquares` selects the
+> the point-value scheme `pointLeastSquares`. `kExactLeastSquares` selects the
 > cell-average representation through `cellAverageUnknowns()`, which switches
 > on the cell moments. The derivation here is written for cell averages; with
-> every positive-order moment set to zero it reduces to `leastSquares`, see
-> [`../leastSquares/README.md`](../leastSquares/README.md).
+> every positive-order moment set to zero it reduces to `pointLeastSquares`, see
+> [`../pointLeastSquares/README.md`](../pointLeastSquares/README.md).
 
 ## Class principal functions
 

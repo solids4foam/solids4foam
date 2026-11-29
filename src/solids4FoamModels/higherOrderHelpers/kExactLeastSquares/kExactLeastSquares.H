@@ -18,7 +18,6 @@ License
 Class
     Foam::kExactLeastSquares
 
-
 Description
     The class constructs local polynomial approximations of a scalar field
     whose stored cell values represent cell volume averages. A weighted
@@ -52,8 +51,8 @@ Description
         Journal of Computational Physics, 181:729-752, 2002.
 
     The per-cell polynomial machinery is implemented in cellLeastSquares and
-    shared with leastSquares, the point-value scheme; this class selects the
-    cell-average representation through cellAverageUnknowns().
+    shared with pointLeastSquares, the point-value scheme; this class selects
+    the cell-average representation through cellAverageUnknowns().
 
 SourceFiles
     kExactLeastSquares.C

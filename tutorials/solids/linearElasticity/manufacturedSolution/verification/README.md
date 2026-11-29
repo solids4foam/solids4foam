@@ -4,7 +4,7 @@ This opt-in study is a convergence study. The default sweep
 combines the segregated and PETSc SNES solution procedures with regular
 hexahedral, dual-polyhedral, and distorted-hexahedral meshes. Their tetrahedral
 variants remain available explicitly. The three high-order approaches,
-`highOrder-movingLeastSquares`, `highOrder-leastSquares` and
+`highOrder-movingLeastSquares`, `highOrder-pointLeastSquares` and
 `highOrder-kExactLeastSquares`, are included on regular hexahedral and
 tetrahedral meshes with polynomial degrees p=1, p=2, and p=3. The JSON `p`
 entry sets `polynomialOrder` in each copied case. The per-variant JSON

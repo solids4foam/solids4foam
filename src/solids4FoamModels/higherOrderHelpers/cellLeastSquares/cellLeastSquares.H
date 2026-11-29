@@ -23,9 +23,9 @@ Description
     polynomial per cell, centred at the cell centre, and evaluate it at cell
     centres, face centres, face quadrature points and arbitrary points. It
     holds the implementation shared by kExactLeastSquares, whose stored cell
-    values are cell averages, and leastSquares, whose stored cell values are
-    point values at the cell centres. The derived class states which through
-    cellAverageUnknowns().
+    values are cell averages, and pointLeastSquares, whose stored cell values
+    are point values at the cell centres. The derived class states which
+    through cellAverageUnknowns().
 
     For each cell a weighted least-squares system is solved for the
     polynomial derivatives at the cell centre from the differences between

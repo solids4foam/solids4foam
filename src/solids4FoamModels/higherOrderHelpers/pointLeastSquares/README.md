@@ -1,9 +1,9 @@
-# `leastSquares`
+# `pointLeastSquares`
 
 Point-value least-squares reconstruction with one polynomial per cell,
-selected with `type leastSquares;` in the `displacement` (or `pressure`)
-sub-dictionary of `highOrderCoeffs`. It is unrelated to the OpenFOAM gradient
-scheme of the same name, which lives in a different run-time selection table.
+selected with `type pointLeastSquares;` in the `displacement` (or `pressure`)
+sub-dictionary of `highOrderCoeffs`. It is unrelated to the OpenFOAM
+`leastSquares` gradient scheme.
 
 ## What is stored and what is reconstructed
 
@@ -35,7 +35,7 @@ This differs from
 
 ## Relation to `kExactLeastSquares`
 
-`leastSquares` is the k-exact formulation with every positive-order central
+`pointLeastSquares` is the k-exact formulation with every positive-order central
 cell moment set to zero: the averaged monomial of a neighbour reduces to the
 point monomial $\boldsymbol{d}_{PN}^{\alpha}$, the owner-cell averages of the
 non-constant terms vanish, the mirrored observations on symmetry patches
@@ -55,7 +55,7 @@ The entries are those of `kExactLeastSquares`:
 ```text
 displacement
 {
-    type                  leastSquares;
+    type                  pointLeastSquares;
     polynomialOrder       3;
     cellStencilExtraCells 15;   // faceStencilExtraCells is accepted as well
     weightFunctionCoeffs
@@ -74,7 +74,7 @@ depth of the stencil, as for the other schemes.
 
 Code outside the reconstruction classes asks
 `leastSquaresScheme::cellAverageUnknowns()` whether a scheme stores cell
-averages; `leastSquares` and `movingLeastSquares` return `false`,
+averages; `pointLeastSquares` and `movingLeastSquares` return `false`,
 `kExactLeastSquares` returns `true`. The tutorial analytical-solution function
 objects and `Test-highOrderGrad` use this to compare against point values or
 cell averages of the exact solution.
