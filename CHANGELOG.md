@@ -824,6 +824,17 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `solids4Foam` stops with an error when a run continues from a written time
+  that holds the old-time fields of a restart but not its time state
+  (`<time>/uniform/time`), as after decomposing a time region by region
+  (`decomposePar -region`), which does not copy `<time>/uniform`. The time
+  index then restarted from zero and the models continued as a new run
+  (first-step time schemes, restart fields not read, quantities recomputed
+  on the deformed mesh), a plausible but different solution (#740). On
+  OpenFOAM.com, decompose all regions in one call with `-copyUniform`, e.g.
+  `decomposePar -regions '(fluid solid)' -copyUniform -time <time>`. The
+  `perforatedPlate` regression test checks that a serial or parallel restart
+  without the time state is refused.
 - `womersleyTube`: the initial solid displacement on the `interface` and
   `outer` patches read the face centres through a dangling reference to a
   temporary, which intermittently gave NaN or wrong values and stopped the
