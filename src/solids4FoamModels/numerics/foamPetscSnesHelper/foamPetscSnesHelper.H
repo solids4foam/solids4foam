@@ -78,9 +78,19 @@ public:
         //- Location of the solution unknowns
         typedef foamPetscMeshAssembly::solutionLocation solutionLocation;
 
-#ifdef OPENFOAM_COM
+        //- The solution locations, as foamPetscSnesHelper::CELLS etc.
+        static constexpr solutionLocation CELLS =
+            foamPetscMeshAssembly::CELLS;
+        static constexpr solutionLocation POINTS =
+            foamPetscMeshAssembly::POINTS;
+        static constexpr solutionLocation NONE =
+            foamPetscMeshAssembly::NONE;
+
         //- Solution location names
+#ifdef OPENFOAM_COM
         static const Enum<solutionLocation>& solutionLocationNames_;
+#else
+        static const NamedEnum<solutionLocation, 3>& solutionLocationNames_;
 #endif
 
 
@@ -109,8 +119,14 @@ private:
         //- Assembly of the mesh discretisation into PETSc objects
         foamPetscMeshAssembly assembly_;
 
-        //- Solver, created on first use
+        //- Solver, created at construction if the helper is initialised
         autoPtr<foamPetscSnesSolver> solverPtr_;
+
+        //- Diverged flag and SNES handle of a helper without a solver
+        //  (initialise = false), which, as before the split into
+        //  components, can be read and written
+        bool divergedNoSolver_;
+        SNES snesNoSolver_;
 
 
     // Private Member Functions
@@ -190,10 +206,11 @@ public:
                 return solver().solutionBackup();
             }
 
-            //- Return a reference to the snes object
+            //- Return a reference to the snes object, creating the solver
+            //  if the helper is initialised; a null handle otherwise
             SNES& snes()
             {
-                return solver().snes();
+                return initialised_ ? solver().snes() : snesNoSolver_;
             }
 
             //- Return the stopOnPetscError flag
@@ -207,7 +224,17 @@ public:
             //  a larger system has none
             bool diverged() const
             {
-                return solverPtr_.valid() && solverPtr_->diverged();
+                return
+                    solverPtr_.valid()
+                  ? solverPtr_->diverged()
+                  : divergedNoSolver_;
+            }
+
+            //- Non-const access to the diverged flag of the solver, creating
+            //  the solver if the helper is initialised
+            bool& diverged()
+            {
+                return initialised_ ? solver().diverged() : divergedNoSolver_;
             }
 
             //- Const access to the global index object
@@ -325,6 +352,18 @@ public:
                 );
             }
 
+            //- The flipSign argument is now a scale factor: a bool would be
+            //  converted silently (true to +1, false to 0), so it is refused
+            label InsertFvmGradIntoPETScMatrix
+            (
+                const volScalarField&,
+                Mat,
+                const label,
+                const label,
+                const label,
+                const bool flipSign
+            ) const = delete;
+
             label InsertFvcDivGradInterpolateIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -358,6 +397,19 @@ public:
                 );
             }
 
+            //- The flipSign argument is now a scale factor: a bool would be
+            //  converted silently (true to +1, false to 0), so it is refused
+            label InsertFvmDivPhiUIntoPETScMatrix
+            (
+                const volVectorField&,
+                const surfaceScalarField&,
+                Mat,
+                const label,
+                const label,
+                const label,
+                const bool flipSign
+            ) const = delete;
+
             label InsertFvmDivUIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -374,6 +426,19 @@ public:
                     p, U, jac, rowOffset, colOffset, nScalarEqns, scale
                 );
             }
+
+            //- The flipSign argument is now a scale factor: a bool would be
+            //  converted silently (true to +1, false to 0), so it is refused
+            label InsertFvmDivUIntoPETScMatrix
+            (
+                const volScalarField&,
+                const volVectorField&,
+                Mat,
+                const label,
+                const label,
+                const label,
+                const bool flipSign
+            ) const = delete;
 
             label InsertFvmGradPGaussIntoPETScMatrix
             (

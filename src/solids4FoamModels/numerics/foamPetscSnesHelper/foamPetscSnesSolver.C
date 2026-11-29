@@ -38,9 +38,16 @@ PetscErrorCode formResidualFoamPetscSnesSolver
     void *ctx     // user context
 )
 {
-    Foam::foamPetscSnesSolverContext *user = (Foam::foamPetscSnesSolverContext *)ctx;
+    const PetscScalar *xx;
+    PetscScalar       *ff;
+    Foam::foamPetscSnesSolverContext *user =
+        (Foam::foamPetscSnesSolverContext *)ctx;
 
     PetscFunctionBeginUser;
+
+    // Access x and f data
+    CHKERRQ(VecGetArrayRead(x, &xx));
+    CHKERRQ(VecGetArray(f, &ff));
 
     // Compute the residual
     if (user->system_.formResidual(f, x) != 0)
@@ -66,6 +73,10 @@ PetscErrorCode formResidualFoamPetscSnesSolver
         PetscFunctionReturn(0);
     }
 
+    // Restore the solution and residual vectors
+    CHKERRQ(VecRestoreArrayRead(x, &xx));
+    CHKERRQ(VecRestoreArray(f, &ff));
+
     PetscFunctionReturn(0);
 }
 
@@ -83,6 +94,10 @@ PetscErrorCode formJacobianFoamPetscSnesSolver
     // The "-snes_lag_jacobian -2" PETSc option can be used to avoid
     // re-building the matrix
 
+    // Get pointer to solution data
+    const PetscScalar *xx;
+    CHKERRQ(VecGetArrayRead(x, &xx));
+
     // Access the OpenFOAM data
     Foam::foamPetscSnesSolverContext *user = (Foam::foamPetscSnesSolverContext *)ctx;
 
@@ -90,13 +105,16 @@ PetscErrorCode formJacobianFoamPetscSnesSolver
     // For a nested matrix, this will zero all sub-matrices
     CHKERRQ(MatZeroEntries(B));
 
-    // Populate the Jacobian => implemented by the system
+    // Populate the Jacobian => implemented by the solid model
     if (user->system_.formJacobian(B, x) != 0)
     {
         Foam::FatalError
             << "formJacobian(B, xx) returned an error code!"
             << Foam::abort(Foam::FatalError);
     }
+
+    // Restore solution vector
+    CHKERRQ(VecRestoreArrayRead(x, &xx));
 
     // Complete matrix assembly
     CHKERRQ(MatAssemblyBegin(B, MAT_FINAL_ASSEMBLY));
@@ -123,7 +141,8 @@ PetscErrorCode convergenceCheckFoamPetscSnesSolver
     void *ctx
 )
 {
-  Foam::foamPetscSnesSolverContext *user = (Foam::foamPetscSnesSolverContext *)ctx;
+  Foam::foamPetscSnesSolverContext *user =
+        (Foam::foamPetscSnesSolverContext *)ctx;
 
   // PETSc default check
   PetscCall(SNESConvergedDefault(snes, it, xnorm, gnorm, fnorm, reason, NULL));
@@ -434,7 +453,14 @@ bool foamPetscSnesSolver::populateOptionsFromDict
     AssertPETSc(PetscOptionsPush(options_));
 
     // Populate the database
-    PetscUtils::setFlags("", optionsDict, debug);
+    // The flags are printed with the debug switch of either this class
+    // or foamPetscSnesHelper, as before the split into components
+    PetscUtils::setFlags
+    (
+        "",
+        optionsDict,
+        debug || Foam::debug::debugSwitch("foamPetscSnesHelper", 0)
+    );
 
     // Unload (pop) the database
     AssertPETSc(PetscOptionsPop());

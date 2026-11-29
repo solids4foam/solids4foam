@@ -117,6 +117,13 @@ class newtonIcoFluid
         //  Jacobian rows relative to the momentum equations
         const scalar pressureScaleFactor_;
 
+        //- Set the gradient of a fixedGradient or fixedGradientCorrected
+        //  pressure on a wall with fixed velocity from the wall-normal
+        //  momentum equation (updatePressureGradientBoundary), rather than
+        //  keeping the gradient given. Off by default; the quasi-monolithic
+        //  coupling needs it on its interface
+        const Switch momentumBalanceWallPressure_;
+
         //- Store pressure in the PETSc solution vector as p/pScale.
         //  When disabled (default) the PETSc Vec stores physical
         //  pressure unchanged
@@ -509,6 +516,13 @@ public:
                 const label patchI,
                 const bool updateGradp = true
             );
+
+            //- Is the wall pressure gradient set from the wall-normal
+            //  momentum equation (momentumBalanceWallPressure)?
+            bool momentumBalanceWallPressure() const
+            {
+                return momentumBalanceWallPressure_;
+            }
 
             //- Call updatePressureGradientBoundary on every wall patch with
             //  fixedGradient pressure (not a condition derived from it) and

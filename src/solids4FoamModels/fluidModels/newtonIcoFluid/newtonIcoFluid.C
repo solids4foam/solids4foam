@@ -798,6 +798,13 @@ newtonIcoFluid::newtonIcoFluid
     (
         fluidProperties().lookupOrDefault<scalar>("pressureScaleFactor", 1.0)
     ),
+    momentumBalanceWallPressure_
+    (
+        fluidProperties().lookupOrDefault<Switch>
+        (
+            "momentumBalanceWallPressure", false
+        )
+    ),
     scaleMixedPetScFields_
     (
         fluidProperties().lookupOrDefault<Switch>
@@ -987,7 +994,8 @@ newtonIcoFluid::newtonIcoFluid
     {
         if
         (
-            p().boundaryField()[patchI].type() == "fixedGradientCorrected"
+            momentumBalanceWallPressure_
+         && p().boundaryField()[patchI].type() == "fixedGradientCorrected"
          && isA<fixedValueFvPatchVectorField>(U().boundaryField()[patchI])
         )
         {
@@ -1007,14 +1015,15 @@ newtonIcoFluid::newtonIcoFluid
         }
     }
 
-    // A plain fixedGradient pressure on a wall with a fixedValue velocity is
-    // not a prescribed gradient: it is set from the wall-normal momentum
-    // equation (updatePressureGradientBoundary)
+    // With momentumBalanceWallPressure, a plain fixedGradient pressure on a
+    // wall with a fixedValue velocity is not a prescribed gradient: it is set
+    // from the wall-normal momentum equation (updatePressureGradientBoundary)
     forAll(mesh().boundary(), patchI)
     {
         if
         (
-            isA<wallFvPatch>(mesh().boundary()[patchI])
+            momentumBalanceWallPressure_
+         && isA<wallFvPatch>(mesh().boundary()[patchI])
          && (
                 p().boundaryField()[patchI].type()
              == fixedGradientFvPatchScalarField::typeName
@@ -2190,6 +2199,12 @@ void newtonIcoFluid::updatePressureGradientBoundary
     const bool updateGradp
 )
 {
+    // Off by default: the given gradient is kept
+    if (!momentumBalanceWallPressure_)
+    {
+        return;
+    }
+
     volScalarField& p = this->p();
     const volVectorField& U = this->U();
 
@@ -2283,6 +2298,11 @@ void newtonIcoFluid::updatePressureGradient()
 
 void newtonIcoFluid::updatePressureGradientBoundaries()
 {
+    if (!momentumBalanceWallPressure_)
+    {
+        return;
+    }
+
     // The grad(p) read by fixedGradientCorrected walls, once for all of them
     // (leastSquaresS4f does not read their values, so it does not change
     // as they are evaluated)

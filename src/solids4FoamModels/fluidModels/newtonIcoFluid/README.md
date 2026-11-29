@@ -531,11 +531,14 @@ fixed-velocity patch and reused until the mesh points change.
 
 ### Wall Pressure Gradient
 
-This applies to every wall patch where `p` is exactly `fixedGradient` or
-`fixedGradientCorrected` and `U` is `fixedValue` (or derived from it), in
-standalone runs too, and each such patch is listed in the log at start-up. A
-prescribed wall pressure gradient needs a condition of another type, e.g.
-`uniformFixedGradient`, which keeps its gradient. For `fixedGradientCorrected`
+This is opt-in, with `momentumBalanceWallPressure yes;` in
+`fluidProperties` (default `no`, which keeps the gradient given, as before);
+the quasi-monolithic coupling needs it for its interface. It then applies to
+every wall patch where `p` is exactly `fixedGradient` or
+`fixedGradientCorrected` and `U` is `fixedValue` (or derived from it), and
+each such patch is listed in the log at start-up. A prescribed wall pressure
+gradient then needs a condition of another type, e.g. `uniformFixedGradient`,
+which keeps its gradient. For `fixedGradientCorrected`
 the registered `grad(p)` is first set from the current pressure, so that its
 value `p_P + (k & grad(p)_P) + g/deltaCoeffs`, the pressure at the face centre,
 and the interface traction depend on the current iterate only (see

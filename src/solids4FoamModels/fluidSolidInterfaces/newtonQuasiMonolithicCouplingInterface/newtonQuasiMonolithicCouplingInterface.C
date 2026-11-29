@@ -1208,6 +1208,22 @@ label newtonQuasiMonolithicCouplingInterface::formAfs
             << abort(FatalError);
     }
 
+    // The interface pressure gradient must come from the wall-normal momentum
+    // equation, which newtonIcoFluid does only on request
+    if
+    (
+        !refCast<const fluidModels::newtonIcoFluid>
+        (
+            fluid()
+        ).momentumBalanceWallPressure()
+    )
+    {
+        FatalErrorInFunction
+            << "The quasi-monolithic coupling needs "
+            << "'momentumBalanceWallPressure yes;' in the newtonIcoFluidCoeffs "
+            << "of the fluid's fluidProperties" << abort(FatalError);
+    }
+
     // Patch viscosity
     const scalarField fluidPatchNuEff
     (

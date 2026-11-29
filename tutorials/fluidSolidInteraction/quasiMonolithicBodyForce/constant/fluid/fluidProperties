@@ -20,6 +20,10 @@ fluidModel    newtonIcoFluid;
 
 newtonIcoFluidCoeffs
 {
+    // Set the fixedGradient interface and wall pressure gradient from the
+    // wall-normal momentum equation (needed by the quasi-monolithic coupling)
+    momentumBalanceWallPressure yes;
+
     forceImplicitFlux yes;
     fluidFluxExtrapolationAlgorithm1 yes;
     addDivPhiUDamping no;

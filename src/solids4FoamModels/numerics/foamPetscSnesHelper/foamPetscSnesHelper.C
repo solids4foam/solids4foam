@@ -50,7 +50,9 @@ foamPetscSnesHelper::foamPetscSnesHelper
     fvSolutionLocation_(fvSolutionLocation),
     stopOnPetscError_(stopOnPetscError),
     assembly_(mesh, location),
-    solverPtr_()
+    solverPtr_(),
+    divergedNoSolver_(false),
+    snesNoSolver_(nullptr)
 {
     if (initialise)
     {

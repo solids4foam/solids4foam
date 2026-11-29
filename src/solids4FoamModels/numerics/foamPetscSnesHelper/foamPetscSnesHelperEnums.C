@@ -62,11 +62,22 @@ namespace Foam
     SOLUTION_LOCATION_CLASS::solutionLocationNames_;
 #endif
 
-#if defined(USE_PETSC) && defined(OPENFOAM_COM)
+#ifdef USE_PETSC
     // The helper uses the names of the assembly
+#ifdef OPENFOAM_COM
     const Enum<foamPetscSnesHelper::solutionLocation>&
+#else
+    const NamedEnum<foamPetscSnesHelper::solutionLocation, 3>&
+#endif
     foamPetscSnesHelper::solutionLocationNames_ =
         foamPetscMeshAssembly::solutionLocationNames_;
+
+#if __cplusplus < 201703L
+    // Before C++17 an odr-used static constexpr member needs a definition
+    constexpr foamPetscSnesHelper::solutionLocation foamPetscSnesHelper::CELLS;
+    constexpr foamPetscSnesHelper::solutionLocation foamPetscSnesHelper::POINTS;
+    constexpr foamPetscSnesHelper::solutionLocation foamPetscSnesHelper::NONE;
+#endif
 #endif
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
