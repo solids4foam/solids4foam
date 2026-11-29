@@ -19,8 +19,7 @@ License
 
 #include "cellLeastSquares.H"
 #include "HashSet.H"
-#include "fixedDisplacementFvPatchVectorField.H"
-#include "fixedRotationFvPatchVectorField.H"
+#include "patchQuadratureValues.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -578,7 +577,7 @@ void cellLeastSquares::calcFaceGradCoeffs() const
 {
     if (debug)
     {
-        InfoInFunction << "start" << endl;
+        InfoInFunction<< "start" << endl;
     }
 
     if
@@ -1629,7 +1628,7 @@ void cellLeastSquares::calcFaceGradCoeffs() const
 
     if (debug)
     {
-        InfoInFunction << "end" << endl;
+        InfoInFunction<< "end" << endl;
     }
 }
 
@@ -1740,7 +1739,7 @@ cellLeastSquares::QRSolution cellLeastSquares::QRSolve
 
      result.A = Rbar.colPivHouseholderQr().solve(QbarBhat);
 
-     if(calcConditionNumber_)
+     if (calcConditionNumber_)
      {
          Eigen::JacobiSVD<Eigen::MatrixXd> svd
          (
@@ -1763,7 +1762,7 @@ void cellLeastSquares::calcCellCoeffs() const
 {
     if (debug)
     {
-        InfoInFunction << "start" << endl;
+        InfoInFunction<< "start" << endl;
     }
 
     if
@@ -2231,7 +2230,7 @@ void cellLeastSquares::calcCellCoeffs() const
     }
     if (debug)
     {
-        InfoInFunction << "end" << endl;
+        InfoInFunction<< "end" << endl;
     }
 }
 
@@ -2384,12 +2383,11 @@ void cellLeastSquares::fGrad
 
 autoPtr<CompactListList<scalar>> cellLeastSquares::patchFaceQuadValues
 (
-    const volScalarField&,
-    const label
+    const volScalarField& vf,
+    const label patchI
 ) const
 {
-    NotImplemented;
-    return autoPtr<CompactListList<scalar>>();
+    return patchQuadratureValues(vf.boundaryField()[patchI], quadrature());
 }
 
 
@@ -2399,31 +2397,7 @@ autoPtr<CompactListList<vector>> cellLeastSquares::patchFaceQuadValues
     const label patchI
 ) const
 {
-    const fvPatchField<vector>& pf = vf.boundaryField()[patchI];
-
-    if (isA<fixedDisplacementFvPatchVectorField>(pf))
-    {
-        const fixedDisplacementFvPatchVectorField& patchField =
-            refCast<const fixedDisplacementFvPatchVectorField>(pf);
-
-        return patchField.evaluateQuadrature();
-    }
-    else if (isA<fixedRotationFvPatchVectorField>(pf))
-    {
-        const fixedRotationFvPatchVectorField& patchField =
-            refCast<const fixedRotationFvPatchVectorField>(pf);
-
-        return patchField.evaluateQuadrature();
-    }
-
-    FatalErrorInFunction
-        << "Patch " << patchI << " fixes displacement, but quadrature-point "
-        << "evaluation is only implemented for "
-        << fixedDisplacementFvPatchVectorField::typeName << " and "
-        << fixedRotationFvPatchVectorField::typeName
-        << abort(FatalError);
-
-    return autoPtr<CompactListList<vector>>();
+    return patchQuadratureValues(vf.boundaryField()[patchI], quadrature());
 }
 
 
