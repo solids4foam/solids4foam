@@ -87,12 +87,15 @@ spreads the compression over the whole cavity.
 In each coupling iteration the non-final PIMPLE outer correctors are
 under-relaxed (pressure 0.3, velocity 0.7) and repeated, up to 30 times, until
 the pressure and velocity residuals fall below $$10^{-4}$$ and $$10^{-6}$$; the
-final corrector is not relaxed (`system/fluid/fvSolution`). This converges the
-fluid response to each interface displacement tightly enough for the
-coupling: with four unrelaxed outer correctors, IQN-ILS stagnates above its
+final corrector is not relaxed (`system/fluid/fvSolution.relaxed`). This
+converges the fluid response to each interface displacement tightly enough for
+the coupling: with four unrelaxed outer correctors, IQN-ILS stagnates above its
 tolerance in some time steps on several meshes of the verification study when
 every residual measure must meet it (`requireAllResidualMeasures` in
-`fsiProperties`).
+`fsiProperties`). On foam-extend, `Allrun` selects the four unrelaxed outer
+correctors instead (`system/fluid/fvSolution.unrelaxed`), because there
+`pimpleFluid` does not select the `pFinal` and `UFinal` factors and would relax
+the final corrector too (#795).
 
 ---
 
@@ -110,10 +113,10 @@ with the `Allrun` script:
 ```
 
 The `Allrun` script links the selected `fsiProperties` and `solidProperties`,
-builds the `mokCavityVelocity` boundary condition of the lid and inlet from
-`src/`, creates the fluid and solid meshes with `blockMesh`, and runs
-`solids4Foam`. If
-`gnuplot` is installed, `deflection.pdf` shows the midpoint displacement
+and the fluid `fvSolution` for the loaded fork, builds the
+`mokCavityVelocity` boundary condition of the lid and inlet from `src/`,
+creates the fluid and solid meshes with `blockMesh`, and runs `solids4Foam`.
+If `gnuplot` is installed, `deflection.pdf` shows the midpoint displacement
 history, which is written to
 `postProcessing/0/solidPointDisplacement_midpoint.dat`.
 
@@ -121,12 +124,11 @@ The case requires solids4foam built with PETSc. It runs on all three forks,
 but the results differ between them. At t = 5 s, the end of the regression
 test, OpenFOAM.com gives a midpoint displacement of 0.1362 m and OpenFOAM-9
 0.1358 m in CI; with the earlier, unrelaxed PIMPLE settings OpenFOAM-9 gave
-0.1360-0.1373 m depending on the machine. foam-extend 4.1 gives 0.1307 m, with
-a lower pressure next to the membrane and a small, negative vertical force on
-it; the cause has not been investigated. On foam-extend 4.1 the final PIMPLE
-outer corrector is relaxed too, because there `pimpleFluid` does not select the
-`pFinal` and `UFinal` factors (#795). The verification study was run on
-OpenFOAM.com.
+0.1360-0.1373 m depending on the machine. foam-extend 4.1, which runs with the
+unrelaxed outer correctors until #795 is fixed, gives 0.1326 m, with a lower
+pressure next to the membrane and a vertical force about a tenth of that on
+the other forks; the cause has not been investigated. The verification study
+was run on OpenFOAM.com.
 
 ---
 

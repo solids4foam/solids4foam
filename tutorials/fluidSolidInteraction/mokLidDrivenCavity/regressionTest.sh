@@ -27,16 +27,14 @@ FY_TOL=1e-5
 
 if [[ "${WM_PROJECT:-}" == "foam" ]]; then
     # foam-extend 4.1: the pressure next to the membrane is lower than on the
-    # other forks, so the vertical force is small and the midpoint
-    # displacement 4% smaller. With the relaxed PIMPLE correctors the
-    # displacement is 1.4% smaller than with the four unrelaxed correctors
-    # used before (0.132567, one local run), more than on the other forks,
-    # probably because on foam-extend pimpleFluid relaxes the final corrector
-    # too (it ignores pFinal and UFinal, #795). The references are one CI run;
-    # the wider tolerances allow for the machine dependence seen on
-    # OpenFOAM.org
-    REF_MID_UY=0.130676
-    REF_FY=-4.94461e-05
+    # other forks, so the vertical force is about a tenth and the midpoint
+    # displacement 3% smaller. foam-extend runs with the unrelaxed PIMPLE
+    # outer correctors (fvSolution.unrelaxed) until pimpleFluid there selects
+    # pFinal and UFinal (#795), so the references are those from before the
+    # relaxation was introduced: one local run, with wider tolerances for the
+    # machine dependence seen on OpenFOAM.org
+    REF_MID_UY=0.132567
+    REF_FY=1.81995e-05
     DISP_TOL=1e-3
     FY_TOL=1.5e-5
 elif [[ "${WM_PROJECT_VERSION:-}" != v* ]]; then

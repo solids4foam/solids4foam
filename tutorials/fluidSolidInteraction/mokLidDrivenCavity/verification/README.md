@@ -306,8 +306,9 @@ $$t = 10$$ s, which took about 12 minutes on two ranks.
   (see the mesh study) is not part of it.
 - The study was run on OpenFOAM.com only. The tutorial also runs on
   OpenFOAM.org and foam-extend, but their results differ (see the tutorial
-  README): on foam-extend the midpoint displacement at t = 5 s is 4% smaller
-  and the vertical force on the membrane small and negative.
+  README): on foam-extend, which runs with four unrelaxed PIMPLE outer
+  correctors until #795 is fixed, the midpoint displacement at t = 5 s is 3%
+  smaller and the vertical force on the membrane about a tenth.
 - Only one group B reference (Valdés) gives the full history from vector data;
   the Kratos curve is digitised from a raster image and Tiba et al. give scalar
   values only.
