@@ -8,6 +8,14 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- `logStrain` mechanical constitutive law: a finite-strain composite that
+  drives a small-strain sub-law with the elastic logarithmic strain, by the
+  exponential-map return mapping of Eterovic and Bathe and of Simo, ported
+  from the logarithmic strain laws of Andrew Whelan. `linearElastic` (Hencky
+  elasticity) and `linearElasticMisesPlastic` (finite-strain J2 plasticity)
+  can be used as sub-laws, through a new `evaluateElasticPredictor` interface.
+  `Test-logStrainMechanicalConstitutiveLaw` checks it at a material point,
+  including simple shear against `neoHookeanElasticMisesPlastic`.
 - Cardiac elastodynamics benchmark tutorials of Aróstica et al. (2025),
   `tutorials/solids/hyperelasticity/ArosticaEtAl2025`: `benchmark1`, an
   idealised left ventricle (steps 0A, 0B, 1 and the blinded 2A to 2C) on an
@@ -830,6 +838,11 @@ release. For complete commit-level details and contributor information, see the
   `subField` that `polyPatch::faceCentres()` or `polyPatch::faceAreas()`
   returns, so the reference outlived the object it pointed to. They now copy
   the field. GCC 13 reports this as `-Wdangling-reference` (#779).
+- `womersleyTube`: the initial solid displacement on the `interface` and
+  `outer` patches read the face centres through a dangling reference to a
+  temporary, which intermittently gave NaN or wrong values and stopped the
+  run at start-up with a floating-point exception (seen with Clang on
+  macOS) (#765).
 - `womersleyTube`: `Allrun` now exits with the failing step's status when
   meshing, decomposition, the solver or reconstruction fails. It returned 0
   before, because the final optional plotting step set the status.
