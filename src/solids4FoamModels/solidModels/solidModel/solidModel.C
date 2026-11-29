@@ -22,7 +22,7 @@ License
 #include "volFields.H"
 #include "surfaceFields.H"
 #include "symmetryPolyPatch.H"
-#include "twoDPointCorrector.H"
+#include "twoDPointCorrectorS4f.H"
 #include "solidTractionFvPatchVectorField.H"
 #include "fixedDisplacementZeroShearFvPatchVectorField.H"
 #include "normalDisplacementZeroShearFvPatchVectorField.H"
@@ -3335,14 +3335,23 @@ void Foam::solidModel::writeFields(const Time& runTime)
 
 void Foam::solidModel::twoDCorrectPoints(vectorField& points) const
 {
-    // Not on a processor holding no points of this region: in a 2-D case the
-    // corrector finds the plane normal from the local empty or wedge faces,
-    // and fails if there are none. It has nothing to correct there anyway,
-    // and it holds no collective operations, so the ranks need not agree
+#ifdef OPENFOAM_COM
+    // twoDPointCorrectorS4f works on a processor holding no points of this
+    // region, and its correction is collective (it shares the plane normal
+    // and evaluates the mesh directions on every processor), so every
+    // processor must call it
+    twoDCorrector_.correctPoints(points);
+#else
+    // Not on a processor holding no points of this region: in a 2-D case
+    // twoDPointCorrector finds the plane normal from the local empty or wedge
+    // faces, and fails if there are none. It has nothing to correct there
+    // anyway, and it holds no collective operations, so the processors need
+    // not agree
     if (points.size())
     {
         twoDCorrector_.correctPoints(points);
     }
+#endif
 }
 
 
