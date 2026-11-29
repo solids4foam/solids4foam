@@ -83,10 +83,7 @@ void foamPetscMeshAssembly::makeNeiProcFields(const fvMesh& mesh) const
             // global IDs
             labelList globalFaceCells(fp.faceCells());
 #ifdef OPENFOAM_COM
-            foamPetscMeshAssembly::globalCells().inplaceToGlobal
-            (
-                globalFaceCells
-            );
+            foamPetscMeshAssembly::globalCells().inplaceToGlobal(globalFaceCells);
 #else
             forAll(globalFaceCells, cI)
             {
@@ -244,7 +241,8 @@ label foamPetscMeshAssembly::initialiseJacobian
 (
     Mat& jac,
     const label blockSize,
-    const bool createMat
+    const bool createMat,
+    const bool wideStencil
 ) const
 {
     const fvMesh& mesh = mesh_;
@@ -336,9 +334,9 @@ label foamPetscMeshAssembly::initialiseJacobian
     labelList o_nnz(blockn, 0);
 
     // Count the neighbours
-    if (location_ == solutionLocation::CELLS)
+    if (location_ == solutionLocation::CELLS && !wideStencil)
     {
-        // Count neighbours sharing an internal face
+        // Compact stencil: the face neighbours
         const Foam::labelUList& own = mesh.owner();
         const Foam::labelUList& nei = mesh.neighbour();
         forAll(own, faceI)
@@ -369,6 +367,115 @@ label foamPetscMeshAssembly::initialiseJacobian
                 Foam::FatalError
                     << "Coupled boundary are not implemented, except for"
                     << " processor boundaries" << Foam::abort(Foam::FatalError);
+            }
+        }
+    }
+    else if (location_ == solutionLocation::CELLS)
+    {
+        List<labelHashSet> gradCols(blockn);
+        List<labelHashSet> rowCols(blockn);
+
+        forAll(rowCols, cellI)
+        {
+            gradCols[cellI] = labelHashSet(16);
+            rowCols[cellI] = labelHashSet(32);
+
+            const label globalCellID = globalCells().toGlobal(cellI);
+            gradCols[cellI].insert(globalCellID);
+            rowCols[cellI].insert(globalCellID);
+        }
+
+        const Foam::labelUList& own = mesh.owner();
+        const Foam::labelUList& nei = mesh.neighbour();
+        forAll(own, faceI)
+        {
+            const Foam::label ownCellID = own[faceI];
+            const Foam::label neiCellID = nei[faceI];
+
+            const label globalOwnCellID = globalCells().toGlobal(ownCellID);
+            const label globalNeiCellID = globalCells().toGlobal(neiCellID);
+
+            gradCols[ownCellID].insert(globalNeiCellID);
+            gradCols[neiCellID].insert(globalOwnCellID);
+
+            rowCols[ownCellID].insert(globalNeiCellID);
+            rowCols[neiCellID].insert(globalOwnCellID);
+        }
+
+        const PtrList<labelList>& neiProcGlobalIDs =
+            this->neiProcGlobalIDs(mesh);
+
+        forAll(mesh.boundary(), patchI)
+        {
+            if (mesh.boundary()[patchI].type() == "processor")
+            {
+                const Foam::labelUList& faceCells =
+                    mesh.boundary()[patchI].faceCells();
+                const labelList& neiGlobalFaceCells =
+                    neiProcGlobalIDs[patchI];
+
+                forAll(faceCells, fcI)
+                {
+                    const Foam::label cellID = faceCells[fcI];
+                    gradCols[cellID].insert(neiGlobalFaceCells[fcI]);
+                    rowCols[cellID].insert(neiGlobalFaceCells[fcI]);
+                }
+            }
+            else if (mesh.boundary()[patchI].coupled())
+            {
+                // Other coupled boundaries are not implemented
+                Foam::FatalError
+                    << "Coupled boundary are not implemented, except for"
+                    << " processor boundaries" << Foam::abort(Foam::FatalError);
+            }
+        }
+
+        auto insertSet =
+            [](labelHashSet& row, const labelHashSet& cols)
+            {
+                forAllConstIter(labelHashSet, cols, iter)
+                {
+                    row.insert(iter.key());
+                }
+            };
+
+        // The pressure stabilisation may contain div(interpolate(grad(p))).
+        // This reaches the gradient stencil of the neighbouring cell across
+        // each internal face, not just the direct face-neighbour stencil.
+        forAll(own, faceI)
+        {
+            const Foam::label ownCellID = own[faceI];
+            const Foam::label neiCellID = nei[faceI];
+
+            insertSet(rowCols[ownCellID], gradCols[neiCellID]);
+            insertSet(rowCols[neiCellID], gradCols[ownCellID]);
+        }
+
+#if defined(OPENFOAM_ORG) || defined(FOAMEXTEND)
+        const label myProcNo = Pstream::myProcNo();
+        const label gStart = globalCells().offset(myProcNo);
+        const label gEnd = gStart + globalCells().localSize(myProcNo);
+#else
+        const label gStart = globalCells().localStart();
+        const label gEnd = globalCells().localEnd();
+#endif
+
+        d_nnz = 0;
+
+        forAll(rowCols, cellI)
+        {
+            forAllConstIter(labelHashSet, rowCols[cellI], iter)
+            {
+                const label gCol = iter.key();
+
+                if (gCol >= gStart && gCol < gEnd)
+                {
+                    ++d_nnz[cellI];
+                }
+                else
+                {
+                    ++o_nnz[cellI];
+                }
             }
         }
     }
@@ -526,7 +633,7 @@ label foamPetscMeshAssembly::InsertFvmGradIntoPETScMatrix
     const label rowOffset,
     const label colOffset,
     const label nScalarEqns,
-    const bool flipSign
+    const scalar scale
 ) const
 {
     // Get reference to least square vectors
@@ -542,7 +649,8 @@ label foamPetscMeshAssembly::InsertFvmGradIntoPETScMatrix
 
     const scalarField& VI = mesh.V();
 
-    const scalar sign = flipSign ? -1.0 : 1.0;
+    // const scalar sign = flipSign ? -1.0 : 1.0;
+    const scalar sign = scale;
 
     // Get the blockSize
     label blockSize;
@@ -654,9 +762,6 @@ label foamPetscMeshAssembly::InsertFvmGradIntoPETScMatrix
         {
             const labelList& neiGlobalFaceCells =
                 neiProcGlobalIDs(mesh)[patchI];
-            const scalarField& patchNeiVols = neiProcVolumes(mesh)[patchI];
-            const vectorField& patchNeiLs = neiLs.boundaryField()[patchI];
-            // const vectorField patchNeiLs(... patchNeighbourField());
 
             forAll(fp, patchFaceI)
             {
@@ -688,12 +793,12 @@ label foamPetscMeshAssembly::InsertFvmGradIntoPETScMatrix
                 const label globalBlockColI = neiGlobalFaceCells[patchFaceI];
 
                 // Off-proc off-diagonal coefficient
-                // mat(ownCellID, neiCellID) += VI[ownCellID]*neiLs[faceI];
+                // mat(ownCellID, neiCellID) += VI[ownCellID]*ownLs[faceI];
                 for (label cmptI = 0; cmptI < nScalarEqns; ++cmptI)
                 {
                     values[cmptI*blockSize + colOffset] =
-                        sign*patchNeiVols[patchFaceI]
-                       *patchNeiLs[patchFaceI][cmptI];
+                        sign*VI[ownCellID]
+                       *patchOwnLs[patchFaceI][cmptI];
                 }
                 AssertPETSc
                 (
@@ -727,6 +832,9 @@ label foamPetscMeshAssembly::InsertFvmGradIntoPETScMatrix
         {
             if (useBoundaryFaceValues[patchI])
             {
+                const fvPatchScalarField& pp = p.boundaryField()[patchI];
+                const scalarField intCoeffs(pp.valueInternalCoeffs(fp.weights()));
+
                 forAll(faceCells, patchFaceI)
                 {
                     // Explicit calculation
@@ -743,17 +851,16 @@ label foamPetscMeshAssembly::InsertFvmGradIntoPETScMatrix
 
                     // Global block row ID
                     const label globalBlockRowI =
-                        foamPetscMeshAssembly::globalCells().toGlobal
-                        (
-                            ownCellID
-                        );
+                        foamPetscMeshAssembly::globalCells().toGlobal(ownCellID);
 
                     // mat(ownCellID, ownCellID) -=
                     //     VI[ownCellID]*patchOwnLs[patchFaceI];
                     for (label cmptI = 0; cmptI < nScalarEqns; ++cmptI)
                     {
                         values[cmptI*blockSize + colOffset] =
-                            -sign*VI[ownCellID]*patchOwnLs[patchFaceI][cmptI];
+                            sign*VI[ownCellID]
+                           *(intCoeffs[patchFaceI] - 1.0)
+                           *patchOwnLs[patchFaceI][cmptI];
                     }
                     AssertPETSc
                     (
@@ -773,6 +880,261 @@ label foamPetscMeshAssembly::InsertFvmGradIntoPETScMatrix
 }
 
 
+label foamPetscMeshAssembly::InsertFvcDivGradInterpolateIntoPETScMatrix
+(
+    const volScalarField& p,
+    const surfaceScalarField& gamma,
+    Mat jac,
+    const label rowOffset,
+    const label colOffset,
+    const scalar scale
+) const
+{
+    const fvMesh& mesh = p.mesh();
+    checkMesh(mesh);
+    const leastSquaresS4fVectors& lsv = lsVectors(p);
+
+    const surfaceVectorField& ownLs = lsv.pVectors();
+    const surfaceVectorField& neiLs = lsv.nVectors();
+    const boolList& useBoundaryFaceValues = lsv.useBoundaryFaceValues();
+
+    const labelUList& own = mesh.owner();
+    const labelUList& nei = mesh.neighbour();
+
+    List<DynamicList<label>> gradCols(mesh.nCells());
+    List<DynamicList<vector>> gradCoeffs(mesh.nCells());
+
+    auto appendGradCoeff =
+        [&](const label cellI, const label globalColI, const vector& coeff)
+        {
+            gradCols[cellI].append(globalColI);
+            gradCoeffs[cellI].append(coeff);
+        };
+
+    forAll(own, faceI)
+    {
+        const label ownCellID = own[faceI];
+        const label neiCellID = nei[faceI];
+
+        const label globalOwnCellID = globalCells().toGlobal(ownCellID);
+        const label globalNeiCellID = globalCells().toGlobal(neiCellID);
+
+        appendGradCoeff(ownCellID, globalOwnCellID, -ownLs[faceI]);
+        appendGradCoeff(ownCellID, globalNeiCellID, ownLs[faceI]);
+
+        appendGradCoeff(neiCellID, globalNeiCellID, -neiLs[faceI]);
+        appendGradCoeff(neiCellID, globalOwnCellID, neiLs[faceI]);
+    }
+
+    const PtrList<labelList>& neiProcGlobalIDs = this->neiProcGlobalIDs(mesh);
+
+    forAll(mesh.boundary(), patchI)
+    {
+        const fvPatch& fp = mesh.boundary()[patchI];
+        const labelUList& faceCells = fp.faceCells();
+        const fvsPatchVectorField& patchOwnLs = ownLs.boundaryField()[patchI];
+
+        if (fp.type() == "processor")
+        {
+            const labelList& neiGlobalFaceCells = neiProcGlobalIDs[patchI];
+
+            forAll(fp, patchFaceI)
+            {
+                const label ownCellID = faceCells[patchFaceI];
+                const label globalOwnCellID = globalCells().toGlobal(ownCellID);
+
+                appendGradCoeff
+                (
+                    ownCellID, globalOwnCellID, -patchOwnLs[patchFaceI]
+                );
+                appendGradCoeff
+                (
+                    ownCellID,
+                    neiGlobalFaceCells[patchFaceI],
+                    patchOwnLs[patchFaceI]
+                );
+            }
+        }
+        else if (fp.coupled())
+        {
+            // Coupled non-processor patches are not handled elsewhere in the
+            // PETSc helper either.
+            FatalErrorInFunction
+                << "Coupled boundaries (except processors) not implemented"
+                << abort(FatalError);
+        }
+        else if
+        (
+            isA<symmetryPolyPatch>(fp.patch())
+#ifdef OPENFOAM_NOT_EXTEND
+         || isA<symmetryPlanePolyPatch>(fp.patch())
+#endif
+        )
+        {
+            // The scalar jump across a symmetry plane is zero.
+        }
+        else if (useBoundaryFaceValues[patchI])
+        {
+            const fvPatchScalarField& pp = p.boundaryField()[patchI];
+            const scalarField intCoeffs(pp.valueInternalCoeffs(fp.weights()));
+
+            forAll(faceCells, patchFaceI)
+            {
+                const label ownCellID = faceCells[patchFaceI];
+                const label globalOwnCellID = globalCells().toGlobal(ownCellID);
+
+                appendGradCoeff
+                (
+                    ownCellID,
+                    globalOwnCellID,
+                    (intCoeffs[patchFaceI] - 1.0)*patchOwnLs[patchFaceI]
+                );
+            }
+        }
+    }
+
+    label blockSize;
+    MatGetBlockSize(jac, &blockSize);
+
+    // The stencil only couples the (rowOffset, colOffset) component of each
+    // block, so the coefficients are accumulated per row and inserted as
+    // scalar entries with one MatSetValues call per row. Inserting the full
+    // block with MatSetValuesBlocked would add blockSize^2 - 1 explicit zeros
+    // for every coefficient, which are then stored in the matrix and slow
+    // its assembly, factorisation and multiplication
+    List<DynamicList<PetscInt>> rowCols(mesh.nCells());
+    List<DynamicList<PetscScalar>> rowValues(mesh.nCells());
+
+    auto insertGradDivStencil =
+        [&]
+        (
+            const label rowCellID,
+            const vector& faceCoeff,
+            const DynamicList<label>& cols,
+            const DynamicList<vector>& coeffs
+        )
+        {
+            forAll(cols, coeffI)
+            {
+                // Insert unconditionally to establish the full sparsity
+                // pattern on the first assembly.  PETSc compresses the
+                // storage after MatAssemblyEnd, so skipping zero entries
+                // would lose their positions; on a moving mesh the
+                // coefficients may later become nonzero, triggering a
+                // MAT_NEW_NONZERO_ALLOCATION_ERR.
+                rowCols[rowCellID].append(cols[coeffI]*blockSize + colOffset);
+                rowValues[rowCellID].append(faceCoeff & coeffs[coeffI]);
+            }
+        };
+
+    const scalarField& gammaI = gamma;
+    const vectorField& SfI = mesh.Sf();
+    const scalarField& wI = mesh.weights();
+
+    forAll(own, faceI)
+    {
+        const label ownCellID = own[faceI];
+        const label neiCellID = nei[faceI];
+
+        const vector ownFaceCoeff =
+            scale*gammaI[faceI]*wI[faceI]*SfI[faceI];
+        const vector neiFaceCoeff =
+            scale*gammaI[faceI]*(1.0 - wI[faceI])*SfI[faceI];
+
+        insertGradDivStencil
+        (
+            ownCellID, ownFaceCoeff,
+            gradCols[ownCellID], gradCoeffs[ownCellID]
+        );
+        insertGradDivStencil
+        (
+            ownCellID, neiFaceCoeff,
+            gradCols[neiCellID], gradCoeffs[neiCellID]
+        );
+
+        insertGradDivStencil
+        (
+            neiCellID, -ownFaceCoeff,
+            gradCols[ownCellID], gradCoeffs[ownCellID]
+        );
+        insertGradDivStencil
+        (
+            neiCellID, -neiFaceCoeff,
+            gradCols[neiCellID], gradCoeffs[neiCellID]
+        );
+    }
+
+    forAll(mesh.boundary(), patchI)
+    {
+        const fvPatch& fp = mesh.boundary()[patchI];
+        const labelUList& faceCells = fp.faceCells();
+        const vectorField& pSf = fp.Sf();
+        const fvsPatchScalarField& pGamma = gamma.boundaryField()[patchI];
+
+        if (fp.type() == "empty")
+        {
+            continue;
+        }
+        else if (fp.coupled())
+        {
+            // Only the owner-side part, w*gamma*Sf & grad_own: the (1 - w)
+            // neighbour part, inserted on interior faces, would need the
+            // gradient stencil of the cell on the other processor. The
+            // Jacobian (a preconditioner) therefore differs slightly between
+            // serial and parallel runs; the residual does not
+            const fvsPatchScalarField& pw =
+                mesh.weights().boundaryField()[patchI];
+
+            forAll(fp, patchFaceI)
+            {
+                const label ownCellID = faceCells[patchFaceI];
+                const vector faceCoeff =
+                    scale*pGamma[patchFaceI]*pw[patchFaceI]*pSf[patchFaceI];
+
+                insertGradDivStencil
+                (
+                    ownCellID, faceCoeff,
+                    gradCols[ownCellID], gradCoeffs[ownCellID]
+                );
+            }
+        }
+        else
+        {
+            forAll(fp, patchFaceI)
+            {
+                const label ownCellID = faceCells[patchFaceI];
+                const vector faceCoeff =
+                    scale*pGamma[patchFaceI]*pSf[patchFaceI];
+
+                insertGradDivStencil
+                (
+                    ownCellID, faceCoeff,
+                    gradCols[ownCellID], gradCoeffs[ownCellID]
+                );
+            }
+        }
+    }
+
+    forAll(rowCols, cellI)
+    {
+        const PetscInt globalRowI =
+            globalCells().toGlobal(cellI)*blockSize + rowOffset;
+
+        AssertPETSc
+        (
+            MatSetValues
+            (
+                jac, 1, &globalRowI, rowCols[cellI].size(),
+                rowCols[cellI].cdata(), rowValues[cellI].cdata(),
+                ADD_VALUES
+            )
+        );
+    }
+
+    return 0;
+}
+
+
 label foamPetscMeshAssembly::InsertFvmDivPhiUIntoPETScMatrix
 (
     const volVectorField& U,
@@ -781,7 +1143,7 @@ label foamPetscMeshAssembly::InsertFvmDivPhiUIntoPETScMatrix
     const label rowOffset,
     const label colOffset,
     const label nScalarEqns,
-    const bool flipSign
+    const scalar scale
 ) const
 {
     // Take references for efficiency and brevity
@@ -793,24 +1155,9 @@ label foamPetscMeshAssembly::InsertFvmDivPhiUIntoPETScMatrix
     const scalarField& wI = mesh.weights();
     const labelList& own = mesh.owner();
     const labelList& nei = mesh.neighbour();
-    const scalar sign = flipSign ? -1 : 1;
+    // const scalar sign = flipSign ? -1 : 1;
+    const scalar sign = scale;
     tensor coeff = tensor::zero;
-
-    // Add segregated component of convection term
-    {
-        fvVectorMatrix UEqn
-        (
-          - fvm::div(phi, U, "jacobian-div(phi,U)")
-        );
-
-        UEqn.relax();
-
-        // Convert fvMatrix matrix to PETSc matrix
-        foamPetscMeshAssembly::InsertFvMatrixIntoPETScMatrix
-        (
-            UEqn, jac, 0, 0, nScalarEqns
-        );
-    }
 
     // The first-order upwind discretisation for cell P is
     //     div(phi,U)_P = \sum phi*Uf
@@ -838,8 +1185,9 @@ label foamPetscMeshAssembly::InsertFvmDivPhiUIntoPETScMatrix
     //     (d/dUp)(phi*Un) = w*Un*Sf                => diagonal
     //     (d/dUn)(phi*Un) = phi*I + (1 - w)*Un*Sf  => off-diagonal
     //
-    // The w*Sf*Up term is missing from fvm::div(phi(), U) as it requires a
-    // coupled solver. So we will add the w*Sf*Up term here
+    // The w*Sf*Up term is missing from fvm::div(phi, U) as it requires a
+    // coupled solver. The caller inserts the segregated fvm::div(phi,U)
+    // matrix; this routine adds only the missing tensor terms.
     // From the neighbours perspective, the coefficient is (1 - w)*Sf*Un
 
     // Get the blockSize
@@ -1071,7 +1419,11 @@ label foamPetscMeshAssembly::InsertFvmDivPhiUIntoPETScMatrix
 
         if (patch.coupled())
         {
-            notImplemented("div(phi,U) additional term for processors");
+            // TODO: add the extra Newton linearisation tensor terms
+            // (w*Sf*U and (1-w)*Sf*U) for processor faces. Omitting
+            // these only affects the Jacobian accuracy at processor
+            // boundaries; the segregated fvm::div part is already
+            // handled correctly by InsertFvMatrixIntoPETScMatrix.
         }
         else if
         (
@@ -1129,13 +1481,13 @@ label foamPetscMeshAssembly::InsertFvmDivUIntoPETScMatrix
     const label rowOffset,
     const label colOffset,
     const label nScalarEqns,
-    const bool flipSign
+    const scalar scale
 ) const
 {
     // Take references for efficiency and brevity
     const fvMesh& mesh = p.mesh();
     checkMesh(mesh);
-    const scalar sign = flipSign ? -1 : 1;
+    const scalar sign = scale;
 
     for (label cmptI = 0; cmptI < 3; ++cmptI)
     {
@@ -1153,8 +1505,16 @@ label foamPetscMeshAssembly::InsertFvmDivUIntoPETScMatrix
         scalarField& upper = divUCoeffs.upper();
         scalarField& lower = divUCoeffs.lower();
 
-        lower = w*Sf.component(cmptI);
-        upper = lower - Sf.component(cmptI);
+        // Interior face coefficients (scaled by sign so the whole row
+        // is scaled consistently). Note: these are the negation of
+        // OpenFOAM's `fvm::div(phi, U)` coefficient convention, so the
+        // assembled matrix for sign=+1 represents -V*div(U) per the
+        // operator action at interior cells but with a self-consistent
+        // boundary treatment that pairs with the gradient helper. The
+        // solid models pass the default scale = 1, which gives the
+        // coefficients of the former default flipSign = false
+        lower = sign*w*Sf.component(cmptI);
+        upper = lower - sign*Sf.component(cmptI);
 
         divUCoeffs.negSumDiag();
 
@@ -1168,31 +1528,68 @@ label foamPetscMeshAssembly::InsertFvmDivUIntoPETScMatrix
             const fvsPatchScalarField& pw = weights.boundaryField()[patchI];
             const labelUList& fc = patch.faceCells();
 
-            const vectorField internalCoeffs(pU.valueInternalCoeffs(pw));
-
-            // Diag contribution
-            forAll(pU, faceI)
-            {
-                diag[fc[faceI]] -=
-                    sign*internalCoeffs[faceI][cmptI]*Sf[faceI][cmptI];
-            }
-
             if (patch.coupled())
             {
-                // Todo: add off-core coeffs
-                notImplemented("patch.coupled(): D-in-p");
+                if (patch.type() == "processor")
+                {
+                    // Convention: InsertFvMatrixIntoPETScMatrix inserts
+                    //   +internalCoeffs to the diagonal
+                    //   -boundaryCoeffs to the off-diagonal
+                    //
+                    // Interior face convention (lower = +sign*w*Sf,
+                    // upper = sign*(w-1)*Sf, negSumDiag adds
+                    // -sign*w*Sf to the owner diagonal per face).
+                    // Reproduce the same stencil across processor
+                    // boundaries by setting:
+                    //   internalCoeffs[f] = -sign*w*Sf
+                    //     (matches negSumDiag's contribution).
+                    //   boundaryCoeffs[f] = sign*(1-w)*Sf
+                    //     so -boundaryCoeffs = sign*(w-1)*Sf = upper[f].
+                    scalarField& patchIntCoeffs =
+                        divUCoeffs.internalCoeffs()[patchI];
+                    scalarField& patchBndCoeffs =
+                        divUCoeffs.boundaryCoeffs()[patchI];
 
-                // CoeffField<vector>::linearTypeField& pcoupleUpper =
-                //     bs.coupleUpper()[patchI].asLinear();
-                // CoeffField<vector>::linearTypeField& pcoupleLower =
-                //     bs.coupleLower()[patchI].asLinear();
+                    forAll(pU, faceI)
+                    {
+                        patchIntCoeffs[faceI] =
+                            -sign*pw[faceI]*Sf[faceI][cmptI];
+                        patchBndCoeffs[faceI] =
+                            sign*(1.0 - pw[faceI])*Sf[faceI][cmptI];
+                    }
+                }
+                else
+                {
+                    FatalErrorInFunction
+                        << "Coupled boundary type " << patch.type()
+                        << " not yet supported in "
+                        << "InsertFvmDivUIntoPETScMatrix"
+                        << abort(FatalError);
+                }
+            }
+            else
+            {
+                // Non-coupled boundary contribution.
+                // With the fvm::div-style interior coefficients above,
+                // negSumDiag already yields the correct V*div diagonal
+                // at Dirichlet boundary cells (where the BC's
+                // valueInternalCoeffs is zero). For BCs where the face
+                // value depends on the interior cell value
+                // (e.g. zeroGradient, where valueInternalCoeffs = 1),
+                // an additional `-sign*intCoeffs*Sf` correction per
+                // face is required to recover the true V*div diagonal.
+                const vectorField internalCoeffs
+                (
+                    pU.valueInternalCoeffs(pw)
+                );
 
-                // const vectorField pcl = -pw*Sf;
-                // const vectorField pcu = pcl + Sf;
-
-                // // Coupling  contributions
-                // pcoupleLower -= pcl;
-                // pcoupleUpper -= pcu;
+                forAll(pU, faceI)
+                {
+                    diag[fc[faceI]] -=
+                        sign
+                       *internalCoeffs[faceI][cmptI]
+                       *Sf[faceI][cmptI];
+                }
             }
         }
 
@@ -1201,6 +1598,124 @@ label foamPetscMeshAssembly::InsertFvmDivUIntoPETScMatrix
         foamPetscMeshAssembly::InsertFvMatrixIntoPETScMatrix<scalar>
         (
             divUCoeffs, jac, rowOffset, colOffset + cmptI, 1
+        );
+    }
+
+    return 0;
+}
+
+
+label foamPetscMeshAssembly::InsertFvmGradPGaussIntoPETScMatrix
+(
+    const volScalarField& p,
+    Mat jac,
+    const label rowOffset,
+    const label colOffset,
+    const label nScalarEqns,
+    const scalar scale
+) const
+{
+    // Gauss-style discrete gradient of p, inserted as the J_Dp block.
+    // Interior face contribution to V*grad(p)|_own_i :
+    //   = Sf_i * (w * p[own] + (1-w) * p[nei])
+    // The scalar matrix is built identically to InsertFvmDivUIntoPETScMatrix
+    // (same upper/lower/negSumDiag coefficients per face). The difference
+    // is the destination block position: this helper inserts at
+    //   (rowOffset + cmptI, colOffset)
+    // i.e. cmptI varies the displacement-equation ROW (D_x, D_y, D_z),
+    // while InsertFvmDivU varies the displacement-field COLUMN. Together
+    // they produce the structurally consistent J_pD/J_Dp pair for the
+    // Gauss discretisation of (-V*div D) in the pressure equation and
+    // (-V*grad p) in the momentum equation.
+    const fvMesh& mesh = p.mesh();
+    checkMesh(mesh);
+    const scalar sign = scale;
+
+    for (label cmptI = 0; cmptI < 3; ++cmptI)
+    {
+        if (nScalarEqns == 2 && cmptI == 2)
+        {
+            break;
+        }
+
+        fvScalarMatrix gradPCoeffs(p, dimArea*dimPressure);
+
+        const vectorField& Sf = mesh.Sf();
+        const surfaceScalarField& weights = mesh.weights();
+        const scalarField& w = weights;
+
+        scalarField& upper = gradPCoeffs.upper();
+        scalarField& lower = gradPCoeffs.lower();
+
+        // Interior coefficients (mirror InsertFvmDivU)
+        lower = sign*w*Sf.component(cmptI);
+        upper = lower - sign*Sf.component(cmptI);
+
+        gradPCoeffs.negSumDiag();
+
+        // Boundary contributions: use p's BC (not U's)
+        scalarField& diag = gradPCoeffs.diag();
+        forAll(mesh.boundary(), patchI)
+        {
+            const fvPatchScalarField& pP = p.boundaryField()[patchI];
+            const fvPatch& patch = pP.patch();
+            const vectorField& Sfp = patch.Sf();
+            const fvsPatchScalarField& pw = weights.boundaryField()[patchI];
+            const labelUList& fc = patch.faceCells();
+
+            if (patch.coupled())
+            {
+                if (patch.type() == "processor")
+                {
+                    scalarField& patchIntCoeffs =
+                        gradPCoeffs.internalCoeffs()[patchI];
+                    scalarField& patchBndCoeffs =
+                        gradPCoeffs.boundaryCoeffs()[patchI];
+
+                    forAll(pP, faceI)
+                    {
+                        patchIntCoeffs[faceI] =
+                            -sign*pw[faceI]*Sfp[faceI][cmptI];
+                        patchBndCoeffs[faceI] =
+                            sign*(1.0 - pw[faceI])*Sfp[faceI][cmptI];
+                    }
+                }
+                else
+                {
+                    FatalErrorInFunction
+                        << "Coupled boundary type " << patch.type()
+                        << " not yet supported in "
+                        << "InsertFvmGradPGaussIntoPETScMatrix"
+                        << abort(FatalError);
+                }
+            }
+            else
+            {
+                // Non-coupled boundary: use p's BC valueInternalCoeffs.
+                // For zeroGradient p, valueInternalCoeffs = 1 → adds
+                //   -sign*Sf[cmpt] to diag per boundary face.
+                // For fixedValue p, valueInternalCoeffs = 0 → no
+                //   additional correction (and the diag stays as set
+                //   by negSumDiag, which is the correct V*grad value
+                //   for that BC because the face value of p doesn't
+                //   depend on the interior).
+                const scalarField internalCoeffs
+                (
+                    pP.valueInternalCoeffs(pw)
+                );
+
+                forAll(pP, faceI)
+                {
+                    diag[fc[faceI]] -=
+                        sign*internalCoeffs[faceI]*Sfp[faceI][cmptI];
+                }
+            }
+        }
+
+        // Insert at (rowOffset + cmptI, colOffset)
+        foamPetscMeshAssembly::InsertFvMatrixIntoPETScMatrix<scalar>
+        (
+            gradPCoeffs, jac, rowOffset + cmptI, colOffset, 1
         );
     }
 
