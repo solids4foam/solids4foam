@@ -203,11 +203,11 @@ tmp<surfaceVectorField> meshMotionTotalDispSolid::faceForce()
     // stabilisation is set to zero on traction boundaries
     if (incremental_)
     {
-        momentumStabilisation().updateVector(DD(), &gradDD());
+        updateMomentumStabilisation(DD(), gradDD());
     }
     else
     {
-        momentumStabilisation().updateVector(D(), &gradD());
+        updateMomentumStabilisation(D(), gradD());
     }
     traction += impKf_*momentumStabilisation().faceVector();
 

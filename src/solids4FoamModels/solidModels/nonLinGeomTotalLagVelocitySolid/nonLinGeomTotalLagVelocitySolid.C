@@ -134,6 +134,7 @@ void nonLinGeomTotalLagVelocitySolid::correctStressQuad()
 
     mechanicalManager().updateStressFiniteStrain
     (
+        mechanicalConstitutiveLawManager::compactLayout::faces,
         FQuadPtr_(),
         FQuad0Ptr_(),
         FinvQuadPtr_(),
@@ -1191,14 +1192,14 @@ label nonLinGeomTotalLagVelocitySolid::formResidual
         if (velocityBasedMomentumStabilisation_)
         {
             const volTensorField gradU("gradU", fvc::grad(U));
-            momentumStabilisation().updateVector(U, &gradU);
+            updateMomentumStabilisation(U, gradU);
             traction +=
                 velocityMomentumStabilisationCoeff()
                *momentumStabilisation().faceVector();
         }
         else
         {
-            momentumStabilisation().updateVector(DImplicit_, &gradD());
+            updateMomentumStabilisation(DImplicit_, gradD());
             traction += impKf_*momentumStabilisation().faceVector();
         }
 
@@ -1237,14 +1238,14 @@ label nonLinGeomTotalLagVelocitySolid::formResidual
         if (velocityBasedMomentumStabilisation_)
         {
             const volTensorField gradU("gradU", fvc::grad(U));
-            momentumStabilisation().updateVector(U, &gradU);
+            updateMomentumStabilisation(U, gradU);
             tractionNew +=
                 velocityMomentumStabilisationCoeff()
                *momentumStabilisation().faceVector();
         }
         else
         {
-            momentumStabilisation().updateVector(DImplicit_, &gradD());
+            updateMomentumStabilisation(DImplicit_, gradD());
             tractionNew += impKf_*momentumStabilisation().faceVector();
         }
 
