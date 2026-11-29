@@ -1053,6 +1053,22 @@ def history_differences(row: dict, reference: dict, study: str
     return lines
 
 
+def run_suffix(args: argparse.Namespace) -> str:
+    """Return the run and output-file suffix for the non-default options.
+
+    Every study uses it, so a diagnostic run never overwrites the default
+    runs or the CSV files that analyse_3dTube_evidence.py reads.
+    """
+    suffix = "_quick" if args.quick else ""
+    if args.delta_t:
+        suffix = f"_dt{args.delta_t:g}" + suffix
+    if args.probe_z_shift:
+        suffix = f"_pz{args.probe_z_shift:g}" + suffix
+    if args.tight_tolerances:
+        suffix = "_tight" + suffix
+    return suffix
+
+
 def run_sweep(args: argparse.Namespace, reference: dict) -> bool:
     """Run the mesh, time-step or published-discretisation study."""
     study = args.study
@@ -1062,13 +1078,7 @@ def run_sweep(args: argparse.Namespace, reference: dict) -> bool:
         args.time_scheme = reference["literature"]["time_scheme"]
     end_time = float(reference["quick"]["end_time_s"] if args.quick
                      else reference["end_time_s"])
-    suffix = "_quick" if args.quick else ""
-    if args.delta_t:
-        suffix = f"_dt{args.delta_t:g}" + suffix
-    if args.probe_z_shift:
-        suffix = f"_pz{args.probe_z_shift:g}" + suffix
-    if args.tight_tolerances:
-        suffix = "_tight" + suffix
+    suffix = run_suffix(args)
     rows, history_files = [], []
     for level, factor, delta_t in sweep_levels(args, reference, study):
         cores = study_cores(args.cores, study, level, reference)
@@ -1254,7 +1264,7 @@ def run_coupling_study(args: argparse.Namespace, reference: dict) -> bool:
     couplings = args.couplings or list(spec["default_couplings"])
     if "robin" not in couplings or "iqnils" not in couplings:
         fail("the coupling study needs at least the robin and iqnils couplings")
-    suffix = "_quick" if args.quick else ""
+    suffix = run_suffix(args)
     rows, history_files, results = [], [], {}
     for coupling in couplings:
         name = f"{coupling}_{args.time_scheme}_coupling{suffix}"

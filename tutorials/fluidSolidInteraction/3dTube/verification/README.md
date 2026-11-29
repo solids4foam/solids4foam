@@ -55,7 +55,11 @@ regression test are not modified. Results are written to
 `verification/postProcessing/` as CSV files, `verification_summary.md`, and PNG
 and PDF history plots. Both directories are ignored by Git and are retained to
 make a failed run diagnosable. `Allverify` returns zero only when every
-acceptance check of the selected study passes.
+acceptance check of the selected study passes. In every study, `--quick`,
+`--delta-t`, `--probe-z-shift` and `--tight-tolerances` add a suffix (`_quick`,
+`_dt…`, `_pz…`, `_tight`) to the run and output-file names, so these runs never
+replace the default runs or the CSV files read by
+`scripts/analyse_3dTube_evidence.py`.
 
 A completed run is reused by `--reuse` only when the settings recorded in its
 `verification_settings.json` match the requested ones: coupling, refinement,
