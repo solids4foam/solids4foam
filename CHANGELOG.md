@@ -490,7 +490,8 @@ release. For complete commit-level details and contributor information, see the
 - `mokLidDrivenCavity`: the non-final PIMPLE outer correctors are now
   under-relaxed (p 0.3, U 0.7) and repeated, up to 30 times, until the
   residualControl tolerances are met (p 1e-4, U 1e-6); the final corrector is
-  not relaxed. Before, four unrelaxed outer correctors were used, with which
+  not relaxed, except on foam-extend, where `pimpleFluid` ignores the `pFinal`
+  and `UFinal` factors. Before, four unrelaxed outer correctors were used, with which
   IQN-ILS stagnated above its tolerance in some time steps on several meshes
   of the verification study when `requireAllResidualMeasures` was set. The
   midpoint peak, trough and mean of the tutorial change by at most 0.21%; the

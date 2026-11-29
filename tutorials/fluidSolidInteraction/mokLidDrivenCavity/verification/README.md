@@ -253,14 +253,15 @@ $$t = 10$$ s, before the periodic state, and checks only that they complete.
   insensitivity: each gives one solution on one mesh (32 x 32 fluid elements
   in Mok, Valdés, Kratos and Kassiotis et al., 64 x 64 in Wall) at one time
   step.
-- The solids4foam solution is mesh- and time-step-converged: the peak changes
-  by 0.3% of itself between the 64 and 96 meshes (the whole response by
-  0.8% of the peak), and by 0.05% of the peak between
-  $$\Delta t = 0.05$$ and 0.025 s. The standard and the high-order solids
-  agree to 0.03%.
-- The peak therefore lies 6-9% above the Valdés and Kratos peaks for reasons
-  that cannot be attributed to the solids4foam discretisation. The trough and
-  the mean lie inside the group B envelope, and the peak lies 3.3% above its
+- The solids4foam solution changes little with the mesh and the time step:
+  the peak changes by 0.3% of itself between the 64 and 96 meshes (the whole
+  response by 0.8% of the peak) and by a further 0.4% on the separate 128
+  mesh, and by 0.05% of the peak between $$\Delta t = 0.05$$ and 0.025 s. The
+  standard and the high-order solids agree to 0.03%.
+- The peak lies 6-9% above the Valdés and Kratos peaks, much more than the
+  remaining discretisation error of the solids4foam solution. The trough and
+  the mean lie inside, or within 0.5% of, the group B envelope, and the peak
+  lies 3.3% above its
   upper end (the Tiba et al. value). The solids4foam result may be the more
   accurate one, since the published solutions use numerically dissipative
   time integrators (generalised-alpha and Bossak schemes, backward Euler in
@@ -305,8 +306,8 @@ $$t = 10$$ s, which took about 12 minutes on two ranks.
   (see the mesh study) is not part of it.
 - The study was run on OpenFOAM.com only. The tutorial also runs on
   OpenFOAM.org and foam-extend, but their results differ (see the tutorial
-  README): on foam-extend the midpoint displacement at t = 5 s is 3% smaller
-  and the vertical force on the membrane about a tenth.
+  README): on foam-extend the midpoint displacement at t = 5 s is 4% smaller
+  and the vertical force on the membrane small and negative.
 - Only one group B reference (Valdés) gives the full history from vector data;
   the Kratos curve is digitised from a raster image and Tiba et al. give scalar
   values only.

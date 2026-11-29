@@ -119,12 +119,13 @@ history, which is written to
 
 The case requires solids4foam built with PETSc. It runs on all three forks,
 but the results differ between them. At t = 5 s, the end of the regression
-test, OpenFOAM.com gives a midpoint displacement of 0.1362 m. OpenFOAM-9 gives
-0.1360-0.1373 m depending on the machine. foam-extend 4.1 gives 0.1326 m, with
-a lower pressure next to the membrane and about a tenth of the vertical force
-on it; the cause has not been investigated. On foam-extend 4.1 the final
-PIMPLE outer corrector is relaxed too, because there `pimpleFluid` does not
-select the `pFinal` and `UFinal` factors. The verification study was run on
+test, OpenFOAM.com gives a midpoint displacement of 0.1362 m and OpenFOAM-9
+0.1358 m in CI; with the earlier, unrelaxed PIMPLE settings OpenFOAM-9 gave
+0.1360-0.1373 m depending on the machine. foam-extend 4.1 gives 0.1307 m, with
+a lower pressure next to the membrane and a small, negative vertical force on
+it; the cause has not been investigated. On foam-extend 4.1 the final PIMPLE
+outer corrector is relaxed too, because there `pimpleFluid` does not select the
+`pFinal` and `UFinal` factors (#795). The verification study was run on
 OpenFOAM.com.
 
 ---
@@ -168,10 +169,11 @@ their peaks and 20% in their amplitudes.
 
 None of the published solutions demonstrates mesh or time-step insensitivity:
 each is a single computation on one mesh with one time step. The solids4foam
-solution is mesh- and time-step-converged: the response changes by 0.8% of the
-peak between the 64 x 64 and 96 x 96 meshes (the peak by 0.3%), and by 0.05%
-between time steps of 0.05 s and 0.025 s. The 6-9% difference in the peak
-therefore cannot be attributed to the solids4foam discretisation, and the
+solution changes little with the mesh and the time step: the response changes
+by 0.8% of the peak between the 64 x 64 and 96 x 96 meshes (the peak by 0.3%,
+and by a further 0.4% on a 128 x 128 mesh), and by 0.05% between time steps of
+0.05 s and 0.025 s. The remaining discretisation error is therefore much
+smaller than the 6-9% difference in the peak, and the
 solids4foam result may be the more accurate one, but this cannot be decided
 from the published data. An independent solution from a commercial finite
 element code (COMSOL, LS-DYNA or ANSYS) has been requested and will be added as

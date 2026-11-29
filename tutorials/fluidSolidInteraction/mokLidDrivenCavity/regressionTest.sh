@@ -27,19 +27,26 @@ FY_TOL=1e-5
 
 if [[ "${WM_PROJECT:-}" == "foam" ]]; then
     # foam-extend 4.1: the pressure next to the membrane is lower than on the
-    # other forks, so the vertical force is about a tenth and the midpoint
-    # displacement 3% smaller. The references are one local run; the wider
-    # tolerances allow for the machine dependence seen on OpenFOAM.org
-    REF_MID_UY=0.132567
-    REF_FY=1.81995e-05
+    # other forks, so the vertical force is small and the midpoint
+    # displacement 4% smaller. With the relaxed PIMPLE correctors the
+    # displacement is 1.4% smaller than with the four unrelaxed correctors
+    # used before (0.132567, one local run), more than on the other forks,
+    # probably because on foam-extend pimpleFluid relaxes the final corrector
+    # too (it ignores pFinal and UFinal, #795). The references are one CI run;
+    # the wider tolerances allow for the machine dependence seen on
+    # OpenFOAM.org
+    REF_MID_UY=0.130676
+    REF_FY=-4.94461e-05
     DISP_TOL=1e-3
     FY_TOL=1.5e-5
 elif [[ "${WM_PROJECT_VERSION:-}" != v* ]]; then
-    # OpenFOAM.org: the result depends on the machine. OpenFOAM-9 gave
-    # Uy = 0.137318 and Fy = 1.768e-4 locally but 0.136042 and 1.589e-4 in CI,
-    # so the references are the midpoints, with tolerances that cover both
-    REF_MID_UY=0.13668
-    REF_FY=1.679e-04
+    # OpenFOAM.org: the result depends on the machine. With the four
+    # unrelaxed PIMPLE correctors used before, OpenFOAM-9 gave Uy = 0.137318
+    # and Fy = 1.768e-4 locally but 0.136042 and 1.589e-4 in CI. The
+    # references are one CI run with the relaxed correctors; the tolerances
+    # are unchanged
+    REF_MID_UY=0.135819
+    REF_FY=1.5009e-04
     DISP_TOL=1e-3
     FY_TOL=1.5e-5
 fi
