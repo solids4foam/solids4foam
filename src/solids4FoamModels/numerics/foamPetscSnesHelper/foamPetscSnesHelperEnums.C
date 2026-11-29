@@ -51,8 +51,7 @@ namespace Foam
     });
 #else
     template<>
-    const char*
-    NamedEnum<SOLUTION_LOCATION_CLASS::solutionLocation, 3>::names[] =
+    const char* NamedEnum<SOLUTION_LOCATION_CLASS::solutionLocation, 3>::names[] =
     {
         "cells",
         "points",

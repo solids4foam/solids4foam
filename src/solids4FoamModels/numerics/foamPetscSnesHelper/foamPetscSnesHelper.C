@@ -40,12 +40,14 @@ foamPetscSnesHelper::foamPetscSnesHelper
     const fvMesh& mesh,
     const solutionLocation& location,
     const Switch stopOnPetscError,
-    const Switch initialise
+    const Switch initialise,
+    const fileName& fvSolutionLocation
 )
 :
     initialised_(initialise),
     fieldName_(fieldName),
     optionsFile_(optionsFile),
+    fvSolutionLocation_(fvSolutionLocation),
     stopOnPetscError_(stopOnPetscError),
     assembly_(mesh, location),
     solverPtr_(),
@@ -54,10 +56,7 @@ foamPetscSnesHelper::foamPetscSnesHelper
 {
     if (initialise)
     {
-        // Initialise PETSc and create the solver, which reads the PETSc
-        // options now, as before the split into components
         foamPetscSnesSolver::initialisePetsc();
-        solver();
     }
 }
 
@@ -65,14 +64,7 @@ foamPetscSnesHelper::foamPetscSnesHelper
 // * * * * * * * * * * * * * * * * Destructor  * * * * * * * * * * * * * * * //
 
 foamPetscSnesHelper::~foamPetscSnesHelper()
-{
-    if (initialised_)
-    {
-        WarningInFunction
-            << "Find a neat solution to finalise PETSc only once"
-            << endl;
-    }
-}
+{}
 
 
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //
@@ -97,7 +89,8 @@ foamPetscSnesSolver& foamPetscSnesHelper::solver()
                 fieldName_,
                 optionsFile_,
                 assembly_.mesh(),
-                stopOnPetscError_
+                stopOnPetscError_,
+                fvSolutionLocation_
             )
         );
     }
@@ -111,7 +104,8 @@ label foamPetscSnesHelper::initialiseJacobian
     Mat& jac,
     const fvMesh& mesh,
     const label blockSize,
-    const bool createMat
+    const bool createMat,
+    const bool wideStencil
 ) const
 {
     if (&mesh != &assembly_.mesh())
@@ -121,7 +115,10 @@ label foamPetscSnesHelper::initialiseJacobian
             << "helper: use the helper of the mesh" << abort(FatalError);
     }
 
-    return assembly_.initialiseJacobian(jac, blockSize, createMat);
+    return assembly_.initialiseJacobian
+    (
+        jac, blockSize, createMat, wideStencil
+    );
 }
 
 

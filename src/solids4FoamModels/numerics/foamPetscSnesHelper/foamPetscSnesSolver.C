@@ -21,10 +21,12 @@ License
 
 #include "foamPetscSnesSolver.H"
 #include "IFstream.H"
+#include "IOdictionary.H"
 #include "petscUtils.H"
 #include "petscErrorHandling.H"
 #include <petsc/private/pcimpl.h>
 #include "petscdmshell.h"
+#include <cstring>
 
 // * * * * * * * * * * * * * * External Functions  * * * * * * * * * * * * * //
 
@@ -97,8 +99,7 @@ PetscErrorCode formJacobianFoamPetscSnesSolver
     CHKERRQ(VecGetArrayRead(x, &xx));
 
     // Access the OpenFOAM data
-    Foam::foamPetscSnesSolverContext *user =
-        (Foam::foamPetscSnesSolverContext *)ctx;
+    Foam::foamPetscSnesSolverContext *user = (Foam::foamPetscSnesSolverContext *)ctx;
 
     // Zero the matrix but do not reallocate the space
     // For a nested matrix, this will zero all sub-matrices
@@ -163,11 +164,41 @@ PetscErrorCode convergenceCheckFoamPetscSnesSolver
 }
 
 
+struct physicsPCData
+{
+    KSP ksp{nullptr};
+    bool useOperator{false};
+};
+
+
 static PetscErrorCode PCApplyPhysics(PC pc, Vec x, Vec y)
 {
     PetscFunctionBeginUser;
 
-    // Retreive the solid model context from the DM
+    physicsPCData* data = static_cast<physicsPCData*>(pc->data);
+
+    if (data && data->useOperator)
+    {
+        PetscCall(KSPSolve(data->ksp, x, y));
+
+        KSPConvergedReason reason;
+        PetscCall(KSPGetConvergedReason(data->ksp, &reason));
+
+        if (reason < 0)
+        {
+            SETERRQ
+            (
+                PetscObjectComm((PetscObject)pc),
+                PETSC_ERR_CONV_FAILED,
+                "Inner physics operator KSP failed with reason %d",
+                (int)reason
+            );
+        }
+
+        PetscFunctionReturn(0);
+    }
+
+    // Retrieve the model context from the DM
     DM dm = nullptr;
     AssertPETSc(PCGetDM(pc, &dm));
     Foam::foamPetscSnesSolverContext* user = nullptr;
@@ -180,12 +211,12 @@ static PetscErrorCode PCApplyPhysics(PC pc, Vec x, Vec y)
     if (!user)
     {
         Foam::FatalError
-            << "The solid model context needs to be attached to the SNES "
+            << "The system context needs to be attached to the SNES "
             << "object via a DM"
             << Foam::abort(Foam::FatalError);
     }
 
-    // Call the solid model precondition function
+    // Call the system precondition function
     AssertPETSc(user->system_.precondition(y, x));
 
     PetscFunctionReturn(0);
@@ -196,46 +227,75 @@ static PetscErrorCode PCSetUpPhysics(PC pc)
 {
     PetscFunctionBeginUser;
 
-    // // Retreive the solid model context from the DM
-    // DM dm = nullptr;
-    // AssertPETSc(PCGetDM(pc, &dm));
-    // Foam::foamPetscSnesSolverContext* user = nullptr;
+    physicsPCData* data = static_cast<physicsPCData*>(pc->data);
 
-    // if (dm)
-    // {
-    //     AssertPETSc(DMGetApplicationContext(dm, (void**)&user));
-    // }
+    char pcType[32] = "model";
+    PetscCall
+    (
+        PetscOptionsGetString
+        (
+            nullptr,
+            nullptr,
+            "-pc_physics_type",
+            pcType,
+            sizeof(pcType),
+            nullptr
+        )
+    );
 
-    // if (!user)
-    // {
-    //     Foam::FatalError
-    //         << "The solid model context needs to be attached to the SNES "
-    //         << "object via a DM"
-    //         << Foam::abort(Foam::FatalError);
-    // }
+    const bool useModel = (std::strcmp(pcType, "model") == 0);
+    data->useOperator = (std::strcmp(pcType, "operator") == 0);
 
-    // Read any runtime knobs and set them in my solid model
-    // char variant[64] = "schur";
-    // PetscOptionsGetString
-    // (
-    //     nullptr,
-    //     nullptr,
-    //     "-pc_physics_variant",
-    //     variant,
-    //     sizeof(variant),
-    //     nullptr
-    // );
-    // PetscInt steps = 3;
-    // PetscReal tol = 1e-1;
-    // PetscOptionsGetInt
-    // (
-    //     nullptr,
-    //     nullptr,
-    //     "-pc_physics_steps",
-    //     &steps,
-    //     nullptr
-    // );
-    // PetscOptionsGetReal(nullptr, nullptr, "-pc_physics_tol", &tol, nullptr);
+    if (!useModel && !data->useOperator)
+    {
+        SETERRQ
+        (
+            PetscObjectComm((PetscObject)pc),
+            PETSC_ERR_ARG_WRONG,
+            "Unknown pc_physics_type '%s'; expected 'model' or 'operator'",
+            pcType
+        );
+    }
+
+    if (data->useOperator)
+    {
+        Mat mat = nullptr;
+        Mat pmat = nullptr;
+        PetscCall(PCGetOperators(pc, &mat, &pmat));
+
+        if (!pmat)
+        {
+            SETERRQ
+            (
+                PetscObjectComm((PetscObject)pc),
+                PETSC_ERR_ARG_NULL,
+                "No preconditioning matrix available for pc_physics_type operator"
+            );
+        }
+
+        if (!data->ksp)
+        {
+            PetscCall
+            (
+                KSPCreate(PetscObjectComm((PetscObject)pc), &data->ksp)
+            );
+            PetscCall(KSPSetOptionsPrefix(data->ksp, "pc_physics_operator_"));
+        }
+
+        PetscCall(KSPSetOperators(data->ksp, pmat, pmat));
+        PetscCall(KSPSetType(data->ksp, KSPPREONLY));
+
+        PC innerPc = nullptr;
+        PetscCall(KSPGetPC(data->ksp, &innerPc));
+        PetscCall(PCSetType(innerPc, PCLU));
+
+        PetscCall(KSPSetFromOptions(data->ksp));
+        PetscCall(KSPSetUp(data->ksp));
+    }
+    else if (data->ksp)
+    {
+        PetscCall(KSPReset(data->ksp));
+    }
 
     PetscFunctionReturn(0);
 }
@@ -245,7 +305,14 @@ static PetscErrorCode PCDestroyPhysics(PC pc)
 {
     PetscFunctionBeginUser;
 
-    // Nothing to do
+    physicsPCData* data = static_cast<physicsPCData*>(pc->data);
+
+    if (data)
+    {
+        PetscCall(KSPDestroy(&data->ksp));
+        delete data;
+        pc->data = nullptr;
+    }
 
     PetscFunctionReturn(0);
 }
@@ -254,6 +321,8 @@ static PetscErrorCode PCDestroyPhysics(PC pc)
 static PetscErrorCode PCCreatePhysics(PC pc)
 {
     PetscFunctionBeginUser;
+
+    pc->data = new physicsPCData;
 
     pc->ops->setup   = PCSetUpPhysics;
     pc->ops->apply   = PCApplyPhysics;
@@ -315,73 +384,127 @@ void foamPetscSnesSolver::initialisePetsc()
 
 // * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
 
+autoPtr<IOdictionary> foamPetscSnesSolver::makeSolutionDictOverride() const
+{
+    if (fvSolutionLocation_.empty())
+    {
+        return autoPtr<IOdictionary>();
+    }
+
+    autoPtr<IOdictionary> solutionDictPtr
+    (
+        new IOdictionary
+        (
+            IOobject
+            (
+                "fvSolution",
+                fvSolutionLocation_,
+                mesh_.time(),
+                IOobject::READ_IF_PRESENT,
+                IOobject::NO_WRITE
+            )
+        )
+    );
+
+    if (!solutionDictPtr().headerOk())
+    {
+        solutionDictPtr.clear();
+    }
+
+    return solutionDictPtr;
+}
+
+
+bool foamPetscSnesSolver::populateOptionsFromDict
+(
+    const dictionary& solutionDict,
+    const fileName& solutionDictPath
+)
+{
+    if (!solutionDict.found("solvers"))
+    {
+        return false;
+    }
+
+    const dictionary& solversDict = solutionDict.subDict("solvers");
+
+    if (!solversDict.found(fieldName_))
+    {
+        return false;
+    }
+
+    const dictionary& solverDict = solversDict.subDict(fieldName_);
+
+    if (solverDict.empty())
+    {
+        return false;
+    }
+
+    if (solverDict.lookupOrDefault<word>("solver", "none") != "petsc")
+    {
+        return false;
+    }
+
+    Info<< "Reading the PETSc options from " << solutionDictPath
+        << " for " << fieldName_ << endl;
+
+    const dictionary& optionsDict = solverDict.subDict("options");
+
+    // We will load (push) the empty options database and populate it
+    // with options from the the dictionary, then unload (pop) the
+    // database
+    AssertPETSc(PetscOptionsPush(options_));
+
+    // Populate the database
+    // The flags are printed with the debug switch of either this class
+    // or foamPetscSnesHelper, as before the split into components
+    PetscUtils::setFlags
+    (
+        "",
+        optionsDict,
+        debug || Foam::debug::debugSwitch("foamPetscSnesHelper", 0)
+    );
+
+    // Unload (pop) the database
+    AssertPETSc(PetscOptionsPop());
+
+    return true;
+}
+
+
 void foamPetscSnesSolver::loadOptions()
 {
-    // Create and store the options database from a dedicated options file
-    // or from an OpenFOAM dict
+    if (optionsLoaded_)
+    {
+        return;
+    }
 
-    // Lookup the solver in fvSolution and check if PETSc is specified
+    if (!options_)
+    {
+        AssertPETSc(PetscOptionsCreate(&options_));
+    }
+
     bool useDict = false;
-#ifdef OPENFOAM_COM
-    if (mesh_.solversDict().found(fieldName_))
-    {
-        const dictionary& solverDict = mesh_.solverDict(fieldName_);
-#else
-    if (mesh_.solutionDict().subDict("solvers").found(fieldName_))
-    {
-        const dictionary& solverDict =
-            mesh_.solutionDict().subDict("solvers").subDict(fieldName_);
-#endif
+    const fileName fvSolutionPath =
+        fvSolutionLocation_.empty()
+      ? fileName("fvSolution")
+      : fvSolutionLocation_/"fvSolution";
 
-        if (!solverDict.empty())
+    if (fvSolutionLocation_.empty())
+    {
+        useDict = populateOptionsFromDict(mesh_.solutionDict(), fvSolutionPath);
+    }
+    else
+    {
+        autoPtr<IOdictionary> solutionDictPtr = makeSolutionDictOverride();
+
+        if (solutionDictPtr.valid())
         {
-            if
-            (
-                solverDict.lookupOrDefault<word>("solver", "none")
-             == "petsc"
-            )
-            {
-                useDict = true;
-            }
+            useDict = populateOptionsFromDict(solutionDictPtr(), fvSolutionPath);
         }
     }
 
-    // Create an empty options database
-    PetscOptionsCreate(&options_);
-
-    // Populate the options database from the dict or options file
-    if (useDict)
-    {
-        Info<< "Reading the PETSc options from fvSolution" << endl;
-
-        // We will load (push) the empty options database and populate it
-        // with options from the the dictionary, then unload (pop) the
-        // database
-#ifdef OPENFOAM_NOT_EXTEND
-        const dictionary& optionsDict =
-            mesh_.solverDict(fieldName_).subDict("options");
-#else
-        const dictionary& optionsDict =
-            mesh_.solutionDict().solverDict(fieldName_).subDict("options");
-#endif
-
-        // Load (push) the database
-        AssertPETSc(PetscOptionsPush(options_));
-
-        // Populate the database
-        // The flags are printed with the debug switch of either this class
-        // or foamPetscSnesHelper, as before the split into components
-        PetscUtils::setFlags
-        (
-            "",
-            optionsDict,
-            debug || Foam::debug::debugSwitch("foamPetscSnesHelper", 0)
-        );
-
-        // Unload (pop) the database
-        AssertPETSc(PetscOptionsPop());
-    }
-    else
+    if (!useDict)
     {
         fileName optionsFile(optionsFile_);
 
@@ -398,16 +521,22 @@ void foamPetscSnesSolver::loadOptions()
             FatalErrorInFunction
                 << "Cannot find the PETSc options file: " << optionsFile
                 << ". Either provide an option file or add 'solver petsc;' "
-                << "to fvSolution/solvers/" << fieldName_ << " dictionary"
+                << "to " << fvSolutionPath << "/solvers/" << fieldName_
+                << " dictionary"
                 << exit(FatalError);
         }
 
         // Populate the options database with the options file
-        PetscOptionsInsertFile
+        AssertPETSc
         (
-            PETSC_COMM_WORLD, options_, optionsFile.c_str(), PETSC_TRUE
+            PetscOptionsInsertFile
+            (
+                PETSC_COMM_WORLD, options_, optionsFile.c_str(), PETSC_TRUE
+            )
         );
     }
+
+    optionsLoaded_ = true;
 }
 
 
@@ -515,16 +644,20 @@ foamPetscSnesSolver::foamPetscSnesSolver
     const word& fieldName,
     const fileName& optionsFile,
     const fvMesh& mesh,
-    const Switch stopOnPetscError
+    const Switch stopOnPetscError,
+    const fileName& fvSolutionLocation
 )
 :
     system_(system),
     fieldName_(fieldName),
     optionsFile_(optionsFile),
     mesh_(mesh),
+    fvSolutionLocation_(fvSolutionLocation),
     options_(nullptr),
+    optionsLoaded_(false),
     stopOnPetscError_(stopOnPetscError),
     diverged_(false),
+    forceSnesSolverStateRebuild_(false),
     snes_(),
     x_(),
     xBackup_(),
@@ -533,9 +666,6 @@ foamPetscSnesSolver::foamPetscSnesSolver
     snesHasRun_(false)
 {
     initialisePetsc();
-
-    // The options are read at construction, before any solve
-    loadOptions();
 }
 
 
@@ -603,6 +733,36 @@ void foamPetscSnesSolver::resetSnes()
 }
 
 
+void foamPetscSnesSolver::resetSnesSolverState()
+{
+    if (!snes_)
+    {
+        return;
+    }
+
+    Info<< "Resetting PETSc SNES/KSP retry state" << endl;
+
+    SNESLineSearch lineSearch = nullptr;
+    AssertPETSc(SNESGetLineSearch(snes_.s, &lineSearch));
+
+    if (lineSearch)
+    {
+        AssertPETSc(SNESLineSearchReset(lineSearch));
+    }
+
+    KSP ksp = nullptr;
+    AssertPETSc(SNESGetKSP(snes_.s, &ksp));
+
+    if (ksp)
+    {
+        AssertPETSc(KSPSetReusePreconditioner(ksp, PETSC_FALSE));
+    }
+
+    forceSnesSolverStateRebuild_ = true;
+    diverged_ = false;
+}
+
+
 int foamPetscSnesSolver::solve(const bool returnOnSnesError)
 {
     // Reset the stopOnPetscError flag
@@ -618,25 +778,76 @@ int foamPetscSnesSolver::solve(const bool returnOnSnesError)
         }
     }
 
-    // Load the correct options database
-    PetscOptionsPush(options_);
-    SNESSetFromOptions(snes_.s);
+    loadOptions();
 
-    // Allow the system to adjust PC, KSP, etc. (a no-op by default)
+    // Load the correct options database
+    AssertPETSc(PetscOptionsPush(options_));
+
+    AssertPETSc(SNESSetFromOptions(snes_.s));
+
+    // Allow the system to adjust PC, KSP, etc.
     system_.customiseSolver(snes_.s);
+
+    PetscInt lagJacobian = 1;
+    PetscInt lagPreconditioner = 1;
+    const bool forceSolverStateRebuild = forceSnesSolverStateRebuild_;
+
+    if (forceSolverStateRebuild)
+    {
+        AssertPETSc(SNESGetLagJacobian(snes_.s, &lagJacobian));
+        AssertPETSc(SNESGetLagPreconditioner(snes_.s, &lagPreconditioner));
+
+        if (lagJacobian == -1)
+        {
+            AssertPETSc(SNESSetLagJacobian(snes_.s, -2));
+        }
+
+        if (lagPreconditioner == -1)
+        {
+            AssertPETSc(SNESSetLagPreconditioner(snes_.s, -2));
+        }
+
+        if (lagJacobian < 0 || lagPreconditioner < 0)
+        {
+            Info<< "Forcing PETSc Jacobian/preconditioner rebuild" << endl;
+        }
+
+        forceSnesSolverStateRebuild_ = false;
+    }
 
     // Set the snesHasRun flag
     snesHasRun_ = true;
 
+    // Clear any divergence flag from a previous failed solve before entering
+    // the next SNES convergence check.
+    diverged_ = false;
+
     // Solve the nonlinear system
     AssertPETSc(SNESSolve(snes_.s, NULL, x_.v));
 
+    if (forceSolverStateRebuild)
+    {
+        if (lagJacobian == -2)
+        {
+            lagJacobian = -1;
+        }
+
+        if (lagPreconditioner == -2)
+        {
+            lagPreconditioner = -1;
+        }
+
+        AssertPETSc(SNESSetLagJacobian(snes_.s, lagJacobian));
+        AssertPETSc(SNESSetLagPreconditioner(snes_.s, lagPreconditioner));
+    }
+
     // Un-load the options file
-    PetscOptionsPop();
+    AssertPETSc(PetscOptionsPop());
 
     // Check convergence
     SNESConvergedReason reason;
     SNESGetConvergedReason(snes_.s, &reason);
+    diverged_ = (reason < 0);
 
     if (reason == SNES_DIVERGED_FUNCTION_DOMAIN)
     {
@@ -644,7 +855,10 @@ int foamPetscSnesSolver::solve(const bool returnOnSnesError)
             << "PETSc SNES solver returned a diverged function domain: "
             << "returning" << endl;
 
-        return 0;
+        if (returnOnSnesError)
+        {
+            return reason;
+        }
     }
     else if (reason < 0)
     {

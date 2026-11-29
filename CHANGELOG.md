@@ -44,6 +44,27 @@ release. For complete commit-level details and contributor information, see the
   can be used as sub-laws, through a new `evaluateElasticPredictor` interface.
   `Test-logStrainMechanicalConstitutiveLaw` checks it at a material point,
   including simple shear against `neoHookeanElasticMisesPlastic`.
+- `newtonIcoFluid` has an opt-in time history of the Rhie–Chow pressure
+  stabilisation (`RhieChowTimeHistory yes`, OpenFOAM.com with PETSc), for
+  which a converged steady solution does not depend on the time step
+  (#749). The history uses the same pressure gradient as the residual and is
+  written and read for restarts.
+- `newtonIcoFluid` can set the gradient of a `fixedGradient` or
+  `fixedGradientCorrected` pressure on a wall with fixed velocity from the
+  wall-normal momentum equation, `momentumBalanceWallPressure yes;` (default
+  `no`, which keeps the given gradient). With `fixedGradientCorrected`,
+  `leastSquaresS4f` for `grad(U)` and `grad(p)` and `fixedValueCorrected`
+  velocities, this keeps the wall pressure and traction second order on
+  non-orthogonal wall cells (#747, #716). The quasi-monolithic coupling of
+  #233 needs it on its interface.
+- `newtonIcoFluid` applies `fvOptions` momentum sources on OpenFOAM.com
+  (#746), per unit mass, in the momentum residual and, with
+  `momentumBalanceWallPressure`, in the wall pressure gradient.
+- `newtonIcoFluid` retries a failed time step: it restores the old-time state
+  and, with `adjustTimeStep`, repeats the step with a smaller time step
+  (standalone runs only; within a partitioned fluid-solid coupling the run
+  stops). With `adjustTimeStep yes`, `stopOnPetscError false` retries instead
+  of accepting the step.
 - Cardiac elastodynamics benchmark tutorials of Aróstica et al. (2025),
   `tutorials/solids/hyperelasticity/ArosticaEtAl2025`: `benchmark1`, an
   idealised left ventricle (steps 0A, 0B, 1 and the blinded 2A to 2C) on an
@@ -569,6 +590,65 @@ release. For complete commit-level details and contributor information, see the
   was set. The midpoint peak, trough and mean of the tutorial change by at
   most 0.21%; the regression references and the recorded verification results
   are updated.
+- `newtonIcoFluid`, also in standalone runs:
+  - the momentum residual includes the transpose part of the viscous
+    stress, `div(nuEff*dev2(T(grad(U))))`, as in `pimpleFluid`; on walls with
+    fixed velocity its value is taken from a least-squares surface gradient
+    of the wall velocity;
+  - the continuity residual uses the convecting face flux
+    `interpolate(U) & Sf` instead of `fvc::div(U)`, so the `div(U)` scheme is
+    no longer used; with a different `interpolate(U)` scheme the convecting
+    flux was not divergence-free, which damped vortex shedding;
+  - the pressure-reference residual is `pRefValue - p[pRefCell]`;
+  - the Jacobian contains the segregated upwind `fvm::div(phi,U)`, inserted
+    by the model; the Newton tensor terms of `div(phi,U)` are added with the
+    new `addNewtonDivPhiU`. With `-snes_mf_operator` the Jacobian changes
+    alter iteration counts, not the converged solution;
+  - with `leastSquaresS4f`, the boundary values of `grad(p)` and `grad(U)`
+    are corrected to the boundary conditions, so the Rhie–Chow flux on
+    non-coupled patches, the momentum stabilisation and the viscous patch
+    force change;
+  - the viscous patch force is `nuEff*snGrad(U)` plus the wall value of the
+    transpose stress, taken from a least-squares fit of the velocity on
+    every `fixedValue` velocity patch (inlets included), instead of
+    `n & -devReff`, so FSI tractions and force outputs change;
+  - a `div((nuEff*dev2(T(grad(U)))))` entry is needed in `divSchemes`;
+  - the wall face flux is set to zero only on a moving mesh, the Jacobian
+    relaxation is applied after `div(phi,U)` is added, `p[pRefCell]` is no
+    longer overwritten in the residual, and the
+    `formResidual(f, x, solidModel)` overload is removed;
+  - `fixedGradientCorrected` on a momentum-balance wall needs
+    `leastSquaresS4f` for `grad(p)`, and the run stops otherwise;
+  - without `adjustTimeStep`, `stopOnPetscError false` accepts a
+    non-converged step.
+  The `cylinderInChannel` Newton regression bands change accordingly.
+- `foamPetscMeshAssembly` (used by every PETSc SNES model):
+  - the assembly operators take a `scale` factor instead of `flipSign`
+    (defaults unchanged; passing a `bool` is a compile error, in the helper
+    and in the assembly, as it would be converted silently);
+    `InsertFvmDivPhiUIntoPETScMatrix` no longer inserts the segregated
+    `fvm::div(phi,U)` itself, the caller does;
+  - `initialiseJacobian` can preallocate the neighbours of the neighbours of
+    each cell (`wideStencil`), for the pressure stabilisation of
+    `newtonIcoFluid`, which uses it (about 3.5 times the Jacobian memory on a
+    hexahedral mesh); the solid models keep the compact stencil;
+  - the Jacobian of the least-squares pressure gradient uses the owner-cell
+    coefficient across processor boundaries and the boundary condition's
+    value coefficients on boundary faces, and the divergence Jacobian is
+    assembled across processor boundaries;
+  - new `InsertFvcDivGradInterpolateIntoPETScMatrix` and
+    `InsertFvmGradPGaussIntoPETScMatrix`; on processor faces the first omits
+    the neighbour-side part and `InsertFvmDivPhiUIntoPETScMatrix` omits the
+    Newton tensor terms (Jacobian approximations; with
+    `-snes_mf_operator` they change iteration counts only).
+- `foamPetscSnesSolver`: the PETSc options are read on the first solve
+  rather than at construction, optionally from the fvSolution of another
+  location; `solve(true)` returns the negative SNES converged reason for
+  `SNES_DIVERGED_FUNCTION_DOMAIN` too (it returned 0); the solver can reset its
+  retry state (`resetSnesSolverState`); and `-pc_physics_type operator`
+  preconditions with the assembled matrix instead of the model.
+- `fixedValueCorrected` keeps its `nonOrthogonalCorrections` setting when it
+  is copied or mapped.
 - `foamPetscSnesHelper` is split into `petscSnesSystem` (the residual,
   Jacobian and solver hooks of a nonlinear system), `foamPetscSnesSolver`
   (the SNES object, vectors and options) and `foamPetscMeshAssembly` (the

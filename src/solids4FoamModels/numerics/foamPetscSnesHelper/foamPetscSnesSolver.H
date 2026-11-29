@@ -54,6 +54,7 @@ namespace Foam
 
 // Forward declarations
 class foamPetscSnesSolver;
+class IOdictionary;
 
 //- User data "context" given to the PETSc callback functions
 struct foamPetscSnesSolverContext
@@ -98,9 +99,16 @@ class foamPetscSnesSolver
         //- Mesh used for the default fvSolution lookup
         const fvMesh& mesh_;
 
+        //- Optional explicit location of the fvSolution dictionary to use
+        //  when looking up PETSc options. If empty, use the mesh fvSolution
+        const fileName fvSolutionLocation_;
+
         //- Store the options database
         //  We re-set the options database before each call to solve
         PetscOptions options_;
+
+        //- Flag indicating if the PETSc options database has been populated
+        bool optionsLoaded_;
 
         //- Flag to set whether the solver stops when PETSc SNES returns an
         //  error
@@ -108,6 +116,9 @@ class foamPetscSnesSolver
 
         //- Flag to track if SNES diverged
         bool diverged_;
+
+        //- Force stale lagged Jacobian/preconditioner state to rebuild
+        bool forceSnesSolverStateRebuild_;
 
         //- Pointer to the PETSc SNES object
         //  Note that SNES is a pointer type
@@ -133,8 +144,17 @@ class foamPetscSnesSolver
 
     // Private Member Functions
 
-        //- Create the PETSc options database and populate it from
-        //  fvSolution or the options file
+        //- Return an explicit fvSolution dictionary override if requested
+        autoPtr<IOdictionary> makeSolutionDictOverride() const;
+
+        //- Populate the PETSc options database from the given fvSolution dict
+        bool populateOptionsFromDict
+        (
+            const dictionary& solutionDict,
+            const fileName& solutionDictPath
+        );
+
+        //- Populate the PETSc options database on first use
         void loadOptions();
 
         //- Initialise the snes object
@@ -172,13 +192,17 @@ public:
         //    mesh                - Used for the fvSolution solvers dictionary
         //    stopOnPetscError    - Optional: Give a FatalError when PETSc
         //                          returns an error
+        //    fvSolutionLocation  - Optional: explicit location of the
+        //                          fvSolution dictionary used to look up PETSc
+        //                          options. If unset, use the mesh fvSolution
         foamPetscSnesSolver
         (
             petscSnesSystem& system,
             const word& fieldName,
             const fileName& optionsFile,
             const fvMesh& mesh,
-            const Switch stopOnPetscError = true
+            const Switch stopOnPetscError = true,
+            const fileName& fvSolutionLocation = fileName()
         );
 
 
@@ -283,12 +307,18 @@ public:
             //  The solution backup is kept
             void resetSnes();
 
+            //- Reset retry-sensitive SNES/KSP state while preserving the
+            //  solution vector
+            void resetSnesSolverState();
+
             //- Call the PETSc SNES solve function and check its convergence
             //  Give a warning or fatal error if convergence was not reached
             //  If returnOnSnesError = true, the negative SNESConvergedReason
-            //  of a failed solve is returned; otherwise, a fatal error is
-            //  thrown within this function when the SNES solver fails, unless
-            //  stopOnPetscError is false
+            //  of a failed solve is returned (also for
+            //  SNES_DIVERGED_FUNCTION_DOMAIN, for which 0 was returned
+            //  before); otherwise, a fatal error is thrown within this
+            //  function when the SNES solver fails, unless stopOnPetscError
+            //  is false. The PETSc options are loaded on the first call
             int solve(const bool returnOnSnesError = false);
 };
 

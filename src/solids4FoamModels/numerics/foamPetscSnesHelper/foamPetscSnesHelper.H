@@ -108,6 +108,10 @@ private:
         //  this solver
         const fileName optionsFile_;
 
+        //- Optional explicit location of the fvSolution dictionary to use
+        //  when looking up PETSc options. If empty, use the mesh fvSolution
+        const fileName fvSolutionLocation_;
+
         //- Flag to set whether the solver stops when PETSc SNES returns an
         //  error
         const Switch stopOnPetscError_;
@@ -158,9 +162,11 @@ public:
         //                          local-to-global mapping
         //    stopOnPetscError    - Optional: Give a FatalError when PETSc
         //                          returns an error
-        //    initialise          - Optional: Initialise PETSc and read the
-        //                          PETSc options, so that the system can be
-        //                          solved with solve()
+        //    initialise          - Optional: Initialise PETSc so that the
+        //                          system can be solved with solve()
+        //    fvSolutionLocation  - Optional: explicit location of the
+        //                          fvSolution dictionary used to look up PETSc
+        //                          options. If unset, use the mesh fvSolution
         foamPetscSnesHelper
         (
             const word& fieldName,
@@ -168,7 +174,8 @@ public:
             const fvMesh& mesh,
             const solutionLocation& location = solutionLocation::CELLS,
             const Switch stopOnPetscError = true,
-            const Switch initialise = true
+            const Switch initialise = true,
+            const fileName& fvSolutionLocation = fileName()
         );
 
 
@@ -186,8 +193,7 @@ public:
                 return assembly_;
             }
 
-            //- Return the solver component
-            //  It is created at construction if the helper is initialised
+            //- Return the solver component, creating it on first use
             foamPetscSnesSolver& solver();
 
             //- Non-const access to the PETSc solution vector
@@ -202,12 +208,11 @@ public:
                 return solver().solutionBackup();
             }
 
-            //- Return a reference to the snes object
-            //  A null handle if the helper was not initialised
+            //- Return a reference to the snes object, creating the solver
+            //  if the helper is initialised; a null handle otherwise
             SNES& snes()
             {
-                return
-                    solverPtr_.valid() ? solverPtr_->snes() : snesNoSolver_;
+                return initialised_ ? solver().snes() : snesNoSolver_;
             }
 
             //- Return the stopOnPetscError flag
@@ -227,13 +232,11 @@ public:
                   : divergedNoSolver_;
             }
 
-            //- Non-const access to the diverged flag of the solver
+            //- Non-const access to the diverged flag of the solver, creating
+            //  the solver if the helper is initialised
             bool& diverged()
             {
-                return
-                    solverPtr_.valid()
-                  ? solverPtr_->diverged()
-                  : divergedNoSolver_;
+                return initialised_ ? solver().diverged() : divergedNoSolver_;
             }
 
             //- Const access to the global index object
@@ -269,6 +272,16 @@ public:
                 solver().resetSnes();
             }
 
+            //- Reset retry-sensitive SNES/KSP state while preserving the
+            //  solution vector
+            void resetSnesSolverState()
+            {
+                if (solverPtr_.valid())
+                {
+                    solverPtr_->resetSnesSolverState();
+                }
+            }
+
             //- Call the PETSc SNES solve function and check its convergence
             //  See foamPetscSnesSolver::solve
             int solve(const bool returnOnSnesError = false)
@@ -285,13 +298,15 @@ public:
             //- Initialise a Jacobian based on the compact stencil of the mesh
             //  with the given blockSize (number of scalar equations per cell)
             //  The mesh must be the mesh of this helper
+            //  wideStencil: see foamPetscMeshAssembly::initialiseJacobian
             label initialiseJacobian
             (
                 Mat& jac,
                 const fvMesh& mesh,
                 const label blockSize,
-                const bool createMat = true  // MatCreate or similar should be
-                                             // called
+                // MatCreate or similar should be called
+                const bool createMat = true,
+                const bool wideStencil = false
             ) const;
 
             //- Initialise the solution vector based on the mesh and blockSize
@@ -337,7 +352,8 @@ public:
             //- Inserts least squares gradient into a PETSc matrix at location
             //  (rowOffset, colOffset) within the block
             //  Only implemented for the gradient of a scalar, e.g. grad(p)
-            //  If "flipSign" is true, -grad(p) is inserted rather than grad(p)
+            //  The coefficients are scaled by scale; the default -1 inserts
+            //  -grad(p), as the former default flipSign = true did
             label InsertFvmGradIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -345,20 +361,50 @@ public:
                 const label rowOffset,
                 const label colOffset,
                 const label nScalarEqns,
-                const bool flipSign = true
+                const scalar scale = -1.0
             ) const
             {
                 return assembly_.InsertFvmGradIntoPETScMatrix
                 (
-                    p, jac, rowOffset, colOffset, nScalarEqns, flipSign
+                    p, jac, rowOffset, colOffset, nScalarEqns, scale
                 );
             }
 
-            //- Insert linearisation of div(phi,U) into a PETSc matrix
-            //  where phi = Sf & Uf
+            //- The flipSign argument is now a scale factor: a bool would be
+            //  converted silently (true to +1, false to 0), so it is refused
+            label InsertFvmGradIntoPETScMatrix
+            (
+                const volScalarField&,
+                Mat,
+                const label,
+                const label,
+                const label,
+                const bool flipSign
+            ) const = delete;
+
+            //- Insert V*div(gamma*Sf & interpolate(grad(p))) into a PETSc
+            //  matrix: the gradient-interpolation part of the pressure
+            //  stabilisation
+            label InsertFvcDivGradInterpolateIntoPETScMatrix
+            (
+                const volScalarField& p,
+                const surfaceScalarField& gamma,
+                Mat jac,
+                const label rowOffset,
+                const label colOffset,
+                const scalar scale = 1.0
+            ) const
+            {
+                return assembly_.InsertFvcDivGradInterpolateIntoPETScMatrix
+                (
+                    p, gamma, jac, rowOffset, colOffset, scale
+                );
+            }
+
+            //- Insert the missing tensor part of the linearisation of
+            //  div(phi,U) into a PETSc matrix, where phi = Sf & Uf.
+            //  The caller inserts the segregated fvm::div(phi,U) itself.
             //  An upwind discretisation is assumed
-            //  If "flipSign" is true, -div(phi,U) is inserted rather than
-            //  div(phi,U)
             label InsertFvmDivPhiUIntoPETScMatrix
             (
                 const volVectorField& U,
@@ -367,18 +413,32 @@ public:
                 const label rowOffset,
                 const label colOffset,
                 const label nScalarEqns,
-                const bool flipSign = true
+                const scalar scale = -1.0
             ) const
             {
                 return assembly_.InsertFvmDivPhiUIntoPETScMatrix
                 (
-                    U, phi, jac, rowOffset, colOffset, nScalarEqns, flipSign
+                    U, phi, jac, rowOffset, colOffset, nScalarEqns, scale
                 );
             }
 
-            //- Insert div(U) into the scalar p equation of a PETSc matrix
-            //  If "flipSign" is true, the sign of the boundary contributions
-            //  is flipped; the internal coefficients are unchanged
+            //- The flipSign argument is now a scale factor: a bool would be
+            //  converted silently (true to +1, false to 0), so it is refused
+            label InsertFvmDivPhiUIntoPETScMatrix
+            (
+                const volVectorField&,
+                const surfaceScalarField&,
+                Mat,
+                const label,
+                const label,
+                const label,
+                const bool flipSign
+            ) const = delete;
+
+            //- Insert div(U) into the scalar p equation of a PETSc matrix.
+            //  The coefficients are scale times those of -V*div(U); the
+            //  default scale = 1 gives those of the former default
+            //  flipSign = false
             label InsertFvmDivUIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -387,12 +447,41 @@ public:
                 const label rowOffset,
                 const label colOffset,
                 const label nScalarEqns,
-                const bool flipSign = false
+                const scalar scale = 1.0
             ) const
             {
                 return assembly_.InsertFvmDivUIntoPETScMatrix
                 (
-                    p, U, jac, rowOffset, colOffset, nScalarEqns, flipSign
+                    p, U, jac, rowOffset, colOffset, nScalarEqns, scale
+                );
+            }
+
+            //- The flipSign argument is now a scale factor: a bool would be
+            //  converted silently (true to +1, false to 0), so it is refused
+            label InsertFvmDivUIntoPETScMatrix
+            (
+                const volScalarField&,
+                const volVectorField&,
+                Mat,
+                const label,
+                const label,
+                const label,
+                const bool flipSign
+            ) const = delete;
+
+            label InsertFvmGradPGaussIntoPETScMatrix
+            (
+                const volScalarField& p,
+                Mat jac,
+                const label rowOffset,
+                const label colOffset,
+                const label nScalarEqns,
+                const scalar scale = 1.0
+            ) const
+            {
+                return assembly_.InsertFvmGradPGaussIntoPETScMatrix
+                (
+                    p, jac, rowOffset, colOffset, nScalarEqns, scale
                 );
             }
 
@@ -517,7 +606,8 @@ public:
         const fvMesh& /*mesh*/,
         const solutionLocation& /*location*/ = solutionLocation::CELLS,
         const Switch /*stopOnPetscError*/ = true,
-        const Switch /*initialise*/ = true
+        const Switch /*initialise*/ = true,
+        const fileName& /*fvSolutionLocation*/ = fileName()
     )
     {}
 
