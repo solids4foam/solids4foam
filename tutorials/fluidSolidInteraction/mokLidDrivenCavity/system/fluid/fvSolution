@@ -69,13 +69,48 @@ solvers
 PIMPLE
 {
     momentumPredictor   on;
-    // Several outer correctors, with tight linear solver tolerances, make the
-    // fluid response to a given interface displacement independent of the FSI
-    // iteration history, which IQNILS relies on (see the HronTurek
-    // tutorial). With looser settings the FSI residual stalls near 1e-5
-    nOuterCorrectors    4;
+    // Under-relaxed non-final outer correctors (relaxationFactors below),
+    // repeated until the p and U residuals fall below the residualControl
+    // tolerances, then a final unrelaxed corrector. With a fixed number of
+    // unrelaxed outer correctors the fluid response to a given interface
+    // displacement is not converged tightly enough: on the finer meshes of
+    // the verification study the IQN-ILS coupling then stagnates above its
+    // tolerance when every residual measure must meet it
+    // (requireAllResidualMeasures). The tight linear solver tolerances above
+    // are needed for the same reason (see the HronTurek tutorial)
+    nOuterCorrectors    30;
     nCorrectors         3;
     nNonOrthogonalCorrectors 1;
+
+    residualControl
+    {
+        p
+        {
+            tolerance   1e-4;
+            relTol      0;
+        }
+
+        U
+        {
+            tolerance   1e-6;
+            relTol      0;
+        }
+    }
+}
+
+relaxationFactors
+{
+    fields
+    {
+        p       0.3;
+        pFinal  1;
+    }
+
+    equations
+    {
+        U       0.7;
+        UFinal  1;
+    }
 }
 
 // ************************************************************************* //
