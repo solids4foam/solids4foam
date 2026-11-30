@@ -813,19 +813,48 @@ nonLinGeomTotalLagVelocitySolid::nonLinGeomTotalLagVelocitySolid
 
     // The momentum stabilisation model dimensions depend on which field is
     // used to update it: DImplicit_ has dimensions [L], while U has [L/T].
+    // (solidModel creates it with the dimensions of DImplicit_)
     if (velocityBasedMomentumStabilisation_)
     {
         resetMomentumStabilisation(dimless/dimTime);
-    }
-    else
-    {
-        resetMomentumStabilisation(dimless);
     }
 
     DisRequired();
 
     // Ensure U is created (and possibly read)
     U();
+
+    // The displacement update (updateDImplicit) and the Jacobian coefficient
+    // (DImplicitVelocityCoeff) are those of the backward (BDF2) scheme, so
+    // ddt(U) must use it too
+    const word ddtUScheme
+    (
+#ifdef OPENFOAM_NOT_EXTEND
+        mesh().ddtScheme("ddt(" + U().name() +')')
+#else
+        mesh().schemesDict().ddtScheme("ddt(" + U().name() +')')
+#endif
+    );
+
+    if (ddtUScheme != "backward")
+    {
+        FatalErrorIn(type() + "::" + type())
+            << "The " << type() << " solid model integrates the displacement "
+            << "with the backward (BDF2) scheme, so the ddt(" << U().name()
+            << ") scheme must be backward, not " << ddtUScheme
+            << abort(FatalError);
+    }
+
+    // A restart needs the old-time displacements of the start time, which
+    // are only written with 'restart yes'; without them the first step
+    // after the restart is wrong
+    if (mesh().time().startTimeIndex() > 0 && !restart())
+    {
+        FatalErrorIn(type() + "::" + type())
+            << "A restart of the " << type() << " solid model needs "
+            << "'restart yes;' in solidProperties, so that the old-time "
+            << "displacements are written and read" << abort(FatalError);
+    }
 
     // The gradients of DImplicit and U use the same boundary faces as that of
     // D, which include constraint patches such as wedges, whose face values
@@ -1049,6 +1078,10 @@ void nonLinGeomTotalLagVelocitySolid::updateDisplacement()
     }
 
     correctStress();
+
+    // Increments of the time step, as in the displacement-based models
+    DD() = D() - D().oldTime();
+    gradDD() = gradD() - gradD().oldTime();
 
     // Interpolate the cell displacements to the vertices
     interpolatePointDisplacement(D(), gradD(), pointD());

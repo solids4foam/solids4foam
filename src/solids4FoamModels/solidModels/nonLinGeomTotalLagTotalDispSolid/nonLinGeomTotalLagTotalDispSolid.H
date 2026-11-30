@@ -267,11 +267,11 @@ public:
             //- Initialise the Jacobian matrix
             //  This procedure should set the size and non-zero structure of
             //  the matrix
-            virtual label initialiseJacobian(Mat& jac) override;
+            virtual label initialiseJacobian(Mat& jac);
 
             //- Initialise the solution vector
             //  This procedure should set the size of the solution vector
-            virtual label initialiseSolution(Vec& x) override;
+            virtual label initialiseSolution(Vec& x);
 
             //- Calculate the residual (PETSc array) given the solution (PETSc
             //  array) vector
@@ -279,14 +279,14 @@ public:
             (
                 Vec f,         // Residual
                 const Vec x    // Solution
-            ) override;
+            );
 
             //- Form the Jacobian of the governing equation
             virtual label formJacobian
             (
                 Mat jac,       // Jacobian
                 const Vec x    // Solution
-            ) override;
+            );
 #endif // USE_PETSC
 
             //- Traction boundary surface normal gradient

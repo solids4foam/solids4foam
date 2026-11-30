@@ -1411,6 +1411,12 @@ bool newtonIcoFluid::evolve()
 
     label timeStepRetry = 0;
 
+    // Is the fluid mesh moved by a partitioned fluid-solid coupling? A retry
+    // rolls back and changes the time step of the shared Time, which the
+    // solid model and the coupling are not told about, so it is only done
+    // for a standalone fluid
+    const bool fsiCoupled = fluidModel::fsiMeshUpdate();
+
     while (true)
     {
         // Update U boundary conditions
@@ -1523,6 +1529,15 @@ bool newtonIcoFluid::evolve()
                 << abort(FatalError);
         }
 
+        if (fsiCoupled)
+        {
+            FatalErrorInFunction
+                << "PETSc SNES failed to converge. A retry with a smaller "
+                << "time step is only available for a standalone fluid, not "
+                << "within a partitioned fluid-solid coupling"
+                << abort(FatalError);
+        }
+
         ++timeStepRetry;
 
         if (timeStepRetry > maxTimeStepRetries)
@@ -1561,6 +1576,11 @@ bool newtonIcoFluid::evolve()
     // and the p field. Pressure unknown scaling (pHat -> p) and the
     // boundary-condition corrections are applied by unpackSolution
     unpackSolution(foamPetscSnesHelper::solution());
+
+    // The momentum-balance wall pressure gradient of the accepted solution
+    // (the last residual evaluation may have been a trial state); a no-op
+    // unless momentumBalanceWallPressure is on
+    updatePressureGradientBoundaries();
 
     // Store the converged Rhie-Chow correction of this time-step
     if (rhieChowTimeHistory())
@@ -2167,7 +2187,11 @@ void newtonIcoFluid::relaxVelocityEqn(fvVectorMatrix& UEqn) const
 label newtonIcoFluid::initialiseJacobian(Mat& jac)
 {
     // Initialise based on compact stencil fvMesh
-    return foamPetscSnesHelper::initialiseJacobian(jac, mesh(), blockSize_);
+    // The pressure stabilisation reaches the neighbours of the neighbours
+    return foamPetscSnesHelper::initialiseJacobian
+    (
+        jac, mesh(), blockSize_, true, true
+    );
 }
 
 

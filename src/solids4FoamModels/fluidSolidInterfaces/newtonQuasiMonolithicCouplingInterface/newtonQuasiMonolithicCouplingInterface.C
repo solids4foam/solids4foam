@@ -3361,7 +3361,12 @@ label newtonQuasiMonolithicCouplingInterface::initialiseJacobian(Mat& jac)
     // Aff
     // Use the region assembly: the global numbering and processor-neighbour
     // data are mesh-specific
-    fluidAssembly().initialiseJacobian(subMats[0][0], fluidBlockSize, false);
+    // The fluid block needs the wide stencil of the newtonIcoFluid pressure
+    // stabilisation
+    fluidAssembly().initialiseJacobian
+    (
+        subMats[0][0], fluidBlockSize, false, true
+    );
     PetscObjectSetName((PetscObject)subMats[0][0], "Aff");
 
     // Ass

@@ -241,7 +241,8 @@ label foamPetscMeshAssembly::initialiseJacobian
 (
     Mat& jac,
     const label blockSize,
-    const bool createMat
+    const bool createMat,
+    const bool wideStencil
 ) const
 {
     const fvMesh& mesh = mesh_;
@@ -333,7 +334,43 @@ label foamPetscMeshAssembly::initialiseJacobian
     labelList o_nnz(blockn, 0);
 
     // Count the neighbours
-    if (location_ == solutionLocation::CELLS)
+    if (location_ == solutionLocation::CELLS && !wideStencil)
+    {
+        // Compact stencil: the face neighbours
+        const Foam::labelUList& own = mesh.owner();
+        const Foam::labelUList& nei = mesh.neighbour();
+        forAll(own, faceI)
+        {
+            const Foam::label ownCellID = own[faceI];
+            const Foam::label neiCellID = nei[faceI];
+            d_nnz[ownCellID]++;
+            d_nnz[neiCellID]++;
+        }
+
+        // Count off-processor neighbour cells
+        forAll(mesh.boundary(), patchI)
+        {
+            if (mesh.boundary()[patchI].type() == "processor")
+            {
+                const Foam::labelUList& faceCells =
+                    mesh.boundary()[patchI].faceCells();
+
+                forAll(faceCells, fcI)
+                {
+                    const Foam::label cellID = faceCells[fcI];
+                    o_nnz[cellID]++;
+                }
+            }
+            else if (mesh.boundary()[patchI].coupled())
+            {
+                // Other coupled boundaries are not implemented
+                Foam::FatalError
+                    << "Coupled boundary are not implemented, except for"
+                    << " processor boundaries" << Foam::abort(Foam::FatalError);
+            }
+        }
+    }
+    else if (location_ == solutionLocation::CELLS)
     {
         List<labelHashSet> gradCols(blockn);
         List<labelHashSet> rowCols(blockn);
@@ -1473,12 +1510,9 @@ label foamPetscMeshAssembly::InsertFvmDivUIntoPETScMatrix
         // OpenFOAM's `fvm::div(phi, U)` coefficient convention, so the
         // assembled matrix for sign=+1 represents -V*div(U) per the
         // operator action at interior cells but with a self-consistent
-        // boundary treatment that pairs with the gradient helper. In
-        // practice the empirically self-consistent sign for the
-        // displacement-pressure Newton system on this discretisation
-        // requires the caller to pass scale = -alpha when assembling
-        // J_pD = -alpha*V*div(D); see the call site in
-        // linGeomTotalDispSolid::formJacobian for details.
+        // boundary treatment that pairs with the gradient helper. The
+        // solid models pass the default scale = 1, which gives the
+        // coefficients of the former default flipSign = false
         lower = sign*w*Sf.component(cmptI);
         upper = lower - sign*Sf.component(cmptI);
 

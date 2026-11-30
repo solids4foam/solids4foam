@@ -28,6 +28,16 @@ Description
     normal to the plane and enforcing their orthogonality onto the plane by
     adjusting points on their ends.
 
+    A copy of OpenFOAM-v2512's twoDPointCorrector (src/meshTools; OpenFOAM
+    Foundation and OpenCFD Ltd), changed to work in parallel when some
+    processors hold no cells of the mesh, e.g. with a coupled fluid-solid
+    decomposition: the plane normal is found from the processors that have
+    the empty or wedge patches and shared with the others, and every
+    processor evaluates polyMesh::geometricD() before the edge loops, whose
+    lazy evaluation after mesh motion is collective and otherwise deadlocks.
+    On OpenFOAM.org and foam-extend, twoDPointCorrectorS4f is their own
+    twoDPointCorrector.
+
 SourceFiles
     twoDPointCorrectorS4f.C
 

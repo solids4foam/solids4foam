@@ -66,6 +66,26 @@ release. For complete commit-level details and contributor information, see the
   `beamInCrossFlow`, `blobInTreacle` and `cavityFlexibleBottom` have a
   monolithic arm.
 - The `foilInWind` tutorial, a flexible flag behind a block in a wind flow.
+- Added the `pointLeastSquares` high-order reconstruction scheme: the stored
+  cell values are point values at the cell centres, one polynomial per cell
+  is fitted to them and evaluated at the face quadrature points. It is
+  selected with `type pointLeastSquares;` next to `movingLeastSquares` and
+  `kExactLeastSquares`, and is the k-exact formulation with all positive-order
+  cell moments set to zero. The per-cell-polynomial machinery shared with
+  `kExactLeastSquares` moved to the new abstract base `cellLeastSquares`, and
+  `leastSquaresScheme::cellAverageUnknowns()` reports whether a scheme stores
+  cell averages; the tutorial analytical-solution function objects and
+  `Test-highOrderGrad` use it instead of checking the scheme type. The
+  high-order regression suites and the manufactured-solution tutorials run
+  the new scheme as `highOrder-pointLeastSquares`.
+- `logStrain` mechanical constitutive law: a finite-strain composite that
+  drives a small-strain sub-law with the elastic logarithmic strain, by the
+  exponential-map return mapping of Eterovic and Bathe and of Simo, ported
+  from the logarithmic strain laws of Andrew Whelan. `linearElastic` (Hencky
+  elasticity) and `linearElasticMisesPlastic` (finite-strain J2 plasticity)
+  can be used as sub-laws, through a new `evaluateElasticPredictor` interface.
+  `Test-logStrainMechanicalConstitutiveLaw` checks it at a material point,
+  including simple shear against `neoHookeanElasticMisesPlastic`.
 - Cardiac elastodynamics benchmark tutorials of Aróstica et al. (2025),
   `tutorials/solids/hyperelasticity/ArosticaEtAl2025`: `benchmark1`, an
   idealised left ventricle (steps 0A, 0B, 1 and the blinded 2A to 2C) on an
@@ -501,7 +521,25 @@ release. For complete commit-level details and contributor information, see the
   `newtonIcoFluid` README. Cases with a plain `fixedGradient` pressure do not
   change.
 
+- Added the `multiMaterialPlate` tutorial (under `solids/multiMaterial`): the
+  free-edge stress singularity in a plate of two materials bonded through a
+  thin mid-layer of a third, after Tuković, Ivanković and Karač (2013).
+  `./Allrun <h/W>` selects the mid-layer thickness, including the bi-material
+  plate with no mid-layer, `./Allrun petscSnes` the PETSc SNES solution
+  algorithm in place of the segregated one, `./Allrun parallel` a run on two
+  processors, and the normal stress along the interfaces is plotted against
+  the analytical order of the singularity. It has a `regressionTest.sh` and an
+  opt-in `verification/` study: the four thicknesses against the digitised
+  boundary element results of Ioka et al. (2007), and a mesh study of the
+  stress along the interfaces.
+
 ### Changed
+
+- The cell condition-number field written by the high-order schemes with
+  `calcConditionNumber true` is now named after the scheme,
+  `kExactLeastSquaresCellConditionNumber` or
+  `pointLeastSquaresCellConditionNumber`, in place of
+  `kExactCellConditionNumber`.
 
 - `newtonIcoFluid`, also in standalone runs: a plain `fixedGradient`
   pressure on a wall with a `fixedValue` velocity takes its gradient from
@@ -565,9 +603,9 @@ release. For complete commit-level details and contributor information, see the
   opt-in verification campaign (`verification/`, not run by CI) reproduces
   Richter's published values (`u_x(A)` = 5.95e-5 m, `F_x` = 1.33 N) to within
   0.2 % on the finest of four meshes.
-- The high-order least-squares schemes (`kExactLeastSquares` and
-  `movingLeastSquares`) take the boundary values at the face quadrature
-  points from any patch field that derives from the new
+- The high-order least-squares schemes (`kExactLeastSquares`,
+  `pointLeastSquares` and `movingLeastSquares`) take the boundary values at the
+  face quadrature points from any patch field that derives from the new
   `quadratureValuePatchField` interface, not only from `fixedDisplacement`
   and `fixedRotation`. A scalar or vector `fixedValue` patch field is also
   accepted when its value is uniform, and stops with an error otherwise;
@@ -958,46 +996,12 @@ release. For complete commit-level details and contributor information, see the
   (`<time>/uniform/time`), as after decomposing a time region by region
   (`decomposePar -region`), which does not copy `<time>/uniform`. The time
   index then restarted from zero and the models continued as a new run
-  (first-step time schemes, restart fields not read, the mesh motion
-  stiffness recomputed on the deformed mesh), which on the quasi-monolithic
-  Hessenthaler case doubled the Newton iterations per step after the restart
-  (#740). On OpenFOAM.com, decompose all regions in one call with
-  `-copyUniform`, e.g.
-  `decomposePar -regions '(fluid solid)' -copyUniform -time <time>`.
-  `TurekHron2006/restartTest.sh`, run by its regression test, checks that a
-  quasi-monolithic run restarted on the same or a new decomposition continues
-  as the uninterrupted run.
-- In parallel, a point displacement boundary condition (`fixedValue`) or
-  symmetry plane is now applied to every processor's copy of a point, also on
-  a processor that holds none of the patch's faces at that point, as happens
-  where a processor boundary meets the edge of a patch. That copy kept the
-  value interpolated from the cells, so a fluid mesh moved by a solid model
-  (`solids4foamSolidModel` mesh motion) no longer matched across the processor
-  boundary, by up to the interface displacement, and the quasi-monolithic
-  `foilInWind` tutorial on 128 processors stopped at t = 0.9525 s with "face
-  area does not match neighbour". Setting the debug switch
-  `solids4foamSolidModel` reports the largest such mismatch of
-  the moved mesh in every time step.
-- `newtonIcoFluid` builds its continuity residual from the face flux
-  `interpolate(U) & Sf`, the flux that convects momentum, instead of
-  `fvc::div(U)`, which interpolates with its own `div(U)` scheme. With a
-  different `interpolate(U)` scheme, such as the `skewCorrected linear` of the
-  monolithic tutorial variants, the convecting flux was not divergence-free,
-  which damped vortex shedding: behind the rigid Hron-Turek plate the lift
-  amplitude was 13% below `pimpleFluid` on the 2x mesh, and is now 3% below.
-  The `div(U)` scheme is no longer used by `newtonIcoFluid`.
-- The PETSc SNES Jacobian of the least-squares pressure gradient now uses the
-  owner-cell coefficient across processor boundaries and the boundary
-  condition's value coefficients on boundary faces, and the divergence
-  Jacobian is implemented across processor boundaries.
-- The PETSc SNES solution vector of `linearGeometryTotalDisplacement` is seeded
-  from the displacement (and pressure) on every time step, so that initial
-  conditions and restarts are no longer overwritten by a stale solution.
-- Restarting or decomposing a case whose solid region has no cells on some
-  processors no longer stops in `mechanicalConstitutiveLawStateIO`.
-- The `womersleyTube` patch displacement read the face centres through a
-  dangling reference, which gave NaN or a floating point exception with
-  Clang.
+  (first-step time schemes, restart fields not read, quantities recomputed
+  on the deformed mesh), a plausible but different solution (#740). On
+  OpenFOAM.com, decompose all regions in one call with `-copyUniform`, e.g.
+  `decomposePar -regions '(fluid solid)' -copyUniform -time <time>`. The
+  `perforatedPlate` regression test checks that a serial or parallel restart
+  without the time state is refused.
 - `womersleyTube`: the initial solid displacement on the `interface` and
   `outer` patches read the face centres through a dangling reference to a
   temporary, which intermittently gave NaN or wrong values and stopped the

@@ -296,13 +296,15 @@ public:
             //- Initialise a Jacobian based on the compact stencil of the mesh
             //  with the given blockSize (number of scalar equations per cell)
             //  The mesh must be the mesh of this helper
+            //  wideStencil: see foamPetscMeshAssembly::initialiseJacobian
             label initialiseJacobian
             (
                 Mat& jac,
                 const fvMesh& mesh,
                 const label blockSize,
-                const bool createMat = true  // MatCreate or similar should be
-                                             // called
+                // MatCreate or similar should be called
+                const bool createMat = true,
+                const bool wideStencil = false
             ) const;
 
             //- Initialise the solution vector based on the mesh and blockSize

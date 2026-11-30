@@ -13,7 +13,10 @@ fi
 
 # ============================================================
 # wobblyNewton regression test
-# Checks Test-leastSquaresS4fGrad on the default mesh.
+# Checks Test-leastSquaresS4fGrad on the default mesh, and, with PETSc, that
+# a PETSc SNES run restarted from a written time starts its first Newton
+# iteration from the written displacement (the SNES solution vector is seeded
+# from the fields on every time step).
 # ============================================================
 
 # Settings for Test-leastSquaresS4fGrad test
@@ -22,6 +25,15 @@ GRADIENT_MAX_ERROR=1e-12
 GRADIENT_N_PROCS=2
 GRADIENT_SERIAL_LOGFILE="log.Test-leastSquaresS4fGrad.serial"
 GRADIENT_PARALLEL_LOGFILE="log.Test-leastSquaresS4fGrad.parallel"
+
+# Restart check: the initial SNES residual of the first step after the
+# restart must match that of the uninterrupted run. Seeded from the written
+# displacement, they differ only through the written precision; a solution
+# vector left at zero gives a residual several times larger
+RESTART_WRITE_TIME=0.02
+RESTART_END_TIME=0.04
+RESTART_FIRST_STEP=0.03
+RESTART_REL_TOL=1e-3
 
 prepare_case() {
     rm -rf "${CASE_DIR}"
@@ -34,6 +46,114 @@ prepare_case() {
         fi
         cp -a "${item}" "${CASE_DIR}/"
     done
+}
+
+# Copy the case inputs into a directory
+copy_case() {
+    local d=$1
+    rm -rf "${d}" || return 1
+    mkdir -p "${d}" || return 1
+    for item in "${SCRIPT_DIR}"/*; do
+        base_item=$(basename "${item}")
+        if [[ "${base_item}" == "regressionTests" ]]; then
+            continue
+        fi
+        cp -a "${item}" "${d}/" || return 1
+    done
+}
+
+# The initial SNES residual of the step at the given time
+first_snes_norm() {
+    awk -v t="Time = $2" '
+        $0 == t {found = 1}
+        found && /SNES Function norm/ {print $NF; exit}
+    ' "$1"
+}
+
+RESTART_FULL_DIR="${REGRESSION_ROOT}/restartFull"
+RESTART_DIR="${REGRESSION_ROOT}/restart"
+
+# Run the uninterrupted and the restarted cases
+run_restart_cases() {
+    local full="${RESTART_FULL_DIR}"
+    local rest="${RESTART_DIR}"
+
+    # Called under 'if !', where set -e does not apply: every step returns on
+    # failure
+    rm -rf "${rest}" || return 1
+    copy_case "${full}" || return 1
+
+    solids4Foam::requireGnuSed || return 1
+    "${SOLIDS4FOAM_SED}" -i \
+        -e "s/^endTime .*/endTime         ${RESTART_END_TIME};/" \
+        -e "s/^writeInterval .*/writeInterval   ${RESTART_WRITE_TIME};/" \
+        -e "s/^writeFormat .*/writeFormat     ascii;/" \
+        -e "s/^writePrecision .*/writePrecision  14;/" \
+        "${full}/system/controlDict" || return 1
+    "${SOLIDS4FOAM_SED}" -i \
+        "s/^    solutionAlgorithm PETScSNES;/    solutionAlgorithm PETScSNES;\n    restart yes;/" \
+        "${full}/constant/solidProperties" || return 1
+
+    if ! grep -q "restart yes;" "${full}/constant/solidProperties"; then
+        echo "FAIL: restart: could not set 'restart yes'"
+        return 1
+    fi
+
+    if ! ( cd "${full}" && ./Allrun > log.Allrun 2>&1 ); then
+        echo "FAIL: restart: the uninterrupted run failed"
+        return 1
+    fi
+
+    if [[ ! -d "${full}/${RESTART_WRITE_TIME}" ]]; then
+        echo "FAIL: restart: no time ${RESTART_WRITE_TIME} was written"
+        return 1
+    fi
+
+    cp -a "${full}" "${rest}" || return 1
+    rm -rf "${rest:?}/${RESTART_END_TIME}" "${rest}/log.solids4Foam" \
+        "${rest}/postProcessing" || return 1
+    "${SOLIDS4FOAM_SED}" -i "s/^startFrom .*/startFrom       latestTime;/" \
+        "${rest}/system/controlDict" || return 1
+
+    if ! ( cd "${rest}" && solids4Foam > log.solids4Foam 2>&1 ); then
+        echo "FAIL: restart: the restarted run failed"
+        return 1
+    fi
+
+    return 0
+}
+
+# Compare the initial SNES residuals of the first step after the restart
+check_restart_cases() {
+    local full="${RESTART_FULL_DIR}"
+    local rest="${RESTART_DIR}"
+
+    if [[ ! -f "${full}/log.solids4Foam" || ! -f "${rest}/log.solids4Foam" ]]
+    then
+        echo "FAIL: restart: the solver logs are missing"
+        return 1
+    fi
+
+    local a b
+    a=$(first_snes_norm "${full}/log.solids4Foam" "${RESTART_FIRST_STEP}")
+    b=$(first_snes_norm "${rest}/log.solids4Foam" "${RESTART_FIRST_STEP}")
+
+    if [[ -z "${a}" || -z "${b}" ]]; then
+        echo "FAIL: restart: could not read the initial SNES residuals"
+        return 1
+    fi
+
+    if awk "BEGIN {exit !((${a} - ${b})^2 <= (${RESTART_REL_TOL}*${a})^2)}"
+    then
+        printf "PASS: restart: initial SNES residual %.6g vs %.6g\n" \
+            "${b}" "${a}"
+    else
+        printf "FAIL: restart: initial SNES residual %.6g vs %.6g\n" \
+            "${b}" "${a}"
+        return 1
+    fi
+
+    return 0
 }
 
 CHECK_ONLY=false
@@ -249,6 +369,14 @@ else
     if ! check_gradient_logs; then
         failures=$((failures + 1))
     fi
+fi
+
+if [[ -z "${PETSC_DIR:-}" ]]; then
+    echo "SKIP: restart (PETSc is not available)"
+elif [ "$CHECK_ONLY" = false ] && ! run_restart_cases; then
+    failures=$((failures + 1))
+elif ! check_restart_cases; then
+    failures=$((failures + 1))
 fi
 
 if [ "$CHECK_ONLY" = false ]; then

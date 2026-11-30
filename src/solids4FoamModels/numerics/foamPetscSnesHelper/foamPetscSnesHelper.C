@@ -104,7 +104,8 @@ label foamPetscSnesHelper::initialiseJacobian
     Mat& jac,
     const fvMesh& mesh,
     const label blockSize,
-    const bool createMat
+    const bool createMat,
+    const bool wideStencil
 ) const
 {
     if (&mesh != &assembly_.mesh())
@@ -114,7 +115,10 @@ label foamPetscSnesHelper::initialiseJacobian
             << "helper: use the helper of the mesh" << abort(FatalError);
     }
 
-    return assembly_.initialiseJacobian(jac, blockSize, createMat);
+    return assembly_.initialiseJacobian
+    (
+        jac, blockSize, createMat, wideStencil
+    );
 }
 
 

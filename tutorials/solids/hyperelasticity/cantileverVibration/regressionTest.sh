@@ -180,6 +180,99 @@ else
     failures=$((failures + 1))
 fi
 
+# ------------------------------------------------------------
+# The velocity-based solid model
+# ------------------------------------------------------------
+# nonLinearGeometryTotalLagrangianVelocity (./Allrun velocity) solves for the
+# velocity with the BDF2 (backward) ddt scheme and evaluates the stress at the
+# new time. Its peak tip displacement must lie in the same band as the
+# displacement formulations above, and within VELOCITY_REL_TOL of the bdf2
+# displacement-based run
+VELOCITY_REL_TOL=0.01
+
+run_velocity_test() {
+    local case_dir="${REGRESSION_ROOT}/velocity"
+    echo "============================================================"
+    echo "cantileverVibration: velocity-based solid model (PETSc SNES)"
+
+    if [ "$CHECK_ONLY" = false ]; then
+        prepare_case "$case_dir" || return 1
+        if ! (cd "$case_dir" && ./Allclean > /dev/null 2>&1 \
+            && ./Allrun velocity bdf2 > log.Allrun 2>&1)
+        then
+            echo "FAIL: Allrun failed; see ${case_dir}/log.Allrun"
+            return 1
+        fi
+    fi
+
+    if solids4Foam::regressionCaseSkipped "${case_dir}/log.Allrun"; then
+        echo "SKIP: velocity (tutorial skipped in this environment)"
+        return 0
+    fi
+
+    local solver_log="${case_dir}/log.solids4Foam"
+    if [[ ! -f "$solver_log" ]] \
+        || grep -Eq 'FOAM FATAL|^ERROR$|\[stack trace\]' "$solver_log" \
+        || ! grep -q '^End' "$solver_log"
+    then
+        echo "FAIL: velocity: solids4Foam did not complete; see ${solver_log}"
+        return 1
+    fi
+
+    if ! grep -q 'nonLinearGeometryTotalLagrangianVelocity' "$solver_log"
+    then
+        echo "FAIL: velocity: the velocity solid model was not selected"
+        return 1
+    fi
+
+    local disp_file="${case_dir}/postProcessing/0/solidPointDisplacement_pointDisp.dat"
+    local bdf2_file="${REGRESSION_ROOT}/bdf2/postProcessing/0/solidPointDisplacement_pointDisp.dat"
+    if [[ ! -s "$disp_file" ]]; then
+        echo "FAIL: velocity: missing point displacement output"
+        return 1
+    fi
+
+    if ! awk -v end="$END_TIME" '
+        !/^#/ && NF >= 5 {t = $1; n++}
+        END {exit !(n && t >= end - 1e-10)}' "$disp_file"
+    then
+        echo "FAIL: velocity: displacement history does not reach ${END_TIME} s"
+        return 1
+    fi
+
+    local peak
+    peak=$(awk '!/^#/ && NF >= 5 {if (!n++ || $5 > m) m = $5}
+        END {if (n) print m}' "$disp_file")
+    if awk -v peak="$peak" -v low="$PEAK_MIN" -v high="$PEAK_MAX" \
+        'BEGIN {exit !(peak >= low && peak <= high)}'
+    then
+        echo "PASS: velocity: peak tip displacement = ${peak} m"
+    else
+        echo "FAIL: velocity: peak tip displacement = ${peak} m"
+        return 1
+    fi
+
+    if [[ -s "$bdf2_file" ]]; then
+        local peak_bdf2
+        peak_bdf2=$(awk '!/^#/ && NF >= 5 {if (!n++ || $5 > m) m = $5}
+            END {if (n) print m}' "$bdf2_file")
+        if awk -v a="$peak" -v b="$peak_bdf2" -v tol="$VELOCITY_REL_TOL" \
+            'BEGIN {exit !((a - b)^2 <= (tol*b)^2)}'
+        then
+            echo "PASS: velocity: peak within ${VELOCITY_REL_TOL} of bdf2 (${peak} vs ${peak_bdf2} m)"
+        else
+            echo "FAIL: velocity: peak differs from bdf2 (${peak} vs ${peak_bdf2} m)"
+            return 1
+        fi
+    fi
+
+    return 0
+}
+
+if ! run_velocity_test; then
+    failures=$((failures + 1))
+fi
+
 if (( failures == 0 )); then
     echo "Regression test PASSED"
 else

@@ -573,6 +573,20 @@ meshMotionTotalDispSolid::meshMotionTotalDispSolid
             << solutionAlgorithmNames_[solutionAlg()] << exit(FatalError);
     }
 
+    // The SNES residual and Jacobian do not include the cell displacement
+    // constraints (cellDisplacements) of the segregated loop
+    if
+    (
+        solutionAlg() == solutionAlgorithm::PETSC_SNES
+     && solidModelDict().found("cellDisplacements")
+    )
+    {
+        FatalErrorInFunction
+            << "Cell displacement constraints (cellDisplacements) are not "
+            << "supported with solutionAlgorithm PETScSNES in "
+            << typeName << "; use implicitSegregated" << exit(FatalError);
+    }
+
     if (highOrderResidual() || highOrderJacobian())
     {
         FatalErrorInFunction

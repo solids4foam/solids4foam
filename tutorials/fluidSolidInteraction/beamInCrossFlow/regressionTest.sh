@@ -428,6 +428,14 @@ solid_mesh_motion_case=$(
 )
 run_mesh_motion_case "${solid_mesh_motion_case}" diffusionElastic
 
+# The same mesh motion solved with PETSc SNES: the residual is that of the
+# segregated loop, so it shares the diffusionElastic references
+solid_snes_mesh_motion_case=$(
+    REGRESSION_END_TIME="${SOLID_MESH_MOTION_END_TIME}" \
+        prepare_case iqnils diffusionElasticSnes
+)
+run_mesh_motion_case "${solid_snes_mesh_motion_case}" diffusionElasticSnes
+
 echo
 
 failures=0
@@ -465,6 +473,15 @@ DISP_MAX_TOL="${SOLID_MESH_MOTION_DISP_TOL}" \
 DISP_FINAL_TOL="${SOLID_MESH_MOTION_DISP_TOL}" \
 FORCE_FINAL_TOL="${SOLID_MESH_MOTION_FORCE_TOL}" \
     check_case diffusionElastic "${solid_mesh_motion_case}" \
+    "${REF_SOLID_MESH_MOTION_MAX_DISP}" "${REF_SOLID_MESH_MOTION_FINAL_DISP}" \
+    "${REF_SOLID_MESH_MOTION_FINAL_FORCE}" \
+    || failures=$((failures + $?))
+
+REGRESSION_END_TIME="${SOLID_MESH_MOTION_END_TIME}" \
+DISP_MAX_TOL="${SOLID_MESH_MOTION_DISP_TOL}" \
+DISP_FINAL_TOL="${SOLID_MESH_MOTION_DISP_TOL}" \
+FORCE_FINAL_TOL="${SOLID_MESH_MOTION_FORCE_TOL}" \
+    check_case diffusionElasticSnes "${solid_snes_mesh_motion_case}" \
     "${REF_SOLID_MESH_MOTION_MAX_DISP}" "${REF_SOLID_MESH_MOTION_FINAL_DISP}" \
     "${REF_SOLID_MESH_MOTION_FINAL_FORCE}" \
     || failures=$((failures + $?))

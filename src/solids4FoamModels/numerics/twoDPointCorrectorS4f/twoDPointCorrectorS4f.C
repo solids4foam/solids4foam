@@ -296,7 +296,10 @@ const Foam::labelList& Foam::twoDPointCorrectorS4f::normalEdgeIndices() const
 
 void Foam::twoDPointCorrectorS4f::correctPoints(pointField& p) const
 {
-    if (!required_) return;
+    if (!required_)
+    {
+        return;
+    }
 
     // Prime polyMesh::geometricD() collectively across all ranks. After mesh
     // motion polyMesh resets geometricD_ to Zero, so the next access lazily
@@ -348,7 +351,10 @@ void Foam::twoDPointCorrectorS4f::correctDisplacement
     vectorField& disp
 ) const
 {
-    if (!required_) return;
+    if (!required_)
+    {
+        return;
+    }
 
     // See note in correctPoints: prime polyMesh::geometricD() collectively so
     // ranks with no normal edges still participate in calcDirections().

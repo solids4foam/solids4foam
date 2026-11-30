@@ -70,12 +70,31 @@ determinant of `Finv` is not positive.
   and the other corrector loop entries are not used, and the
   `cellDisplacements` and high-order options are not supported.
 
-The quasi-monolithic coupling (`NewtonQuasiMonolithic`) needs `PETScSNES`, and
-stops with a message if the segregated algorithm is selected. The partitioned
-couplings accept either algorithm. In both cases, the stiffness scale factor
-of the `solids4foamSolidModel` mesh motion solver is recalculated on the
-current mesh before each solution (`updateStiffnessScaleFactor`, default
-`yes` for this model).
+The partitioned couplings accept either algorithm; the stiffness scale
+factor of the `solids4foamSolidModel` mesh motion solver is recalculated on
+the current mesh before each solution.
+
+Limitations of `PETScSNES`:
+
+- the traction conditions are evaluated once per residual evaluation from
+  the gradient of the previous evaluation, rather than iterated to
+  consistency as in the segregated loop, so on traction patches the residual
+  depends slightly on the evaluation history;
+- a trial state of the line search or of the matrix-free differencing that
+  inverts the mesh stops the run, as in the segregated loop, rather than
+  making the line search backtrack;
+- `cellDisplacements` are not supported (the run stops).
+
+### Incremental form
+
+With `incremental yes` (and `finiteStrain no`), the small-strain law is
+evaluated from the displacement increment of the time step on the current
+mesh, and `pointD = pointD.oldTime() + interpolate(DD)`. It assumes one
+solution per time step on the mesh of the start of the step. With several
+solutions per time step, as in the iterations of a partitioned coupling, the
+mesh is that of the previous iterate, and the result depends on the
+iterations. The mesh then depends on the path of the boundary motion. This
+option is experimental and not covered by a regression test.
 
 ### Example
 

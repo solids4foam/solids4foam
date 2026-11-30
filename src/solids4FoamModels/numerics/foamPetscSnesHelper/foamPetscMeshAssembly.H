@@ -197,12 +197,17 @@ public:
 
             //- Initialise a Jacobian with the compact stencil of the mesh and
             //  the given blockSize (number of scalar equations per cell or
-            //  point)
+            //  point). With wideStencil, the cell rows are preallocated for
+            //  the neighbours of the neighbours too, as needed by the pressure
+            //  stabilisation div(interpolate(grad(p))) of newtonIcoFluid; this
+            //  takes about 3.5 times the memory on a hexahedral mesh
             label initialiseJacobian
             (
                 Mat& jac,
                 const label blockSize,
-                const bool createMat = true  // MatCreate or similar should be called
+                // MatCreate or similar should be called
+                const bool createMat = true,
+                const bool wideStencil = false
             ) const;
 
             //- Initialise a solution vector for the mesh and the given
@@ -237,7 +242,8 @@ public:
             //- Inserts least squares gradient into a PETSc matrix at location
             //  (rowOffset, colOffset) within the block
             //  Only implemented for the gradient of a scalar, e.g. grad(p)
-            //  If "flipSign" is true, -grad(p) is inserted rather than grad(p)
+            //  The coefficients are scaled by scale; the default -1 inserts
+            //  -grad(p), as the former default flipSign = true did
             label InsertFvmGradIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -248,7 +254,19 @@ public:
                 const scalar scale = -1.0
             ) const;
 
-            //- Insert V*div(gamma*SfHat & interpolate(grad(p))) into a PETSc
+            //- The former flipSign argument: a bool would be converted to
+            //  the scale factor silently (true to +1), so it is refused
+            label InsertFvmGradIntoPETScMatrix
+            (
+                const volScalarField& p,
+                Mat jac,
+                const label rowOffset,
+                const label colOffset,
+                const label nScalarEqns,
+                const bool flipSign
+            ) const = delete;
+
+            //- Insert V*div(gamma*Sf & interpolate(grad(p))) into a PETSc
             //  matrix. This is the least-squares gradient-interpolation part of
             //  the diff-stencil pressure stabilisation.
             label InsertFvcDivGradInterpolateIntoPETScMatrix
@@ -276,11 +294,23 @@ public:
                 const scalar scale = -1.0
             ) const;
 
+            //- The former flipSign argument: a bool would be converted to
+            //  the scale factor silently (true to +1), so it is refused
+            label InsertFvmDivPhiUIntoPETScMatrix
+            (
+                const volVectorField& U,
+                const surfaceScalarField& phi,
+                Mat jac,
+                const label rowOffset,
+                const label colOffset,
+                const label nScalarEqns,
+                const bool flipSign
+            ) const = delete;
+
             //- Insert div(U) into the scalar p equation of a PETSc matrix.
-            //  The inserted matrix is `scale * V * div(U)`. Callers
-            //  needing `-V * div(U)` should pass `scale = -1.0`, or
-            //  `-alpha` if they additionally want to row-scale by `alpha`
-            //  (e.g. for a non-dimensionalised pressure residual).
+            //  The coefficients are scale times those of -V*div(U) (see the
+            //  convention in the source); the default scale = 1 gives the
+            //  coefficients of the former default flipSign = false.
             //  Includes proper processor-patch coupling and a Dirichlet
             //  boundary correction that undoes the implicit zeroGradient
             //  assumption baked into negSumDiag at boundary cells.
@@ -295,10 +325,22 @@ public:
                 const scalar scale = 1.0
             ) const;
 
+            //- The former flipSign argument: a bool would be converted to
+            //  the scale factor silently (true to +1), so it is refused
+            label InsertFvmDivUIntoPETScMatrix
+            (
+                const volScalarField& p,
+                const volVectorField& U,
+                Mat jac,
+                const label rowOffset,
+                const label colOffset,
+                const label nScalarEqns,
+                const bool flipSign
+            ) const = delete;
+
             //- Insert the Gauss-style grad(p) into the vector D equation
-            //  of a PETSc matrix. The inserted matrix is
-            //  `scale * V * grad(p)`. Callers needing `-V*grad(p)`
-            //  should pass `scale = -1.0`. This is the structural
+            //  of a PETSc matrix, with the sign convention of
+            //  InsertFvmDivUIntoPETScMatrix. This is the structural
             //  transpose of `InsertFvmDivUIntoPETScMatrix` (same per-face
             //  coefficient pattern, inserted at block position
             //  (rowOffset + cmptI, colOffset) instead of
