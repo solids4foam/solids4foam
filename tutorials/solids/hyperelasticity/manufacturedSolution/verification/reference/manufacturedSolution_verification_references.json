@@ -20,8 +20,11 @@
       "structTet-highOrder-movingLeastSquares",
       "unstructTet-highOrder-movingLeastSquares",
       "hex-highOrder-kExactLeastSquares",
+      "hex-highOrder-pointLeastSquares",
       "structTet-highOrder-kExactLeastSquares",
-      "unstructTet-highOrder-kExactLeastSquares"
+      "structTet-highOrder-pointLeastSquares",
+      "unstructTet-highOrder-kExactLeastSquares",
+      "unstructTet-highOrder-pointLeastSquares"
     ],
     "variants": {
       "hex-segregated": {
@@ -120,6 +123,14 @@
           "stress": 2.5
         }
       },
+      "hex-highOrder-pointLeastSquares": {
+        "mesh": "hex",
+        "approach": "highOrder-pointLeastSquares",
+        "minimum_net_order": {
+          "displacement": 3.5,
+          "stress": 2.5
+        }
+      },
       "structTet-highOrder-kExactLeastSquares": {
         "mesh": "structTet",
         "approach": "highOrder-kExactLeastSquares",
@@ -128,9 +139,25 @@
           "stress": 2.5
         }
       },
+      "structTet-highOrder-pointLeastSquares": {
+        "mesh": "structTet",
+        "approach": "highOrder-pointLeastSquares",
+        "minimum_net_order": {
+          "displacement": 3.0,
+          "stress": 2.5
+        }
+      },
       "unstructTet-highOrder-kExactLeastSquares": {
         "mesh": "unstructTet",
         "approach": "highOrder-kExactLeastSquares",
+        "minimum_net_order": {
+          "displacement": 3.0,
+          "stress": 2.5
+        }
+      },
+      "unstructTet-highOrder-pointLeastSquares": {
+        "mesh": "unstructTet",
+        "approach": "highOrder-pointLeastSquares",
         "minimum_net_order": {
           "displacement": 3.0,
           "stress": 2.5

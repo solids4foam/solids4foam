@@ -8,6 +8,18 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- Added the `pointLeastSquares` high-order reconstruction scheme: the stored
+  cell values are point values at the cell centres, one polynomial per cell
+  is fitted to them and evaluated at the face quadrature points. It is
+  selected with `type pointLeastSquares;` next to `movingLeastSquares` and
+  `kExactLeastSquares`, and is the k-exact formulation with all positive-order
+  cell moments set to zero. The per-cell-polynomial machinery shared with
+  `kExactLeastSquares` moved to the new abstract base `cellLeastSquares`, and
+  `leastSquaresScheme::cellAverageUnknowns()` reports whether a scheme stores
+  cell averages; the tutorial analytical-solution function objects and
+  `Test-highOrderGrad` use it instead of checking the scheme type. The
+  high-order regression suites and the manufactured-solution tutorials run
+  the new scheme as `highOrder-pointLeastSquares`.
 - `logStrain` mechanical constitutive law: a finite-strain composite that
   drives a small-strain sub-law with the elastic logarithmic strain, by the
   exponential-map return mapping of Eterovic and Bathe and of Simo, ported
@@ -430,6 +442,11 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- The cell condition-number field written by the high-order schemes with
+  `calcConditionNumber true` is now named after the scheme,
+  `kExactLeastSquaresCellConditionNumber` or
+  `pointLeastSquaresCellConditionNumber`, in place of
+  `kExactCellConditionNumber`.
 - `womersleyTube` verification (`verification/Allverify --reuse`): a stored
   run is now reused only if, in addition to the case and tutorial files, the
   time schedule, the case inputs as the driver writes them and the content of
@@ -459,9 +476,9 @@ release. For complete commit-level details and contributor information, see the
   opt-in verification campaign (`verification/`, not run by CI) reproduces
   Richter's published values (`u_x(A)` = 5.95e-5 m, `F_x` = 1.33 N) to within
   0.2 % on the finest of four meshes.
-- The high-order least-squares schemes (`kExactLeastSquares` and
-  `movingLeastSquares`) take the boundary values at the face quadrature
-  points from any patch field that derives from the new
+- The high-order least-squares schemes (`kExactLeastSquares`,
+  `pointLeastSquares` and `movingLeastSquares`) take the boundary values at the
+  face quadrature points from any patch field that derives from the new
   `quadratureValuePatchField` interface, not only from `fixedDisplacement`
   and `fixedRotation`. A scalar or vector `fixedValue` patch field is also
   accepted when its value is uniform, and stops with an error otherwise;
