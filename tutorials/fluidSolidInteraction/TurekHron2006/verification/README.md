@@ -585,8 +585,8 @@ Requirements, in addition to those of the block-structured study:
   added by [#798](https://github.com/solids4foam/solids4foam/pull/798), which
   builds on [#794](https://github.com/solids4foam/solids4foam/pull/794); until
   they are merged, the case stops at the first mesh-motion solve. The driver
-  checks for OpenFOAM.com, PETSc and this solution before it generates any
-  mesh;
+  checks for OpenFOAM.com and for this solution in the `libsolids4FoamModels`
+  that `solids4Foam` loads before it generates any mesh;
 - `numpy`, for the analysis (`scripts/fsi3_gmsh_analysis.py`).
 
 The meshes are written to `work/gmsh_meshes/L<level>` (50, 100 and 220 MB)

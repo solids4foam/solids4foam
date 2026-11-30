@@ -59,35 +59,48 @@ def run_command(command: list[str], cwd: Path, log: str) -> None:
 # Build requirements
 # ---------------------------------------------------------------------------
 
+def solids4foam_library() -> Path | None:
+    """The libsolids4FoamModels that solids4Foam loads, if it can be found.
+
+    ldd gives the library the dynamic linker resolves; otherwise, e.g. on
+    macOS, the OpenFOAM library directories are searched in order.
+    """
+    solver = shutil.which("solids4Foam")
+    if solver and shutil.which("ldd"):
+        result = subprocess.run(["ldd", solver], capture_output=True, text=True)
+        match = re.search(r"libsolids4FoamModels\S*\s+=>\s+(\S+)", result.stdout)
+        if match and Path(match.group(1)).is_file():
+            return Path(match.group(1))
+    for name in ("FOAM_USER_LIBBIN", "FOAM_MODULE_LIBBIN", "FOAM_SITE_LIBBIN",
+                 "FOAM_LIBBIN"):
+        for suffix in (".so", ".dylib"):
+            if os.environ.get(name):
+                path = Path(os.environ[name]) / f"libsolids4FoamModels{suffix}"
+                if path.is_file():
+                    return path
+    return None
+
+
 def check_build() -> None:
     """Fail early on a build that cannot run the case.
 
-    The case needs OpenFOAM.com (the solids4foamSolidModel mesh motion), a
-    solids4foam build with PETSc, and the PETSc SNES solution of
-    meshMotionTotalDisplacement (solids4foam PR #798). Without the last, the
-    case stops at the first mesh-motion solve.
+    The case needs OpenFOAM.com (the solids4foamSolidModel mesh motion) and
+    the PETSc SNES solution of meshMotionTotalDisplacement (solids4foam PR
+    #798), which is compiled only with PETSc. Without it, the case stops at
+    the first mesh-motion solve.
     """
     version = os.environ.get("WM_PROJECT_VERSION", "")
     if not version.startswith("v"):
         base.fail("The Gmsh family needs OpenFOAM.com (e.g. v2512); "
                   f"WM_PROJECT_VERSION is '{version}'")
-    if not os.environ.get("PETSC_DIR"):
-        base.fail("The Gmsh family needs solids4foam built with PETSc "
-                  "(PETSC_DIR is not set)")
-    libraries = [
-        Path(os.environ[name]) / f"libsolids4FoamModels{suffix}"
-        for name in ("FOAM_USER_LIBBIN", "FOAM_SITE_LIBBIN", "FOAM_LIBBIN")
-        if os.environ.get(name)
-        for suffix in (".so", ".dylib")
-    ]
-    library = next((path for path in libraries if path.is_file()), None)
+    library = solids4foam_library()
     if library is None:
-        base.fail("libsolids4FoamModels not found in FOAM_USER_LIBBIN, "
-                  "FOAM_SITE_LIBBIN or FOAM_LIBBIN; build solids4foam first")
-    if b"on the current mesh using " not in library.read_bytes():
+        print("WARNING: libsolids4FoamModels not found; the PETSc SNES "
+              "mesh-motion support (PR #798) is not checked")
+    elif b"on the current mesh using " not in library.read_bytes():
         base.fail(f"{library} has no PETSc SNES solution of "
                   "meshMotionTotalDisplacement, which the Gmsh family needs "
-                  "(solids4foam PR #798)")
+                  "(solids4foam PR #798, built with PETSc)")
 
 
 # ---------------------------------------------------------------------------
