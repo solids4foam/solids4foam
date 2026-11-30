@@ -57,14 +57,14 @@ patches
 
     patch plate
     (
-        // top of plate (y = 190)
+        // bottom of plate (y = 190)
         (0 6 7 1)
         (1 7 8 2)
 
         // right end of plate (x = 600)
         (2 8 9 3)
 
-        // bottom of plate (y = 210)
+        // top of plate (y = 210)
         (3 9 10 4)
         (4 10 11 5)
     )

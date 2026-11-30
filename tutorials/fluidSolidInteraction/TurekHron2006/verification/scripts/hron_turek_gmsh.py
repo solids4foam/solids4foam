@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -52,6 +53,41 @@ def run_command(command: list[str], cwd: Path, log: str) -> None:
                                 stderr=subprocess.STDOUT, text=True)
     if result.returncode:
         base.fail(f"{' '.join(command)} failed; see {cwd / log}")
+
+
+# ---------------------------------------------------------------------------
+# Build requirements
+# ---------------------------------------------------------------------------
+
+def check_build() -> None:
+    """Fail early on a build that cannot run the case.
+
+    The case needs OpenFOAM.com (the solids4foamSolidModel mesh motion), a
+    solids4foam build with PETSc, and the PETSc SNES solution of
+    meshMotionTotalDisplacement (solids4foam PR #798). Without the last, the
+    case stops at the first mesh-motion solve.
+    """
+    version = os.environ.get("WM_PROJECT_VERSION", "")
+    if not version.startswith("v"):
+        base.fail("The Gmsh family needs OpenFOAM.com (e.g. v2512); "
+                  f"WM_PROJECT_VERSION is '{version}'")
+    if not os.environ.get("PETSC_DIR"):
+        base.fail("The Gmsh family needs solids4foam built with PETSc "
+                  "(PETSC_DIR is not set)")
+    libraries = [
+        Path(os.environ[name]) / f"libsolids4FoamModels{suffix}"
+        for name in ("FOAM_USER_LIBBIN", "FOAM_SITE_LIBBIN", "FOAM_LIBBIN")
+        if os.environ.get(name)
+        for suffix in (".so", ".dylib")
+    ]
+    library = next((path for path in libraries if path.is_file()), None)
+    if library is None:
+        base.fail("libsolids4FoamModels not found in FOAM_USER_LIBBIN, "
+                  "FOAM_SITE_LIBBIN or FOAM_LIBBIN; build solids4foam first")
+    if b"on the current mesh using " not in library.read_bytes():
+        base.fail(f"{library} has no PETSc SNES solution of "
+                  "meshMotionTotalDisplacement, which the Gmsh family needs "
+                  "(solids4foam PR #798)")
 
 
 # ---------------------------------------------------------------------------
@@ -456,6 +492,11 @@ def coupling_check(case: Path, coupling: str, spec: dict) -> tuple[dict, list[st
         properties = case / f"constant/fsiProperties.{name}"
         limits.append((base.dictionary_scalar(properties, "outerCorrTolerance"),
                        base.dictionary_scalar(properties, "nOuterCorr")))
+    robin_properties = case / "constant/fsiProperties.robin"
+    robin_tolerances = (
+        base.dictionary_scalar(robin_properties, "robinPressureTolerance"),
+        base.dictionary_scalar(robin_properties, "robinFluxTolerance"),
+    )
 
     missing = [index for index in range(first, last + 1) if index not in rows]
     beyond = [index for index in rows if index > last]
@@ -486,8 +527,12 @@ def coupling_check(case: Path, coupling: str, spec: dict) -> tuple[dict, list[st
         if residual > tolerance*(1 + 1e-6):
             counts["accepted with a residual above the tolerance"] += 1
         if robin:
+            # State 2 is a stall accepted within robinStallToleranceFactor
+            # times the tolerances; the case sets the factor to 1, and the
+            # recorded residuals must be within the tolerances in any case
             if not (len(row) >= 6 and row[5] in (1, 2)
-                    and all(math.isfinite(v) and v >= 0 for v in row[3:5])):
+                    and all(math.isfinite(v) and 0 <= v <= limit*(1 + 1e-6)
+                            for v, limit in zip(row[3:5], robin_tolerances))):
                 counts["not meeting the Robin criteria"] += 1
             else:
                 robin_rows.append(row)
@@ -512,6 +557,7 @@ def format_qoi(value: float, scale: float) -> str:
 def gmsh_study(args: argparse.Namespace, spec: dict) -> bool:
     gmsh = spec["gmsh"]
     coupling = args.coupling
+    check_build()
     levels = sorted({int(level) for level in args.levels.split(",")}
                     if args.levels else gmsh["defaultLevels"])
     for level in levels:

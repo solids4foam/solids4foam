@@ -581,7 +581,12 @@ Requirements, in addition to those of the block-structured study:
 - OpenFOAM.com, for `gmshToFoam`, `checkMesh` and the
   `solids4foamSolidModel` mesh motion (v2512 was used);
 - solids4foam with PETSc, including the PETSc SNES solution of
-  `meshMotionTotalDisplacement`;
+  `meshMotionTotalDisplacement` (`solutionAlgorithm PETScSNES`). This is
+  added by [#798](https://github.com/solids4foam/solids4foam/pull/798), which
+  builds on [#794](https://github.com/solids4foam/solids4foam/pull/794); until
+  they are merged, the case stops at the first mesh-motion solve. The driver
+  checks for OpenFOAM.com, PETSc and this solution before it generates any
+  mesh;
 - `numpy`, for the analysis (`scripts/fsi3_gmsh_analysis.py`).
 
 The meshes are written to `work/gmsh_meshes/L<level>` (50, 100 and 220 MB)
@@ -651,7 +656,8 @@ conditions in that state to `elasticWallPressure` (acceleration only, with
 the default `secant` coefficient) and `elasticWallVelocity`, and the coupling
 to `constant/fsiProperties.robin`: unrelaxed fixed-point iterations with the
 same tolerance and all-measure test, the Robin pressure and flux criteria at
-`1e-5`, no acceptance of stalled steps, and at most 300 iterations. Both
+`1e-5`, no acceptance of stalled steps above the tolerances
+(`robinStallToleranceFactor 1`), and at most 300 iterations. Both
 couplings therefore continue from the same state, as in the recorded Robin
 run.
 
@@ -672,13 +678,19 @@ ending up to three periods earlier is reported as the window sensitivity.
   step. No coupled step may reach `nOuterCorr`, and each must be accepted
   with the residual it records (the larger of the two measures) at or below
   `outerCorrTolerance`. A Robin-Neumann step must also meet the Robin
-  pressure and flux criteria.
+  criteria, with its pressure and flux residuals at or below their
+  tolerances.
 - Every quantity must be finite.
 - On each level with recorded values (IQN-ILS L1 to L3, Robin-Neumann L1) and
   the recorded mesh, every quantity of the table below must agree with the
   recorded value to `0.1%`. Tightening the coupling tolerance to `1e-7`
   changed the L1 quantities by at most `0.002%`, halving the time step by at
-  most `0.05%`, and the L1-to-L2 changes are `0.04%` to `1.8%`.
+  most `0.05%`, and the L1-to-L2 changes are `0.04%` to `1.8%`. Agreement
+  has been shown only on the build of the recorded runs (`9e6d1bfb2`,
+  below): with it, the driver reproduces the first `0.05 s` of the coupled
+  L1 phase of the recorded run to `1e-6` of the `u_y` amplitude. On
+  development with #798, the difference there is about `1e-4`; a full run on
+  that build has not yet been compared with the recorded values.
 - On the finest level, each quantity must be within the tolerance of the
   block-structured study of the Featflow level-4 value.
 

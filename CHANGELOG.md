@@ -21,8 +21,9 @@ release. For complete commit-level details and contributor information, see the
   the case, the analysis (five-period benchmark quantities, window
   sensitivity, observed orders) and the recorded results of the paper are
   included. It needs Gmsh 4.11.1, `numpy` and the PETSc SNES solution of
-  `meshMotionTotalDisplacement`; options `--prepare-only` and `--reuse`
-  prepare the cases and run or continue them, e.g. on a cluster.
+  `meshMotionTotalDisplacement` from #798 (which builds on #794); options
+  `--prepare-only` and `--reuse` prepare the cases and run or continue them,
+  e.g. on a cluster.
 - Added the `pointLeastSquares` high-order reconstruction scheme: the stored
   cell values are point values at the cell centres, one polynomial per cell
   is fitted to them and evaluated at the face quadrature points. It is

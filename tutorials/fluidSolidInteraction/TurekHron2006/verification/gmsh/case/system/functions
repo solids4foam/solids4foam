@@ -1,42 +1,62 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      functions;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
 functions
 {
-   pointDisp
-   {
-       type    solidPointDisplacement;
-       point   (0.6 0.2 0.0075);
-   }
+    pointDisp
+    {
+        type    solidPointDisplacement;
+        point   (0.6 0.2 0.0075);
+    }
 
-   forces
-   {
-       type                forces;
-       libs                ( "libforces.so" );
-       writeControl        timeStep;
-       writeInterval       1;
-       patches             (plate cylinder);
-       "pName|p"           p;
-       "UName|U"           U;
-       "rhoName|rho"       rhoInf;
-       log                 true;
-       rhoInf              1000;
-       CofR                (0.5 0.1 0);
+    forces
+    {
+        type                forces;
+        libs                ( "libforces.so" );
+        writeControl        timeStep;
+        writeInterval       1;
+        patches             (plate cylinder);
+        "pName|p"           p;
+        "UName|U"           U;
+        "rhoName|rho"       rhoInf;
+        log                 true;
+        rhoInf              1000;
+        CofR                (0.5 0.1 0);
 
-       region fluid;
-   }
+        region fluid;
+    }
 
-   forcesPlate
-   {
-       type                forces;
-       libs                ( "libforces.so" );
-       writeControl        timeStep;
-       writeInterval       1;
-       patches             (plate);
-       "pName|p"           p;
-       "UName|U"           U;
-       "rhoName|rho"       rhoInf;
-       log                 false;
-       rhoInf              1000;
-       CofR                (0.5 0.1 0);
+    forcesPlate
+    {
+        type                forces;
+        libs                ( "libforces.so" );
+        writeControl        timeStep;
+        writeInterval       1;
+        patches             (plate);
+        "pName|p"           p;
+        "UName|U"           U;
+        "rhoName|rho"       rhoInf;
+        log                 false;
+        rhoInf              1000;
+        CofR                (0.5 0.1 0);
 
-       region fluid;
-   }
+        region fluid;
+    }
 }
+
+// ************************************************************************* //
