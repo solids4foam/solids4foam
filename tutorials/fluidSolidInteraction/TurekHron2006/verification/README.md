@@ -641,14 +641,19 @@ tutorial in:
   `outerCorrTolerance 1e-6`, both residual measures required, at most 50
   iterations, and the secant information of the last five steps reused.
 
-`--coupling robin` keeps everything else and runs the rigid phase with the
-same Dirichlet-Neumann conditions. At the `t = 2 s` checkpoint the driver
-switches the fluid plate conditions to `elasticWallPressure` (acceleration
-only, with the default `secant` coefficient) and `elasticWallVelocity`, and
-the coupling to `constant/fsiProperties.robin`: unrelaxed fixed-point
-iterations with the same tolerance and all-measure test, the Robin pressure
-and flux criteria at `1e-5`, no acceptance of stalled steps, and at most 300
-iterations. Both couplings therefore start from the same state.
+The coupling is enabled from the step that reaches `couplingStartTime`, so
+on L1 and L3 the step ending at `t = 2 s` is the first coupled one (on L2,
+whose time step does not divide `2 s`, the step after it).
+
+`--coupling robin` keeps everything else and first runs the IQN-ILS case to
+`t = 2 s`, written at its last step. The driver then switches the fluid plate
+conditions in that state to `elasticWallPressure` (acceleration only, with
+the default `secant` coefficient) and `elasticWallVelocity`, and the coupling
+to `constant/fsiProperties.robin`: unrelaxed fixed-point iterations with the
+same tolerance and all-measure test, the Robin pressure and flux criteria at
+`1e-5`, no acceptance of stalled steps, and at most 300 iterations. Both
+couplings therefore continue from the same state, as in the recorded Robin
+run.
 
 ### Gmsh-family analysis and acceptance
 
@@ -663,9 +668,12 @@ ending up to three periods earlier is reported as the window sensitivity.
 `scripts/fsi3_gmsh_analysis.py` can also be run on its own on any FSI3 case.
 
 - Every run must reach `t = 6.2 s`.
-- No coupled step may reach `nOuterCorr`, and every step must be accepted
-  with `residual1` at or below `outerCorrTolerance`. A Robin step must also
-  meet the Robin pressure and flux criteria.
+- `fsiResiduals.dat`, over all restart segments, must hold every coupled
+  step. No coupled step may reach `nOuterCorr`, and each must be accepted
+  with the residual it records (the larger of the two measures) at or below
+  `outerCorrTolerance`. A Robin-Neumann step must also meet the Robin
+  pressure and flux criteria.
+- Every quantity must be finite.
 - On each level with recorded values (IQN-ILS L1 to L3, Robin-Neumann L1) and
   the recorded mesh, every quantity of the table below must agree with the
   recorded value to `0.1%`. Tightening the coupling tolerance to `1e-7`
@@ -678,7 +686,8 @@ With all three levels, the summary also gives the successive changes, the
 observed orders and provisional GCIs, computed as in the paper: an order only
 where the three values are monotone with a decreasing change, and the GCI with
 a safety factor of `1.25` and the observed order. `--quick` checks only that
-the cases run and reports the coupling iterations.
+the cases run and that the coupled steps meet the coupling criteria, and
+reports the coupling iterations.
 
 ### Gmsh-family recorded results
 

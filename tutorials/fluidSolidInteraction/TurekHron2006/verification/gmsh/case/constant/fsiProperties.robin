@@ -17,9 +17,9 @@ FoamFile
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 // Robin-Neumann coupling of the FSI3 Gmsh verification study. The driver
-// switches the fluid plate conditions to elasticWallPressure and
-// elasticWallVelocity at the t = 2 s state of the rigid (uncoupled)
-// Dirichlet-Neumann phase, so both couplings start from the same state
+// runs the IQN-ILS case to t = 2 s, then switches the fluid plate conditions
+// to elasticWallPressure and elasticWallVelocity and the coupling to this
+// dictionary, so both couplings continue from the same state
 fluidSolidInterface    fixedRelaxation;
 
 fixedRelaxationCoeffs

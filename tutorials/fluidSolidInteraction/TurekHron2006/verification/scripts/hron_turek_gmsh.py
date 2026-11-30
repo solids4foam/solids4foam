@@ -213,6 +213,20 @@ def prepare_case(name: str, level: int, mesh: dict, cores: int,
     return case
 
 
+def case_mesh(case: Path, level: int, spec: dict) -> dict:
+    """The identity of the fluid mesh of a prepared case."""
+    gmsh = spec["gmsh"]
+    index = gmsh["levels"].index(level)
+    points = case / "constant/fluid/polyMesh/points"
+    setup = case / "gmsh_setup.txt"
+    match = re.search(r"^fluid cells (\d+)", setup.read_text(), re.MULTILINE)
+    if not (points.is_file() and match):
+        base.fail(f"{case} has no Gmsh mesh record; prepare it afresh")
+    md5 = hashlib.md5(points.read_bytes()).hexdigest()
+    return {"md5": md5, "cells": int(match.group(1)),
+            "recorded_mesh": md5 == gmsh["pointsMd5"][index]}
+
+
 def time_directories(case: Path) -> list[float]:
     root = case / "processor0" if (case / "processor0").is_dir() else case
     times = []
@@ -243,11 +257,19 @@ def final_time(case: Path) -> float | None:
     return float(times[-1])
 
 
+def last_step(stop: float, delta_t: float) -> int:
+    """The index of the step at which a run to stop ends.
+
+    The end time need not be a multiple of the time step (level 2): OpenFOAM
+    stops at the first step within half a step of it.
+    """
+    return math.ceil(stop/delta_t - 0.5 - 1e-6)
+
+
 def last_run_completed(case: Path, end_time: float) -> bool:
-    # The end time need not be a multiple of the time step (level 2), in
-    # which case the run stops at the first step past it
     time = final_time(case)
-    return time is not None and time >= end_time - 1e-9
+    delta_t = base.dictionary_scalar(case / "system/controlDict", "deltaT")
+    return time is not None and time >= end_time - 0.5*delta_t - 1e-9
 
 
 def set_robin_conditions(case: Path, time: str) -> None:
@@ -307,15 +329,23 @@ def run_segment(case: Path, cores: int, stop: float,
     if write_at_end:
         interval = control.read_text()
         delta_t = base.dictionary_scalar(control, "deltaT")
-        steps = math.ceil(stop/delta_t - 1e-6)
-        base.replace_entry(control, "writeInterval", str(steps))
+        base.replace_entry(control, "writeInterval",
+                           str(last_step(stop, delta_t)))
     times = time_directories(case)
     start = times[-1] if times else 0.0
     if start > 0:
         residuals = case / "postProcessing/fsiResiduals.dat"
+        archive = residuals.with_name(f"fsiResiduals.dat.upto_{start:.8g}")
         if residuals.is_file():
-            residuals.rename(residuals.with_name(
-                f"fsiResiduals.dat.upto_{start:.8g}"))
+            if archive.is_file():
+                # A retry from the same checkpoint: keep both attempts, the
+                # later rows last, so that they take precedence
+                lines = residuals.read_text().splitlines(keepends=True)[1:]
+                with archive.open("a") as handle:
+                    handle.writelines(lines)
+                residuals.unlink()
+            else:
+                residuals.rename(archive)
         log = f"log.solids4Foam.from{start:.8g}"
     else:
         log = "log.solids4Foam"
@@ -337,19 +367,20 @@ def run_case(case: Path, coupling: str, end_time: float, spec: dict) -> int:
     switched = case / "robin_switched.txt"
     if coupling == "robin" and not switched.is_file():
         start = spec["gmsh"]["couplingStartTime"]
+        delta_t = base.dictionary_scalar(case / "system/controlDict", "deltaT")
         times = time_directories(case)
-        if not times or times[-1] < start - 1e-9:
-            # The rigid phase, written at its last step, the coupling start
+        if not times or times[-1] < start - 0.5*delta_t - 1e-9:
+            # The IQN-ILS case to the coupling start, written at its last step
             run_segment(case, cores, start, write_at_end=True)
             times = time_directories(case)
-        delta_t = base.dictionary_scalar(case / "system/controlDict", "deltaT")
-        if not start - 1e-9 <= times[-1] < start + delta_t - 1e-9:
+        if not abs(times[-1] - start) < 0.5*delta_t + 1e-9:
             base.fail(f"{case.name} has no state at the coupling start without "
                       "the Robin conditions; prepare it afresh")
         set_robin_conditions(case, time_name(case, times[-1]))
         shutil.copyfile(case / "constant/fsiProperties.robin",
                         case / "constant/fsiProperties")
-        switched.write_text(f"Robin-Neumann conditions from t = {start:g}\n")
+        switched.write_text(
+            f"Robin-Neumann conditions from t = {times[-1]:.10g}\n")
     run_segment(case, cores, end_time)
     return cores
 
@@ -366,15 +397,71 @@ def load_analysis():
     return fsi3_gmsh_analysis
 
 
-def coupling_failures(row: dict, tolerance: float) -> list[str]:
+def residual_rows(case: Path) -> dict[float, list[float]]:
+    """The last fsiResiduals.dat row of every time, over all segments."""
+    directory = case / "postProcessing"
+    archives = sorted(directory.glob("fsiResiduals.dat.upto_*"),
+                      key=lambda path: float(path.name.split("upto_")[1]))
+    rows: dict[float, list[float]] = {}
+    for path in archives + [directory / "fsiResiduals.dat"]:
+        if path.is_file():
+            for fields in base.numeric_rows(path):
+                rows[float(fields[0])] = [float(value) for value in fields]
+    return rows
+
+
+def coupling_check(case: Path, coupling: str, spec: dict) -> tuple[dict, list[str]]:
+    """Check every coupled step of the whole run, over all its segments.
+
+    The coupling is enabled from the step that reaches couplingStartTime.
+    Each coupled step must be accepted below nOuterCorr with the residual
+    written to fsiResiduals.dat (the larger of the two measures) at or below
+    outerCorrTolerance; a Robin-Neumann step must also meet the Robin
+    pressure and flux criteria (robinConvergenceState > 0).
+    """
+    control = case / "system/controlDict"
+    delta_t = base.dictionary_scalar(control, "deltaT")
+    start = spec["gmsh"]["couplingStartTime"]
+    end = final_time(case)
+    properties = case / "constant/fsiProperties"
+    tolerance = base.dictionary_scalar(properties, "outerCorrTolerance")
+    n_outer = base.dictionary_scalar(properties, "nOuterCorr")
+    rows = residual_rows(case)
+    coupled = {time: row for time, row in rows.items() if time > start - 1e-9}
+    expected = last_step(end, delta_t) - math.floor((start - 1e-9)/delta_t)
     failures = []
-    if row["steps_at_max"]:
-        failures.append(f"{row['steps_at_max']} coupled step(s) reached nOuterCorr")
-    r1 = row.get("r1_accept_max", math.nan)
-    if not math.isnan(r1) and r1 > tolerance * (1 + 1e-6):
-        failures.append(f"residual1 at acceptance up to {r1:.3g} "
-                        f"(tolerance {tolerance:g})")
-    return failures
+    if len(coupled) != expected:
+        failures.append(f"fsiResiduals.dat has {len(coupled)} coupled steps, "
+                        f"expected {expected}")
+    iterations = [row[1] for row in coupled.values()]
+    residuals = [row[2] for row in coupled.values()]
+    summary = {"coupled_steps": len(coupled),
+               "iterations_mean": (sum(iterations)/len(iterations)
+                                   if iterations else math.nan),
+               "iterations_max": max(iterations, default=math.nan),
+               "residual_max": max(residuals, default=math.nan)}
+    at_limit = sum(1 for n in iterations if n >= n_outer)
+    if at_limit:
+        failures.append(f"{at_limit} coupled step(s) reached nOuterCorr")
+    above = sum(1 for r in residuals
+                if not r <= tolerance*(1 + 1e-6))
+    if above:
+        failures.append(f"{above} coupled step(s) accepted with a residual "
+                        f"above {tolerance:g}")
+    if coupling == "robin":
+        switch = re.search(r"from t = ([-+0-9.eE]+)",
+                           (case / "robin_switched.txt").read_text())
+        robin = [row for time, row in coupled.items()
+                 if time > float(switch.group(1)) + 1e-9]
+        unconverged = sum(1 for row in robin if len(row) < 6 or row[5] <= 0)
+        if unconverged:
+            failures.append(f"{unconverged} Robin-Neumann step(s) did not meet "
+                            "the Robin criteria")
+        summary["robin_pressure_residual_max"] = max(
+            (row[3] for row in robin if len(row) >= 6), default=math.nan)
+        summary["robin_flux_residual_max"] = max(
+            (row[4] for row in robin if len(row) >= 6), default=math.nan)
+    return summary, failures
 
 
 def format_qoi(value: float, scale: float) -> str:
@@ -384,8 +471,8 @@ def format_qoi(value: float, scale: float) -> str:
 def gmsh_study(args: argparse.Namespace, spec: dict) -> bool:
     gmsh = spec["gmsh"]
     coupling = args.coupling
-    levels = ([int(level) for level in args.levels.split(",")]
-              if args.levels else gmsh["defaultLevels"])
+    levels = sorted({int(level) for level in args.levels.split(",")}
+                    if args.levels else gmsh["defaultLevels"])
     for level in levels:
         if level not in gmsh["levels"]:
             base.fail(f"Unsupported Gmsh level {level}; choose from {gmsh['levels']}")
@@ -396,8 +483,6 @@ def gmsh_study(args: argparse.Namespace, spec: dict) -> bool:
     if not args.quick and not args.prepare_only and end_time < t_end:
         base.fail(f"The end time must be at least {t_end:g} s for the analysis")
     analysis = None if args.quick or args.prepare_only else load_analysis()
-    tolerance = base.dictionary_scalar(
-        TEMPLATE / f"constant/fsiProperties.{coupling}", "outerCorrTolerance")
     n_outer = int(base.dictionary_scalar(
         TEMPLATE / f"constant/fsiProperties.{coupling}", "nOuterCorr"))
 
@@ -407,9 +492,9 @@ def gmsh_study(args: argparse.Namespace, spec: dict) -> bool:
     notes = []
     for level in levels:
         name = f"gmsh_{coupling}_L{level}"
-        mesh = generate_mesh(level, spec)
         case = base.WORK_ROOT / name
         if not (args.reuse and (case / "gmsh_setup.txt").is_file()):
+            mesh = generate_mesh(level, spec)
             cores = base.study_cores(args.cores, level, gmsh)
             case = prepare_case(name, level, mesh, cores, end_time,
                                 args.write_interval, spec)
@@ -417,15 +502,17 @@ def gmsh_study(args: argparse.Namespace, spec: dict) -> bool:
         if args.prepare_only:
             continue
         cores = run_case(case, coupling, end_time, spec)
+        # The identity of the mesh the case was run on, not of the cache
+        mesh = case_mesh(case, level, spec)
         row: dict = {"case": name, "coupling": coupling, "level": level,
                      "fluid_cells": mesh["cells"], "points_md5": mesh["md5"],
                      "recorded_mesh": mesh["recorded_mesh"],
                      "delta_t": gmsh["deltaTs"][gmsh["levels"].index(level)],
                      "cores": cores, "end_time": end_time}
+        summary, coupling_problems = coupling_check(case, coupling, spec)
+        row.update(summary)
+        failures += [f"{name}: {message}" for message in coupling_problems]
         if args.quick:
-            summary = (base.robin_residual_summary(case, final_time(case))
-                       if coupling == "robin" else base.iqnils_iteration_summary(case))
-            row.update(summary)
             rows.append(row)
             continue
         result = analysis.analyse(name, case, t_end, gmsh["periods"],
@@ -436,11 +523,11 @@ def gmsh_study(args: argparse.Namespace, spec: dict) -> bool:
         for key, value in result.items():
             if isinstance(value, float) and not key.startswith(("drift_", "range_")):
                 row[key] = value
+        # The coupling statistics of the paper (2 s < t <= 6 s); the checks
+        # above cover the whole run
         row.update(result["coupling_all"])
-        if coupling == "robin":
-            row.update(base.robin_residual_summary(case, final_time(case)))
-        failures += [f"{name}: {message}"
-                     for message in coupling_failures(row, tolerance)]
+        failures += [f"{name}: {key} is not finite" for key, *_ in QOIS
+                     if not math.isfinite(row.get(key, math.nan))]
         for window in sensitivity["sliding"]:
             sliding.append({"level": level, "window_end": window["t_end"],
                             **{key: window[key] for key, *_ in QOIS}})
@@ -478,9 +565,15 @@ def gmsh_study(args: argparse.Namespace, spec: dict) -> bool:
         return True
     if args.quick:
         base.write_csv(base.OUTPUT_ROOT / csv_name, rows)
-        print(f"Quick run completed for Gmsh levels {levels}; results: "
-              f"{base.OUTPUT_ROOT / csv_name}")
-        return True
+        for row in rows:
+            print(f"{row['case']}: {row['coupled_steps']} coupled steps, mean "
+                  f"{row['iterations_mean']:.2f} (maximum "
+                  f"{row['iterations_max']:.0f}) coupling iterations per step")
+        print(f"Quick run {'completed' if not failures else 'FAILED'} for Gmsh "
+              f"levels {levels}; results: {base.OUTPUT_ROOT / csv_name}")
+        for message in failures:
+            print(f"  - {message}")
+        return not failures
 
     # Featflow level 4 on the finest level, with the tolerances of the
     # block-structured FSI3 study
