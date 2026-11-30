@@ -411,17 +411,20 @@ def residual_rows(case: Path, delta_t: float) -> tuple[dict, list[str]]:
     for path in archives + [directory / "fsiResiduals.dat"]:
         if not path.is_file():
             continue
-        for fields in base.numeric_rows(path):
+        for line in path.read_text(errors="replace").splitlines():
+            fields = line.split()
+            if not fields or fields[0] == "Time":
+                continue
             try:
                 values = [float(value) for value in fields]
             except ValueError:
                 values = [math.nan]
             steps = values[0]/delta_t
-            index = round(steps) if math.isfinite(steps) else -1
-            if len(values) < 3 or abs(steps - index) > 0.01:
+            if (len(values) < 3 or not math.isfinite(steps)
+                    or abs(steps - round(steps)) > 0.01):
                 problems.append(f"invalid row in {path.name}: {' '.join(fields)}")
                 continue
-            rows[index] = values
+            rows[round(steps)] = values
     return rows, problems
 
 
