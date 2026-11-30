@@ -362,6 +362,38 @@ run_restart_test() {
         return 1
     fi
 
+    # 2b. the negative control for the time state (#740): without
+    # 10/uniform/time the time index would restart from zero and the run
+    # would continue as a new one, so solids4Foam must refuse. The check only
+    # applies to a time that holds old-time fields of a restart (*_0)
+    if ! ls "${CASE_DIR}"/10/*_0 > /dev/null 2>&1; then
+        echo "FAIL: restart: no old-time fields at t = 10, so the time-state"
+        echo "      check would not apply and its test would be vacuous"
+        return 1
+    fi
+
+    local no_time_dir="${REGRESSION_ROOT}/restartNoTimeState"
+    rm -rf "${no_time_dir}"
+    cp -a "${CASE_DIR}" "${no_time_dir}"
+    rm -f "${no_time_dir}/10/uniform/time"
+    "${SOLIDS4FOAM_SED}" -i.bak \
+        's/^startFrom       startTime;/startFrom       latestTime;/; s/^endTime         10;/endTime         20;/' \
+        "${no_time_dir}/system/controlDict"
+    rm -f "${no_time_dir}/system/controlDict.bak"
+
+    if ( cd "${no_time_dir}" && solids4Foam > log.solids4Foam 2>&1 ); then
+        echo "FAIL: restart: continued without its time state instead of"
+        echo "      refusing"
+        return 1
+    fi
+
+    if grep -q "uniform/time is missing" "${no_time_dir}/log.solids4Foam"; then
+        echo "PASS: restart: refuses when the time state is missing"
+    else
+        echo "FAIL: restart: stopped, but not for the missing time state"
+        return 1
+    fi
+
     # 1. the restart itself
     "${SOLIDS4FOAM_SED}" -i.bak \
         's/^startFrom       startTime;/startFrom       latestTime;/; s/^endTime         10;/endTime         20;/' \
@@ -476,6 +508,34 @@ EOD
         return 1
     fi
     echo "PASS: parallel restart: state is not in the processor directories"
+
+    # The time state missing from the processor directories, as after
+    # decomposing a time region by region (decomposePar -region does not copy
+    # <time>/uniform), must stop the parallel run (#740). On OpenFOAM the
+    # master reads the time state for every processor, so it is removed from
+    # all of them
+    local no_time_par="${REGRESSION_ROOT}/parallelNoTimeState"
+    rm -rf "${no_time_par}"
+    cp -a "${d}" "${no_time_par}"
+    rm -rf "${no_time_par}"/processor*/10/uniform
+
+    if ( cd "${no_time_par}" \
+        && mpirun -np "${PARALLEL_N_PROCS}" solids4Foam -parallel \
+            > log.par 2>&1 )
+    then
+        echo "FAIL: parallel restart: continued without the time state"
+        echo "      instead of refusing"
+        return 1
+    fi
+
+    if grep -q "uniform/time is missing" "${no_time_par}/log.par"; then
+        echo "PASS: parallel restart: refuses when the processor directories"
+        echo "      lack the time state"
+    else
+        echo "FAIL: parallel restart: stopped, but not for the missing time"
+        echo "      state"
+        return 1
+    fi
 
     if ! ( cd "${d}" && mpirun -np "${PARALLEL_N_PROCS}" solids4Foam -parallel > log.par 2>&1 ); then
         echo "FAIL: parallel restart did not run"
