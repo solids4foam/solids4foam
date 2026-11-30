@@ -7,7 +7,7 @@
 source solids4FoamScripts.sh
 
 cleanCase
-rm -rf postProcessing *.png fit.log
+rm -rf postProcessing processor* *.png fit.log
 
 # Restore the stored case format
 solids4Foam::restoreCaseFormat .

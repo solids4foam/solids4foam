@@ -14,62 +14,95 @@ fi
 # ============================================================
 # multiMaterialPlate regression test
 # Runs the default case, with a mid-layer of thickness
-# h = 0.01W, with the segregated and the PETSc SNES solution
-# algorithms, and checks the normal stress sampled along the
-# two interfaces.
+# h = 0.01W, on a coarse mesh with the segregated and the
+# PETSc SNES solution algorithms, each on one processor and
+# on two, and checks the largest equivalent strain and stress
+# and the normal stress sampled along the two interfaces.
 # ============================================================
 
 W=0.03
 SIGMA0=1e6
-E1=206e9
-E2=70.3e9
-E3=4.93e9
-NU1=0.3
-NU2=0.345
-NU3=0.33
+
+# The test runs level 1 of the mesh family of the verification study: a
+# quarter of the block divisions of the tutorial mesh in each direction, which
+# is 11 100 cells in place of 177 600. All the references below were recorded
+# on this mesh with OpenFOAM.com v2412
+N_CELLS=11100
+
+# The largest equivalent strain and stress, as logged by the solver. They are
+# found at the singular points, so they grow with the mesh density and mean
+# nothing beyond this mesh, but they are sensitive to any change in the
+# solution and do not pass through the sample utility. The references are the
+# values of PETSc SNES, which the three forks give to eight figures on one
+# processor and on two. The same references hold the segregated solution,
+# which stops at rTol = 1e-9: on the three forks its stress is between 8e-6
+# and 1.1e-5 below them, and its strain between 5e-6 and 7e-6
+REF_EPSILON_EQ=0.000479844861
+REF_SIGMA_EQ=4078270.50
+LOGGED_REL_ERR_MAX=5e-5
 
 # Equilibrium: the mean of the normal stress over an interface is the applied
-# stress, whatever the materials. It is 1 +- 2e-6 on OpenFOAM.com v2412. The
-# sample utility of foam-extend does not write the last point of the line, on
-# the symmetry plane, so the stress is taken as uniform from the last sampled
-# point to the symmetry plane, where its gradient is zero
-MEAN_STRESS_ERR_MAX=1e-3
+# stress, whatever the materials. The trapezoidal rule over the sampled points
+# gives 1 + 1.1e-4 and 1 + 1.2e-4 on this mesh on the three forks; with
+# OpenFOAM.com this error falls to 2e-6 on the tutorial mesh. Where the sample
+# utility does not write the last point of the line, on the symmetry plane,
+# the stress is taken as uniform from the last sampled point to the symmetry
+# plane, where its gradient is zero
+MEAN_STRESS_ERR_MAX=5e-4
 
-# The order of the singularity is fitted in R_MIN < r/W < R_MAX and compared
-# with the analytical order. Closer to the free edge than R_MIN, the stress is
-# not resolved by the mesh. The singular term of interface 23 is not yet as
-# dominant in this range as the one of interface 13: on OpenFOAM.com v2412 the
-# fitted orders are 0.2876 and 0.2191, against 0.2823 and 0.2392
+# The order of the singularity is fitted in R_MIN < r/W < R_MAX, as in the
+# plots of the tutorial, and compared with the orders recorded on this mesh,
+# which OpenFOAM.org 9 reproduces. They are not the orders of the tutorial
+# mesh, 0.2876 and 0.2191, nor the analytical ones, 0.2823 and 0.2392: the
+# comparison with the analytical order is part of the verification study.
+# This check is skipped on foam-extend, because its sample utility
+# interpolates the stress next to the free edge differently: for a solution
+# that is the same to eleven figures, the sampled stress differs by up to 0.3%
+# in the fitted range and the orders, 0.3879 and 0.3023, by 1.1% and 1.3%
 R_MIN=1e-4
 R_MAX=3e-4
-ORDER13_REL_ERR_MAX=0.05
-ORDER23_REL_ERR_MAX=0.12
+REF_ORDER13=0.383539
+REF_ORDER23=0.298492
+ORDER_REL_ERR_MAX=0.01
 
 # Further from the free edge, the stress has a local minimum and then a local
-# maximum, where the two interfaces carry nearly the same stress. These are
-# the values of OpenFOAM.com v2412, which agree with Figure 11 of Tuković et
-# al. (2013)
-REF_MIN13=0.99869
-REF_MAX13=1.09742
-REF_MIN23=0.80732
-REF_MAX23=1.09989
+# maximum, where the two interfaces carry nearly the same stress. foam-extend
+# 4.1 is within 6e-4 of these values. They are within 2e-3 of those of the
+# tutorial mesh, 0.99869, 1.09742, 0.80732 and 1.09989, which agree with
+# Figure 11 of Tuković et al. (2013)
+REF_MIN13=0.999208
+REF_MAX13=1.097492
+REF_MIN23=0.808691
+REF_MAX23=1.100102
 EXTREMA_REL_ERR_MAX=0.01
 
 SOLVER_LOGFILE="log.solids4Foam"
 ALLRUN_LOGFILE="log.Allrun"
+MESH_LOGFILE="log.blockMesh"
 
-# The two solution algorithms agree to within 2e-6 in the quantities checked,
-# so they share the references above
 APPROACHES=(
     segregated
     petscSnes
 )
 
+# Each solution algorithm runs on one processor and then on the two of
+# system/decomposeParDict, whose boundary cuts across the material interfaces.
+# The parallel runs are held to the same references: on the three forks their
+# largest equivalent strain and stress are within 3e-6 of those of the serial
+# runs, and the sampled stress gives the same values to five figures
+RUN_MODES=(
+    serial
+    parallel
+)
+N_PROCS=2
+
 echo "============================================================"
 echo "multiMaterialPlate regression test"
+echo "Mesh                          : ${N_CELLS} cells"
+echo "Run modes                     : serial, parallel (${N_PROCS} processors)"
+echo "Max epsilonEq, sigmaEq error  < ${LOGGED_REL_ERR_MAX}"
 echo "Mean interface stress error   < ${MEAN_STRESS_ERR_MAX}"
-echo "Singularity order 13 error    < ${ORDER13_REL_ERR_MAX}"
-echo "Singularity order 23 error    < ${ORDER23_REL_ERR_MAX}"
+echo "Singularity order error       < ${ORDER_REL_ERR_MAX}"
 echo "Local stress extrema error    < ${EXTREMA_REL_ERR_MAX}"
 echo "============================================================"
 echo
@@ -78,45 +111,37 @@ prepare_case() {
     rm -rf "${CASE_DIR}"
     mkdir -p "${CASE_DIR}"
 
+    # The verification study is not copied: it is not needed here, and it may
+    # hold the cases and the sampled stress of an earlier study
     for item in "${SCRIPT_DIR}"/*; do
         base_item=$(basename "${item}")
-        if [[ "${base_item}" == "regressionTests" ]]; then
+        if [[ "${base_item}" == "regressionTests" \
+            || "${base_item}" == "verification" ]]; then
             continue
         fi
         cp -a "${item}" "${CASE_DIR}/"
     done
+
+    # Coarsen the mesh of the copy to level 1 of the mesh family
+    local mesh_dict="${CASE_DIR}/system/blockMeshDict.threeMaterials.m4"
+
+    sed -e 's/(120 240 1)/(30 60 1)/' \
+        -e 's/(nxMid 240 1)/(nxMid 60 1)/' \
+        -e 's/0\.01, 500, 250/0.01, 125, 250/' \
+        "${mesh_dict}" > "${mesh_dict}.tmp"
+    mv "${mesh_dict}.tmp" "${mesh_dict}"
 }
 
 sample_file() {
     find "${CASE_DIR}" -name "$1_sigma.xy" | sort | tail -n 1
 }
 
-# The order p of the stress singularity, sigma ~ r^(-p), where the interface
-# between two materials meets a free edge, in plane strain: the root
-# lambda = 1 - p of the characteristic equation of Bogy (1970), found by
-# bisection between lambda = 0.5 and the trivial root lambda = 1
-analytical_order() {
-    awk -v Ea="$1" -v nua="$2" -v Eb="$3" -v nub="$4" '
-    function f(l,    s) {
-        s = sin(pi*l/2)^2
-        return l*l*(l*l - 1)*a*a + 2*l*l*(s - l*l)*a*b \
-            + (s - l*l)^2*b*b + s*(1 - s)
-    }
-    BEGIN {
-        pi = atan2(0, -1)
-        k = (Eb/(2*(1 + nub)))/(Ea/(2*(1 + nua)))
-        ma = 4*(1 - nua)
-        mb = 4*(1 - nub)
-        a = (mb - k*ma)/(mb + k*ma)
-        b = ((mb - 2) - k*(ma - 2))/(mb + k*ma)
-        lo = 0.5
-        hi = 0.9999
-        for (i = 0; i < 60; i++) {
-            mid = 0.5*(lo + hi)
-            if (f(lo)*f(mid) <= 0) { hi = mid } else { lo = mid }
-        }
-        printf "%.6f\n", 1 - 0.5*(lo + hi)
-    }'
+# The last value that the solver logged as "<label> = <value>"
+logged_value() {
+    { grep "$1" "${CASE_DIR}/${SOLVER_LOGFILE}" 2> /dev/null || true; } \
+        | tail -n 1 \
+        | awk -F '=' '{print $2}' \
+        | tr -d '[:space:]'
 }
 
 # From a sampled interface stress, as "mean<TAB>order<TAB>min<TAB>max": the
@@ -163,10 +188,10 @@ check_value() {
         printf \"%.6g\", d/s}")
 
     if awk "BEGIN {exit !(${err} < ${tolerance})}"; then
-        printf "PASS: %s = %.6g (reference %.6g, error %.3g)\n" \
+        printf "PASS: %s = %.9g (reference %.9g, error %.3g)\n" \
             "${label}" "${value}" "${reference}" "${err}"
     else
-        printf "FAIL: %s = %.6g (reference %.6g, error %.3g)\n" \
+        printf "FAIL: %s = %.9g (reference %.9g, error %.3g)\n" \
             "${label}" "${value}" "${reference}" "${err}"
         failures=$((failures + 1))
     fi
@@ -184,7 +209,22 @@ for arg in "$@"; do
     esac
 done
 
+# check_case <run mode>
 check_case() {
+    local run_mode="$1"
+
+    # A parallel run is one on the processors of system/decomposeParDict
+    if [[ "${run_mode}" == "parallel" ]]; then
+        if grep -Eq "^nProcs[[:space:]]*:[[:space:]]*${N_PROCS}[[:space:]]*$" \
+            "${CASE_DIR}/${SOLVER_LOGFILE}" 2> /dev/null
+        then
+            echo "PASS: the solver ran on ${N_PROCS} processors"
+        else
+            echo "FAIL: the solver did not run on ${N_PROCS} processors"
+            failures=$((failures + 1))
+        fi
+    fi
+
     # Three materials, each with its own law
     local n_laws
     n_laws=$({ grep -c "Selecting mechanical constitutive law" \
@@ -198,8 +238,38 @@ check_case() {
         failures=$((failures + 1))
     fi
 
+    # The coarse mesh that the references were recorded on
+    local n_cells
+    n_cells=$({ grep "nCells:" "${CASE_DIR}/${MESH_LOGFILE}" 2> /dev/null \
+        || true; } | head -n 1 | awk '{print $2}')
+
+    if [[ "${n_cells}" == "${N_CELLS}" ]]; then
+        echo "PASS: the mesh has ${N_CELLS} cells"
+    else
+        echo "FAIL: the mesh has ${n_cells:-an unknown number of} cells," \
+            "not ${N_CELLS}"
+        failures=$((failures + 1))
+    fi
+
+    # The largest equivalent strain and stress
+    local epsilon_eq sigma_eq
+
+    epsilon_eq=$(logged_value "Max epsilonEq")
+    sigma_eq=$(logged_value "Max sigmaEq (von Mises stress)")
+
+    if [[ -z "${epsilon_eq}" || -z "${sigma_eq}" ]]; then
+        echo "FAIL: Could not find the largest equivalent strain and stress" \
+            "in ${SOLVER_LOGFILE}"
+        failures=$((failures + 1))
+    else
+        check_value "Max epsilonEq" "${epsilon_eq}" \
+            "${REF_EPSILON_EQ}" "${REF_EPSILON_EQ}" "${LOGGED_REL_ERR_MAX}"
+        check_value "Max sigmaEq" "${sigma_eq}" \
+            "${REF_SIGMA_EQ}" "${REF_SIGMA_EQ}" "${LOGGED_REL_ERR_MAX}"
+    fi
+
     local interface data_file result mean order s_min s_max
-    local p order_tol ref_min ref_max
+    local ref_order ref_min ref_max
 
     for interface in 13 23; do
         data_file="$(sample_file "interface${interface}")"
@@ -220,21 +290,30 @@ check_case() {
         IFS=$'\t' read -r mean order s_min s_max <<< "${result}"
 
         if [[ "${interface}" == 13 ]]; then
-            p=$(analytical_order "${E1}" "${NU1}" "${E3}" "${NU3}")
-            order_tol="${ORDER13_REL_ERR_MAX}"
+            ref_order="${REF_ORDER13}"
             ref_min="${REF_MIN13}"
             ref_max="${REF_MAX13}"
         else
-            p=$(analytical_order "${E2}" "${NU2}" "${E3}" "${NU3}")
-            order_tol="${ORDER23_REL_ERR_MAX}"
+            ref_order="${REF_ORDER23}"
             ref_min="${REF_MIN23}"
             ref_max="${REF_MAX23}"
         fi
 
         check_value "Interface ${interface}: mean stress" \
             "${mean}" 1 1 "${MEAN_STRESS_ERR_MAX}"
-        check_value "Interface ${interface}: singularity order" \
-            "${order}" "${p}" "${p}" "${order_tol}"
+
+        # Not on foam-extend, where the sample utility interpolates the stress
+        # next to the free edge differently
+        if [[ "${WM_PROJECT:-}" == "foam" ]]; then
+            echo "SKIP: Interface ${interface}: singularity order (the" \
+                "foam-extend sample utility interpolates the stress next to" \
+                "the free edge differently)"
+        else
+            check_value "Interface ${interface}: singularity order" \
+                "${order}" "${ref_order}" "${ref_order}" \
+                "${ORDER_REL_ERR_MAX}"
+        fi
+
         check_value "Interface ${interface}: local minimum stress" \
             "${s_min}" "${ref_min}" "${ref_min}" "${EXTREMA_REL_ERR_MAX}"
         check_value "Interface ${interface}: local maximum stress" \
@@ -248,26 +327,30 @@ if [ "$CHECK_ONLY" = false ]; then
     prepare_case
 
     for approach in "${APPROACHES[@]}"; do
-        echo
-        echo "------------------------------------------------------------"
-        echo "Testing approach: ${approach}"
-        echo "------------------------------------------------------------"
+        for run_mode in "${RUN_MODES[@]}"; do
+            echo
+            echo "------------------------------------------------------------"
+            echo "Testing approach: ${approach}, ${run_mode}"
+            echo "------------------------------------------------------------"
 
-        ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
-        (
-            cd "${CASE_DIR}"
-            ./Allrun "${approach}" > "${ALLRUN_LOGFILE}" 2>&1
-        )
+            # A run that fails is reported by the checks, not by stopping here
+            ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+            (
+                cd "${CASE_DIR}"
+                ./Allrun "${approach}" "${run_mode}" \
+                    > "${ALLRUN_LOGFILE}" 2>&1
+            ) || true
 
-        if solids4Foam::regressionCaseSkipped \
-            "${CASE_DIR}/${ALLRUN_LOGFILE}"
-        then
-            echo "Skipping ${approach} because it is unavailable in this" \
-                "environment"
-            continue
-        fi
+            if solids4Foam::regressionCaseSkipped \
+                "${CASE_DIR}/${ALLRUN_LOGFILE}"
+            then
+                echo "Skipping ${approach} because it is unavailable in" \
+                    "this environment"
+                continue
+            fi
 
-        check_case
+            check_case "${run_mode}"
+        done
     done
 
     ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
@@ -279,7 +362,15 @@ else
         exit 0
     fi
 
-    check_case
+    # The run mode of the case that was left in place, from what Allrun prints
+    run_mode="serial"
+    if grep -q "^Running in parallel" "${CASE_DIR}/${ALLRUN_LOGFILE}" \
+        2> /dev/null
+    then
+        run_mode="parallel"
+    fi
+
+    check_case "${run_mode}"
 fi
 
 echo

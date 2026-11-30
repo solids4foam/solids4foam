@@ -35,8 +35,11 @@ solvers
             ksp_gmres_restart "100";
             ksp_converged_reason;
 
-            pc_type bjacobi;
-            sub_pc_type lu;
+            // Algebraic multigrid. A direct solve of each processor block,
+            // "pc_type bjacobi; sub_pc_type lu;", is as fast on one processor
+            // but needs a hundred times more linear iterations on two
+            pc_type hypre;
+            pc_hypre_type boomeramg;
             snes_lag_preconditioner_persists true;
             snes_lag_preconditioner "-2";
         }

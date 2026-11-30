@@ -6,7 +6,7 @@ sort: 2
 
 ---
 
-Prepared by Željko Tuković, Ivan Batistić and Philip Cardiff
+Prepared by Ivan Batistić and Željko Tuković
 
 ---
 
@@ -85,7 +85,21 @@ arguments, in any order:
 ./Allrun 0.002 petscSnes
 ```
 
-Run `> ./Allclean` before selecting another thickness or solution algorithm.
+The case runs on one processor unless `parallel` is added to the arguments:
+
+```bash
+./Allrun parallel
+./Allrun 0.002 petscSnes parallel
+```
+
+The case is then decomposed (`> decomposePar`) over the two processors of
+`system/decomposeParDict`, the solver runs in parallel and the fields are
+reconstructed (`> reconstructPar`) for the sampling. The boundary between the
+two processors runs across the plate, so it cuts across the material
+interfaces.
+
+Run `> ./Allclean` before selecting another thickness, solution algorithm or
+run mode.
 The `Allrun` script first creates `constant/solidProperties` and
 `system/fvSolution` from their `.segregated` or `.petscSnes` copies, and the
 dictionaries that depend on the mid-layer thickness. With a mid-layer, these
@@ -100,7 +114,9 @@ and in the sampling lines:
 For $$h = 0$$, they are copies of `system/blockMeshDict.twoMaterials`,
 `system/sample.twoMaterials` and `constant/mechanicalProperties.twoMaterials`.
 In both cases, `system/sample` is copied to `system/sampleDict`, which
-foam-extend reads instead.
+foam-extend reads instead. The three-material dictionaries need `m4` and
+`perl`, which does the arithmetic in them: `Allrun` stops with a message if
+either is not installed. The bi-material plate needs neither.
 
 It then creates the mesh using `blockMesh` (`> blockMesh`) and runs the
 `solids4Foam` solver (`> solids4Foam`). As the last step, the `sample` utility
