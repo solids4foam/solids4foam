@@ -1,0 +1,40 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      mechanicalProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+planeStress no;
+
+// The top tension of the riser is applied as a prestress: see 0/solid/Fpre
+prestress   yes;
+
+// Non-dimensional parameters of Jaiman and Joshi (2021), Eqs. (7.72)-(7.75),
+// with rho_f = 1, U = 1, D = 1 and a solid circular cross-section:
+//     m* = rho/rho_f = 2.23
+//     E I/(rho_f U^2 D^4) = 2.1158e7 with I = pi D^4/64
+// Poisson's ratio is not given: 0.3 is assumed
+mechanical
+(
+    riser
+    {
+        type        StVenantKirchhoffElastic;
+        rho         rho [1 -3 0 0 0 0 0] 2.23;
+        E           E [1 -1 -2 0 0 0 0] 4.31027e8;
+        nu          nu [0 0 0 0 0 0 0] 0.3;
+    }
+);
+
+// ************************************************************************* //
