@@ -397,70 +397,108 @@ def load_analysis():
     return fsi3_gmsh_analysis
 
 
-def residual_rows(case: Path) -> dict[float, list[float]]:
-    """The last fsiResiduals.dat row of every time, over all segments."""
+def residual_rows(case: Path, delta_t: float) -> tuple[dict, list[str]]:
+    """The last fsiResiduals.dat row of every time step, over all segments.
+
+    The rows are keyed by the time-step index: a restart from a checkpoint
+    written with fewer digits shifts the times of the repeated steps.
+    """
     directory = case / "postProcessing"
     archives = sorted(directory.glob("fsiResiduals.dat.upto_*"),
                       key=lambda path: float(path.name.split("upto_")[1]))
-    rows: dict[float, list[float]] = {}
+    rows: dict[int, list[float]] = {}
+    problems = []
     for path in archives + [directory / "fsiResiduals.dat"]:
-        if path.is_file():
-            for fields in base.numeric_rows(path):
-                rows[float(fields[0])] = [float(value) for value in fields]
-    return rows
+        if not path.is_file():
+            continue
+        for fields in base.numeric_rows(path):
+            try:
+                values = [float(value) for value in fields]
+            except ValueError:
+                values = [math.nan]
+            steps = values[0]/delta_t
+            index = round(steps) if math.isfinite(steps) else -1
+            if len(values) < 3 or abs(steps - index) > 0.01:
+                problems.append(f"invalid row in {path.name}: {' '.join(fields)}")
+                continue
+            rows[index] = values
+    return rows, problems
 
 
 def coupling_check(case: Path, coupling: str, spec: dict) -> tuple[dict, list[str]]:
     """Check every coupled step of the whole run, over all its segments.
 
     The coupling is enabled from the step that reaches couplingStartTime.
-    Each coupled step must be accepted below nOuterCorr with the residual
-    written to fsiResiduals.dat (the larger of the two measures) at or below
-    outerCorrTolerance; a Robin-Neumann step must also meet the Robin
-    pressure and flux criteria (robinConvergenceState > 0).
+    Each coupled step must be recorded once, accepted below its nOuterCorr
+    with the residual written to fsiResiduals.dat (the larger of the two
+    measures) at or below its outerCorrTolerance; a Robin-Neumann step must
+    also meet the Robin pressure and flux criteria (robinConvergenceState 1,
+    or 2 for a stall within the tolerances).
     """
-    control = case / "system/controlDict"
-    delta_t = base.dictionary_scalar(control, "deltaT")
+    delta_t = base.dictionary_scalar(case / "system/controlDict", "deltaT")
     start = spec["gmsh"]["couplingStartTime"]
     end = final_time(case)
-    properties = case / "constant/fsiProperties"
-    tolerance = base.dictionary_scalar(properties, "outerCorrTolerance")
-    n_outer = base.dictionary_scalar(properties, "nOuterCorr")
-    rows = residual_rows(case)
-    coupled = {time: row for time, row in rows.items() if time > start - 1e-9}
-    expected = last_step(end, delta_t) - math.floor((start - 1e-9)/delta_t)
-    failures = []
-    if len(coupled) != expected:
-        failures.append(f"fsiResiduals.dat has {len(coupled)} coupled steps, "
-                        f"expected {expected}")
-    iterations = [row[1] for row in coupled.values()]
-    residuals = [row[2] for row in coupled.values()]
-    summary = {"coupled_steps": len(coupled),
+    first = math.floor((start - 1e-9)/delta_t) + 1
+    last = last_step(end, delta_t)
+    rows, failures = residual_rows(case, delta_t)
+
+    # The IQN-ILS limits apply up to the Robin switch, if any
+    limits = []
+    switch = math.inf
+    if coupling == "robin":
+        match = re.search(r"from t = ([-+0-9.eE]+)",
+                          (case / "robin_switched.txt").read_text())
+        switch = round(float(match.group(1))/delta_t)
+    for name in ("iqnils", "robin"):
+        properties = case / f"constant/fsiProperties.{name}"
+        limits.append((base.dictionary_scalar(properties, "outerCorrTolerance"),
+                       base.dictionary_scalar(properties, "nOuterCorr")))
+
+    missing = [index for index in range(first, last + 1) if index not in rows]
+    beyond = [index for index in rows if index > last]
+    if missing:
+        failures.append(f"{len(missing)} coupled step(s) missing from "
+                        f"fsiResiduals.dat, the first at t = {missing[0]*delta_t:.8g}")
+    if beyond:
+        failures.append(f"{len(beyond)} fsiResiduals.dat row(s) beyond the end "
+                        f"of the run, t = {end:.8g}")
+    counts = {"at the iteration limit": 0, "with an invalid record": 0,
+              "accepted with a residual above the tolerance": 0,
+              "not meeting the Robin criteria": 0}
+    iterations, robin_rows = [], []
+    for index in range(first, last + 1):
+        row = rows.get(index)
+        if row is None:
+            continue
+        robin = index > switch
+        tolerance, n_outer = limits[1 if robin else 0]
+        n, residual = row[1], row[2]
+        if not (math.isfinite(n) and n >= 1 and n == round(n)
+                and math.isfinite(residual) and residual >= 0):
+            counts["with an invalid record"] += 1
+            continue
+        iterations.append(n)
+        if n >= n_outer:
+            counts["at the iteration limit"] += 1
+        if residual > tolerance*(1 + 1e-6):
+            counts["accepted with a residual above the tolerance"] += 1
+        if robin:
+            if not (len(row) >= 6 and row[5] in (1, 2)
+                    and all(math.isfinite(v) and v >= 0 for v in row[3:5])):
+                counts["not meeting the Robin criteria"] += 1
+            else:
+                robin_rows.append(row)
+    failures += [f"{count} coupled step(s) {what}"
+                 for what, count in counts.items() if count]
+    summary = {"coupled_steps": last - first + 1 - len(missing),
                "iterations_mean": (sum(iterations)/len(iterations)
                                    if iterations else math.nan),
-               "iterations_max": max(iterations, default=math.nan),
-               "residual_max": max(residuals, default=math.nan)}
-    at_limit = sum(1 for n in iterations if n >= n_outer)
-    if at_limit:
-        failures.append(f"{at_limit} coupled step(s) reached nOuterCorr")
-    above = sum(1 for r in residuals
-                if not r <= tolerance*(1 + 1e-6))
-    if above:
-        failures.append(f"{above} coupled step(s) accepted with a residual "
-                        f"above {tolerance:g}")
+               "iterations_max": max(iterations, default=math.nan)}
     if coupling == "robin":
-        switch = re.search(r"from t = ([-+0-9.eE]+)",
-                           (case / "robin_switched.txt").read_text())
-        robin = [row for time, row in coupled.items()
-                 if time > float(switch.group(1)) + 1e-9]
-        unconverged = sum(1 for row in robin if len(row) < 6 or row[5] <= 0)
-        if unconverged:
-            failures.append(f"{unconverged} Robin-Neumann step(s) did not meet "
-                            "the Robin criteria")
         summary["robin_pressure_residual_max"] = max(
-            (row[3] for row in robin if len(row) >= 6), default=math.nan)
+            (row[3] for row in robin_rows), default=math.nan)
         summary["robin_flux_residual_max"] = max(
-            (row[4] for row in robin if len(row) >= 6), default=math.nan)
+            (row[4] for row in robin_rows), default=math.nan)
     return summary, failures
 
 

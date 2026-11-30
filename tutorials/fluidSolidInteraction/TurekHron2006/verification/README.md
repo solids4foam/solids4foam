@@ -557,7 +557,7 @@ analysis are those of the paper, so its FSI3 results can be reproduced:
 ./Allverify --mesh-family gmsh                      # IQN-ILS, levels 1-3
 ./Allverify --mesh-family gmsh --levels 1,2         # cheaper levels only
 ./Allverify --mesh-family gmsh --levels 1 --coupling robin
-./Allverify --mesh-family gmsh --quick              # to t = 2.05 s, no checks
+./Allverify --mesh-family gmsh --quick              # to t = 2.05 s, coupling checks
 ./Allverify --mesh-family gmsh --prepare-only       # meshes and cases only
 ./Allverify --mesh-family gmsh --reuse              # run or continue them
 ```
