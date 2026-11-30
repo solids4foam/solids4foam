@@ -1,0 +1,86 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      controlDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+application     solids4Foam;
+
+startFrom       startTime;
+
+startTime       0;
+
+stopAt          endTime;
+
+endTime         180;
+
+// Time is in units of D/U: Jaiman and Joshi (2021) use a step of 0.1
+deltaT          0.1;
+
+writeControl    runTime;
+
+writeInterval   5;
+
+purgeWrite      0;
+
+writeFormat     ascii;
+
+// The mesh points are written with enough digits for the fluid and solid
+// interface points to coincide
+writePrecision  12;
+
+writeCompression off;
+
+timeFormat      general;
+
+timePrecision   6;
+
+runTimeModifiable yes;
+
+adjustTimeStep  no;
+
+functions
+{
+    forces
+    {
+        type                forces;
+        region              fluid;
+        libs                ( "libforces.so" );
+        outputControl       timeStep;
+        outputInterval      1;
+        patches             (riser-fluid);
+        "pName|p"           p;
+        "UName|U"           U;
+        "rhoName|rho"       rhoInf;
+        log                 true;
+        rhoInf              1;
+        CofR                (0 0 -240.75);
+    }
+    pointDisp
+    {
+        // z/L = 0.55 from the bottom of the riser, as in Fig. 7.23 of
+        // Jaiman and Joshi (2021)
+        type                solidPointDisplacement;
+        point               (0 0 -216.675);
+    }
+    fsiConvData
+    {
+        type                fsiConvergenceData;
+        region              fluid;
+    }
+}
+
+// ************************************************************************* //

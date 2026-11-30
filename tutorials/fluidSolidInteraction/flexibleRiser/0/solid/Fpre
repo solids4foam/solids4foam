@@ -1,0 +1,57 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volTensorField;
+    object      Fpre;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Prestress deformation gradient: it maps the stress-free riser onto the mesh,
+// which is the riser stretched by the top tension T. For the
+// StVenantKirchhoffElastic law with E = 4.31027e8 and nu = 0.3, the axial
+// stretch 1.000150789103 with the lateral stretch 0.999954758835 gives the
+// uniaxial Cauchy stress sigma_zz = T/A = 65014.8 and no lateral stress, where
+// T/(rho_f U^2 D^2) = 5.10625e4 (Jaiman and Joshi, 2021, Eq. 7.74) and
+// A = pi D^2/4. These stretches must be recalculated if E, nu or T change
+
+dimensions      [0 0 0 0 0 0 0];
+
+internalField   uniform
+(
+    0.999954758835 0 0
+    0 0.999954758835 0
+    0 0 1.000150789103
+);
+
+boundaryField
+{
+    riser-solid
+    {
+        type            calculated;
+        value           $internalField;
+    }
+
+    top
+    {
+        type            calculated;
+        value           $internalField;
+    }
+
+    bottom
+    {
+        type            calculated;
+        value           $internalField;
+    }
+}
+
+// ************************************************************************* //

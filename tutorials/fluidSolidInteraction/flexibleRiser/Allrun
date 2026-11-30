@@ -1,0 +1,56 @@
+#!/bin/bash
+
+# Source tutorial run functions
+. $WM_PROJECT_DIR/bin/tools/RunFunctions
+
+# Source solids4Foam scripts
+source solids4FoamScripts.sh
+
+# The case has only been set up for OpenFOAM.com
+solids4Foam::caseDoesNotRunWithFoamExtend
+solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+
+# PETSc is required for the solid solver
+solids4Foam::requirePetscOrExitSilently
+
+# python3 is required to create the fluid mesh
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "ERROR: python3 is required to create the fluid mesh." >&2
+    exit 2
+fi
+
+# Check case version is correct
+solids4Foam::convertCaseFormat .
+
+# Create the solid mesh
+solids4Foam::runApplication -s solid blockMesh -region solid
+
+# Create the fluid mesh: refine a one-cell-thick slab in the O-grid ring around
+# the riser and in its near wake, move the points added to the ring of radius
+# 1.5 from the chords onto the circles so that the riser surface conforms with
+# the solid mesh (12 is nCirc in the fluid blockMeshDict), and then extrude the
+# slab along the riser
+solids4Foam::runApplication -s fluid blockMesh -region fluid
+solids4Foam::runApplication -s fluid setSet -batch setSet.batch -region fluid
+solids4Foam::runApplication -s fluid refineMesh -region fluid -overwrite
+solids4Foam::runApplication -s fluid python3 projectRingPoints.py \
+    constant/fluid/polyMesh/points 12 1.5
+solids4Foam::runApplication -s fluid extrudeMesh -region fluid \
+    -dict system/fluid/extrudeMeshDict
+
+# Remove the cell sets and cell map of the slab, which do not apply to the
+# extruded mesh, and the dummy dictionaries written by extrudeMesh
+rm -rf constant/fluid/polyMesh/sets 0/fluid/polyMesh VTK system/fluid/fluid
+
+# Run solver
+if [[ "$1" == "parallel" ]]; then
+    # Run parallel
+    solids4Foam::runApplication -s fluid decomposePar -region fluid
+    solids4Foam::runApplication -s solid decomposePar -region solid
+    solids4Foam::runParallel solids4Foam
+    solids4Foam::runApplication -s fluid reconstructPar -region fluid
+    solids4Foam::runApplication -s solid reconstructPar -region solid
+else
+    # Run serial
+    solids4Foam::runApplication solids4Foam
+fi

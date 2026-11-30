@@ -1,0 +1,233 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      blockMeshDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Lengths are in riser diameters, D = 1: the riser axis is the z axis, the
+// inlet is at x = -10D, the outlet at x = 30D and the sides at y = +/-10D
+// (Jaiman and Joshi, 2021, Fig. 7.21). An O-grid ring of radius 1.5D surrounds
+// the riser
+
+scale 1;
+
+// The blocks form a one-cell-thick slab just below the bottom of the riser,
+// which is at z = -481.5. After refineMesh has refined the slab around the
+// riser, extrudeMesh extrudes its top patch along the riser up to z = 0 and
+// removes the slab (see extrudeMeshDict)
+zTop    -481.5;
+zBot    -482.5;
+
+// Number of cells: these are doubled by refineMesh inside the cellsToRefine
+// set, which is the O-grid ring and a box around the near wake (see
+// setSet.batch). The solid and fluid meshes conform at the interface, so
+// nCirc must be half the nCirc of the solid blockMeshDict; it is also passed
+// to projectRingPoints.py in Allrun
+nCirc   12;    // around the riser, per quadrant
+nRad    24;    // across the O-grid ring
+nUp     12;    // from the inlet to the ring
+nSide   20;    // from the ring to each side
+nDown   40;    // from the ring to the outlet
+
+vertices
+(
+    (-1.06066017 -1.06066017 $zTop)    // 0
+    (-1.06066017 1.06066017 $zTop)     // 1
+    (-0.35355339 0.35355339 $zTop)     // 2
+    (-0.35355339 -0.35355339 $zTop)    // 3
+    (-1.06066017 -1.06066017 $zBot)    // 4
+    (-1.06066017 1.06066017 $zBot)     // 5
+    (-0.35355339 0.35355339 $zBot)     // 6
+    (-0.35355339 -0.35355339 $zBot)    // 7
+    (1.06066017 1.06066017 $zBot)      // 8
+    (0.35355339 0.35355339 $zBot)      // 9
+    (1.06066017 1.06066017 $zTop)      // 10
+    (0.35355339 0.35355339 $zTop)      // 11
+    (0.35355339 -0.35355339 $zBot)     // 12
+    (0.35355339 -0.35355339 $zTop)     // 13
+    (1.06066017 -1.06066017 $zBot)     // 14
+    (1.06066017 -1.06066017 $zTop)     // 15
+    (-10 -1.06066017 $zTop)            // 16
+    (-10 1.06066017 $zTop)             // 17
+    (-10 1.06066017 $zBot)             // 18
+    (-10 -1.06066017 $zBot)            // 19
+    (-10 10 $zBot)                     // 20
+    (-10 10 $zTop)                     // 21
+    (-1.06066017 10 $zTop)             // 22
+    (-1.06066017 10 $zBot)             // 23
+    (1.06066017 10 $zBot)              // 24
+    (1.06066017 10 $zTop)              // 25
+    (30 1.06066017 $zTop)              // 26
+    (30 1.06066017 $zBot)              // 27
+    (30 10 $zBot)                      // 28
+    (30 10 $zTop)                      // 29
+    (30 -1.06066017 $zTop)             // 30
+    (30 -1.06066017 $zBot)             // 31
+    (1.06066017 -10 $zTop)             // 32
+    (1.06066017 -10 $zBot)             // 33
+    (30 -10 $zTop)                     // 34
+    (30 -10 $zBot)                     // 35
+    (-1.06066017 -10 $zTop)            // 36
+    (-1.06066017 -10 $zBot)            // 37
+    (-10 -10 $zTop)                    // 38
+    (-10 -10 $zBot)                    // 39
+);
+
+blocks
+(
+    // O-grid ring: blocks 1 to 4
+    hex (0 1 2 3 4 5 6 7) ($nCirc $nRad 1) simpleGrading (1 0.05 1)
+    hex (2 1 10 11 6 5 8 9) ($nRad $nCirc 1) simpleGrading (20 1 1)
+    hex (13 11 10 15 12 9 8 14) ($nCirc $nRad 1) simpleGrading (1 20 1)
+    hex (0 3 13 15 4 7 12 14) ($nRad $nCirc 1) simpleGrading (0.05 1 1)
+
+    // Upstream: blocks 5 and 6
+    hex (16 17 1 0 19 18 5 4) ($nCirc $nUp 1) simpleGrading (1 0.125 1)
+    hex (17 21 22 1 18 20 23 5) ($nSide $nUp 1) simpleGrading (5 0.125 1)
+
+    // Above the ring: block 7
+    hex (1 22 25 10 5 23 24 8) ($nSide $nCirc 1) simpleGrading (5 1 1)
+
+    // Downstream: blocks 8 to 10
+    hex (10 25 29 26 8 24 28 27) ($nSide $nDown 1) simpleGrading (5 8 1)
+    hex (15 10 26 30 14 8 27 31) ($nCirc $nDown 1) simpleGrading (1 8 1)
+    hex (32 15 30 34 33 14 31 35) ($nSide $nDown 1) simpleGrading (0.2 8 1)
+
+    // Below the ring: block 11
+    hex (36 0 15 32 37 4 14 33) ($nSide $nCirc 1) simpleGrading (0.2 1 1)
+
+    // Upstream: block 12
+    hex (38 16 0 36 39 19 4 37) ($nSide $nUp 1) simpleGrading (0.2 0.125 1)
+);
+
+edges
+(
+    arc 0 1 (-1.5 0 $zTop)
+    arc 4 5 (-1.5 0 $zBot)
+    arc 2 3 (-0.5 0 $zTop)
+    arc 7 6 (-0.5 0 $zBot)
+
+    arc 1 10 (0 1.5 $zTop)
+    arc 5 8 (0 1.5 $zBot)
+    arc 2 11 (0 0.5 $zTop)
+    arc 6 9 (0 0.5 $zBot)
+
+    arc 10 15 (1.5 0 $zTop)
+    arc 14 8 (1.5 0 $zBot)
+    arc 11 13 (0.5 0 $zTop)
+    arc 9 12 (0.5 0 $zBot)
+
+    arc 3 13 (0 -0.5 $zTop)
+    arc 7 12 (0 -0.5 $zBot)
+    arc 0 15 (0 -1.5 $zTop)
+    arc 4 14 (0 -1.5 $zBot)
+);
+
+boundary
+(
+    inlet
+    {
+        type patch;
+        faces
+        (
+            (17 18 19 16)
+            (21 20 18 17)
+            (16 19 39 38)
+        );
+    }
+
+    outlet
+    {
+        type patch;
+        faces
+        (
+            (29 28 27 26)
+            (26 27 31 30)
+            (34 35 31 30)
+        );
+    }
+
+    riser-fluid
+    {
+        type wall;
+        faces
+        (
+            (2 3 7 6)
+            (2 11 9 6)
+            (13 12 9 11)
+            (3 7 12 13)
+        );
+    }
+
+    sides
+    {
+        type patch;
+        faces
+        (
+            (20 23 22 21)
+            (22 23 24 25)
+            (25 24 28 29)
+            (32 33 35 34)
+            (37 33 32 36)
+            (38 39 37 36)
+        );
+    }
+
+    top
+    {
+        type patch;
+        faces
+        (
+            (1 2 3 0)
+            (1 2 11 10)
+            (11 10 15 13)
+            (0 3 13 15)
+            (16 17 1 0)
+            (21 22 1 17)
+            (1 22 25 10)
+            (25 29 26 10)
+            (10 26 30 15)
+            (15 30 34 32)
+            (0 36 32 15)
+            (38 16 0 36)
+        );
+    }
+
+    bottom
+    {
+        type patch;
+        faces
+        (
+            (5 6 7 4)
+            (5 6 9 8)
+            (9 8 14 12)
+            (4 7 12 14)
+            (19 18 5 4)
+            (20 23 5 18)
+            (5 23 24 8)
+            (24 28 27 8)
+            (14 8 27 31)
+            (14 31 35 33)
+            (37 4 14 33)
+            (39 19 4 37)
+        );
+    }
+);
+
+mergePatchPairs
+(
+);
+
+// ************************************************************************* //
