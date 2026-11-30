@@ -187,6 +187,9 @@ Cases with more than one entry in the `mechanical` list:
 - `solids/multiMaterial/layeredPipe`: a bi-material thick-walled cylinder with
   cellZones built by `setSet`/`setsToZones` and an analytical solution to
   compare against.
+- `solids/multiMaterial/layeredPipeShear`: the same cylinder under a
+  tangential traction, with cellZones named in `blockMeshDict` and an
+  analytical solution to compare against.
 - `solids/linearElasticity/punch`: two separately meshed parts merged into one
   mesh, then split into the `punch_top` and `punch_bottom` cellZones.
 - `solids/thermoelasticity/hotCylinder/hotCylinderPredefinedTFieldMultipleMaterials`:

@@ -419,6 +419,16 @@ release. For complete commit-level details and contributor information, see the
   velocity flux by a term proportional to the time-step, which limits a
   fixed-mesh time-step study to first order; with the entry the flux is
   consistent to O(Δt h). It is empty by default, so no other case changes.
+- Added the `layeredPipeShear` tutorial (under `solids/multiMaterial`): the
+  bi-material thick-walled cylinder of `layeredPipe` with a fixed bore and a
+  tangential traction on its outer surface, after Tuković, Ivanković and
+  Karač (2013). `./Allrun <E2/E1>` selects the ratio of the Young's moduli,
+  `./Allrun petscSnes` the PETSc SNES solution algorithm in place of the
+  segregated one and `./Allrun parallel` a run on two processors; the shear
+  stress and the circumferential displacement are plotted against the
+  analytical solution. The traction is written for each face of the outer
+  surface by a case-local `writeTangentialTraction` utility. It has a
+  `regressionTest.sh`.
 
 ### Changed
 

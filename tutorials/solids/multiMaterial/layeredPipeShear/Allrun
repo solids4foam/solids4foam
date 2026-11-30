@@ -1,0 +1,133 @@
+#!/bin/bash
+
+# Source tutorial run functions
+. $WM_PROJECT_DIR/bin/tools/RunFunctions
+
+# Source solids4Foam scripts
+source solids4FoamScripts.sh
+
+# "./Allrun" runs the cylinder with E2/E1 = 10 using the segregated solution
+# algorithm on one processor. The arguments, in any order, select
+#   - the ratio of the Young's modulus of the outer material to that of the
+#     inner material, E2/E1: 0.2, 1, 2, 5 or 10
+#   - the solution algorithm: segregated or petscSnes
+#   - the run mode: serial or parallel, which is a run on the two processors
+#     of system/decomposeParDict, whose boundary cuts across the material
+#     interface
+E_RATIO="10"
+APPROACH="segregated"
+RUN_MODE="serial"
+for arg in "$@"
+do
+    case "${arg}" in
+        0.2|1|2|5|10)
+            E_RATIO="${arg}"
+            ;;
+        segregated|petscSnes)
+            APPROACH="${arg}"
+            ;;
+        serial|parallel)
+            RUN_MODE="${arg}"
+            ;;
+        *)
+            echo "Usage: ./Allrun [0.2|1|2|5|10] [segregated|petscSnes]" \
+                "[serial|parallel]"
+            exit 1
+            ;;
+    esac
+done
+
+# Young's modulus of the outer material, where that of the inner material is
+# 20 GPa
+case "${E_RATIO}" in
+    0.2)
+        E_OUTER="4e+9"
+        ;;
+    1)
+        E_OUTER="20e+9"
+        ;;
+    2)
+        E_OUTER="40e+9"
+        ;;
+    5)
+        E_OUTER="100e+9"
+        ;;
+    10)
+        E_OUTER="200e+9"
+        ;;
+esac
+
+if [[ "${APPROACH}" == "petscSnes" ]]
+then
+    solids4Foam::requirePetscOrExitSilently
+fi
+
+# Compile the case-local utility that writes the traction on the outer surface
+(cd src && bash ./Allwmake -s) || exit 1
+
+if ! command -v writeTangentialTraction &> /dev/null
+then
+    echo; echo "writeTangentialTraction was not found after compiling src"; echo
+    exit 1
+fi
+
+# Create the dictionaries for the selected ratio and solution algorithm
+echo "Creating the case for E2/E1 = ${E_RATIO} with the ${APPROACH} approach"
+sed "s/E_OUTER/${E_OUTER}/" constant/mechanicalProperties.template \
+    > constant/mechanicalProperties
+cp "constant/solidProperties.${APPROACH}" constant/solidProperties
+cp "system/fvSolution.${APPROACH}" system/fvSolution
+cp system/sample system/sampleDict
+
+# Check case version is correct
+solids4Foam::convertCaseFormat .
+
+# Create mesh, where each block is a material cellZone
+solids4Foam::runApplication blockMesh
+
+# Create the traction on the outer surface, constant/outerTraction, which 0/D
+# includes: for each face of the outer patch, a vector of the magnitude given
+# in system/tangentialTractionDict in the circumferential direction
+solids4Foam::runApplication writeTangentialTraction
+
+# Run solver
+if [[ "${RUN_MODE}" == "parallel" ]]
+then
+    echo "Running in parallel"
+    solids4Foam::runApplication decomposePar
+    solids4Foam::runParallel solids4Foam
+    solids4Foam::runApplication reconstructPar
+else
+    solids4Foam::runApplication solids4Foam
+fi
+
+# Sample the stress and the displacement along a radius
+if [[ $WM_PROJECT = "foam" ]]
+then
+    solids4Foam::runApplication sample -latestTime
+else
+    solids4Foam::runApplication postProcess -func sample -latestTime
+fi
+
+# OpenFOAM.com writes both fields of the line to one file, D followed by
+# sigma:Transformed, where the other variants write one file for each field:
+# split it, so that every variant has line_D.xy and line_sigma:Transformed.xy
+for file in postProcessing/sample/*/line_D_sigma:Transformed.xy
+do
+    if [[ -f "${file}" ]]
+    then
+        awk '{print $1, $2, $3, $4}' "${file}" \
+            > "$(dirname "${file}")/line_D.xy"
+        awk '{print $1, $5, $6, $7, $8, $9, $10}' "${file}" \
+            > "$(dirname "${file}")/line_sigma:Transformed.xy"
+    fi
+done
+
+# Create plots
+if command -v gnuplot &> /dev/null
+then
+    echo "Generating sigmaRTheta.png and uTheta.png using gnuplot"
+    gnuplot -e "ratio=${E_RATIO}" plot.gnuplot &> /dev/null
+else
+    echo "Please install gnuplot if you would like to generate the plots"
+fi
