@@ -118,6 +118,7 @@ REGRESSION_TESTS=(
     "solids/elastoplasticity/curvedBeams"
     "solids/elastoplasticity/cylinderExpansion"
     "solids/elastoplasticity/neckingBar"
+    "solids/elastoplasticity/notchedBar"
     "solids/fracture/crackingBeams"
     "solids/fracture/crackingPlateHole"
     "solids/hyperelasticity/rigidRotation/rotatingSphere"
@@ -157,6 +158,7 @@ REGRESSION_TESTS=(
     "solids/linearElasticity/wobblyNewton"
     "solids/multiMaterial/layeredPipe"
     "solids/multiMaterial/layeredPipeShear"
+    "solids/multiMaterial/multiMaterialPlate"
     "solids/poroelasticity/rodAndSeabed"
     "solids/poroelasticity/stripFooting"
     "solids/thermoelasticity/hotSphere"
@@ -197,6 +199,7 @@ REGRESSION_TESTS=(
     "fluids/circulationModels/healthyHuman"
     # Not tutorials: test applications' cases, run the same way
     "../applications/test/mechanicalConstitutiveLawChecks/case"
+    "../applications/test/logStrainMechanicalConstitutiveLaw/case"
     "../applications/test/immersedSurfaceTraction/case"
     "../applications/test/circulationNetworkChecks/case"
 )

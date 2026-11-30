@@ -8,6 +8,26 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- Added the `pointLeastSquares` high-order reconstruction scheme: the stored
+  cell values are point values at the cell centres, one polynomial per cell
+  is fitted to them and evaluated at the face quadrature points. It is
+  selected with `type pointLeastSquares;` next to `movingLeastSquares` and
+  `kExactLeastSquares`, and is the k-exact formulation with all positive-order
+  cell moments set to zero. The per-cell-polynomial machinery shared with
+  `kExactLeastSquares` moved to the new abstract base `cellLeastSquares`, and
+  `leastSquaresScheme::cellAverageUnknowns()` reports whether a scheme stores
+  cell averages; the tutorial analytical-solution function objects and
+  `Test-highOrderGrad` use it instead of checking the scheme type. The
+  high-order regression suites and the manufactured-solution tutorials run
+  the new scheme as `highOrder-pointLeastSquares`.
+- `logStrain` mechanical constitutive law: a finite-strain composite that
+  drives a small-strain sub-law with the elastic logarithmic strain, by the
+  exponential-map return mapping of Eterovic and Bathe and of Simo, ported
+  from the logarithmic strain laws of Andrew Whelan. `linearElastic` (Hencky
+  elasticity) and `linearElasticMisesPlastic` (finite-strain J2 plasticity)
+  can be used as sub-laws, through a new `evaluateElasticPredictor` interface.
+  `Test-logStrainMechanicalConstitutiveLaw` checks it at a material point,
+  including simple shear against `neoHookeanElasticMisesPlastic`.
 - Cardiac elastodynamics benchmark tutorials of Aróstica et al. (2025),
   `tutorials/solids/hyperelasticity/ArosticaEtAl2025`: `benchmark1`, an
   idealised left ventricle (steps 0A, 0B, 1 and the blinded 2A to 2C) on an
@@ -429,9 +449,25 @@ release. For complete commit-level details and contributor information, see the
   analytical solution. The traction is written for each face of the outer
   surface by a case-local `writeTangentialTraction` utility. It has a
   `regressionTest.sh`.
+- Added the `multiMaterialPlate` tutorial (under `solids/multiMaterial`): the
+  free-edge stress singularity in a plate of two materials bonded through a
+  thin mid-layer of a third, after Tuković, Ivanković and Karač (2013).
+  `./Allrun <h/W>` selects the mid-layer thickness, including the bi-material
+  plate with no mid-layer, `./Allrun petscSnes` the PETSc SNES solution
+  algorithm in place of the segregated one, `./Allrun parallel` a run on two
+  processors, and the normal stress along the interfaces is plotted against
+  the analytical order of the singularity. It has a `regressionTest.sh` and an
+  opt-in `verification/` study: the four thicknesses against the digitised
+  boundary element results of Ioka et al. (2007), and a mesh study of the
+  stress along the interfaces.
 
 ### Changed
 
+- The cell condition-number field written by the high-order schemes with
+  `calcConditionNumber true` is now named after the scheme,
+  `kExactLeastSquaresCellConditionNumber` or
+  `pointLeastSquaresCellConditionNumber`, in place of
+  `kExactCellConditionNumber`.
 - `womersleyTube` verification (`verification/Allverify --reuse`): a stored
   run is now reused only if, in addition to the case and tutorial files, the
   time schedule, the case inputs as the driver writes them and the content of
@@ -461,9 +497,9 @@ release. For complete commit-level details and contributor information, see the
   opt-in verification campaign (`verification/`, not run by CI) reproduces
   Richter's published values (`u_x(A)` = 5.95e-5 m, `F_x` = 1.33 N) to within
   0.2 % on the finest of four meshes.
-- The high-order least-squares schemes (`kExactLeastSquares` and
-  `movingLeastSquares`) take the boundary values at the face quadrature
-  points from any patch field that derives from the new
+- The high-order least-squares schemes (`kExactLeastSquares`,
+  `pointLeastSquares` and `movingLeastSquares`) take the boundary values at the
+  face quadrature points from any patch field that derives from the new
   `quadratureValuePatchField` interface, not only from `fixedDisplacement`
   and `fixedRotation`. A scalar or vector `fixedValue` patch field is also
   accepted when its value is uniform, and stops with an error otherwise;
