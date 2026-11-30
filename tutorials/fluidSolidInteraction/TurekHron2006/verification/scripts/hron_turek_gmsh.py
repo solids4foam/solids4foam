@@ -1,0 +1,540 @@
+"""FSI3 verification study on the Gmsh mesh family (levels 1-3).
+
+Run through Allverify with --mesh-family gmsh. Each level is a copy of the
+case in verification/gmsh/case on a fluid mesh generated with Gmsh by
+verification/gmsh/fsi3_gmsh_mesh.py. The analysis is that of
+fsi3_gmsh_analysis.py, which needs numpy.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import math
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import hron_turek_verification as base
+
+GMSH_DIR = base.VERIFICATION / "gmsh"
+TEMPLATE = GMSH_DIR / "case"
+MESH_ROOT = base.WORK_ROOT / "gmsh_meshes"
+
+# QoIs of the study, their units and display scales, and the matching
+# Featflow reference entries of the FSI3 specification
+QOIS = (
+    ("ux_midrange", "mm", 1e3, "ux_mean"),
+    ("ux_amplitude", "mm", 1e3, "ux_amplitude"),
+    ("uy_amplitude", "mm", 1e3, "uy_amplitude"),
+    ("frequency", "Hz", 1.0, "uy_frequency"),
+    ("drag_midrange", "N/m", 1.0, "drag_mean"),
+    ("drag_amplitude", "N/m", 1.0, "drag_amplitude"),
+    ("lift_amplitude", "N/m", 1.0, "lift_amplitude"),
+)
+
+FOAM_HEADER = """FoamFile
+{{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      {0};
+}}
+
+"""
+
+
+def run_command(command: list[str], cwd: Path, log: str) -> None:
+    with (cwd / log).open("w") as handle:
+        result = subprocess.run(command, cwd=cwd, stdout=handle,
+                                stderr=subprocess.STDOUT, text=True)
+    if result.returncode:
+        base.fail(f"{' '.join(command)} failed; see {cwd / log}")
+
+
+# ---------------------------------------------------------------------------
+# Meshes
+# ---------------------------------------------------------------------------
+
+def gmsh_version() -> str:
+    sys.path.insert(0, str(GMSH_DIR))
+    from fsi3_gmsh_mesh import gmsh_executable
+    result = subprocess.run([gmsh_executable(), "--version"],
+                            capture_output=True, text=True)
+    output = (result.stdout + result.stderr).strip().splitlines()
+    return output[-1] if output else "unknown"
+
+
+def fix_boundary(path: Path) -> None:
+    """frontAndBackPlanes empty, and the physicalType entries removed."""
+    text = path.read_text()
+    text, count = re.subn(r"(frontAndBackPlanes\s*\{[^}]*?type\s+)\w+;",
+                          r"\1empty;", text)
+    if count != 1:
+        base.fail(f"frontAndBackPlanes not found in {path}")
+    text = re.sub(r"\s*physicalType\s+\w+;", "", text)
+    path.write_text(text)
+
+
+def mesh_cells(log: Path) -> int:
+    match = re.search(r"^\s+cells:\s+(\d+)", log.read_text(), re.MULTILINE)
+    if not match:
+        base.fail(f"No cell count in {log}")
+    return int(match.group(1))
+
+
+def generate_mesh(level: int, spec: dict) -> dict:
+    """Generate, or reuse, the fluid mesh of a level."""
+    directory = MESH_ROOT / f"L{level}"
+    points = directory / "constant/polyMesh/points"
+    check_log = directory / "log.checkMesh"
+    if not (points.is_file() and check_log.is_file()
+            and "Mesh OK" in check_log.read_text()):
+        if directory.exists():
+            shutil.rmtree(directory)
+        directory.mkdir(parents=True)
+        for command in ("gmshToFoam", "checkMesh"):
+            if not base.command_exists(command):
+                base.fail(f"Required executable '{command}' is unavailable")
+        version = gmsh_version()
+        print(f"Gmsh level {level}: generating with Gmsh {version}")
+        (directory / "gmsh_version.txt").write_text(version + "\n")
+        run_command([sys.executable, str(GMSH_DIR / "fsi3_gmsh_mesh.py"),
+                     "--level", str(level), "--out", "."],
+                    directory, "log.fsi3_gmsh_mesh")
+        run_command([sys.executable, str(GMSH_DIR / "extrude_msh.py"),
+                     "mesh2d.msh", "mesh.msh",
+                     "--dz", f"{spec['thickness_m']:g}"],
+                    directory, "log.extrude_msh")
+        (directory / "system").mkdir()
+        (directory / "system/controlDict").write_text(
+            FOAM_HEADER.format("controlDict")
+            + "application gmshToFoam;\nstartFrom startTime;\nstartTime 0;\n"
+            "stopAt endTime;\nendTime 1;\ndeltaT 1;\nwriteControl timeStep;\n"
+            "writeInterval 1;\n")
+        (directory / "system/fvSchemes").write_text(
+            FOAM_HEADER.format("fvSchemes")
+            + "ddtSchemes\n{\n    default Euler;\n}\n"
+            "gradSchemes\n{\n    default Gauss linear;\n}\n"
+            "divSchemes\n{\n    default none;\n}\n"
+            "laplacianSchemes\n{\n    default Gauss linear corrected;\n}\n"
+            "interpolationSchemes\n{\n    default linear;\n}\n"
+            "snGradSchemes\n{\n    default corrected;\n}\n")
+        (directory / "system/fvSolution").write_text(
+            FOAM_HEADER.format("fvSolution") + "solvers\n{\n}\n")
+        run_command(["gmshToFoam", "mesh.msh"], directory, "log.gmshToFoam")
+        fix_boundary(directory / "constant/polyMesh/boundary")
+        run_command(["checkMesh", "-noFunctionObjects"], directory,
+                    "log.checkMesh")
+        if "Mesh OK" not in check_log.read_text():
+            base.fail(f"checkMesh failed for Gmsh level {level}; see {check_log}")
+    gmsh = spec["gmsh"]
+    index = gmsh["levels"].index(level)
+    md5 = hashlib.md5(points.read_bytes()).hexdigest()
+    cells = mesh_cells(check_log)
+    version_file = directory / "gmsh_version.txt"
+    info = {
+        "directory": directory,
+        "md5": md5,
+        "cells": cells,
+        "gmsh_version": (version_file.read_text().strip()
+                         if version_file.is_file() else "unknown"),
+        "recorded_mesh": md5 == gmsh["pointsMd5"][index],
+    }
+    if not info["recorded_mesh"]:
+        print(f"WARNING: Gmsh level {level} differs from the recorded mesh "
+              f"(points md5 {md5}, {cells} cells; recorded "
+              f"{gmsh['pointsMd5'][index]}, {gmsh['fluidCells'][index]} cells, "
+              f"Gmsh {gmsh['gmshVersion']}). The recorded values are not "
+              "compared.")
+    return info
+
+
+# ---------------------------------------------------------------------------
+# Cases
+# ---------------------------------------------------------------------------
+
+def solid_divisions(path: Path, divisions: list[int]) -> None:
+    n1, n2, ny = divisions
+    text = path.read_text()
+    for vertices, nx in (("0 1 4 5 6 7 10 11", n1), ("1 2 3 4 7 8 9 10", n2)):
+        text, count = re.subn(
+            rf"(hex \({vertices}\) )\(\d+ \d+ 1\)", rf"\g<1>({nx} {ny} 1)", text
+        )
+        if count != 1:
+            base.fail(f"Block ({vertices}) not found in {path}")
+    path.write_text(text)
+
+
+def prepare_case(name: str, level: int, mesh: dict, cores: int,
+                 end_time: float, write_interval: int | None,
+                 spec: dict) -> Path:
+    gmsh = spec["gmsh"]
+    index = gmsh["levels"].index(level)
+    delta_t = gmsh["deltaTs"][index]
+    case = base.WORK_ROOT / name
+    if case.exists():
+        shutil.rmtree(case)
+    shutil.copytree(TEMPLATE, case)
+    shutil.copytree(mesh["directory"] / "constant/polyMesh",
+                    case / "constant/fluid/polyMesh")
+    # Both couplings start with the Dirichlet-Neumann conditions and the
+    # IQN-ILS dictionary; the flag is rigid until the coupling starts
+    shutil.copyfile(case / "constant/fsiProperties.iqnils",
+                    case / "constant/fsiProperties")
+
+    control = case / "system/controlDict"
+    base.replace_entry(control, "deltaT", f"{delta_t:.8g}")
+    base.replace_entry(control, "endTime", f"{end_time:.8g}")
+    interval = write_interval or round(gmsh["writeEvery"] / delta_t)
+    base.replace_entry(control, "writeInterval", str(interval))
+
+    solid_divisions(case / "system/solid/blockMeshDict",
+                    gmsh["solidDivisions"][index])
+    for dictionary in (case / "system/decomposeParDict",
+                       case / "system/fluid/decomposeParDict",
+                       case / "system/solid/decomposeParDict"):
+        base.replace_entry(dictionary, "numberOfSubdomains", str(cores))
+
+    run_command(["blockMesh", "-region", "solid"], case, "log.blockMesh.solid")
+    if cores > 1:
+        for region in ("fluid", "solid"):
+            run_command(["decomposePar", "-region", region], case,
+                        f"log.decomposePar.{region}")
+    (case / "gmsh_setup.txt").write_text(
+        f"level {level}\ndeltaT {delta_t:.8g}\n"
+        f"solid {'+'.join(map(str, gmsh['solidDivisions'][index][:2]))} x "
+        f"{gmsh['solidDivisions'][index][2]}\n"
+        f"fluid cells {mesh['cells']}\nfluid points md5 {mesh['md5']}\n"
+        f"Gmsh {mesh['gmsh_version']}\ncores {cores}\n"
+    )
+    return case
+
+
+def time_directories(case: Path) -> list[float]:
+    root = case / "processor0" if (case / "processor0").is_dir() else case
+    times = []
+    for path in root.iterdir():
+        if path.is_dir() and re.fullmatch(r"[-+0-9.eE]+", path.name):
+            times.append(float(path.name))
+    return sorted(times)
+
+
+def time_name(case: Path, value: float) -> str:
+    root = case / "processor0" if (case / "processor0").is_dir() else case
+    for path in root.iterdir():
+        if (path.is_dir() and re.fullmatch(r"[-+0-9.eE]+", path.name)
+                and math.isclose(float(path.name), value, abs_tol=1e-9)):
+            return path.name
+    base.fail(f"No time directory {value:g} in {root}")
+
+
+def final_time(case: Path) -> float | None:
+    """The last time of the latest solver log, if that run completed."""
+    logs = sorted(case.glob("log.solids4Foam*"), key=lambda p: p.stat().st_mtime)
+    if not logs:
+        return None
+    text = logs[-1].read_text(errors="replace")
+    times = re.findall(r"^Time = ([-+0-9.eE]+)", text, re.MULTILINE)
+    if not times or not re.search(r"^End\s*$", text, re.MULTILINE):
+        return None
+    return float(times[-1])
+
+
+def last_run_completed(case: Path, end_time: float) -> bool:
+    # The end time need not be a multiple of the time step (level 2), in
+    # which case the run stops at the first step past it
+    time = final_time(case)
+    return time is not None and time >= end_time - 1e-9
+
+
+def set_robin_conditions(case: Path, time: str) -> None:
+    """Switch the fluid plate conditions at a written time to Robin.
+
+    The fields may be binary: only the ASCII patch entries before the first
+    value are edited. The Robin pressure keeps the acceleration-only form
+    (viscousTerm no), as in the recorded runs.
+    """
+    directories = sorted(case.glob(f"processor*/{time}")) or [case / time]
+    for directory in directories:
+        for field, condition, extra in (
+            ("p", b"elasticWallPressure", b"\n        viscousTerm     no;"),
+            ("U", b"elasticWallVelocity", b""),
+        ):
+            path = directory / "fluid" / field
+            data = path.read_bytes()
+            match = re.search(rb"\n\s*plate\s*\{\s*type\s+\w+;", data)
+            if not match:
+                base.fail(f"No plate entry in {path}")
+            entry_end = re.compile(rb"\n\s*(value|gradient|refValue)\s")
+            rest = entry_end.search(data, match.end())
+            stop = rest.start() if rest else match.end()
+            header = re.sub(rb"\n\s*viscousTerm\s+\w+;", b"",
+                            data[match.end():stop])
+            head = re.sub(rb"(type\s+)\w+;", rb"\g<1>" + condition + b";",
+                          data[match.start():match.end()])
+            path.write_bytes(data[:match.start()] + head + extra + header
+                             + data[stop:])
+
+
+def run_solver(case: Path, cores: int, log: str) -> None:
+    command = ["solids4Foam"]
+    if cores > 1:
+        command = ["mpirun", "-np", str(cores), "solids4Foam", "-parallel"]
+    print(f"{case.name}: {' '.join(command)} > {log}")
+    with (case / log).open("w") as handle:
+        result = subprocess.run(command, cwd=case, stdout=handle,
+                                stderr=subprocess.STDOUT, text=True)
+    text = (case / log).read_text(errors="replace")
+    if result.returncode or re.search(
+        r"FOAM FATAL|FOAM aborting|PRTE ERROR|^ERROR$", text, re.MULTILINE
+    ):
+        base.fail(f"{case.name} failed; see {case / log}")
+
+
+def run_segment(case: Path, cores: int, stop: float,
+                write_at_end: bool = False) -> None:
+    """Run from the latest time to stop, keeping the earlier residuals.
+
+    With write_at_end, the fields are written only at the last time step,
+    which need not be a regular checkpoint.
+    """
+    control = case / "system/controlDict"
+    base.replace_entry(control, "endTime", f"{stop:.8g}")
+    interval = None
+    if write_at_end:
+        interval = control.read_text()
+        delta_t = base.dictionary_scalar(control, "deltaT")
+        steps = math.ceil(stop/delta_t - 1e-6)
+        base.replace_entry(control, "writeInterval", str(steps))
+    times = time_directories(case)
+    start = times[-1] if times else 0.0
+    if start > 0:
+        residuals = case / "postProcessing/fsiResiduals.dat"
+        if residuals.is_file():
+            residuals.rename(residuals.with_name(
+                f"fsiResiduals.dat.upto_{start:.8g}"))
+        log = f"log.solids4Foam.from{start:.8g}"
+    else:
+        log = "log.solids4Foam"
+    try:
+        run_solver(case, cores, log)
+    finally:
+        if interval is not None:
+            control.write_text(interval)
+    if not last_run_completed(case, stop):
+        base.fail(f"{case.name} did not reach t = {stop:g}; see {case / log}")
+
+
+def run_case(case: Path, coupling: str, end_time: float, spec: dict) -> int:
+    """Run, continue or reuse a prepared case; return its rank count."""
+    cores = len(list(case.glob("processor*"))) or 1
+    if last_run_completed(case, end_time):
+        print(f"{case.name}: reusing the completed run")
+        return cores
+    switched = case / "robin_switched.txt"
+    if coupling == "robin" and not switched.is_file():
+        start = spec["gmsh"]["couplingStartTime"]
+        times = time_directories(case)
+        if not times or times[-1] < start - 1e-9:
+            # The rigid phase, written at its last step, the coupling start
+            run_segment(case, cores, start, write_at_end=True)
+            times = time_directories(case)
+        delta_t = base.dictionary_scalar(case / "system/controlDict", "deltaT")
+        if not start - 1e-9 <= times[-1] < start + delta_t - 1e-9:
+            base.fail(f"{case.name} has no state at the coupling start without "
+                      "the Robin conditions; prepare it afresh")
+        set_robin_conditions(case, time_name(case, times[-1]))
+        shutil.copyfile(case / "constant/fsiProperties.robin",
+                        case / "constant/fsiProperties")
+        switched.write_text(f"Robin-Neumann conditions from t = {start:g}\n")
+    run_segment(case, cores, end_time)
+    return cores
+
+
+# ---------------------------------------------------------------------------
+# Study
+# ---------------------------------------------------------------------------
+
+def load_analysis():
+    try:
+        import fsi3_gmsh_analysis
+    except ImportError as error:
+        base.fail(f"The Gmsh-family analysis needs numpy ({error})")
+    return fsi3_gmsh_analysis
+
+
+def coupling_failures(row: dict, tolerance: float) -> list[str]:
+    failures = []
+    if row["steps_at_max"]:
+        failures.append(f"{row['steps_at_max']} coupled step(s) reached nOuterCorr")
+    r1 = row.get("r1_accept_max", math.nan)
+    if not math.isnan(r1) and r1 > tolerance * (1 + 1e-6):
+        failures.append(f"residual1 at acceptance up to {r1:.3g} "
+                        f"(tolerance {tolerance:g})")
+    return failures
+
+
+def format_qoi(value: float, scale: float) -> str:
+    return f"{scale * value:.5g}"
+
+
+def gmsh_study(args: argparse.Namespace, spec: dict) -> bool:
+    gmsh = spec["gmsh"]
+    coupling = args.coupling
+    levels = ([int(level) for level in args.levels.split(",")]
+              if args.levels else gmsh["defaultLevels"])
+    for level in levels:
+        if level not in gmsh["levels"]:
+            base.fail(f"Unsupported Gmsh level {level}; choose from {gmsh['levels']}")
+    end_time = args.end_time or gmsh["endTime"]
+    if args.quick:
+        end_time = gmsh["quick"]["endTime"]
+    t_end = gmsh["analysisEnd"]
+    if not args.quick and not args.prepare_only and end_time < t_end:
+        base.fail(f"The end time must be at least {t_end:g} s for the analysis")
+    analysis = None if args.quick or args.prepare_only else load_analysis()
+    tolerance = base.dictionary_scalar(
+        TEMPLATE / f"constant/fsiProperties.{coupling}", "outerCorrTolerance")
+    n_outer = int(base.dictionary_scalar(
+        TEMPLATE / f"constant/fsiProperties.{coupling}", "nOuterCorr"))
+
+    rows = []
+    sliding = []
+    failures = []
+    notes = []
+    for level in levels:
+        name = f"gmsh_{coupling}_L{level}"
+        mesh = generate_mesh(level, spec)
+        case = base.WORK_ROOT / name
+        if not (args.reuse and (case / "gmsh_setup.txt").is_file()):
+            cores = base.study_cores(args.cores, level, gmsh)
+            case = prepare_case(name, level, mesh, cores, end_time,
+                                args.write_interval, spec)
+            print(f"{name}: prepared on {cores} rank(s) in {case}")
+        if args.prepare_only:
+            continue
+        cores = run_case(case, coupling, end_time, spec)
+        row: dict = {"case": name, "coupling": coupling, "level": level,
+                     "fluid_cells": mesh["cells"], "points_md5": mesh["md5"],
+                     "recorded_mesh": mesh["recorded_mesh"],
+                     "delta_t": gmsh["deltaTs"][gmsh["levels"].index(level)],
+                     "cores": cores, "end_time": end_time}
+        if args.quick:
+            summary = (base.robin_residual_summary(case, final_time(case))
+                       if coupling == "robin" else base.iqnils_iteration_summary(case))
+            row.update(summary)
+            rows.append(row)
+            continue
+        result = analysis.analyse(name, case, t_end, gmsh["periods"],
+                                  gmsh["driftFrom"], n_outer)
+        sensitivity = analysis.analyse(name, case, t_end, gmsh["periods"],
+                                       gmsh["windowSensitivityFrom"], n_outer)
+        row["window_start"], row["window_end"] = result["window"]
+        for key, value in result.items():
+            if isinstance(value, float) and not key.startswith(("drift_", "range_")):
+                row[key] = value
+        row.update(result["coupling_all"])
+        if coupling == "robin":
+            row.update(base.robin_residual_summary(case, final_time(case)))
+        failures += [f"{name}: {message}"
+                     for message in coupling_failures(row, tolerance)]
+        for window in sensitivity["sliding"]:
+            sliding.append({"level": level, "window_end": window["t_end"],
+                            **{key: window[key] for key, *_ in QOIS}})
+        # Largest change of each QoI over the windows slid back by up to
+        # three periods from the analysis window
+        recent = sensitivity["sliding"][-4:]
+        for key, *_ in QOIS:
+            values = [window[key] for window in recent]
+            row[f"{key}_window_range"] = (max(values) - min(values)) / abs(row[key])
+
+        recorded = gmsh["recorded"].get(coupling, {}).get(str(level))
+        if recorded is None:
+            notes.append(f"{name}: no recorded values for this coupling and level")
+        elif not mesh["recorded_mesh"]:
+            notes.append(f"{name}: recorded-value check SKIPPED (the mesh "
+                         "differs from the recorded one)")
+        else:
+            limit = gmsh["recordedTolerance"]
+            for key, unit, scale, _ in QOIS:
+                difference = base.relative_error(row[key], recorded[key])
+                row[f"{key}_recorded"] = recorded[key]
+                row[f"{key}_recorded_difference"] = difference
+                if difference > limit:
+                    failures.append(
+                        f"{name}: {key} = {format_qoi(row[key], scale)} {unit} differs "
+                        f"from the recorded {format_qoi(recorded[key], scale)} {unit} "
+                        f"by {100 * difference:.3f}% (tolerance {100 * limit:g}%)")
+        rows.append(row)
+
+    base.OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
+    csv_name = f"gmsh_{coupling}_levels.csv"
+    if args.prepare_only:
+        print("Prepared; run the cases, e.g. in a batch job, with the same "
+              "command and --reuse instead of --prepare-only")
+        return True
+    if args.quick:
+        base.write_csv(base.OUTPUT_ROOT / csv_name, rows)
+        print(f"Quick run completed for Gmsh levels {levels}; results: "
+              f"{base.OUTPUT_ROOT / csv_name}")
+        return True
+
+    # Featflow level 4 on the finest level, with the tolerances of the
+    # block-structured FSI3 study
+    finest = rows[-1]
+    for key, unit, scale, reference_key in QOIS:
+        reference = spec["references"][reference_key]
+        error = base.relative_error(finest[key], reference["value"])
+        finest[f"{key}_featflow_error"] = error
+        if error > reference["tolerance"]:
+            failures.append(
+                f"{finest['case']}: {key} differs from Featflow level 4 by "
+                f"{100 * error:.2f}% (tolerance {100 * reference['tolerance']:g}%)")
+
+    passed = not failures
+    for row in rows:
+        row["pass"] = passed
+    base.write_csv(base.OUTPUT_ROOT / csv_name, rows)
+    base.write_csv(base.OUTPUT_ROOT / f"gmsh_{coupling}_window_sensitivity.csv",
+                   sliding)
+
+    header = ["| QoI | " + " | ".join(f"L{row['level']}" for row in rows)
+              + " | Featflow L4 | Failer & Richter |",
+              "|---|" + "---:|" * (len(rows) + 2)]
+    for key, unit, scale, reference_key in QOIS:
+        cells = [format_qoi(row[key], scale) for row in rows]
+        cells.append(format_qoi(spec["references"][reference_key]["value"], scale))
+        failer = gmsh["failerRichter2020"].get(key)
+        cells.append("-" if failer is None else format_qoi(failer, scale))
+        header.append(f"| {key} ({unit}) | " + " | ".join(cells) + " |")
+    table = "\n".join(header)
+    if [row["level"] for row in rows] == [1, 2, 3]:
+        table += ("\n\n| QoI | L1 to L2 | L2 to L3 | Observed order | "
+                  "Provisional GCI |\n|---|---:|---:|---:|---:|")
+        cells_count = [row["fluid_cells"] for row in rows]
+        for key, *_ in QOIS:
+            order = analysis.observed_order([row[key] for row in rows], cells_count)
+            text = ("-" if math.isnan(order["order"]) else f"{order['order']:.2f}",
+                    "-" if math.isnan(order["gci"]) else f"{100 * order['gci']:.3f}%")
+            table += (f"\n| {key} | {100 * order['change_12']:+.3f}% | "
+                      f"{100 * order['change_23']:+.3f}% | {text[0]} | {text[1]} |")
+    for row in rows:
+        notes.append(
+            f"{row['case']}: {row['fluid_cells']} fluid cells, dt = "
+            f"{row['delta_t']:g} s, {row['cores']} rank(s), window "
+            f"{row['window_start']:.4f}-{row['window_end']:.4f} s, mean "
+            f"{row['iter_mean']:.2f} (maximum {row['iter_max']}) coupling "
+            f"iterations per step, largest window-sensitivity change "
+            f"{100 * max(row[f'{key}_window_range'] for key, *_ in QOIS):.3f}%"
+        )
+    notes += failures
+    title = f"FSI3 Gmsh family, {coupling}"
+    base.write_summary(title, passed, notes, table, csv_name)
+    print(f"{title}: {'PASS' if passed else 'FAIL'}; results: "
+          f"{base.OUTPUT_ROOT / csv_name}")
+    for message in failures:
+        print(f"  - {message}")
+    return passed

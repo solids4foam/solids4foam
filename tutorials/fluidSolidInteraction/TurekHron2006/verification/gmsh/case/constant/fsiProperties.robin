@@ -1,0 +1,56 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      fsiProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Robin-Neumann coupling of the FSI3 Gmsh verification study. The driver
+// switches the fluid plate conditions to elasticWallPressure and
+// elasticWallVelocity at the t = 2 s state of the rigid (uncoupled)
+// Dirichlet-Neumann phase, so both couplings start from the same state
+fluidSolidInterface    fixedRelaxation;
+
+fixedRelaxationCoeffs
+{
+    solidPatch           plate;
+    fluidPatch           plate;
+
+    // Unrelaxed fixed-point iterations
+    relaxationFactor     1.0;
+    predictor            yes;
+
+    // Interface displacement tolerance, as for IQN-ILS
+    outerCorrTolerance   1e-06;
+
+    // Robin criteria: relative interface-pressure change and leakage flux
+    robinPressureTolerance 1e-05;
+    robinFluxTolerance     1e-05;
+
+    // No acceptance of stalled Robin residuals above the tolerances
+    robinStallToleranceFactor 1;
+
+    nOuterCorr           300;
+
+    coupled              no;
+    couplingStartTime    2;
+
+    writeResidualsToFile yes;
+
+    requireAllResidualMeasures yes;
+
+    allowUnconvergedCoupling yes;
+}
+
+// ************************************************************************* //
