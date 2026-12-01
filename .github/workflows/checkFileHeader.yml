@@ -59,6 +59,12 @@ jobs:
           fi
           echo "Checking the files changed in ${base}..${head}"
 
+          # Listed first, so that a git failure fails the step: in a process
+          # substitution, it would only leave the list empty
+          changed="${RUNNER_TEMP}/changed-files"
+          git diff -z --name-only --diff-filter=ACMRT "${base}" "${head}" \
+              > "${changed}"
+
           chmod +x ./applications/scripts/solids4FoamChangeCopyright.sh
           failed=0
           while IFS= read -r -d '' file; do
@@ -70,7 +76,6 @@ jobs:
               echo "Checking: ${file}"
               ./applications/scripts/solids4FoamChangeCopyright.sh "${file}" \
                   || failed=1
-          done < <(git diff -z --name-only --diff-filter=ACMRT \
-                       "${base}" "${head}")
+          done < "${changed}"
 
           exit "${failed}"
