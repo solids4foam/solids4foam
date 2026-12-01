@@ -8,6 +8,18 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- Added the `pointLeastSquares` high-order reconstruction scheme: the stored
+  cell values are point values at the cell centres, one polynomial per cell
+  is fitted to them and evaluated at the face quadrature points. It is
+  selected with `type pointLeastSquares;` next to `movingLeastSquares` and
+  `kExactLeastSquares`, and is the k-exact formulation with all positive-order
+  cell moments set to zero. The per-cell-polynomial machinery shared with
+  `kExactLeastSquares` moved to the new abstract base `cellLeastSquares`, and
+  `leastSquaresScheme::cellAverageUnknowns()` reports whether a scheme stores
+  cell averages; the tutorial analytical-solution function objects and
+  `Test-highOrderGrad` use it instead of checking the scheme type. The
+  high-order regression suites and the manufactured-solution tutorials run
+  the new scheme as `highOrder-pointLeastSquares`.
 - `logStrain` mechanical constitutive law: a finite-strain composite that
   drives a small-strain sub-law with the elastic logarithmic strain, by the
   exponential-map return mapping of Eterovic and Bathe and of Simo, ported
@@ -427,9 +439,25 @@ release. For complete commit-level details and contributor information, see the
   velocity flux by a term proportional to the time-step, which limits a
   fixed-mesh time-step study to first order; with the entry the flux is
   consistent to O(Δt h). It is empty by default, so no other case changes.
+- Added the `multiMaterialPlate` tutorial (under `solids/multiMaterial`): the
+  free-edge stress singularity in a plate of two materials bonded through a
+  thin mid-layer of a third, after Tuković, Ivanković and Karač (2013).
+  `./Allrun <h/W>` selects the mid-layer thickness, including the bi-material
+  plate with no mid-layer, `./Allrun petscSnes` the PETSc SNES solution
+  algorithm in place of the segregated one, `./Allrun parallel` a run on two
+  processors, and the normal stress along the interfaces is plotted against
+  the analytical order of the singularity. It has a `regressionTest.sh` and an
+  opt-in `verification/` study: the four thicknesses against the digitised
+  boundary element results of Ioka et al. (2007), and a mesh study of the
+  stress along the interfaces.
 
 ### Changed
 
+- The cell condition-number field written by the high-order schemes with
+  `calcConditionNumber true` is now named after the scheme,
+  `kExactLeastSquaresCellConditionNumber` or
+  `pointLeastSquaresCellConditionNumber`, in place of
+  `kExactCellConditionNumber`.
 - `womersleyTube` verification (`verification/Allverify --reuse`): a stored
   run is now reused only if, in addition to the case and tutorial files, the
   time schedule, the case inputs as the driver writes them and the content of
@@ -459,9 +487,9 @@ release. For complete commit-level details and contributor information, see the
   opt-in verification campaign (`verification/`, not run by CI) reproduces
   Richter's published values (`u_x(A)` = 5.95e-5 m, `F_x` = 1.33 N) to within
   0.2 % on the finest of four meshes.
-- The high-order least-squares schemes (`kExactLeastSquares` and
-  `movingLeastSquares`) take the boundary values at the face quadrature
-  points from any patch field that derives from the new
+- The high-order least-squares schemes (`kExactLeastSquares`,
+  `pointLeastSquares` and `movingLeastSquares`) take the boundary values at the
+  face quadrature points from any patch field that derives from the new
   `quadratureValuePatchField` interface, not only from `fixedDisplacement`
   and `fixedRotation`. A scalar or vector `fixedValue` patch field is also
   accepted when its value is uniform, and stops with an error otherwise;
@@ -838,6 +866,17 @@ release. For complete commit-level details and contributor information, see the
   `subField` that `polyPatch::faceCentres()` or `polyPatch::faceAreas()`
   returns, so the reference outlived the object it pointed to. They now copy
   the field. GCC 13 reports this as `-Wdangling-reference` (#779).
+- `solids4Foam` stops with an error when a run continues from a written time
+  that holds the old-time fields of a restart but not its time state
+  (`<time>/uniform/time`), as after decomposing a time region by region
+  (`decomposePar -region`), which does not copy `<time>/uniform`. The time
+  index then restarted from zero and the models continued as a new run
+  (first-step time schemes, restart fields not read, quantities recomputed
+  on the deformed mesh), a plausible but different solution (#740). On
+  OpenFOAM.com, decompose all regions in one call with `-copyUniform`, e.g.
+  `decomposePar -regions '(fluid solid)' -copyUniform -time <time>`. The
+  `perforatedPlate` regression test checks that a serial or parallel restart
+  without the time state is refused.
 - `womersleyTube`: the initial solid displacement on the `interface` and
   `outer` patches read the face centres through a dangling reference to a
   temporary, which intermittently gave NaN or wrong values and stopped the
