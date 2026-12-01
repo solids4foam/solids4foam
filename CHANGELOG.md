@@ -889,6 +889,12 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- The `addTinyPatch` and `splitPatch` utilities, and the halo-depth estimate of
+  the high-order least-squares stencil in parallel runs, no longer read
+  destroyed memory. Each bound a `const vectorField&` to the temporary
+  `subField` that `polyPatch::faceCentres()` or `polyPatch::faceAreas()`
+  returns, so the reference outlived the object it pointed to. They now copy
+  the field. GCC 13 reports this as `-Wdangling-reference` (#779).
 - `solids4Foam` stops with an error when a run continues from a written time
   that holds the old-time fields of a restart but not its time state
   (`<time>/uniform/time`), as after decomposing a time region by region
