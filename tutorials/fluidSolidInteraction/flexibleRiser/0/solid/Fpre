@@ -18,19 +18,20 @@ FoamFile
 
 // Prestress deformation gradient: it maps the stress-free riser onto the mesh,
 // which is the riser stretched by the top tension T. For the
-// StVenantKirchhoffElastic law with E = 4.31027e8 and nu = 0.3, the axial
-// stretch 1.000150789103 with the lateral stretch 0.999954758835 gives the
-// uniaxial Cauchy stress sigma_zz = T/A = 65014.8 and no lateral stress, where
-// T/(rho_f U^2 D^2) = 5.10625e4 (Jaiman and Joshi, 2021, Eq. 7.74) and
+// StVenantKirchhoffElastic law with E = 5.0119e4 and nu = 0.3, the axial
+// stretch 1.0135947841 with the lateral stretch 0.9958853770 gives the
+// uniaxial Cauchy stress sigma_zz = T/A = 701.067 and no lateral stress, where
+// T/(rho_f U^2 D^2) = 5.10625e4*(50/481.5)^2 = 550.617 (the tension of Jaiman
+// and Joshi, 2021, Eq. 7.74, scaled with the square of the riser length) and
 // A = pi D^2/4. These stretches must be recalculated if E, nu or T change
 
 dimensions      [0 0 0 0 0 0 0];
 
 internalField   uniform
 (
-    0.999954758835 0 0
-    0 0.999954758835 0
-    0 0 1.000150789103
+    0.9958853770 0 0
+    0 0.9958853770 0
+    0 0 1.0135947841
 );
 
 boundaryField
