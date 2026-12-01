@@ -16,6 +16,10 @@
 #     needs the converged results of an earlier run, can provide an Alltest
 #     script, which is run in place of Allrun on the modified case.
 #
+#     With -skip-regression-cases, the cases that tutorials/Alltest-regression
+#     runs are skipped, so that a CI job that runs both scripts runs each case
+#     once.
+#
 #------------------------------------------------------------------------------
 cd "${0%/*}" || exit  # Run from this directory
 
@@ -32,6 +36,8 @@ function usage()
 usage: ${0##*/} [OPTION]
 
 options:
+  -skip-regression-cases
+                Skip the cases listed by 'Alltest-regression -list'
   -help         Print the usage
 
 Quickly tests the tutorials and writes out the scheme/solver information.
@@ -100,6 +106,14 @@ function runCases()
         thisScript="$PWD/$thisScript"
     fi
 
+    # Skip the cases covered by Alltest-regression, when asked to
+    if [ -n "$skipCases" ] \
+    && echo "$skipCases" | grep -Fxq -- "${PWD#"$testRootDir"/}"
+    then
+        echo; echo "skip ${PWD#"$testRootDir"/}: run by Alltest-regression"
+        return 0
+    fi
+
     # If an argument is supplied do not execute ./Alltest or ./Allrun to avoid
     # recursion
     if [ $# = 0 -a -f "./Alltest" ]
@@ -141,6 +155,7 @@ function runCases()
 #
 
 rootDir="./"
+skipCases=""
 
 # Parse options
 while [ "$#" -gt 0 ]
@@ -148,6 +163,13 @@ do
     case "$1" in
     -h | -help)
         usage
+        ;;
+    -skip-regression-cases | --skip-regression-cases)
+        # The tutorial cases only: the regression tests outside tutorials are
+        # not Alltest cases
+        skipCases=$(./Alltest-regression -list | grep -v '^\.\./') \
+            || die "Cannot read the case list of Alltest-regression"
+        [ -n "$skipCases" ] || die "Alltest-regression lists no cases"
         ;;
     *)
         die "Unknown option/argument: '$1'"
@@ -179,6 +201,7 @@ cp -a "$rootDir" "$TEST_RUN_DIR"
 
 # Enter test directory
 cd "$TEST_RUN_DIR" || exit
+testRootDir="$PWD"
 
 # Modify controlDicts
 echo "Modifying the case controlDicts to run only one time step"
@@ -295,6 +318,11 @@ N_FAILED_OTHER=$((N_FAILED_COMMANDS-N_FAILED_SOLVER))
 echo "    Number of cases where a run was attempted: ${N_RUN_CASES}"
 echo "    Number of cases where the solver failed: ${N_FAILED_SOLVER}"
 echo "    Number of cases where another command failed: ${N_FAILED_OTHER}"
+if [ -n "$skipCases" ]
+then
+    echo "    Number of cases skipped, as Alltest-regression runs them:" \
+         "$(echo "$skipCases" | wc -l)"
+fi
 echo
 
 if [[ $N_FAILED_SOLVER -gt 0 || $N_FAILED_OTHER -gt 0 ]]

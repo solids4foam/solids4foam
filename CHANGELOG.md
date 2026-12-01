@@ -496,6 +496,15 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- `tutorials/Alltest-regression -j` now runs one case per core, as intended:
+  it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
+  the CI ran the cases one at a time. The known slow cases now start first,
+  and a case that runs MPI processes takes one job slot per process. The new
+  `-list` option prints the cases, and the new `tutorials/Alltest
+  -skip-regression-cases` option skips them, for a job that runs both. The CI
+  regression jobs use these, and the CI builds OpenFOAM-v2412 and v2312 only
+  for pull requests labelled `test-openfoamv2412` or `test-openfoamv2312`,
+  for pull requests into master, and when run manually.
 - `pimpleFluid` (OpenFOAM.com) `fluxConsistentPatches` also accepts
   fixed-pressure patches with a `fixedGradient` velocity condition, or one
   derived from it, such as `uniformFixedGradient`. There the boundary flux
