@@ -5,14 +5,14 @@
 #
 # Which versions are tested:
 #   - every pull request: OpenFOAM-v2512, OpenFOAM-9 and foam-extend-4.1,
-#     without PETSc, as conventional builds. Their PETSc variants are built,
-#     as unity builds, and tested by buildAndRegressionTest.yml
+#     without PETSc, as conventional builds. Their PETSc variants are built
+#     and tested by buildAndRegressionTest.yml
 #   - OpenFOAM-v2412 and OpenFOAM-v2312, each with and without PETSc: only on
 #     pull requests labelled "test-openfoamv2412" or "test-openfoamv2312"
 #     (adding the label starts the jobs of that version), on pull requests
 #     targeting master, which precede a release, and when run manually. A
-#     pull request retargeted to master gets them from its next push, or by
-#     re-running this workflow
+#     pull request retargeted to master gets them from its next push (a
+#     re-run keeps the old base branch), or from the labels
 #
 # Draft pull requests are not tested: the jobs run when the pull request is
 # marked ready for review, and on every push after that.
