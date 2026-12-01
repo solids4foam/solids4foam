@@ -8,7 +8,8 @@ source "${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
 
 # Check one full oscillation for BDF2, trapezoidal Newmark and Bossak-Newmark.
 # The coarse-mesh peak is close to 2.725 m for all three schemes on v2512.
-# The BDF2 peaks on foam-extend-4.1 and OpenFOAM-9 are 2.7404 and 2.7556 m.
+# The BDF2 peaks on foam-extend-4.1 (CI, December 2026) and OpenFOAM-9 are
+# 2.7212 and 2.7556 m.
 # Keep the existing cross-version amplitude band; the operator check also
 # verifies the selected scheme and its physical/weighted accelerations.
 PEAK_MIN=2.70
@@ -35,6 +36,10 @@ prepare_case() {
 }
 
 failures=0
+# The bdf2 peak, kept for the velocity arm below: Test-fvcD2dt2, run in the
+# case after the solver, rewrites the function-object output on foam-extend,
+# so the file cannot be read again afterwards
+bdf2_peak=""
 for scheme in "${SCHEMES[@]}"; do
     case_dir="${REGRESSION_ROOT}/${scheme}"
     echo "============================================================"
@@ -92,6 +97,9 @@ for scheme in "${SCHEMES[@]}"; do
     else
         echo "FAIL: Peak tip displacement = ${peak} m"
         failures=$((failures + 1))
+    fi
+    if [[ "$scheme" == bdf2 ]]; then
+        bdf2_peak="$peak"
     fi
 
     # Use the same mesh and scheme dictionaries for the operator-level test.
@@ -226,7 +234,6 @@ run_velocity_test() {
     fi
 
     local disp_file="${case_dir}/postProcessing/0/solidPointDisplacement_pointDisp.dat"
-    local bdf2_file="${REGRESSION_ROOT}/bdf2/postProcessing/0/solidPointDisplacement_pointDisp.dat"
     if [[ ! -s "$disp_file" ]]; then
         echo "FAIL: velocity: missing point displacement output"
         return 1
@@ -252,18 +259,22 @@ run_velocity_test() {
         return 1
     fi
 
-    if [[ -s "$bdf2_file" ]]; then
-        local peak_bdf2
-        peak_bdf2=$(awk '!/^#/ && NF >= 5 {if (!n++ || $5 > m) m = $5}
-            END {if (n) print m}' "$bdf2_file")
-        if awk -v a="$peak" -v b="$peak_bdf2" -v tol="$VELOCITY_REL_TOL" \
-            'BEGIN {exit !((a - b)^2 <= (tol*b)^2)}'
-        then
-            echo "PASS: velocity: peak within ${VELOCITY_REL_TOL} of bdf2 (${peak} vs ${peak_bdf2} m)"
-        else
-            echo "FAIL: velocity: peak differs from bdf2 (${peak} vs ${peak_bdf2} m)"
-            return 1
-        fi
+    # Compare with the bdf2 peak recorded in the loop above. On
+    # foam-extend-4.1 the two histories agree to all printed digits (2.7212 m),
+    # as there the backward d2dt2 of the displacement formulation and the
+    # BDF2 velocity-displacement update give the same discrete scheme; on
+    # OpenFOAM-v2512 they differ by 0.13% (2.72121 vs 2.72472 m)
+    if [[ -z "$bdf2_peak" ]]; then
+        echo "FAIL: velocity: no bdf2 peak to compare with"
+        return 1
+    fi
+    if awk -v a="$peak" -v b="$bdf2_peak" -v tol="$VELOCITY_REL_TOL" \
+        'BEGIN {exit !((a - b)^2 <= (tol*b)^2)}'
+    then
+        echo "PASS: velocity: peak within ${VELOCITY_REL_TOL} of bdf2 (${peak} vs ${bdf2_peak} m)"
+    else
+        echo "FAIL: velocity: peak differs from bdf2 (${peak} vs ${bdf2_peak} m)"
+        return 1
     fi
 
     return 0
