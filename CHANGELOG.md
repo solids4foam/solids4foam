@@ -8,6 +8,13 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- Navier-Stokes order studies for the `decayingTaylorGreenVortex`
+  verification, run with `verification/Allverify navierStokes`.
+  `initialiseTaylorGreenVortex -steadyNavierStokesSource` writes a body force
+  that also balances the convection, and the unsteady study checks the
+  pressure, which the Taylor-Green convection sets. They verify the
+  second-order `newtonIcoFluid` residual with convection, as the reference for
+  a high-order convection term.
 - A high-order residual for `newtonIcoFluid`, for the Stokes equations.
   With `highOrderCoeffs` (the solid models' format, with `velocity` in place
   of `displacement`), the viscous stress, the pressure and the volume flux are

@@ -561,6 +561,14 @@ The opt-in `verification/Allverify` study runs the
 **Figure 3: L2 errors of the cell averages for the second-order and
  high-order residuals of `newtonIcoFluid` on the Stokes problems.**
 
+`verification/Allverify navierStokes` runs the same two problems with
+ convection (`convection yes`). The steady body force
+ (`initialiseTaylorGreenVortex -steadyNavierStokesSource`) also balances the
+ convection, and the unsteady vortex is an exact Navier-Stokes solution whose
+ pressure decays as $$A(t)^2 p_0$$. Only the second-order residual includes
+ convection so far, and it converges at second order in the velocity and the
+ pressure. These studies are the reference for a high-order convection term.
+
 ## References
 
 [^erzincanli2013]: [Erzincanli, B. and Sahin, M. (2013). An arbitrary

@@ -49,6 +49,16 @@ Description
     problem solved at time t is then the Taylor-Green velocity at time t,
     which the walls impose, and the initial pressure above.
 
+    With the -steadyNavierStokesSource option, the source also balances the
+    convection of that velocity,
+
+        f(x, y) = 2 pi^2 nu A(t) u0 + A(t)^2 (u0 & grad) u0 + grad p(x, y, 0),
+
+    with u0 = [u, v](x, y, 0), so that the exact solution with convection on
+    is the same velocity and pressure. For the Taylor-Green velocity the
+    convection is a gradient, (u0 & grad) u0 = -grad p(x, y, 0), so a wrong
+    convection term changes the pressure and not the velocity.
+
  Author
     Philip Cardiff, UCD.
 
@@ -76,6 +86,22 @@ vector exactU(const point& c)
         Foam::sin(pi*c.x())*Foam::cos(pi*c.y()),
       - Foam::cos(pi*c.x())*Foam::sin(pi*c.y()),
         0
+    );
+}
+
+// Gradient of exactU, with (gradU)_ij = d u_j / d x_i
+tensor exactGradU(const point& c)
+{
+    const scalar sx = Foam::sin(pi*c.x());
+    const scalar cx = Foam::cos(pi*c.x());
+    const scalar sy = Foam::sin(pi*c.y());
+    const scalar cy = Foam::cos(pi*c.y());
+
+    return pi*tensor
+    (
+        cx*cy, sx*sy, 0,
+       -sx*sy, -cx*cy, 0,
+        0, 0, 0
     );
 }
 
@@ -115,6 +141,14 @@ int main(int argc, char *argv[])
         "problem solved at the given time"
     );
 
+    argList::addOption
+    (
+        "steadyNavierStokesSource",
+        "time",
+        "also write the momentumSource field of the steady forced "
+        "Navier-Stokes problem solved at the given time"
+    );
+
     #include "setRootCase.H"
     #include "createTime.H"
     #include "createMesh.H"
@@ -122,10 +156,21 @@ int main(int argc, char *argv[])
 #ifdef OPENFOAM_COM
     const bool cellAverage = args.found("cellAverage");
     const bool steadyStokesSource = args.found("steadyStokesSource");
+    const bool steadyNavierStokesSource =
+        args.found("steadyNavierStokesSource");
 #else
     const bool cellAverage = args.optionFound("cellAverage");
     const bool steadyStokesSource = args.optionFound("steadyStokesSource");
+    const bool steadyNavierStokesSource =
+        args.optionFound("steadyNavierStokesSource");
 #endif
+
+    if (steadyStokesSource && steadyNavierStokesSource)
+    {
+        FatalErrorInFunction
+            << "Use either -steadyStokesSource or -steadyNavierStokesSource"
+            << exit(FatalError);
+    }
 
     // Initialise the velocity field
     Info<< "Creating U" << endl;
@@ -223,12 +268,19 @@ int main(int argc, char *argv[])
     U.write();
     p.write();
 
-    if (steadyStokesSource)
+    if (steadyStokesSource || steadyNavierStokesSource)
     {
+        const word option
+        (
+            steadyStokesSource
+          ? "steadyStokesSource"
+          : "steadyNavierStokesSource"
+        );
+
 #ifdef OPENFOAM_COM
-        const scalar t = args.get<scalar>("steadyStokesSource");
+        const scalar t = args.get<scalar>(option);
 #else
-        const scalar t = args.optionRead<scalar>("steadyStokesSource");
+        const scalar t = args.optionRead<scalar>(option);
 #endif
 
         IOdictionary transportProperties
@@ -276,16 +328,25 @@ int main(int argc, char *argv[])
             {
                 const point& x = cellQuadPoints[cellI][qI];
 
-                integral +=
-                    cellQuadWeights[cellI][qI]
-                   *(2*sqr(pi)*nu*A*exactU(x) + exactGradP(x));
+                // Viscous term and pressure gradient
+                vector f = 2*sqr(pi)*nu*A*exactU(x) + exactGradP(x);
+
+                // Convection of the velocity A*u0
+                if (steadyNavierStokesSource)
+                {
+                    f += sqr(A)*(exactU(x) & exactGradU(x));
+                }
+
+                integral += cellQuadWeights[cellI][qI]*f;
             }
 
             momentumSource[cellI] = integral/V[cellI];
         }
 
-        Info<< "Writing momentumSource for the steady Stokes problem at time "
-            << t << " to " << runTime.timeName() << endl;
+        Info<< "Writing momentumSource for the steady "
+            << (steadyStokesSource ? "Stokes" : "Navier-Stokes")
+            << " problem at time " << t << " to " << runTime.timeName()
+            << endl;
         momentumSource.write();
     }
 
