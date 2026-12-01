@@ -513,6 +513,17 @@ release. For complete commit-level details and contributor information, see the
   `kExactLeastSquaresCellConditionNumber` or
   `pointLeastSquaresCellConditionNumber`, in place of
   `kExactCellConditionNumber`.
+- `mokLidDrivenCavity`: the non-final PIMPLE outer correctors are now
+  under-relaxed (p 0.3, U 0.7) and repeated, up to 30 times, until the
+  residualControl tolerances are met (p 1e-4, U 1e-6); the final corrector is
+  not relaxed. foam-extend keeps the four unrelaxed outer correctors
+  (`fvSolution.unrelaxed`) until its `pimpleFluid` selects the `pFinal` and
+  `UFinal` factors (#795). Before, four unrelaxed outer correctors were used,
+  with which IQN-ILS stagnated above its tolerance in some time steps on
+  several meshes of the verification study when `requireAllResidualMeasures`
+  was set. The midpoint peak, trough and mean of the tutorial change by at
+  most 0.21%; the regression references and the recorded verification results
+  are updated.
 - `womersleyTube` verification (`verification/Allverify --reuse`): a stored
   run is now reused only if, in addition to the case and tutorial files, the
   time schedule, the case inputs as the driver writes them and the content of
