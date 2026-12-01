@@ -1,9 +1,32 @@
 # Build and regression test solids4foam using Docker containers
+#
+# Each job builds solids4foam with PETSc, runs the regression tests
+# (tutorials/Alltest-regression) on all the runner's cores, and then runs the
+# one-time-step smoke test (tutorials/Alltest) of the tutorials that the
+# regression tests do not cover. Together, they test every tutorial on
+# these versions with PETSc, so buildAndTest.yml does not build them again.
+#
+# Draft pull requests are not tested: the jobs run when the pull request is
+# marked ready for review, and on every push after that.
 name: Build and regression test
 
 on:
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # Skipped only when every changed file matches: a change to a README
+    # together with code is still tested
+    paths-ignore:
+      - '**/*.md'
+      - '.github/review/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.agents/**'
+      - '.claude/**'
+
+# A new push to a pull request cancels the run for the previous push
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The GITHUB_TOKEN is only needed to read the repository
 permissions:
@@ -12,25 +35,37 @@ permissions:
 jobs:
   build-and-regression-test:
     name: Build and regression test on ${{ matrix.container-image.name }}
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-22.04
+    # About 45 minutes on OpenFOAM-v2512; a hung case fails the job instead
+    # of holding a runner for the 6-hour default
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
         container-image:
+          # The unity field selects the build mode. A unity build takes about a
+          # third of the time of a conventional one, but compiles several
+          # sources as one, which can hide a missing include. OpenFOAM-9, whose
+          # job is not the longest, keeps a conventional build, so that the
+          # sources are also compiled one at a time with the PETSc headers
           - name: "OpenFOAM-v2512-PETSc"
             image: "philippic/openfoam-v2512:ubuntu-24.04-petsc-no-openmp-system-blas-gmsh"
             source: "/usr/lib/openfoam/openfoam2512/etc/bashrc"
             buildflags: "-j"
+            unity: "1"
 
           - name: "OpenFOAM-9-PETSc"
             image: "philippic/openfoam-9:ubuntu20.04-petsc-no-openmp-system-blas-gmsh"
             source: "/opt/openfoam9/etc/bashrc"
             buildflags: "-j"
+            unity: "0"
 
           - name: "foam-extend-4.1-PETSc"
             image: "philippic/foam-extend-4.1:ubuntu20.04-petsc-no-openmp-system-blas-gmsh"
             source: "/home/dockeruser/foam/foam-extend-4.1/etc/bashrc"
             buildflags: ""
+            unity: "1"
     container:
       image: ${{ matrix.container-image.image }}
       options: --user 1001
@@ -44,7 +79,9 @@ jobs:
         shell: bash -l {0}
         run: |
           source ${{ matrix.container-image.source }}
-          export S4F_NO_FILE_FIXES=1; ./Allwmake ${{ matrix.container-image.buildflags }}
+          export S4F_NO_FILE_FIXES=1
+          export S4F_UNITY_BUILD=${{ matrix.container-image.unity }}
+          ./Allwmake ${{ matrix.container-image.buildflags }}
 
       - name: PETSc sanity check
         shell: bash -l {0}
@@ -54,26 +91,48 @@ jobs:
           test -d "$PETSC_DIR/include"
 
       - name: Alltest-regression
+        id: regression
         shell: bash -l {0}
         run: |
           source ${{ matrix.container-image.source }}
           export OPENBLAS_CORETYPE=Haswell
           echo "OPENBLAS_CORETYPE = $OPENBLAS_CORETYPE"
+          # One job slot per core. The count is taken before OMP_NUM_THREADS
+          # is set, which nproc honours
+          N_JOBS="$(nproc)"
           export OMP_NUM_THREADS=1
           export OPENBLAS_NUM_THREADS=1
           export MKL_NUM_THREADS=1
-          ./tutorials/Alltest-regression -j
+          ./tutorials/Alltest-regression -j "${N_JOBS}"
 
-      - name: Upload regression logs
+      # Also run when the regression tests failed, so that one push reports
+      # the failures of both, but not when the build failed
+      - name: Alltest of the tutorials not in Alltest-regression
+        if: >-
+          !cancelled() &&
+          (steps.regression.outcome == 'success' ||
+           steps.regression.outcome == 'failure')
+        shell: bash -l {0}
+        run: |
+          source ${{ matrix.container-image.source }}
+          export OPENBLAS_CORETYPE=Haswell
+          export OMP_NUM_THREADS=1
+          export OPENBLAS_NUM_THREADS=1
+          export MKL_NUM_THREADS=1
+          ./tutorials/Alltest -skip-regression-cases
+
+      - name: Upload test logs
         if: ${{ failure() }}
         uses: actions/upload-artifact@v4
         with:
           name: regression-test-logs.${{ matrix.container-image.name }}
           # Only the logs: some cases write fields whose names contain ':'
           # (e.g. sigma:Transformed), which upload-artifact rejects
-          path: tutorialsTest-regression/**/log.*
+          path: |
+            tutorialsTest-regression/**/log.*
+            tutorialsTest/logs
           retention-days: 10
 
       - name: Set job status
         if: ${{ failure() }}
-        run: echo "::error::Alltest-regression failed, marking job as failed"
+        run: echo "::error::Alltest-regression or Alltest failed, marking job as failed"
