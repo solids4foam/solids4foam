@@ -29,9 +29,12 @@ Description
     would not be consistent with the fluid ddt. These sites call this check
     until they take their weights from bdfDdtScheme::fieldWeights instead.
 
-    The scheme is checked for both ddt(U), used by pimpleFluid, and
-    ddt(rho,U), used by interFluid, so that BDF selected for either key is
-    caught whatever the fluid model.
+    The scheme is checked for ddt(U), used by pimpleFluid, and ddt(rho,U),
+    used by interFluid, so that BDF selected for either key is caught
+    whatever the fluid model. If either key is given in ddtSchemes, only the
+    given key or keys are checked, as the fluid model uses the key it was
+    given and the other key's fallback to default does not apply; the
+    default scheme is checked only if neither key is given.
 
     Fluid-only cases, on static or moving meshes, do not reach these sites
     unless they use newMovingWallVelocity; OpenFOAM's movingWallVelocity,
@@ -100,20 +103,30 @@ inline void bdfFsiCheck
         mesh.schemesDict().schemesDict().subDict("ddtSchemes");
 #endif
 
+    // Check only the keys given explicitly, as the key the fluid model does
+    // not use would otherwise fall back to default; check default only if
+    // neither key is given
+    bool foundKey = false;
+
     forAll(ddtNames, i)
     {
-        word ddtScheme;
-
         if (ddtDict.found(ddtNames[i]))
         {
-            ddtScheme = word(ddtDict.lookup(ddtNames[i]));
-        }
-        else if (ddtDict.found("default"))
-        {
-            ddtScheme = word(ddtDict.lookup("default"));
-        }
+            foundKey = true;
 
-        bdfFsiCheck(ddtScheme, ddtNames[i], functionName);
+            bdfFsiCheck
+            (
+                word(ddtDict.lookup(ddtNames[i])), ddtNames[i], functionName
+            );
+        }
+    }
+
+    if (!foundKey && ddtDict.found("default"))
+    {
+        bdfFsiCheck
+        (
+            word(ddtDict.lookup("default")), ddtNames[0], functionName
+        );
     }
 }
 
