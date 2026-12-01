@@ -50,7 +50,7 @@ fluidSolidInterface    IQNILS;
     // flow develops before it loads the riser. The inlet velocity ramp ends
     // at 5
     coupled no;
-    couplingStartTime 50;
+    couplingStartTime 100;
 
     // The fluid and solid meshes conform at the interface
     interfaceTransferMethod directMap;

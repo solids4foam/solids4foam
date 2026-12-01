@@ -25,14 +25,14 @@ FoamFile
 scale 1;
 
 // Bottom of the riser; the top is at z = 0
-zMin    -481.5;
+zMin    -50;
 
 // Number of cells. The solid and fluid meshes conform at the interface, so
 // nCirc must be twice the nCirc of the fluid blockMeshDict, which is doubled
 // by refineMesh, and nZ must be equal to nLayers in the fluid extrudeMeshDict
 nCirc   24;    // around the riser, per quadrant
 nRad    4;     // from the central block to the surface
-nZ      150;   // along the riser
+nZ      100;   // along the riser
 
 vertices
 (

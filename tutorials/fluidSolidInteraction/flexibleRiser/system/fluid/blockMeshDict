@@ -24,11 +24,11 @@ FoamFile
 scale 1;
 
 // The blocks form a one-cell-thick slab just below the bottom of the riser,
-// which is at z = -481.5. After refineMesh has refined the slab around the
+// which is at z = -50. After refineMesh has refined the slab around the
 // riser, extrudeMesh extrudes its top patch along the riser up to z = 0 and
 // removes the slab (see extrudeMeshDict)
-zTop    -481.5;
-zBot    -482.5;
+zTop    -50;
+zBot    -51;
 
 // Number of cells: these are doubled by refineMesh inside the cellsToRefine
 // set, which is the O-grid ring and a box around the near wake (see

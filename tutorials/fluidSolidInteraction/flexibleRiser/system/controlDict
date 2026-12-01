@@ -25,12 +25,13 @@ startTime       0;
 
 stopAt          endTime;
 
-endTime         180;
+endTime         300;
 
-// Time is in units of D/U: Jaiman and Joshi (2021) use a step of 0.1
+// Time is in units of D/U. The time-step is adjusted to keep the maximum
+// Courant number at maxCo, up to maxDeltaT
 deltaT          0.1;
 
-writeControl    runTime;
+writeControl    adjustableRunTime;
 
 writeInterval   5;
 
@@ -50,7 +51,14 @@ timePrecision   6;
 
 runTimeModifiable yes;
 
-adjustTimeStep  no;
+adjustTimeStep  yes;
+
+// The time-step is set from a Courant number based on the distance between
+// the cell centres, which is here about 1.5 times smaller than the Courant
+// number that the solver prints: 3 keeps the printed value below 5
+maxCo           3;
+
+maxDeltaT       0.1;
 
 functions
 {
@@ -67,14 +75,13 @@ functions
         "rhoName|rho"       rhoInf;
         log                 true;
         rhoInf              1;
-        CofR                (0 0 -240.75);
+        CofR                (0 0 -25);
     }
     pointDisp
     {
-        // z/L = 0.55 from the bottom of the riser, as in Fig. 7.23 of
-        // Jaiman and Joshi (2021)
+        // z/L = 0.55 from the bottom of the riser
         type                solidPointDisplacement;
-        point               (0 0 -216.675);
+        point               (0 0 -22.5);
     }
     fsiConvData
     {

@@ -17,7 +17,7 @@ FoamFile
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 // Extrude the top patch of the refined slab along the riser, from its bottom
-// at z = -481.5 up to z = 0. The slab is removed and the faces that this
+// at z = -50 up to z = 0. The slab is removed and the faces that this
 // exposes become the bottom patch
 constructFrom   patch;
 
@@ -33,14 +33,14 @@ extrudeModel    linearNormal;
 
 // Number of cells along the riser: this must be equal to nZ in the solid
 // blockMeshDict for the meshes to conform at the interface
-nLayers         150;
+nLayers         100;
 
 expansionRatio  1.0;
 
 linearNormalCoeffs
 {
     // Length of the riser
-    thickness       481.5;
+    thickness       50;
 }
 
 mergeFaces      false;
