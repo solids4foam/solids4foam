@@ -116,7 +116,9 @@ inline void bdfFsiCheck
 
             bdfFsiCheck
             (
-                word(ddtDict.lookup(ddtNames[i])), ddtNames[i], functionName
+                word(ddtDict.lookup(ddtNames[i])),
+                ddtNames[i],
+                functionName
             );
         }
     }
@@ -125,7 +127,9 @@ inline void bdfFsiCheck
     {
         bdfFsiCheck
         (
-            word(ddtDict.lookup("default")), ddtNames[0], functionName
+            word(ddtDict.lookup("default")),
+            ddtNames[0],
+            functionName
         );
     }
 }
