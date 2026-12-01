@@ -134,12 +134,14 @@ wall-clock time in seconds.
 | 96 x 96 | 0.025 | 0.2860 | 0.2041 | 0.2443 | 1.9/5 | 8421 |
 
 The response changes by 1.61%, 1.29% and 0.77% of the peak between successive
-levels. The mean is mesh-independent to 0.8%, and the peak converges at an
-observed order of about 1.4 (from the 16, 32 and 64 levels) towards about
-0.286 m. The trough converges more slowly, at an observed order below 0.5, and
-is still rising by 0.8% of the peak at the finest level; it is uncertain by
-about 1-2% of the peak. The time step matters much less than the mesh (see
-below), so halving it with each mesh level only removes a small contribution.
+levels. The mean varies by 0.8% over the four levels. The 16, 32 and 64 levels
+give the peak an observed order of about 1.4 and an extrapolated value of
+about 0.286 m, which the 128 level below falls under. The trough changes more
+slowly, at an observed order below 0.5, and is still rising by 0.8% of the
+peak at the finest level. Neither sequence is shown to be in the asymptotic
+range, so the remaining discretisation error is not estimated. The time step
+matters much less than the mesh (see below), so halving it with each mesh
+level only removes a small contribution.
 
 A 128 x 128 level at $$\Delta t = 0.025$$ s, run separately on four ranks
 (3.5 hours) and not part of the study, completes: peak 0.2848 m, trough
@@ -161,8 +163,8 @@ a single time step and the solid PETSc SNES solve then failed.
 | 0.05 | 0.2868 | 0.2019 | 0.2435 | 2.2/6 | 1493 |
 | 0.025 | 0.2868 | 0.2018 | 0.2435 | 1.9/5 | 2244 |
 
-The response changes by 0.18% and then 0.05% of the peak: the benchmark time
-step of 0.1 s is already converged to well within the reference spread.
+The response changes by 0.18% and then 0.05% of the peak, much less than the
+spread of the references and than the changes between meshes.
 
 ### Solid discretisation study (64 mesh, $$\Delta t = 0.1$$ s, serial)
 
@@ -253,20 +255,22 @@ $$t = 10$$ s, before the periodic state, and checks only that they complete.
   insensitivity: each gives one solution on one mesh (32 x 32 fluid elements
   in Mok, Valdés, Kratos and Kassiotis et al., 64 x 64 in Wall) at one time
   step.
-- The solids4foam solution changes little with the mesh and the time step:
-  the peak changes by 0.3% of itself between the 64 and 96 meshes (the whole
-  response by 0.8% of the peak) and by a further 0.4% on the separate 128
-  mesh, and by 0.05% of the peak between $$\Delta t = 0.05$$ and 0.025 s. The
-  standard and the high-order solids agree to 0.03%.
-- The peak lies 6-9% above the Valdés and Kratos peaks, much more than the
-  remaining discretisation error of the solids4foam solution. The trough and
-  the mean lie inside, or within 0.5% of, the group B envelope, and the peak
-  lies 3.3% above its
-  upper end (the Tiba et al. value). The solids4foam result may be the more
-  accurate one, since the published solutions use numerically dissipative
-  time integrators (generalised-alpha and Bossak schemes, backward Euler in
-  Mok) on single, coarse meshes, but this cannot be decided from the
-  published data.
+- The measured changes of the solids4foam solution with the mesh and the
+  time step are small: the peak changes by 0.3% of itself between the 64 and
+  96 meshes (the whole response by 0.8% of the peak) and by a further 0.4% on
+  the separate 128 mesh, and by 0.05% of the peak between
+  $$\Delta t = 0.05$$ and 0.025 s. The standard and the high-order solids
+  agree to 0.03%.
+- The peak lies 6-9% above the Valdés and Kratos peaks. This is larger than
+  the measured changes between the refinement levels above, but those changes
+  do not bound the remaining discretisation error, which has not been
+  estimated: the peak and the trough are not in the asymptotic range, and the
+  peak still changes by about 0.4% per refinement. The trough and the mean
+  lie inside, or within 0.5% of, the group B envelope, and the peak lies 3.3%
+  above its upper end (the Tiba et al. value). The published solutions use
+  numerically dissipative time integrators (generalised-alpha and Bossak
+  schemes, backward Euler in Mok) on single, coarse meshes, but which solution
+  is the more accurate cannot be decided from the published data.
 - An independent solution from a commercial finite element code (COMSOL,
   LS-DYNA or ANSYS) has been requested. It will be added to `reference/` and
   to the group B envelope when it is available.
