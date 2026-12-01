@@ -32,6 +32,7 @@ License
 #include "movingWallPressureFvPatchScalarField.H"
 #include "EulerDdtScheme.H"
 #include "backwardDdtScheme.H"
+#include "bdfFsiCheck.H"
 #include "thermalRobinFvPatchScalarField.H"
 #include "fixedGradientFvPatchFields.H"
 
@@ -92,6 +93,13 @@ void pimpleFluid::updateRobinFsiInterface
             word ddtScheme
             (
                 mesh().ddtScheme("ddt(" + U().name() +')')
+            );
+
+            bdfFsiCheck
+            (
+                mesh(),
+                U().name(),
+                "pimpleFluid::updateRobinFsiInterface"
             );
 
             // The interface flux is the old interface velocity plus the
