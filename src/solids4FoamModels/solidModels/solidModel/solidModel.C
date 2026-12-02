@@ -2640,7 +2640,98 @@ void Foam::solidModel::rollOverQuadratureHistory()
         copyQuadGradient(gradDQuadNei(), gradDQuadNei0Ptr_());
     }
 #endif
+
+    // tractionStiffnessDamping (local patch): roll the traction over
+    if (tractionDampingLastPtr_.valid())
+    {
+        tractionDamping0() = tractionDampingLastPtr_();
+    }
 }
+
+
+// Local patch: tractionStiffnessDamping
+
+Foam::scalar Foam::solidModel::tractionStiffnessDamping() const
+{
+    const scalar beta =
+        solidModelDict().lookupOrDefault<scalar>("tractionStiffnessDamping", 0);
+
+    if (beta < 0)
+    {
+        FatalErrorInFunction
+            << "tractionStiffnessDamping must be non-negative" << abort(FatalError);
+    }
+
+    return beta;
+}
+
+
+Foam::surfaceVectorField& Foam::solidModel::tractionDamping0() const
+{
+    if (tractionDamping0Ptr_.empty())
+    {
+        tractionDamping0Ptr_.set
+        (
+            new surfaceVectorField
+            (
+                IOobject
+                (
+                    "tractionDamping0",
+                    mesh().time().timeName(),
+                    mesh(),
+                    IOobject::READ_IF_PRESENT,
+                    IOobject::AUTO_WRITE
+                ),
+                mesh(),
+                dimensionedVector("zero", dimPressure, vector::zero)
+            )
+        );
+    }
+
+    return autoPtrRef(tractionDamping0Ptr_);
+}
+
+
+void Foam::solidModel::addTractionStiffnessDamping
+(
+    surfaceVectorField& traction
+) const
+{
+    const scalar beta = tractionStiffnessDamping();
+
+    if (beta <= 0)
+    {
+        return;
+    }
+
+    if (tractionDampingLastPtr_.empty())
+    {
+        tractionDampingLastPtr_.set
+        (
+            new surfaceVectorField
+            (
+                IOobject
+                (
+                    "tractionDampingLast",
+                    mesh().time().timeName(),
+                    mesh(),
+                    IOobject::NO_READ,
+                    IOobject::NO_WRITE
+                ),
+                traction
+            )
+        );
+    }
+    else
+    {
+        tractionDampingLastPtr_() = traction;
+    }
+
+    const surfaceVectorField& traction0 = tractionDamping0();
+
+    traction += (beta/mesh().time().deltaTValue())*(traction - traction0);
+}
+
 
 
 void Foam::solidModel::updateTotalFields()
@@ -2802,15 +2893,25 @@ void Foam::solidModel::checkHighOrderMaterials() const
         return;
     }
 
-    if (highOrderJacobian())
+    // Local change: the high-order Jacobian is allowed with more than one
+    // material. With either the combined interface stencil
+    // (twoSidedMaterialInterface) or PR #708's per-side stencils, hofvm
+    // assembles the consistent two-sided interface contribution using each
+    // side's stencil, material stiffness and interfaceTractionWeighting
+    // (internal faces; processor interface faces keep the owner side only).
+    if
+    (
+        highOrderJacobian()
+     && !twoSidedMaterialInterface(mesh())
+     && !displacementLeastSquares().interfaceNeighbourFaceGradCoeffsPtr()
+    )
     {
-        FatalErrorInFunction
-            << "highOrderJacobian is not supported with more than one "
-            << "material: the high-order Jacobian does not include the "
-            << "neighbour side of the material interfaces." << nl
-            << "    Set highOrderJacobian false: with highOrderResidual true "
-            << "the residual is still high order, and is solved matrix-free"
-            << exit(FatalError);
+        WarningInFunction
+            << "highOrderJacobian with more than one material and per-side "
+            << "interface stencils: the reconstruction scheme provides no "
+            << "neighbour-side coefficients, so the Jacobian uses the owner "
+            << "side only (preconditioner only; the residual is unchanged)"
+            << endl;
     }
 
     if (highOrderResidual() && !supportsMaterialInterfaceQuad())
@@ -3105,6 +3206,36 @@ void Foam::solidModel::combineInterfaceTraction
     vectorField& tractionI = primitiveFieldRef(traction);
     const vectorField& neiTractionI = neighbourTraction;
 
+    // Local change: register the owner weight of each interface face, so that
+    // the high-order Jacobian (hofvm) combines the two sides alike
+    const word weightName("materialInterfaceOwnerWeight");
+    if (!mesh().foundObject<surfaceScalarField>(weightName))
+    {
+        surfaceScalarField* wPtr = new surfaceScalarField
+        (
+            IOobject
+            (
+                weightName,
+                mesh().time().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE,
+                IOobject::REGISTER
+            ),
+            mesh(),
+            dimensionedScalar("half", dimless, 0.5)
+        );
+        wPtr->store();
+    }
+    scalarField& ownWeightI =
+        primitiveFieldRef
+        (
+            const_cast<surfaceScalarField&>
+            (
+                mesh().lookupObject<surfaceScalarField>(weightName)
+            )
+        );
+
     for (label faceI = 0; faceI < mesh().nInternalFaces(); ++faceI)
     {
         if (rowSizes[faceI] == 0)
@@ -3123,6 +3254,7 @@ void Foam::solidModel::combineInterfaceTraction
             K[neiCellI]/max(mag(n & (C[neiCellI] - Cf[faceI])), VSMALL);
 
         const scalar ownWeight = interfaceOwnWeight(weighting, aOwn, aNei);
+        ownWeightI[faceI] = ownWeight;
 
         tractionI[faceI] =
             ownWeight*tractionI[faceI]
@@ -3305,7 +3437,18 @@ void Foam::solidModel::addInterfaceStabilisation
     );
     const scalar scale = momentumStabilisation().scaleFactor();
 
-    if (interfaceScale <= 0 || scale <= 0)
+    // Local option: with the combined interface stencil both sides are one
+    // reconstruction, so the stabilisation need not hold them together and
+    // interfaceStabilisationScaleFactor 0 (no stabilisation on these faces,
+    // the earlier local scheme) is allowed
+    const bool combinedInterface = twoSidedMaterialInterface(mesh());
+
+    if
+    (
+        scale <= 0
+     || interfaceScale < 0
+     || (interfaceScale == 0 && !combinedInterface)
+    )
     {
         FatalIOErrorInFunction(highOrderCoeffsDict())
             << "With more than one material, the momentum stabilisation is "
@@ -3315,13 +3458,53 @@ void Foam::solidModel::addInterfaceStabilisation
             << ") must be positive" << exit(FatalIOError);
     }
 
+    // faceVector holds scale times the jump term: add the difference
+    const scalar extra = interfaceScale/scale - 1.0;
+
+    // Local change: register the factor interfaceScale/scale on the
+    // interface faces, so that the high-order Jacobian
+    // (hofvm::insertAlphaStabIntoPETScMatrix) scales those faces alike
+    {
+        const word name("materialInterfaceStabMultiplier");
+        if (!mesh().foundObject<surfaceScalarField>(name))
+        {
+            surfaceScalarField* mPtr = new surfaceScalarField
+            (
+                IOobject
+                (
+                    name,
+                    mesh().time().timeName(),
+                    mesh(),
+                    IOobject::NO_READ,
+                    IOobject::NO_WRITE,
+                    IOobject::REGISTER
+                ),
+                mesh(),
+                dimensionedScalar("one", dimless, 1.0)
+            );
+            mPtr->store();
+        }
+        surfaceScalarField& mult =
+            const_cast<surfaceScalarField&>
+            (
+                mesh().lookupObject<surfaceScalarField>(name)
+            );
+        const boolList& interfaceFaces =
+            displacementLeastSquares().stencil().materialInterfaceFace();
+        scalarField& mI = primitiveFieldRef(mult);
+        forAll(mI, faceI)
+        {
+            if (!interfaceFaces.empty() && interfaceFaces[faceI])
+            {
+                mI[faceI] = interfaceScale/scale;
+            }
+        }
+    }
+
     if (mag(interfaceScale - scale) < SMALL*scale)
     {
         return;
     }
-
-    // faceVector holds scale times the jump term: add the difference
-    const scalar extra = interfaceScale/scale - 1.0;
 
     // The interface faces are those with neighbour-side points
     const labelList rowSizes(gradDQuadNei().sizes());

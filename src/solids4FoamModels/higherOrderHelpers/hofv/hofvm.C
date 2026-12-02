@@ -417,6 +417,28 @@ static label hofvmLaplacianPETSc
     const label nCoeffCmpts = blockSize*blockSize;
     List<PetscScalar> values(nCoeffCmpts, 0.0);
 
+    // Local change (#708 branch): faces between two materials. The residual
+    // takes the face traction as ownWeight*(owner side) + (1 - ownWeight)*
+    // (neighbour side), each side reconstructed from its own stencil and
+    // evaluated by its own material (solidModel::combineInterfaceTraction).
+    // Assemble the same combination here: the owner-side coefficients with
+    // the owner cell's coefficient, the neighbour-side coefficients
+    // (interfaceNeighbourFacesStencil) with the neighbour cell's, weighted by
+    // the registered materialInterfaceOwnerWeight. Scalar-coefficient path
+    // and internal faces only; processor interface faces keep the owner side
+    const boolList& interfaceFaceFlags =
+        reconstruction.stencil().materialInterfaceFace();
+    const CompactListList<label>* neiStencilsPtr =
+        (diffusivityPtr && interfaceFaceFlags.size())
+      ? reconstruction.interfaceNeighbourFaceGradStencilPtr()
+      : nullptr;
+    const List<CompactListList<vector>>* neiGradCoeffsPtr =
+        neiStencilsPtr
+      ? reconstruction.interfaceNeighbourFaceGradCoeffsPtr()
+      : nullptr;
+    const surfaceScalarField* ownWeightPtr =
+        mesh.findObject<surfaceScalarField>("materialInterfaceOwnerWeight");
+
     // Loop over internal faces
     forAll(owner, faceI)
     {
@@ -432,6 +454,62 @@ static label hofvmLaplacianPETSc
         const PetscInt globalNeiRow =
             petscSnesHelper.globalCells().toGlobal(neiCellID);
         const labelUList stencil = stencils[faceI];
+
+        if (neiGradCoeffsPtr && interfaceFaceFlags[faceI])
+        {
+            const scalar wOwn =
+                ownWeightPtr ? ownWeightPtr->primitiveField()[faceI] : 0.5;
+            const scalarField& gammaCells = *diffusivityPtr;
+            auto& neiStencils = compactListListCRef(*neiStencilsPtr);
+            const labelUList neiStencil = neiStencils[faceI];
+
+            for (label sideI = 0; sideI < 2; ++sideI)
+            {
+                const scalar w = (sideI == 0 ? wOwn : 1.0 - wOwn);
+                if (w == 0)
+                {
+                    continue;
+                }
+                const scalar gSide =
+                    gammaCells[sideI == 0 ? ownCellID : neiCellID];
+                const labelUList sideStencil =
+                    (sideI == 0 ? stencil : neiStencil);
+                const CompactListList<vector>& sideCoeffs =
+                    (sideI == 0 ? gradCoeffs[faceI] : (*neiGradCoeffsPtr)[faceI]);
+
+                forAll(faceQuadWeights[faceI], qpI)
+                {
+                    const scalar quadPointW = faceQuadWeights[faceI][qpI];
+
+                    forAll(sideStencil, cI)
+                    {
+                        const tensor coeff =
+                            w*calcCoeff
+                            (
+                                gSide,
+                                quadPointW,
+                                sideCoeffs[qpI][cI],
+                                faceNormal
+                            );
+
+                        addTensorCoeff
+                        (
+                            matrix, values, coeff, globalOwnRow,
+                            sideStencil[cI], blockSize, nScalarEqns,
+                            rowOffset, colOffset
+                        );
+                        addTensorCoeff
+                        (
+                            matrix, values, -coeff, globalNeiRow,
+                            sideStencil[cI], blockSize, nScalarEqns,
+                            rowOffset, colOffset
+                        );
+                    }
+                }
+            }
+
+            continue;
+        }
 
         forAll(faceQuadWeights[faceI], qpI)
         {
@@ -571,6 +649,9 @@ static label hofvmLaplacianPETSc
 #endif
         )
         {
+            auto& cellStencils =
+                compactListListCRef(reconstruction.stencil().cellsStencil());
+
             forAll(pp, faceI)
             {
                 const label faceID = faceI + start;
@@ -587,32 +668,146 @@ static label hofvmLaplacianPETSc
                     pGammaPtr ? (*pGammaPtr)[faceI] : 0.0;
                 const labelUList stencil = stencils[faceID];
                 const label stencilSize = stencil.size();
+                const labelUList cellStencil = cellStencils[ownCellID];
+                const label Nn = cellStencil.size();
 
                 forAll(faceQuadWeights[faceID], qpI)
                 {
                     const scalar quadPointW = faceQuadWeights[faceID][qpI];
+                    const UList<vector>& qpCoeffs = gradCoeffs[faceID][qpI];
 
-                    for (label cI = 0; cI < stencilSize; ++cI)
+                    if (qpCoeffs.size() == 2*stencilSize)
                     {
-                        const PetscInt globalCellID = stencil[cI];
+                        // movingLeastSquares layout: physical stencil followed
+                        // by mirrored stencil
+                        for (label cI = 0; cI < stencilSize; ++cI)
+                        {
+                            const PetscInt globalCellID = stencil[cI];
 
-                        const tensor coeff =
+                            const tensor coeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[cI],
+                                    faceNormal
+                                );
+
+                            const tensor mirrorCoeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[cI + stencilSize],
+                                    faceNormal
+                                ) & R;
+
+                            addTensorCoeff
+                            (
+                                matrix,
+                                values,
+                                coeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+
+                            addTensorCoeff
+                            (
+                                matrix,
+                                values,
+                                mirrorCoeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+                        }
+                    }
+                    else if (qpCoeffs.size() == 2*Nn + 1)
+                    {
+                        // cellLeastSquares (kExact / pointLeastSquares) layout:
+                        // physical cellStencil [0..Nn-1], mirrored owner [Nn],
+                        // mirrored cellStencil [Nn+1..2*Nn], all acting on
+                        // differences from ownerValue
+                        vector sumAll = qpCoeffs[Nn];
+
+                        for (label sI = 0; sI < Nn; ++sI)
+                        {
+                            const PetscInt globalCellID = cellStencil[sI];
+                            sumAll += qpCoeffs[sI] + qpCoeffs[Nn + 1 + sI];
+
+                            const tensor coeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[sI],
+                                    faceNormal
+                                );
+
+                            const tensor mirrorCoeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[Nn + 1 + sI],
+                                    faceNormal
+                                ) & R;
+
+                            addTensorCoeff
+                            (
+                                matrix,
+                                values,
+                                coeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+
+                            addTensorCoeff
+                            (
+                                matrix,
+                                values,
+                                mirrorCoeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+                        }
+
+                        const tensor ownCoeff =
                             coeffAt
                             (
                                 faceID,
                                 gammaFace,
                                 quadPointW,
-                                gradCoeffs[faceID][qpI][cI],
+                                -sumAll,
                                 faceNormal
                             );
 
-                        const tensor mirrorCoeff =
+                        const tensor mirrorOwnCoeff =
                             coeffAt
                             (
                                 faceID,
                                 gammaFace,
                                 quadPointW,
-                                gradCoeffs[faceID][qpI][cI + stencilSize],
+                                qpCoeffs[Nn],
                                 faceNormal
                             ) & R;
 
@@ -620,9 +815,9 @@ static label hofvmLaplacianPETSc
                         (
                             matrix,
                             values,
-                            coeff,
+                            ownCoeff,
                             globalOwnRow,
-                            globalCellID,
+                            globalOwnRow,
                             blockSize,
                             nScalarEqns,
                             rowOffset,
@@ -633,14 +828,22 @@ static label hofvmLaplacianPETSc
                         (
                             matrix,
                             values,
-                            mirrorCoeff,
+                            mirrorOwnCoeff,
                             globalOwnRow,
-                            globalCellID,
+                            globalOwnRow,
                             blockSize,
                             nScalarEqns,
                             rowOffset,
                             colOffset
                         );
+                    }
+                    else
+                    {
+                        FatalErrorInFunction
+                            << "Unexpected symmetry face coefficient count "
+                            << qpCoeffs.size() << " on face " << faceID
+                            << " (expected " << 2*stencilSize << " or "
+                            << 2*Nn + 1 << ")" << abort(FatalError);
                     }
                 }
             }
@@ -774,6 +977,11 @@ label Foam::hofvm::initialiseJacobian
         );
     }
 
+    const CompactListList<label>* initNeiStencilsPtr =
+        reconstruction.stencil().materialInterfaceFace().size()
+      ? reconstruction.interfaceNeighbourFaceGradStencilPtr()
+      : nullptr;
+
     forAll(owner, faceI)
     {
         const label ownCellID = owner[faceI];
@@ -785,6 +993,23 @@ label Foam::hofvm::initialiseJacobian
             const label globalCellID = faceStencil[cI];
             rowCols[ownCellID].insert(globalCellID);
             rowCols[neiCellID].insert(globalCellID);
+        }
+
+        // Local change (#708 branch): the neighbour-side stencil of a face
+        // between two materials enters the high-order Jacobian too
+        if
+        (
+            initNeiStencilsPtr
+         && reconstruction.stencil().materialInterfaceFace()[faceI]
+        )
+        {
+            auto& neiStencils = compactListListCRef(*initNeiStencilsPtr);
+            const labelUList neiStencil = neiStencils[faceI];
+            forAll(neiStencil, cI)
+            {
+                rowCols[ownCellID].insert(neiStencil[cI]);
+                rowCols[neiCellID].insert(neiStencil[cI]);
+            }
         }
 
         // Here we will insert cells that are being used by stabilisation
@@ -1239,10 +1464,23 @@ void Foam::hofvm::insertAlphaStabIntoPETScMatrix
         }
     };
 
+    // Local change: on faces between two materials the residual scales the
+    // stabilisation by interfaceStabilisationScaleFactor/scaleFactor
+    // (solidModel::addInterfaceStabilisation, PR #708); apply the same
+    // factor here (registered as materialInterfaceStabMultiplier)
+    const surfaceScalarField* interfaceMultPtr =
+        mesh.findObject<surfaceScalarField>("materialInterfaceStabMultiplier");
+
     // Internal-face stabilisation is added to the owner cell and subtracted
     // from the neighbour cell.
     forAll(owner, faceI)
     {
+        const scalar interfaceMult =
+            interfaceMultPtr ? interfaceMultPtr->primitiveField()[faceI] : 1.0;
+        if (interfaceMult == 0)
+        {
+            continue;
+        }
         const label ownCellID = owner[faceI];
         const label neiCellID = neighbour[faceI];
         const PetscInt globalOwnRow =
@@ -1250,7 +1488,7 @@ void Foam::hofvm::insertAlphaStabIntoPETScMatrix
         const PetscInt globalNeiRow =
             petscSnesHelper.globalCells().toGlobal(neiCellID);
         const scalar faceScale =
-            scaleFactor*diffusivityI[faceI]*magSfI[faceI]
+            interfaceMult*scaleFactor*diffusivityI[faceI]*magSfI[faceI]
            /max(mag(nI[faceI] & deltaI[faceI]), VSMALL);
 
         // Insert owner side

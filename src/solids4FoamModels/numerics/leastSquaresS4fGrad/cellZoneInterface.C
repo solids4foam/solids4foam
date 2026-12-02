@@ -251,6 +251,64 @@ namespace Foam
         return interface;
     }
 
+    // Local patch (combined mode on the PR #708 branch): with
+    // twoSidedMaterialInterface true in the solid model coeffs, the faces
+    // between two materials are reconstructed from one stencil over both
+    // materials (materialInterfaceStencil combined), instead of #708's one
+    // stencil per side
+    bool twoSidedMaterialInterface(const fvMesh& mesh)
+    {
+        const objectRegistry& db = mesh.time();
+
+        if (!db.foundObject<IOdictionary>("solidProperties"))
+        {
+            return false;
+        }
+
+        const IOdictionary& props =
+            db.lookupObject<IOdictionary>("solidProperties");
+
+        if (!props.found("solidModel"))
+        {
+            return false;
+        }
+
+        const word model(props.lookup("solidModel"));
+        const word coeffs(model + "Coeffs");
+
+        if (props.found(coeffs))
+        {
+            return props.subDict(coeffs).lookupOrDefault<Switch>
+            (
+                "twoSidedMaterialInterface", false
+            );
+        }
+
+        // Derived solidModels (e.g. thermalTotalLagRestart,
+        // thermalNonLinGeomTotalLagTotalDispSolid) inherit their base-class
+        // Coeffs sub-dictionary rather than defining <model>Coeffs.
+        static const char* const baseCoeffs[] =
+        {
+            "nonLinearGeometryTotalLagrangianTotalDisplacementCoeffs",
+            "nonLinearGeometryUpdatedLagrangianCoeffs",
+            "linearGeometryTotalDisplacementCoeffs"
+        };
+
+        for (const char* const fb : baseCoeffs)
+        {
+            if (props.found(fb))
+            {
+                return props.subDict(fb).lookupOrDefault<Switch>
+                (
+                    "twoSidedMaterialInterface", false
+                );
+            }
+        }
+
+        return false;
+    }
+
+
 } // End namespace Foam
 
 

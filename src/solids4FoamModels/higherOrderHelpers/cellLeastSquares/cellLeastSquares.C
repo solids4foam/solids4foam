@@ -594,6 +594,10 @@ void cellLeastSquares::calcFaceGradCoeffs() const
     // Preliminaries
     const fvMesh& mesh = mesh_;
     const globalIndex& globalCells = stencil().globalCells();
+    // Eagerly compute cell coefficients on every rank before per-face loops:
+    // for kExactLeastSquares, calcCellCoeffs() performs collective MPI
+    // exchanges of cell moments, so ranks with zero faces must still enter it.
+    (void)cellGradCoeffs();
     auto& cellStencils =
         compactListListCRef(stencil().cellsStencil());
     auto& faceStencils =
@@ -2286,6 +2290,7 @@ cellLeastSquares::cellLeastSquares
     cellThirdGradCoeffsPtr_(),
     faceGradStencilPtr_(),
     faceGradCoeffsPtr_(),
+    interfaceNeighbourFaceGradStencilPtr_(),
     interfaceNeighbourFaceGradCoeffsPtr_(),
     faceBoundaryDataStencilPtr_(),
     faceBoundaryDataCoeffsPtr_(),
@@ -2361,6 +2366,40 @@ cellLeastSquares::faceGradCoeffs() const
 }
 
 
+const CompactListList<label>*
+cellLeastSquares::interfaceNeighbourFaceGradStencilPtr() const
+{
+    if (!returnReduce(!stencil().materialInterfaceFace().empty(), orOp<bool>()))
+    {
+        return nullptr;
+    }
+
+    if (interfaceNeighbourFaceGradStencilPtr_.empty())
+    {
+        calcInterfaceNeighbourFaceGradCoeffs();
+    }
+
+    return &interfaceNeighbourFaceGradStencilPtr_();
+}
+
+
+const List<CompactListList<vector>>*
+cellLeastSquares::interfaceNeighbourFaceGradCoeffsPtr() const
+{
+    if (!returnReduce(!stencil().materialInterfaceFace().empty(), orOp<bool>()))
+    {
+        return nullptr;
+    }
+
+    if (interfaceNeighbourFaceGradCoeffsPtr_.empty())
+    {
+        calcInterfaceNeighbourFaceGradCoeffs();
+    }
+
+    return &interfaceNeighbourFaceGradCoeffsPtr_();
+}
+
+
 void cellLeastSquares::clear() const
 {
     clearFaceCentreValueCoeffs();
@@ -2372,6 +2411,7 @@ void cellLeastSquares::clear() const
     cellThirdGradCoeffsPtr_.clear();
     faceGradStencilPtr_.clear();
     faceGradCoeffsPtr_.clear();
+    interfaceNeighbourFaceGradStencilPtr_.clear();
     interfaceNeighbourFaceGradCoeffsPtr_.clear();
     faceBoundaryDataStencilPtr_.clear();
     faceBoundaryDataCoeffsPtr_.clear();
@@ -2389,41 +2429,47 @@ void cellLeastSquares::fGrad
 }
 
 
-void cellLeastSquares::fGrad
-(
-    const volVectorField& vf,
-    CompactListList<tensor>& result
-) const
-{
-    this->fGrad<vector>(vf, result);
-}
-
-
-void cellLeastSquares::fGradInterfaceNeighbour
-(
-    const volVectorField& vf,
-    CompactListList<tensor>& result
-) const
-{
-    this->fGradInterfaceNeighbour<vector>(vf, result);
-}
-
-
 void cellLeastSquares::calcInterfaceNeighbourFaceGradCoeffs() const
 {
-    if (interfaceNeighbourFaceGradCoeffsPtr_.valid())
+    if
+    (
+        interfaceNeighbourFaceGradCoeffsPtr_.valid()
+     || interfaceNeighbourFaceGradStencilPtr_.valid()
+    )
     {
         FatalErrorInFunction
             << "Pointer already set!" << abort(FatalError);
     }
 
     const fvMesh& mesh = mesh_;
+    const globalIndex& globalCells = stencil().globalCells();
     const labelUList& neighbour = mesh.neighbour();
+    // Eagerly compute cell coefficients on every rank before filtering to
+    // local material-interface faces: ranks without local interface faces must
+    // still participate in calcCellCoeffs()'s collective MPI exchanges.
+    (void)cellGradCoeffs();
     auto& cellStencils = compactListListCRef(stencil().cellsStencil());
     auto& interfaceNeighbourStencils =
         compactListListCRef(stencil().interfaceNeighbourFacesStencil());
     auto& faceQuadPoints =
         compactListListCRef(quadrature().faceQuadPoints());
+
+    labelList stencilRowSizes(mesh.nFaces(), 0);
+    for (label faceI = 0; faceI < mesh.nInternalFaces(); ++faceI)
+    {
+        if (interfaceNeighbourStencils[faceI].size() > 0)
+        {
+            const label neiCellI = neighbour[faceI];
+            stencilRowSizes[faceI] = cellStencils[neiCellI].size() + 1;
+        }
+    }
+
+    interfaceNeighbourFaceGradStencilPtr_.set
+    (
+        new CompactListList<label>(stencilRowSizes)
+    );
+    CompactListList<label>& neiFaceStencils =
+        autoPtrRef(interfaceNeighbourFaceGradStencilPtr_);
 
     interfaceNeighbourFaceGradCoeffsPtr_.set
     (
@@ -2446,6 +2492,13 @@ void cellLeastSquares::calcInterfaceNeighbourFaceGradCoeffs() const
         const UList<point>& quadPoints = faceQuadPoints[faceI];
         const label nCoeffs = neiStencil.size() + 1;
 
+        labelUList dstStencil = neiFaceStencils[faceI];
+        forAll(neiStencil, cellI)
+        {
+            dstStencil[cellI] = neiStencil[cellI];
+        }
+        dstStencil[nCoeffs - 1] = globalCells.toGlobal(neiCellI);
+
         faceCoeffs[faceI] =
             CompactListList<vector>(labelList(quadPoints.size(), nCoeffs));
 
@@ -2467,6 +2520,26 @@ void cellLeastSquares::calcInterfaceNeighbourFaceGradCoeffs() const
             coeffs[nCoeffs - 1] = -neiSum;
         }
     }
+}
+
+
+void cellLeastSquares::fGrad
+(
+    const volVectorField& vf,
+    CompactListList<tensor>& result
+) const
+{
+    this->fGrad<vector>(vf, result);
+}
+
+
+void cellLeastSquares::fGradInterfaceNeighbour
+(
+    const volVectorField& vf,
+    CompactListList<tensor>& result
+) const
+{
+    this->fGradInterfaceNeighbour<vector>(vf, result);
 }
 
 

@@ -67,6 +67,10 @@ namespace Foam
     //  across it in parallel and not in serial, and the two would disagree
     List<boolList> cellZoneInterfaceCoupled(const fvMesh& mesh);
 
+    //- Combined interface stencil (local option on the #708 branch):
+    //  twoSidedMaterialInterface in the solid model coeffs, default false
+    bool twoSidedMaterialInterface(const fvMesh& mesh);
+
 } // End namespace Foam
 
 

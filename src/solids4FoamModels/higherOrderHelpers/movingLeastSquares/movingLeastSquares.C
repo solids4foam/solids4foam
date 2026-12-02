@@ -104,6 +104,35 @@ movingLeastSquares::cellThirdGradCoeffs() const
 }
 
 
+const CompactListList<label>*
+movingLeastSquares::interfaceNeighbourFaceGradStencilPtr() const
+{
+    if (stencil().materialInterfaceFace().empty())
+    {
+        return nullptr;
+    }
+
+    return &stencil().interfaceNeighbourFacesStencil();
+}
+
+
+const List<CompactListList<vector>>*
+movingLeastSquares::interfaceNeighbourFaceGradCoeffsPtr() const
+{
+    if (stencil().materialInterfaceFace().empty())
+    {
+        return nullptr;
+    }
+
+    if (interfaceNeighbourFaceGradCoeffsPtr_.empty())
+    {
+        calcInterfaceNeighbourFaceCoeffs();
+    }
+
+    return &interfaceNeighbourFaceGradCoeffsPtr_();
+}
+
+
 const CompactListList<label>& movingLeastSquares::faceGradStencil() const
 {
     return stencil().facesStencil();
