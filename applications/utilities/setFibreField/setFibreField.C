@@ -77,8 +77,18 @@ Description
         t and the fibre direction f0 (cell and face values) of problem 3 of
         Land et al. (2015), evaluated directly from the ellipsoid
         parametrisation of the problem definition, without the Laplace solve
-        (analyticLand2015FibreField.H), with the optional
-        analyticLand2015Coeffs.
+        (analyticLand2015FibreField.H, which lists its entries). With the
+        values of the benchmark:
+
+        \verbatim
+        method      analyticLand2015;
+        rShortEndo  0.007;
+        rShortEpi   0.010;
+        rLongEndo   0.017;
+        rLongEpi    0.020;
+        alphaEndo   90;
+        alphaEpi    -90;
+        \endverbatim
 
 Author
     Philip Cardiff, UCD.
@@ -223,11 +233,7 @@ int main(int argc, char *argv[])
     // analyticLand2015 evaluates t itself, without the Laplace solve
     if (method == "analyticLand2015")
     {
-        analyticLand2015::setFibreField
-        (
-            mesh,
-            dict.subOrEmptyDict("analyticLand2015Coeffs")
-        );
+        analyticLand2015::setFibreField(mesh, dict);
 
         Info<< "\nEnd\n" << endl;
 

@@ -22,23 +22,20 @@ FoamFile
 // with the fibre angle varying linearly from +90 degrees on the endocardium to
 // -90 degrees on the epicardium. Without this dictionary, setFibreField uses
 // its Laplace-based construction (method rossiLassila)
-method  analyticLand2015;
+method              analyticLand2015;
 
-analyticLand2015Coeffs
-{
-    // Semi-axes of the endocardial and epicardial ellipsoids (m)
-    rShortEndo          0.007;
-    rShortEpi           0.010;
-    rLongEndo           0.017;
-    rLongEpi            0.020;
+// Semi-axes of the endocardial and epicardial ellipsoids (m)
+rShortEndo          0.007;
+rShortEpi           0.010;
+rLongEndo           0.017;
+rLongEpi            0.020;
 
-    // Fibre angle (degrees) on the endocardium (t = 0) and epicardium (t = 1)
-    fibreAngleEndo      90;
-    fibreAngleEpi       -90;
+// Fibre angle (degrees) on the endocardium (t = 0) and epicardium (t = 1)
+alphaEndo           90;
+alphaEpi            -90;
 
-    // t is exactly 0 on this patch and 1 on that
-    endocardialPatch    inside;
-    epicardialPatch     outside;
-}
+// t is exactly 0 on this patch and 1 on that
+endocardialPatch    inside;
+epicardialPatch     outside;
 
 // ************************************************************************* //
