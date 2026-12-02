@@ -114,7 +114,7 @@ error). It writes `analyticalP` and `pDifference` and logs
 ```text
 Writing pDifference field
     Pressure error norms: mean L1, cell RMS, LInf, volume-weighted RMS:
-    Magnitude: 183305 230706 908771 230706
+    Magnitude: 184019 234249 937903 234249
 ```
 
 As for the displacement and stress (whose second column is labelled
@@ -124,16 +124,16 @@ continuous $L^2$ norm of the cell-wise constant error divided by the square
 root of the domain volume; on this uniform mesh the two coincide. The values
 above are those of the default $5^3$ mesh. Displacement-only approaches are unaffected.
 
-The case scales the mixed PETSc system (`scaleMixedPETScFields yes`): the
-pressure unknown is stored as $p/2\mu$ and the pressure rows are multiplied
-by $2\mu$, the volume average of the shear stiffness the law declares. The
-converged solution is unchanged. Without it, the first Krylov solve on the
-$20^3$ and finer meshes stopped at `ksp_max_it`, because the matrix-free
-differencing step, scaled by the unknowns, is too small for pressures of
-order $10^6$ Pa. With the scaling no linear solve fails, so the case keeps
-PETSc's default limit of one failed linear solve per Newton solve. The tests
-require nonlinear convergence and report any failed linear solves with their
-PETSc reasons (`DIVERGED_ITS` is the iteration limit).
+The solver always scales the mixed PETSc system: the pressure unknown is
+stored as $p/s$ and the pressure rows are multiplied by $s$, the volume
+average of the implicit stiffness (here $\tfrac{4}{3}\mu$). The converged
+solution is unchanged. Without it, the first Krylov solve on the $10^3$ to
+$20^3$ and finer meshes fails, because the matrix-free differencing step,
+scaled by the unknowns, is too small for pressures of order $10^6$ Pa. With
+the scaling no linear solve fails, so the case keeps PETSc's default limit of
+one failed linear solve per Newton solve. The tests require nonlinear
+convergence and report any failed linear solves with their PETSc reasons
+(`DIVERGED_ITS` is the iteration limit).
 
 ## Verification and regression
 
@@ -143,9 +143,14 @@ hex mesh. Both high-order reconstructions share the same displacement and
 stress L2 tolerances. The mixed check also requires nonlinear convergence and a
 pressure error below its tolerance; a missing pressure error fails the test.
 Whenever `petscSnesPressure` and the hex mesh are selected, as by default, the
-test also checks that the mixed formulation refuses the high-order Jacobian
-and a non-finite pressure scale, and that a 2-processor run reproduces the
-serial errors. Approach names and `--mesh` select a subset:
+test also checks that the mixed formulation refuses the high-order Jacobian,
+and runs two 2-processor checks on the hex mesh with perturbed points
+(unequal cell volumes): that the errors reproduce the serial ones, and that
+two Newton steps with the assembled Jacobian, a full Schur factorisation and
+accurate linear solves reproduce the serial residual norms, so that the
+processor coefficients of every Jacobian block, including the gradient block
+that the default lower factorisation does not use, match the serial ones.
+Approach names and `--mesh` select a subset:
 
 ```bash
 ./regressionTest.sh

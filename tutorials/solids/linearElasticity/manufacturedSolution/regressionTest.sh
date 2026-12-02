@@ -13,13 +13,13 @@ HIGH_ORDER_DISP_TOL=7e-9
 HIGH_ORDER_STRESS_TOL=7e4
 
 # Mixed displacement-pressure approach (petscSnesPressure), coarse hex mesh.
-# Measured on the 5^3 hex mesh with mixedImplicitStiffness twoMu (OpenFOAM.com
-# v2312, PETSc 3.22, macOS): displacement 7.04e-8 m, stress 5.02e5 Pa,
-# pressure 2.31e5 Pa (cell RMS). The tolerances are 42%, 31% and 26% above
-# these values, within the 27-43% margins of the displacement-only tolerances
-# above, for platform and OpenFOAM-variant differences; a tighter solve
-# changes these errors by less than 1e-6 relative. One mesh refinement reduces
-# each error by a factor of 2.7-4, so a regression of that size is detected
+# Measured on the 5^3 hex mesh (OpenFOAM.com v2412, PETSc 3.22, Linux):
+# displacement 7.94e-8 m, stress 5.26e5 Pa, pressure 2.34e5 Pa (cell RMS).
+# The tolerances are 26%, 25% and 24% above these values, close to the 27-43%
+# margins of the displacement-only tolerances above, for platform and
+# OpenFOAM-variant differences; a tighter solve changes these errors by less
+# than 1e-6 relative. One mesh refinement reduces each error by a factor of
+# 2.7-4, so a regression of that size is detected
 MIXED_HEX_DISP_TOL=1.0e-7
 MIXED_HEX_STRESS_TOL=6.6e5
 MIXED_HEX_PRESSURE_TOL=2.9e5
@@ -228,10 +228,10 @@ fi
 
 copy_mixed_hex_case()
 {
-    local dest="$1" item name
+    local dest="$1" src="${2:-$MIXED_HEX_DIR}" item name
     rm -rf "$dest"
     mkdir -p "$dest"
-    for item in "$MIXED_HEX_DIR"/*; do
+    for item in "$src"/*; do
         name=$(basename "$item")
         case "$name" in
             postProcessing|processor*|log.*|[1-9]*) continue ;;
@@ -283,78 +283,35 @@ if [[ "$run_guard" == true ]]; then
     fi
 fi
 
-# Negative test: a non-finite pressure scale must be refused. The dictionary
-# parser already rejects nan, inf and out-of-range numbers, so the input is a
-# finite pressureScaleFactor whose product with the declared 2*mu overflows.
-# Floating-point trapping is disabled for this run, otherwise the overflow
-# itself would abort the solver before the scale check. OpenFOAM.com reads the
-# value of FOAM_SIGFPE (false disables trapping; unset falls back to trapFpe in
-# etc/controlDict, which is on), whereas OpenFOAM.org and foam-extend trap
-# whenever FOAM_SIGFPE is set, whatever its value, so there it is unset
-if [[ "$run_guard" == true ]]; then
-    CASE_DIR="$SCRIPT_DIR/regressionTests/petscSnesPressure-nonFiniteScale"
-    SOLVER_LOG="$CASE_DIR/log.solids4Foam"
-    if [[ "$CHECK_ONLY" == false ]]; then
-        copy_mixed_hex_case "$CASE_DIR"
-        (
-            cd "$CASE_DIR"
-            awk '{print} /scaleMixedPETScFields yes;/ {
-                print "    pressureScaleFactor 1e300;"}' \
-                constant/solidProperties.petscSnesPressure \
-                > constant/solidProperties.petscSnesPressureNonFiniteScale
-            use_solid_properties solidProperties.petscSnesPressureNonFiniteScale
-            # Expected to fail: record, rather than stop on, the exit status.
-            # Shell builtins, not env(1): on macOS env strips DYLD_* variables
-            if [[ "$(solids4Foam::foamFlavour)" == "com" ]]; then
-                export FOAM_SIGFPE=false
-            else
-                unset FOAM_SIGFPE
-            fi
-            if solids4Foam > log.solids4Foam 2>&1; then
-                echo "accepted" > log.guardOutcome
-            else
-                echo "refused" > log.guardOutcome
-            fi
-        )
-    fi
-    echo
-    echo "Checking that petscSnesPressure refuses a non-finite pressure scale"
-    # Every flavour announces enabled trapping in the log header
-    if grep -Eq 'Enabling floating point exception trapping|trapping enabled' \
-        "$SOLVER_LOG" 2>/dev/null; then
-        echo "FAIL: floating-point trapping was not disabled for this run"
-        failures=$((failures + 1))
-    elif [[ "$(cat "$CASE_DIR/log.guardOutcome" 2>/dev/null)" == "refused" ]] \
-    && grep -q 'scales must be finite and positive' "$SOLVER_LOG"; then
-        echo "PASS: a non-finite pressure equation scale is refused"
-    else
-        echo "FAIL: a non-finite pressure equation scale was not refused"
-        failures=$((failures + 1))
-    fi
-fi
-
-# Parallel test: the mixed approach on two processors must reproduce the serial
-# errors, which needs the D-in-p coupling across processor patches. A simple
-# decomposition is used, so the test does not depend on a partitioner library
-SERIAL_LOG="$MIXED_HEX_DIR/log.solids4Foam"
+# Parallel tests, on two processors (CI runners have two MPI slots), on the
+# hex mesh with its points perturbed as for distHex in Allrun. The unequal cell
+# volumes and least-squares vectors make processor-patch coefficients that
+# take the wrong cell's values differ from the serial ones, which a uniform
+# mesh would hide
+DIST_DIR="$SCRIPT_DIR/regressionTests/petscSnesPressure-distHex"
+NEWTON_DIR="$SCRIPT_DIR/regressionTests/petscSnesPressure-distHex-newton"
 run_parallel=false
 if [[ "$run_guard" == true ]]; then
     if ! command -v mpirun >/dev/null 2>&1; then
-        echo "SKIP: petscSnesPressure 2-processor arm requires mpirun"
-    elif [[ ! -f "$SERIAL_LOG" ]]; then
-        echo "SKIP: petscSnesPressure 2-processor arm: no serial hex run to compare"
+        echo "SKIP: petscSnesPressure 2-processor arms require mpirun"
     else
         run_parallel=true
     fi
 fi
-if [[ "$run_parallel" == true ]]; then
-    CASE_DIR="$SCRIPT_DIR/regressionTests/petscSnesPressure-hex-parallel"
-    if [[ "$CHECK_ONLY" == false ]]; then
-        copy_mixed_hex_case "$CASE_DIR"
-        (
-            cd "$CASE_DIR"
-            rm -f system/decomposeParDict
-            cat > system/decomposeParDict <<'DICT'
+
+write_decompose_par_dict()
+{
+    rm -f system/decomposeParDict
+    cat > system/decomposeParDict <<'DICT'
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
 FoamFile
 {
     version     2.0;
@@ -362,6 +319,7 @@ FoamFile
     class       dictionary;
     object      decomposeParDict;
 }
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 numberOfSubdomains 2;
 
@@ -372,26 +330,99 @@ simpleCoeffs
     n           (2 1 1);
     delta       0.001;
 }
+
+// ************************************************************************* //
 DICT
-            solids4Foam::runApplication decomposePar
-            solids4Foam::runParallel solids4Foam
-        ) > "$CASE_DIR/log.Allrun" 2>&1 || true
-    fi
-    SOLVER_LOG="$CASE_DIR/log.solids4Foam"
+}
+
+# Run a prepared case in parallel, in a copy
+run_parallel_copy()
+{
+    local src="$1" dest="$2"
+    copy_mixed_hex_case "$dest" "$src"
+    (
+        cd "$dest"
+        write_decompose_par_dict
+        solids4Foam::runApplication decomposePar
+        solids4Foam::runParallel solids4Foam
+    ) > "$dest/log.Allrun" 2>&1 || true
+}
+
+# The nth (from 1) nonlinear residual norm of a SNES log
+snes_norm()
+{
+    grep -E "^ *$2 SNES Function norm" "$1" 2>/dev/null | head -1 \
+        | awk '{print $NF}'
+}
+
+# Pass if two numbers agree to a relative tolerance
+agree()
+{
+    [[ -n "$1" && -n "$2" ]] \
+    && awk "BEGIN {d = ($1) - ($2); if (d < 0) d = -d;
+                   m = ($2); if (m < 0) m = -m;
+                   exit !(d <= $3*m)}"
+}
+
+if [[ "$run_parallel" == true && "$CHECK_ONLY" == false ]]; then
+    # Serial reference on the perturbed mesh
+    copy_mixed_hex_case "$DIST_DIR"
+    (
+        cd "$DIST_DIR"
+        solids4Foam::runApplication perturbMeshPoints
+        solids4Foam::runApplication solids4Foam
+    ) > "$DIST_DIR/log.Allrun" 2>&1 || true
+    run_parallel_copy "$DIST_DIR" "$DIST_DIR-parallel"
+
+    # Newton with the assembled approximate Jacobian, in place of the
+    # Jacobian-free operator, a full Schur factorisation and accurate linear
+    # solves: the nonlinear residual history then follows the assembled
+    # Jacobian, so equal serial and parallel histories need equal Jacobians,
+    # including the processor coefficients of the gradient (p-in-D) block,
+    # which the default lower factorisation never uses. The approximate
+    # Jacobian does not converge, so two Newton steps are taken and the SNES
+    # error is not fatal
+    copy_mixed_hex_case "$NEWTON_DIR" "$DIST_DIR"
+    (
+        cd "$NEWTON_DIR"
+        awk '
+            /^ *snes_mf;/ || /^ *snes_mf_operator;/ {next}
+            /^ *pc_fieldsplit_schur_fact_type / {
+                print "            pc_fieldsplit_schur_fact_type full;"; next
+            }
+            /^ *ksp_rtol / {print "            ksp_rtol \"1e-10\";"; next}
+            /^ *ksp_max_it / {print "            ksp_max_it \"1000\";"; next}
+            /^ *snes_rtol / {print; print "            snes_max_it \"2\";"; next}
+            {print}
+        ' system/fvSolution > system/fvSolution.newton
+        rm -f system/fvSolution
+        mv system/fvSolution.newton system/fvSolution
+        awk '{print} /^ *solvePressure / {
+            print "    stopOnPetscError  no;"}' \
+            constant/solidProperties.petscSnesPressure \
+            > constant/solidProperties.petscSnesPressureNewton
+        use_solid_properties solidProperties.petscSnesPressureNewton
+        solids4Foam::runApplication solids4Foam
+    ) > "$NEWTON_DIR/log.Allrun" 2>&1 || true
+    run_parallel_copy "$NEWTON_DIR" "$NEWTON_DIR-parallel"
+fi
+
+if [[ "$run_parallel" == true ]]; then
+    SERIAL_LOG="$DIST_DIR/log.solids4Foam"
+    SOLVER_LOG="$DIST_DIR-parallel/log.solids4Foam"
     echo
-    echo "Checking petscSnesPressure (hex, 2 processors) against the serial run"
-    if [[ ! -f "$SOLVER_LOG" ]] || ! grep -q '^End' "$SOLVER_LOG" \
+    echo "Checking petscSnesPressure (distHex, 2 processors) against serial"
+    if ! grep -q '^End' "$SERIAL_LOG" 2>/dev/null \
+    || ! grep -q '^End' "$SOLVER_LOG" 2>/dev/null \
     || ! grep -q 'Nonlinear solve converged' "$SOLVER_LOG"; then
-        echo "FAIL: the parallel petscSnesPressure run did not complete"
+        echo "FAIL: the serial or parallel distHex petscSnesPressure run did not complete"
         failures=$((failures + 1))
     else
         for marker in "Writing DDifference field" "Writing sigmaDifference field" \
                       "Writing pDifference field"; do
             serial=$(SOLVER_LOG="$SERIAL_LOG" extract_norm "$marker" 3)
             parallel=$(extract_norm "$marker" 3)
-            if [[ -n "$serial" && -n "$parallel" ]] \
-            && awk "BEGIN {d = ($parallel) - ($serial); if (d < 0) d = -d;
-                           exit !(d <= 1e-4*($serial))}"; then
+            if agree "$parallel" "$serial" 1e-4; then
                 echo "PASS: ${marker#Writing } cell RMS: parallel $parallel, serial $serial"
             else
                 echo "FAIL: ${marker#Writing } cell RMS: parallel '$parallel', serial '$serial'"
@@ -399,6 +430,19 @@ DICT
             fi
         done
     fi
+
+    echo
+    echo "Checking the assembled Jacobian in parallel (distHex, Newton, 2 processors)"
+    for it in 1 2; do
+        serial=$(snes_norm "$NEWTON_DIR/log.solids4Foam" "$it")
+        parallel=$(snes_norm "$NEWTON_DIR-parallel/log.solids4Foam" "$it")
+        if agree "$parallel" "$serial" 1e-6; then
+            echo "PASS: SNES residual norm $it: parallel $parallel, serial $serial"
+        else
+            echo "FAIL: SNES residual norm $it: parallel '$parallel', serial '$serial'"
+            failures=$((failures + 1))
+        fi
+    done
 fi
 
 if ((failures)); then

@@ -56,16 +56,26 @@ limit, PETSc reason `DIVERGED_ITS` (`failed_linear_solves_iteration_limit`).
 The RMS and L-infinity
 pressure errors have separate thresholds, `pressure_l2` and `pressure_linf`
 (other fields use one threshold for both norms). With levels 5, 10, 20 and 40
-the measured net orders were 1.50 (RMS) and 0.90 (L-infinity) for the
-pressure, and 1.50 and 0.91 for the stress, with no failed linear solve. In
-an earlier run with the default `deviatoric` implicit stiffness (net
-orders 1.49 and 0.90 for the pressure), splitting the cells into those that
-own a boundary face and the rest gave, between successive levels, pressure
-RMS orders of 1.11-1.15 and 1.24-1.44, and maximum-error orders of 0.83-0.95 and
-0.56-0.89, respectively, so neither group shows second-order convergence on
-these meshes. The thresholds, 1.25 (RMS) and 0.75 (L-infinity), are
-0.25 and 0.15 below the measured net orders; the successive orders were still
-increasing at the finest level.
+the measured net orders were 1.49 (RMS) and 0.90 (L-infinity) for the
+pressure, and 1.48 and 0.91 for the stress, with no failed linear solve. The
+pressure converges like the stress, not at second order, and for the same
+reason: the O(h) treatment of the Dirichlet boundary (the normal gradient
+from the boundary value and the first cell centre, the tangential gradient
+from the cell, and a zero-gradient pressure) makes the gradient of the
+displacement error, and so the pressure, first order in about three cell
+layers next to the boundary, while the displacement stays second order
+overall. The displacement-only `petscSnes` approach, with the pressure
+reconstructed as $-K \operatorname{tr}(\nabla \boldsymbol{u})$, gives the same
+orders (1.50 and 0.90). The largest errors are at the corners and edges;
+excluding the cells within 0.05 m of the boundary gives second-order pressure
+convergence (2.2 and 2.1), whereas excluding only the cells that own a
+boundary face does not. The pressure stabilisation contributes about a tenth
+of the error and does not change the orders, nor does its scale factor. The
+thresholds, 1.25 (RMS) and 0.75 (L-infinity), are 0.24 and 0.15 below the
+measured net orders; the successive orders were still increasing at the
+finest level. On perturbed (`distHex`) meshes the least-squares gradient is
+itself first order, so pressure thresholds there should not exceed about 1
+(RMS) and 0.5 (L-infinity).
 
 Initial thresholds are 1.5 for displacement and 0.5 for stress for standard
 methods. High-order thresholds allow a 0.5 margin below the nominal orders:

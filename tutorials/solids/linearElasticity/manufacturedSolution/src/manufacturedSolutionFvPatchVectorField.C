@@ -187,7 +187,14 @@ void manufacturedSolutionFvPatchVectorField::write(Ostream& os) const
 
     // The parameters of the manufactured solution, so that a rewritten field
     // (e.g. by decomposePar) can be read again
-    const char* names[] = {"E", "nu", "ax", "ay", "az"};
+    const char* names[] =
+    {
+        "E",
+        "nu",
+        "ax",
+        "ay",
+        "az"
+    };
     for (label i = 0; i < 5; ++i)
     {
         const word name(names[i]);

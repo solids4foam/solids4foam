@@ -191,12 +191,13 @@ void Foam::manufacturedSolutionFunctionObject::writePressureError
     // equals the cell RMS on a uniform mesh only
     const scalarField& diffI = diff;
     const scalarField& V = mesh.V();
+    const scalarField diffSqr(sqr(diffI));
     Info<< "    Pressure error norms: mean L1, cell RMS, LInf, "
         << "volume-weighted RMS: " << nl
         << "    Magnitude: " << gAverage(mag(diffI))
-        << " " << Foam::sqrt(gAverage(sqr(diffI)))
+        << " " << Foam::sqrt(gAverage(diffSqr))
         << " " << gMax(mag(diffI))
-        << " " << Foam::sqrt(gSum(V*sqr(diffI))/gSum(V))
+        << " " << Foam::sqrt(gSum(V*diffSqr)/gSum(V))
         << endl;
 }
 
