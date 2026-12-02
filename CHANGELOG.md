@@ -39,6 +39,17 @@ release. For complete commit-level details and contributor information, see the
   `Test-highOrderGrad` use it instead of checking the scheme type. The
   high-order regression suites and the manufactured-solution tutorials run
   the new scheme as `highOrder-pointLeastSquares`.
+- Optional spectral normalisation of the Laplacian-family pressure
+  stabilisation models (`spectralNormalisation`, `referenceNyquistDirections`),
+  by Aaron Mullen-Hales (#627). Off by default. The order is
+  m = `laplacianPower`, counted from zero; with normalisation the m = 0
+  branch uses the ideal `scaleFactor/(4*rStar)*snGrad(p)` form.
+  `referenceNyquistDirections` is limited by the geometric mesh directions,
+  so a one-cell empty or wedge direction is excluded.
+- `stabilisationFourierCheck`, which verifies the stabilisation operators
+  against their analytical Fourier symbols, by Aaron Mullen-Hales (#627), and
+  the `pressureStabilisationFourier` tutorial and regression test that run it
+  with the parameter-validation checks and an example of its field output.
 - `logStrain` mechanical constitutive law: a finite-strain composite that
   drives a small-strain sub-law with the elastic logarithmic strain, by the
   exponential-map return mapping of Eterovic and Bathe and of Simo, ported
