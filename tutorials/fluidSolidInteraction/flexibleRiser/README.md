@@ -129,6 +129,13 @@ Until `couplingStartTime` (100, in `constant/fsiProperties`) only the fluid is
 solved, with the riser rigid. The coupling then switches on with the full
 fluid load on the riser.
 
+To continue a stopped run from the last written time, set
+`startFrom latestTime;` in `system/controlDict` and start the solver again.
+`restart yes;` in `constant/solid/solidProperties` makes the solid write the
+fields that this needs. Checked for a run stopped after eight time-steps and
+continued for three more: the fluid force on the riser continues smoothly.
+`Allrun` does not start the solver while `log.solids4Foam` exists.
+
 ---
 
 ## Settings That Must Stay Consistent
@@ -202,9 +209,6 @@ Known problems:
   again with this riser.
 - The settings that made the solid solver converge are `snes_atol` and
   `ksp_rtol` in `system/solid/fvSolution`.
-- To continue a stopped run, the solver asks for a `restart` entry in
-  `constant/solid/solidProperties` and explains the choice in its error
-  message.
 
 ---
 
