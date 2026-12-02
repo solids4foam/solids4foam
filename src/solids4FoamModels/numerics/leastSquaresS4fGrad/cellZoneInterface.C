@@ -18,6 +18,7 @@ License
 \*---------------------------------------------------------------------------*/
 
 #include "cellZoneInterface.H"
+#include "Switch.H"
 #include "fvMesh.H"
 #include "IOdictionary.H"
 #include "volFields.H"
@@ -354,6 +355,24 @@ namespace Foam
     bool jointFitMaterialInterface(const fvMesh& mesh)
     {
         return materialInterfaceReconstruction(mesh) == "jointFit";
+    }
+
+
+    // wideStencilForSparseSamples in the solid model coeffs, default false:
+    // in leastSquaresS4fVectors, give a cell the wide stencil when too few
+    // samples are left once traction faces and material interfaces are
+    // excluded. Off by default, as it changes the gradient of such cells
+    // (for example the corner cells of a 2-D mesh with two traction faces)
+    bool wideStencilForSparseSamples(const fvMesh& mesh)
+    {
+        const dictionary* dictPtr = solidModelCoeffsDict(mesh);
+
+        return
+            dictPtr
+         && dictPtr->lookupOrDefault<Switch>
+            (
+                "wideStencilForSparseSamples", false
+            );
     }
 
 

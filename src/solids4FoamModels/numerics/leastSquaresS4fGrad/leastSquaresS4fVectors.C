@@ -785,6 +785,8 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
         }
     }
     const label maxSparseSamples = mesh.nGeometricD();
+    // Widening such cells changes their gradient, so it is optional
+    const bool widenSparse = wideStencilForSparseSamples(mesh);
     label nSparseSamples = 0;
     label nAddedForSamples = 0;
 
@@ -807,13 +809,13 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
         if (sparseSamples)
         {
             ++nSparseSamples;
-            if (!deficient && !simplex)
+            if (widenSparse && !deficient && !simplex)
             {
                 ++nAddedForSamples;
             }
         }
 
-        if (deficient || simplex || sparseSamples)
+        if (deficient || simplex || (widenSparse && sparseSamples))
         {
             cellToWide[cellI] = nWide++;
 
@@ -843,6 +845,7 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
     Info<< "EffectiveGradientStencil: mesh=" << mesh.name()
         << " samples<=" << maxSparseSamples
         << " sparseCells=" << returnReduce(nSparseSamples, sumOp<label>())
+        << " widened=" << (widenSparse ? "yes" : "no")
         << " addedWideCells=" << returnReduce(nAddedForSamples, sumOp<label>())
         << " totalWideCells=" << returnReduce(nWide, sumOp<label>())
         << " totalCells=" << returnReduce(mesh.nCells(), sumOp<label>())

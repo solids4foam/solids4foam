@@ -916,10 +916,11 @@ release. For complete commit-level details and contributor information, see the
   `layeredPipe` the linear iterations drop from about 120 to 6.
 - `leastSquaresS4fVectors` in parallel multi-material cases: every rank now
   initialises the communication schedule before any material-dependent work,
-  also a rank with no cells of one material; and a cell left with too few
+  also a rank with no cells of one material. The cells left with too few
   effective samples once traction faces and material interfaces are excluded
-  gets a wider stencil, as rank-deficient cells already do (`sparseCells=` is
-  reported).
+  are reported (`sparseCells=`), and get the wide stencil, as rank-deficient
+  cells already do, with `wideStencilForSparseSamples true` in the solid model
+  coefficients (default off, as it changes their gradient).
 - The `addTinyPatch` and `splitPatch` utilities, and the halo-depth estimate of
   the high-order least-squares stencil in parallel runs, no longer read
   destroyed memory. Each bound a `const vectorField&` to the temporary
