@@ -47,6 +47,7 @@ interpolationSchemes
 {
     default            linear;
     interpolate(U)     skewCorrected linear;
+    flux(HbyA)         skewCorrected linear;
 }
 
 snGradSchemes
