@@ -5,7 +5,7 @@ published midpoint displacement histories of the lid-driven cavity with a
 flexible bottom. It is separate from `regressionTest.sh`: the regression test
 checks that the tutorial is numerically stable, whereas this study checks mesh
 and time-step convergence, compares the high-order and the standard solid
-discretisations, and compares the converged histories with the literature.
+discretisations, and compares the computed histories with the literature.
 Nothing here is run by `tutorials/Alltest` or `tutorials/Alltest-regression`.
 
 ## Running
@@ -219,26 +219,27 @@ correctors these runs meet it in every time step to $$t = 70$$ s. The
 relaxation changes the peak, trough and mean of the tutorial by 0.10%, 0.21%
 and 0.14%.
 
-A fluid solve that reaches the limit of 30 is accepted without meeting its
-residual tolerances. In the solve of the last coupling iteration, which gives
-the accepted solution, this happens in 3.6% of the time steps on the 64 mesh,
-27% on the 96 mesh and 0.1% on the 64 mesh at $$\Delta t = 0.1$$ s, with
+A fluid solve that reaches the limit of 30 is accepted without confirmed
+convergence (PIMPLE does not check the residuals at its last permitted
+corrector). In the solve of the last coupling iteration, which gives the
+accepted solution, this happens in 3.6% of the time steps on the 64 mesh, 27%
+on the 96 mesh and 0.1% on the 64 mesh at $$\Delta t = 0.1$$ s, with pre-final
 velocity residuals up to 8.6 times the tolerance. To measure the effect, these
-three members were rerun (OpenFOAM v2512, two ranks) with a limit of 100,
-which no fluid solve reaches (at most 74 outer correctors), and with a limit
-of 100 together with ten times tighter residual tolerances (pressure
-$$10^{-5}$$, velocity $$10^{-7}$$) and linear solver tolerances of
-$$10^{-10}$$ (at most 91). The peak, trough and mean change by at most 0.002%,
-and the midpoint history by at most $$2.2 \times 10^{-5}$$ m (0.008% of the
-peak) at any time, against changes of 0.4-1.6% of the peak between mesh
-levels. The iteration error left by the limit of 30 is therefore negligible
-for the midpoint displacement, and the limit is kept. The periodic peak and
-trough of the vertical force on the membrane change by up to 0.25% and 0.43%
-(96 mesh), against 2.5% and 1.5% between the 64 and 96 meshes. On the 96 mesh
-the instantaneous force fluctuates from step to step by up to 7% of its peak;
-the two runs with a limit of 100 differ from each other in this fluctuation
-about as much as from the run with 30, so tighter fluid convergence does not
-remove it.
+three members were rerun (OpenFOAM v2512, two ranks) with a limit of 100, which
+no fluid solve reaches (at most 74 outer correctors), and with a limit of 100
+together with ten times tighter residual tolerances (pressure $$10^{-5}$$,
+velocity $$10^{-7}$$) and linear solver tolerances of $$10^{-10}$$ (at most
+91). The peak, trough and mean change by at most 0.002%, and the midpoint
+history by at most $$2.2 \times 10^{-5}$$ m (0.008% of the peak) at any time,
+against changes of 0.4-1.6% of the peak between mesh levels. For these three
+members the sensitivity of the midpoint displacement to the limit of 30 is
+therefore negligible against the changes between meshes, and the limit is kept.
+The periodic peak and trough of the vertical force on the membrane change by up
+to 0.25% and 0.43% (96 mesh), against 2.5% and 1.5% between the 64 and 96
+meshes. On the 96 mesh the instantaneous force fluctuates from step to step by
+up to 7% of its peak; the two runs with a limit of 100 differ from each other
+in this fluctuation about as much as from the run with 30, so tighter fluid
+convergence does not remove it.
 
 ## Acceptance criteria
 
@@ -285,13 +286,14 @@ $$t = 10$$ s, before the periodic state, and checks only that they complete.
 - The peak lies 6-9% above the Valdés and Kratos peaks. This is larger than
   the measured changes between the refinement levels above, but those changes
   do not bound the remaining discretisation error, which has not been
-  estimated: the peak and the trough are not in the asymptotic range, and the
-  peak still changes by about 0.4% per refinement. The trough and the mean
-  lie inside, or within 0.5% of, the group B envelope, and the peak lies 3.3%
-  above its upper end (the Tiba et al. value). The published solutions use
-  numerically dissipative time integrators (generalised-alpha and Bossak
-  schemes, backward Euler in Mok) on single, coarse meshes, but which solution
-  is the more accurate cannot be decided from the published data.
+  estimated: the peak and the trough have not been shown to be in the
+  asymptotic range, and the peak still changes by about 0.4% per
+  refinement. The trough and the mean lie inside, or within 0.5% of, the
+  group B envelope, and the peak lies 3.3% above its upper end (the Tiba et
+  al. value). The published solutions use numerically dissipative time
+  integrators (generalised-alpha and Bossak schemes, backward Euler in Mok)
+  on single, coarse meshes, but which solution is the more accurate cannot
+  be decided from the published data.
 - An independent solution from a commercial finite element code (COMSOL,
   LS-DYNA or ANSYS) has been requested. It will be added to `reference/` and
   to the group B envelope when it is available.
