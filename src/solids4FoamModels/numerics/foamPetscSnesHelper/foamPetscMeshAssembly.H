@@ -266,9 +266,9 @@ public:
                 const bool flipSign = true
             ) const;
 
-            //- Insert div(U) into the scalar p equation of a a PETSc matrix
-            //  If "flipSign" is true, -div(phi,U) is inserted rather than
-            //  div(phi,U)
+            //- Insert div(U) into the scalar p equation of a PETSc matrix
+            //  If "flipSign" is true, the sign of the boundary contributions
+            //  is flipped; the internal coefficients are unchanged
             label InsertFvmDivUIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -330,7 +330,7 @@ public:
 
             //- Inserts a subset of components from the OpenFOAM field 'vf' into
             //  a raw scalar array 'x'. The array 'x' is organized in blocks of
-            //  'blockSize' scalars per cell, and insertion begins at the
+            //  'xBlockSize' scalars per block, and insertion begins at the
             //  specified 'offset'. For each element in 'vf', the function
             //  copies the components specified in 'compIndices'. If
             //  'compIndices' is empty, it copies all available components
