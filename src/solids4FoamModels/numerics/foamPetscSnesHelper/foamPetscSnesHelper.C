@@ -1177,7 +1177,10 @@ label foamPetscSnesHelper::InsertFvmGradIntoPETScMatrix
                 // mat(ownCellID, neiCellID) += VI[ownCellID]*ownLs[faceI],
                 // with the owner-side volume and least-squares vector, as for
                 // an internal face. The neighbour's volume and vector belong
-                // to the neighbour's row, which the other processor inserts
+                // to the neighbour's row, which the other processor inserts.
+                // (The neighbour least-squares vectors are not set on
+                // processor patches, so the neighbour-side coefficient used
+                // before was zero and dropped this coupling)
                 for (label cmptI = 0; cmptI < nScalarEqns; ++cmptI)
                 {
                     values[cmptI*blockSize + colOffset] =
@@ -1672,8 +1675,13 @@ label foamPetscSnesHelper::InsertFvmDivUIntoPETScMatrix
                 // InsertFvMatrixIntoPETScMatrix inserts with a flipped sign
                 // in the column of the neighbour cell; the internalCoeffs
                 // stay zero, as the diagonal is already complete
-                divUCoeffs.boundaryCoeffs()[patchI] =
-                    sign*(1.0 - pw)*Sf.component(cmptI);
+                scalarField& patchBCoeffs =
+                    divUCoeffs.boundaryCoeffs()[patchI];
+                forAll(patchBCoeffs, faceI)
+                {
+                    patchBCoeffs[faceI] =
+                        sign*(1.0 - pw[faceI])*Sf[faceI][cmptI];
+                }
             }
             else if (patch.coupled())
             {

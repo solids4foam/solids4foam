@@ -242,14 +242,12 @@ void Foam::neoHookeanElasticMechanicalConstitutiveLaw::evaluate
     }
 
     // Scalar tangent, if asked for. The deviatoric one is the Laplacian
-    // surrogate for div(dev(sigma)) = mu*lap(D) + (1/3)*mu*grad(div(D));
-    // the shear one is 2*mu, with mu the shear modulus of the law
+    // surrogate for div(dev(sigma)), which is mu*lap(D) + (1/3)*mu*grad(div(D))
     fillScalarTangent
     (
         response,
         (4.0/3.0)*mu_.value() + kappa_.value(),
-        (4.0/3.0)*mu_.value(),
-        2.0*mu_.value()
+        (4.0/3.0)*mu_.value()
     );
 
     // No analytical fourth-order tangent has been derived for this law

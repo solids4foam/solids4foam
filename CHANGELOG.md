@@ -11,17 +11,13 @@ release. For complete commit-level details and contributor information, see the
 - Mixed displacement-pressure solids (`solvePressure` with
   `linearGeometryTotalDisplacement` and
   `nonLinearGeometryTotalLagrangianTotalDisplacement`):
-  - opt-in `mixedImplicitStiffness twoMu`, taking the implicit stiffness from
-    the 2μ the law declares (`tangentRequest::scalarShear`; `linearElastic`,
-    `neoHookeanElastic`, `GuccioneElastic` and `electroMechanicalLaw`). The
-    default, `deviatoric`, is unchanged;
-  - optional algebraic scaling of the mixed PETSc system in both solvers
-    (`scaleMixedPETScFields`, `pressureUnknownScale`,
-    `pressureUnknownScaleValue`, `pressureScaleByTwoMu`,
-    `pressureScaleFactor`), by Philip Cardiff and Chanikya Valeti (#627).
-    Off by default. The automatic 2μ scale is the volume average of the
-    declared 2μ; a law that declares none is refused with a pointer to an
-    explicit scale;
+  - the mixed PETSc system is always scaled: the pressure unknown is stored
+    as p/s and the pressure rows are multiplied by s, the volume average of
+    the implicit stiffness `impK` (the laws' deviatoric scalar tangent), based
+    on the scaling of Philip Cardiff and Chanikya Valeti (#627). The converged
+    solution is unchanged, but the SNES residual norm, and so the meaning of
+    `snes_atol`, changes for existing mixed cases. Without it the linear
+    solves of the `manufacturedSolution` mixed case fail on refined meshes;
   - parallel runs: the D-in-p coupling across processor patches, by Chanikya
     Valeti (#652).
 - `manufacturedSolution` tutorial: a mixed displacement-pressure approach
@@ -956,8 +952,11 @@ release. For complete commit-level details and contributor information, see the
 - `foamPetscSnesHelper::InsertFvmGradIntoPETScMatrix`: on processor patches
   the off-processor coefficient of a cell's row now uses that cell's volume
   and least-squares vector, as for an internal face, so the assembled
-  gradient block is the same in parallel as in serial (Philip Cardiff). This
-  affects the preconditioner of parallel mixed-solid runs, not the residual.
+  gradient block is the same in parallel as in serial (Philip Cardiff). The
+  coefficient used before read the neighbour least-squares vectors, which are
+  not set on processor patches, so it was zero and the cross-processor
+  coupling was missing. This affects the preconditioner of parallel
+  mixed-solid runs, not the residual.
   `newtonIcoFluid` calls the same function, but its parallel Jacobian
   assembly still stops earlier, at the convection term, which has no
   processor-patch implementation.

@@ -80,15 +80,6 @@ The following `solidModel` options are particularly relevant here:
 | `stabilisation` | auto-created if absent | Has `momentum` and `pressure` |
 | `cellDisplacements` | optional | Internal-cell displacement constraints |
 | `solvePressure` | `false` | Pressure unknown, only with `PETScSNES` |
-| `mixedImplicitStiffness` | `deviatoric` | `deviatoric` or `twoMu` |
-| `scaleMixedPETScFields` | `false` | Store the pressure unknown as `p/s` |
-| `pressureUnknownScale` | `twoMu` | `s`: `twoMu`, `user` or `none` |
-| `pressureScaleByTwoMu` | as `scaleMixedPETScFields` | Pressure rows × 2μ |
-| `pressureScaleFactor` | `1` | Further factor on the pressure rows |
-
-The keywords from `mixedImplicitStiffness` on apply only with
-`solvePressure`. With `pressureUnknownScale user`, the scale `s` is read from
-`pressureUnknownScaleValue`.
 
 For `stabilisation`, the code creates a default dictionary if none is
 provided. The default sub-model is `diffStencilLaplacian` with
@@ -132,77 +123,27 @@ patch (`cyclic`, `cyclicAMI`, `cyclicACMI`, or the `processorCyclic` patches
 that decomposing a cyclic mesh creates) stops in the first Jacobian assembly,
 in serial or parallel.
 
-### Mixed implicit stiffness
-
-With `solvePressure true`, the implicit stiffness `impK` of the mixed
-formulation is selected by
-
-```text
-mixedImplicitStiffness deviatoric;   // default
-mixedImplicitStiffness twoMu;
-```
-
-- `deviatoric` (default, unchanged behaviour): the law's deviatoric scalar
-  tangent, the Laplacian surrogate for div(dev(sigma)). For `linearElastic`,
-  `neoHookeanElastic` and `GuccioneElastic` it is (4/3) mu; other laws define
-  their own.
-- `twoMu`: 2 mu, as declared by the mechanical constitutive law
-  (`tangentRequest::scalarShear`). Supported by `linearElastic`,
-  `neoHookeanElastic`, `GuccioneElastic` and an `electroMechanicalLaw` whose
-  passive law is one of these; any other law is refused with an error. For
-  `GuccioneElastic`, mu = k (cf + ct + cfs)/6 is a declared scalar stiffness
-  measure, not the shear modulus of an isotropic material.
-
-`impK` weights the momentum stabilisation and sets the pressure-stabilisation
-diffusivity (`rAUf`, the reciprocal of the momentum diagonal), as well as the
-preconditioner. Changing it therefore changes both stabilisation strengths
-at fixed `scaleFactor`s: for a steady case with uniform properties, `twoMu`
-is equivalent to `deviatoric` with the momentum scale factor multiplied by
-3/2 and the pressure scale factors by 2/3. The keyword is refused without
-`solvePressure`.
-
 ### Mixed system scaling
 
 The displacement and pressure unknowns, and the momentum and pressure
 equations, can differ by many orders of magnitude, which degrades the
-matrix-free (MFFD) differencing step and the linear solves. The mixed PETSc
-system can be scaled (opt-in; off by default, so existing cases are
-unchanged):
+matrix-free (MFFD) differencing step and the linear solves; without scaling,
+the linear solves of the `manufacturedSolution` mixed case fail to converge on
+refined meshes. With `solvePressure true` the mixed PETSc system is therefore
+always scaled by s, the volume average of the implicit stiffness `impK`, the
+laws' deviatoric scalar tangent ((4/3) mu for `linearElastic`), set once at
+construction: the PETSc pressure unknown is pHat = p/s and the pressure rows
+of the residual are multiplied by s.
 
-```text
-scaleMixedPETScFields yes;     // pressure unknown pHat = p/s_u
-pressureUnknownScale  twoMu;   // s_u: twoMu (default), user or none
-// pressureUnknownScaleValue 1e6;   // s_u with pressureUnknownScale user
-// pressureScaleByTwoMu yes;        // default: as scaleMixedPETScFields
-// pressureScaleFactor  1;          // s_r = pressureScaleFactor*(2 mu or 1)
-```
-
-With the PETSc unknowns (D, pHat), p = s_u pHat, and the pressure rows of the
-residual multiplied by s_r, the system has the same roots, so the converged D
-and p are unchanged; only the conditioning, and the norm used by the
-nonlinear stopping test, change. The assembled matrix, which is an
-approximate preconditioning matrix (the Newton operator is matrix-free with
-`snes_mf_operator`), is transformed consistently: its A_Dp block is multiplied
-by s_u, A_pD by s_r and A_pp by s_r s_u, in every cell, boundary and
-processor coefficient. The transformation is exact; it does not make the
-assembled blocks an exact Jacobian. The OpenFOAM `p` field is always the
-physical pressure.
-
-The scaling balances magnitudes; it is not a nondimensionalisation. The
-extensive pressure rows have units of m³, so multiplied by 2μ they are in
-N·m, a length factor (of the order of the cell size) away from the momentum
-rows in N. Because the residual norm changes, SNES tolerances change meaning
-when the scaling is switched on: the pressure rows are multiplied by 2μ, so
+The scaled system has the same roots, so the converged D and p are
+unchanged; only the conditioning, and the norm used by the nonlinear stopping
+test, change. The assembled matrix, which is an approximate preconditioning
+matrix (the Newton operator is matrix-free with `snes_mf_operator`), is
+transformed consistently: A_Dp and A_pD are multiplied by s and A_pp by s², in
+every cell, boundary and processor coefficient. The OpenFOAM `p` field is
+always the physical pressure. Because the pressure rows are multiplied by s,
 `snes_atol`, and `snes_rtol` when the initial pressure residual dominates,
-may need retuning.
-
-`twoMu` is the volume average of 2μ as the laws declare it (the `scalarShear`
-tangent, as for `mixedImplicitStiffness twoMu`), independently of
-`mixedImplicitStiffness`. A law that declares no 2μ is refused with a pointer
-to an explicit scale: `pressureUnknownScale user` with
-`pressureUnknownScaleValue`, and `pressureScaleByTwoMu no` with
-`pressureScaleFactor`. The spelling `scaleMixedPetScFields` is read as a
-deprecated alias of `scaleMixedPETScFields`, with a warning.
+are measured in the scaled norm.
 
 ### Recommended dictionary setup
 

@@ -423,8 +423,8 @@ bool linGeomTotalDispSolid::evolveSnes()
         );
 
         // The PETSc vector holds the scaled unknown
-        // pHat = p/pressureUnknownScale
-        pI *= pressureUnknownScale();
+        // pHat = p/mixedPressureScale
+        pI *= mixedPressureScale();
 
         p().correctBoundaryConditions();
     }
@@ -655,11 +655,12 @@ Foam::tmp<Foam::volScalarField>
 Foam::solidModels::linGeomTotalDispSolid::makeImpK() const
 {
     // For the mixed displacement-pressure formulation the implicit stiffness
-    // is by default the scalar Laplacian surrogate for div(dev(sigma)), which
-    // for an isotropic law is mu*lap(D) + (1/3)*mu*grad(div(D)), i.e.
-    // (4/3)*mu; with mixedImplicitStiffness twoMu it is the law's declared
-    // 2*mu (mixedImplicitStiffnessRequest)
-    const tangentRequest req = mixedImplicitStiffnessRequest();
+    // is the scalar Laplacian surrogate for div(dev(sigma)), which is
+    // mu*lap(D) + (1/3)*mu*grad(div(D)), i.e. (4/3)*mu
+    const tangentRequest req =
+        solvePressure()
+      ? tangentRequest::scalarDeviatoric
+      : tangentRequest::scalar;
 
     return lawImpK(mechanicalManager(), req);
 }
@@ -829,8 +830,8 @@ linGeomTotalDispSolid::linGeomTotalDispSolid
         // Ensure p is created
         p();
 
-        // Algebraic scaling of the mixed PETSc system (off by default)
-        setMixedSystemScaling();
+        // Scale of the mixed PETSc system, from the implicit stiffness
+        setMixedPressureScale(impK_);
     }
 
     if (predictor_)
@@ -1064,9 +1065,9 @@ label linGeomTotalDispSolid::formResidual
     // recovers the shear modulus from the implicit stiffness by
     // mu = (3/4)*(impK - K), which inverts impK = (4/3)*mu + K, the value a
     // displacement formulation asks for. A mixed formulation asks for
-    // (4/3)*mu (or 2*mu with mixedImplicitStiffness twoMu), so the same
-    // expression returns a negative shear modulus for any compressible law
-    // with K > (4/3)*mu, and assembles a preconditioner of negative stiffness
+    // (4/3)*mu, so the same expression returns a negative shear modulus for
+    // any compressible law with K > (4/3)*mu, and assembles a preconditioner
+    // of negative stiffness
     if (solvePressure() && highOrderJacobian())
     {
         FatalErrorInFunction
@@ -1074,7 +1075,7 @@ label linGeomTotalDispSolid::formResidual
             << "Jacobian." << nl
             << "The high order Jacobian recovers the shear modulus from the "
             << "implicit stiffness, assuming impK = (4/3)*mu + K. With a "
-            << "pressure solved separately impK is (4/3)*mu (or 2*mu), and "
+            << "pressure solved separately impK is (4/3)*mu, and "
             << "that assumption returns a negative shear modulus."
             << abort(FatalError);
     }
@@ -1133,8 +1134,8 @@ label linGeomTotalDispSolid::formResidual
             x, pI, blockSize_ - 1
         );
 
-        // x holds the scaled unknown pHat = p/pressureUnknownScale
-        pI *= pressureUnknownScale();
+        // x holds the scaled unknown pHat = p/mixedPressureScale
+        pI *= mixedPressureScale();
 
         // Enforce the boundary conditions
         p.correctBoundaryConditions();
@@ -1176,7 +1177,7 @@ label linGeomTotalDispSolid::formResidual
         );
 
         // Make residual extensive, and scale the pressure equation rows
-        pressureResidual *= pressureEqnScale()*mesh.V();
+        pressureResidual *= mixedPressureScale()*mesh.V();
 
         // Copy the pressureResidual into the f field as the 4th equation
         foamPetscSnesHelper::InsertFieldComponents<scalar>
@@ -1305,8 +1306,8 @@ label linGeomTotalDispSolid::formJacobian
             x, pI, blockSize_ - 1
         );
 
-        // x holds the scaled unknown pHat = p/pressureUnknownScale
-        pI *= pressureUnknownScale();
+        // x holds the scaled unknown pHat = p/mixedPressureScale
+        pI *= mixedPressureScale();
 
         // Enforce the boundary conditions
         p.correctBoundaryConditions();
@@ -1337,13 +1338,13 @@ label linGeomTotalDispSolid::formJacobian
               + one*pressureStabilisation().scalarJacobian(p, &rAUf())
             );
 
-            // The pressure rows are scaled by pressureEqnScale and the
-            // pressure columns by pressureUnknownScale (d/dpHat)
+            // The pressure rows and the pressure columns (d/dpHat) are both
+            // scaled by mixedPressureScale
             approxPressureJ *= dimensionedScalar
             (
                 "pressureScale",
                 dimless,
-                pressureEqnScale()*pressureUnknownScale()
+                mixedPressureScale()*mixedPressureScale()
             );
 
             // Insert the pressure equation
@@ -1363,7 +1364,7 @@ label linGeomTotalDispSolid::formJacobian
             0,                         // column offset
             solidModel::twoD() ? 2 : 3, // number of scalar components of D
             false,                      // flipSign
-            pressureEqnScale()          // pressure equation row scale
+            mixedPressureScale()        // scale of the pressure rows
         );
 
         // Insert p-in-D term
@@ -1376,7 +1377,7 @@ label linGeomTotalDispSolid::formJacobian
             blockSize_ - 1,            // column offset
             solidModel::twoD() ? 2 : 3, // number of scalar equations to insert
             true,                       // flipSign
-            pressureUnknownScale()      // d/dpHat of the pressure columns
+            mixedPressureScale()        // d/dpHat of the pressure columns
         );
     }
 
