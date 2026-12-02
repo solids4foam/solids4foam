@@ -192,10 +192,16 @@ do
         "${CD}.orig" > "${CD}"
 done
 
+# The solver settings to modify: fvSolution and solidProperties, and their
+# variants, e.g. solidProperties.segregated, which an Allrun may copy over
+# them after this modification. Symbolic links are left alone: they point to
+# a variant, which is modified, and would otherwise be modified twice
+#
 # Modify fvSolution
 # Set maxIter to 1 for linear solvers and nOuterCorrectors to 1 for PIMPLE
 echo "Modifying the fvSolution to run only one iteration"
-for FVS in $(find . -name "fvSolution")
+for FVS in $(find . -type f \( -name "fvSolution" -o -name "fvSolution.*" \) \
+    ! -name "*.org" ! -name "*.orig")
 do
     mv ${FVS} ${FVS}.org
     sed -e "s|maxIter.*;|maxIter 1;|g" ${FVS}.org > ${FVS}
@@ -206,7 +212,9 @@ done
 # set nCorrectors to 1 for solids4foam solvers and set the stopOnError flag to
 # off
 echo "Modifying the solidProperties to run only one iteration"
-for SP in $(find . -name "solidProperties")
+for SP in $(find . -type f \
+    \( -name "solidProperties" -o -name "solidProperties.*" \) \
+    ! -name "*.org" ! -name "*.orig")
 do
     mv "${SP}" "${SP}.org"
 
