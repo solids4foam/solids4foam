@@ -49,6 +49,63 @@ echo "Final probe |D| in [${MAG_D_MIN}, ${MAG_D_MAX}] m"
 echo "============================================================"
 echo
 
+# The reader of the probe files (probeZ.awk, used by Allrun) on small
+# fixtures: the valid files give the final Dz, and an empty, blank, short,
+# nonnumeric or malformed file is refused instead of being read as zero
+check_probe_reader() {
+    local reader="$1" dir name out rc nRead=0 nRefused=0 ok=0
+    dir=$(mktemp -d)
+
+    printf '%s\n' '# Time Dx Dy Dz magD' '' '0.5 0 0 0.001 0.001' \
+        '1 0 0 0.0027 0.0027' '' > "${dir}/valid"
+    printf '1 0 0 -2.5e-3 2.5e-3' > "${dir}/noFinalNewline"
+    : > "${dir}/empty"
+    printf '# Time Dx Dy Dz magD\n\n\n' > "${dir}/blank"
+    printf '1 0 0 0.001 0.001\n2 0 0\n' > "${dir}/shortRow"
+    printf '1 0 0 nan nan\n' > "${dir}/nan"
+    printf '1 0 0 abc 0.001\n2 0 0 0.002 0.002\n' > "${dir}/malformed"
+    printf '1 0 0 0.001 0.001\r\n' > "${dir}/crlf"
+
+    for pair in "valid 3.7000" "noFinalNewline -1.5000"; do
+        IFS=' ' read -r name expected <<< "${pair}"
+        rc=0
+        out=$(awk -v z0=1 -f "${reader}" "${dir}/${name}" 2>/dev/null) || rc=$?
+        if (( rc == 0 )) && [[ "${out}" == "${expected}" ]]; then
+            nRead=$((nRead + 1))
+        else
+            echo "FAIL: probeZ.awk read ${name} as '${out}' (exit ${rc}),"\
+                "expected ${expected}"
+            ok=1
+        fi
+    done
+
+    for name in empty blank shortRow nan malformed crlf missing; do
+        rc=0
+        out=$(awk -v z0=1 -f "${reader}" "${dir}/${name}" 2>/dev/null) || rc=$?
+        if (( rc != 0 )) && [[ -z "${out}" ]]; then
+            nRefused=$((nRefused + 1))
+        else
+            echo "FAIL: probeZ.awk accepted ${name} as '${out}'"
+            ok=1
+        fi
+    done
+
+    rm -rf "${dir}"
+
+    if (( ok == 0 )); then
+        echo "PASS: probe reader: ${nRead} valid files read," \
+            "${nRefused} invalid files refused"
+    fi
+
+    return ${ok}
+}
+
+if ! check_probe_reader "${SCRIPT_DIR}/probeZ.awk"; then
+    echo "Regression test FAILED (probe reader)"
+    exit 1
+fi
+echo
+
 prepare_case() {
     rm -rf "${CASE_DIR}"
     mkdir -p "${CASE_DIR}"
@@ -467,13 +524,13 @@ run_published_mixed() {
     fi
     echo "PASS: every load step converged, with no failed linear solve"
 
+    # The apex probes, read as Allrun reads them
     local endoZ epiZ ok=0
-    endoZ=$(awk '!/^#/ {dz = $4} END {printf "%.6f", -17 + 1000*dz}' \
-        "${d}/postProcessing/0/solidPointDisplacement_endoApex.dat" 2>/dev/null)
-    epiZ=$(awk '!/^#/ {dz = $4} END {printf "%.6f", -20 + 1000*dz}' \
-        "${d}/postProcessing/0/solidPointDisplacement_epiApex.dat" 2>/dev/null)
-    if [[ -z "${endoZ}" || -z "${epiZ}" ]]; then
-        echo "FAIL: no apex displacement history"
+    local probe="${d}/postProcessing/0/solidPointDisplacement"
+    if ! endoZ=$(awk -v z0=-17 -f "${d}/probeZ.awk" "${probe}_endoApex.dat") \
+    || ! epiZ=$(awk -v z0=-20 -f "${d}/probeZ.awk" "${probe}_epiApex.dat")
+    then
+        echo "FAIL: missing or unreadable apex displacement history"
         return 1
     fi
     for pair in "endocardial ${endoZ} ${ENDO_APEX_Z_REF}" \
