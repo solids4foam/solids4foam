@@ -20,6 +20,7 @@ License
 #include "cellLeastSquares.H"
 #include "HashSet.H"
 #include "patchQuadratureValues.H"
+#include "cellZoneInterface.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -2318,6 +2319,33 @@ cellLeastSquares::cellLeastSquares
             << "cellNn/minNn = " << cellNnRatio << nl
             << "Check 'cellStencilExtraCells' entry in the dictionary."
             << endl;
+    }
+
+    // materialInterfaceReconstruction jointFit shares one face stencil over
+    // both materials, but a cell reconstruction does not use the face
+    // stencils: each cell is fitted from cells of its own material, so the
+    // option would silently change nothing
+    if (jointFitMaterialInterface(mesh_))
+    {
+        const labelList materialID(cellMaterialID(mesh_));
+
+        label maxID = -1;
+        forAll(materialID, cellI)
+        {
+            maxID = max(maxID, materialID[cellI]);
+        }
+
+        if (returnReduce(maxID, maxOp<label>()) >= 0)
+        {
+            FatalErrorInFunction
+                << "materialInterfaceReconstruction jointFit is not "
+                << "available with a cell reconstruction "
+                << "(kExactLeastSquares, pointLeastSquares), which fits each "
+                << "cell from cells of its own material." << nl
+                << "    Use movingLeastSquares, or "
+                << "materialInterfaceReconstruction twoSided"
+                << exit(FatalError);
+        }
     }
 }
 

@@ -164,7 +164,12 @@ law, and the face traction is a weighted mean of the two sides' tractions
 `stiffnessWeighted`, `stiffer` or `softer`). With
 `materialInterfaceReconstruction jointFit` in the solid model coefficients, the
 two sides of an interface face share one stencil over both materials instead
-(the default is `twoSided`). The two sides are held together by
+(the default is `twoSided`). That fits one polynomial across the jump in the
+displacement gradient, so it is much less accurate (a largest displacement
+error of 6.5e-3 here, against 5.1e-5 for `twoSided` and 1.6e-3 for the
+second-order discretisation), and it is only available with
+`movingLeastSquares`: `kExactLeastSquares` fits each cell from cells of its
+own material. The two sides are held together by
 the momentum stabilisation, which on these faces uses
 `interfaceStabilisationScaleFactor` (default 1) in place of its own
 `scaleFactor`: with a weaker penalty the Krylov solver can stall. The result

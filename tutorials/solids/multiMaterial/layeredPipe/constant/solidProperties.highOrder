@@ -31,7 +31,9 @@ linearGeometryTotalDisplacementCoeffs
 
     // Reconstruction on the faces between the two materials:
     // twoSided (default): one stencil per side, each within its own material
-    // jointFit: one stencil over both materials, shared by the two sides
+    // jointFit: one stencil over both materials, shared by the two sides;
+    // movingLeastSquares only, and much less accurate, as the displacement
+    // gradient jumps at the interface (6.5e-3 against 5.1e-5 here)
     // materialInterfaceReconstruction twoSided;
 
     highOrderCoeffs
