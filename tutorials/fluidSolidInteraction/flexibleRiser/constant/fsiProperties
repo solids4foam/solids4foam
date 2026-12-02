@@ -42,6 +42,18 @@ fluidSolidInterface    IQNILS;
     // Tolerance for the FSI loop within each time-step
     outerCorrTolerance 1e-5;
 
+    // Both residuals must be below outerCorrTolerance. By default the smaller
+    // of the two is used, and the residual that is relative to the total
+    // deflection of the riser then accepts a time-step after one to three
+    // iterations, which is not enough here
+    requireAllResidualMeasures yes;
+
+    // A time-step is also accepted when the largest distance between the
+    // fluid and solid interface points is below this value (in units of D).
+    // The error in the fluid force grows with this distance divided by the
+    // square of the time-step
+    outerCorrAbsoluteTolerance 1e-6;
+
     // Maximum number of outer FSI loop correctors within each time-step
     nOuterCorr 100;
 

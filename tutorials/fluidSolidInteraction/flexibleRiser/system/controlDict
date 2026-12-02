@@ -27,13 +27,15 @@ stopAt          endTime;
 
 endTime         300;
 
-// Time is in units of D/U. The time-step is adjusted to keep the maximum
-// Courant number at maxCo, up to maxDeltaT
-deltaT          0.1;
+// Time is in units of D/U. The time-step is fixed at 1/64, which gives 320
+// time-steps in 5 time units. It keeps the Courant number that the solver
+// prints below about 4 (see the README)
+deltaT          0.015625;
 
-writeControl    adjustableRunTime;
+// Every 5 time units
+writeControl    timeStep;
 
-writeInterval   5;
+writeInterval   320;
 
 purgeWrite      0;
 
@@ -51,14 +53,10 @@ timePrecision   6;
 
 runTimeModifiable yes;
 
-adjustTimeStep  yes;
-
-// The time-step is set from a Courant number based on the distance between
-// the cell centres, which is here about 1.5 times smaller than the Courant
-// number that the solver prints: 3 keeps the printed value below 5
-maxCo           3;
-
-maxDeltaT       0.1;
+// An adjustable time-step is not used: once the riser moves, the time-step
+// controller reduces the time-step much more than the printed Courant number
+// requires, and the coupling is harder to converge with a smaller time-step
+adjustTimeStep  no;
 
 functions
 {
