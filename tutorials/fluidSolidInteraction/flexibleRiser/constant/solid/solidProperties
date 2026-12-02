@@ -25,6 +25,10 @@ solidModel     nonLinearGeometryTotalLagrangianTotalDisplacement;
     // Solution algorithm
     solutionAlgorithm PETScSNES;
 
+    // Write the fields that are needed to continue a stopped run from a
+    // written time (startFrom latestTime in system/controlDict)
+    restart yes;
+
     // Predictor D at the start of a new time step using U and A
     predictor yes;
 
