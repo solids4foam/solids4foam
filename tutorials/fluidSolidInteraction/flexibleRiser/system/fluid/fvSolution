@@ -18,11 +18,14 @@ FoamFile
 
 solvers
 {
-    "p|pFinal"
+    // With one outer corrector, only the last pressure solve of a time-step
+    // uses pFinal: the others stop at relTol, which halves the number of
+    // pressure iterations and leaves the forces on the riser unchanged
+    p
     {
         solver          GAMG;
         tolerance       1e-06;
-        relTol          0;
+        relTol          0.01;
         minIter         1;
         maxIter         1000;
         smoother        GaussSeidel;
@@ -35,6 +38,12 @@ solvers
         nCellsInCoarsestLevel 20;
         agglomerator    faceAreaPair;
         mergeLevels     1;
+    }
+
+    pFinal
+    {
+        $p;
+        relTol          0;
     }
 
     cellMotionU
