@@ -26,13 +26,18 @@ ventricle under an internal endocardial pressure that ramps linearly from
 nearly-incompressible Guccione passive law; for the pressure-displacement
 approach, an isotropic Guccione form is used (`cf = ct = cfs = 1`).
 
-Two options are provided:
+Three options are provided:
 
 - `petsc` (default): solved with the
   `nonLinearGeometryTotalLagrangianTotalDisplacement` solid model and the
   PETSc SNES nonlinear solver. The mesh is generated with `blockMesh` and
   rotationally extruded with `extrudeMesh` to produce a full-revolution
   ventricle.
+- `petscPressure`: the `petsc` case solved with the mixed
+  displacement-pressure formulation (`solvePressure true`) of the same solid
+  model, with the stabilisation of `LandEtAl2015/problem3`. Only
+  `constant/solidProperties` and `system/fvSolution` differ; they are in
+  `caseOptions/petscPressure`.
 - `pressureDisplacement`: solved with the foam-extend
   `coupledPressureDisplacementSolid` block-coupled solid model on a
   symmetric (one-quarter) tetrahedral mesh imported from a Fluent `.msh`
@@ -51,15 +56,16 @@ case can be run using the included `Allrun` script:
 ```
 
 The default option uses the PETSc SNES approach. The script also supports
-the pressure-displacement solution option:
+the mixed and the pressure-displacement solution options:
 
 ```bash
 ./Allrun petsc
+./Allrun petscPressure
 ./Allrun pressureDisplacement
 ```
 
-The default `petsc` case requires OpenFOAM.com with PETSc enabled. The
-`pressureDisplacement` option is foam-extend-only.
+The `petsc` and `petscPressure` cases require OpenFOAM.com with PETSc enabled.
+The `pressureDisplacement` option is foam-extend-only.
 
 The default approach can also be run in parallel using:
 

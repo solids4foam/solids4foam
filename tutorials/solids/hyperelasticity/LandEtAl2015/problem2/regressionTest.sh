@@ -88,11 +88,23 @@ REF_PETSC_REL_TOL=0.01
 # figures the log prints
 REF_ISOTROPIC_FUNG_REL_TOL=1e-5
 
+# The petscPressure arm is the petsc case solved with the mixed
+# displacement-pressure formulation, with the stabilisation of problem3. It is
+# a different discretisation, so it is held to a reference of its own, as
+# problem3's mixed arm is: 191.817 on OpenFOAM.com v2412 (PETSc 3.22), 24 %
+# above the displacement arm at this early time (problem3's mixed arm differs
+# from its displacement arm by a similar amount). It runs with the predictor,
+# so it covers the total-Lagrangian mixed predictor, which inserts the scaled
+# pressure into the PETSc solution vector
+REF_PRESSURE_SIGMA=191.817
+REF_PRESSURE_REL_TOL=2e-3
+
 SOLVER_LOGFILE="log.solids4Foam"
 ALLRUN_LOGFILE="log.Allrun"
 
 APPROACHES=(
     "petsc"
+    "petscPressure"
     "pressureDisplacement"
     "isotropicFung"
 )
@@ -161,7 +173,11 @@ prepare_case() {
     # The isotropicFung arm is not an Allrun option: it is the petsc case
     # with the material replaced, as the tutorial README describes
     local options="${approach}"
-    if [[ "${approach}" == "isotropicFung" ]]; then
+    if [[ "${approach}" == "petscPressure" ]]; then
+        # The petsc case with the mixed formulation laid over it, which
+        # keeps the petsc controlDict
+        options="petsc"
+    elif [[ "${approach}" == "isotropicFung" ]]; then
         options="petsc"
         cp -a \
             "${case_dir}/caseOptions/isotropicFung/constant/mechanicalProperties" \
@@ -278,6 +294,16 @@ for approach in "${APPROACHES[@]}"; do
         continue
     fi
 
+    # The mixed arm must have solved the mixed system, scaled as it always is
+    if [[ "${approach}" == "petscPressure" ]] \
+        && ! grep -q "Mixed system pressure scale" \
+            "${case_dir}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: ${approach}: did not solve the mixed displacement-pressure system"
+        failures=$((failures + 1))
+        continue
+    fi
+
     # Otherwise an arm whose material was not replaced would run the petsc
     # arm's GuccioneElastic and agree with it trivially
     if [[ "${approach}" == "isotropicFung" ]] \
@@ -315,6 +341,8 @@ for approach in "${APPROACHES[@]}"; do
 
     if [[ "${approach}" == "petsc" ]]; then
         petsc_sigma="${sigma}"
+    elif [[ "${approach}" == "petscPressure" ]]; then
+        pressure_sigma="${sigma}"
     elif [[ "${approach}" == "isotropicFung" ]]; then
         fung_sigma="${sigma}"
     fi
@@ -330,6 +358,20 @@ if [[ -n "${petsc_sigma:-}" ]]; then
     else
         printf "FAIL: differs from the reference by more than the reformulation explains (%.6g vs %.6g)\n" \
             "${petsc_sigma}" "${REF_PETSC_SIGMA}"
+        failures=$((failures + 1))
+    fi
+fi
+
+# The petscPressure arm against its own reference
+if [[ -n "${pressure_sigma:-}" ]]; then
+    if awk "BEGIN {exit !((${pressure_sigma} - ${REF_PRESSURE_SIGMA})^2 \
+        <= (${REF_PRESSURE_REL_TOL}*${REF_PRESSURE_SIGMA})^2)}"
+    then
+        printf "PASS: petscPressure matches its reference (%.6g vs %.6g)\n" \
+            "${pressure_sigma}" "${REF_PRESSURE_SIGMA}"
+    else
+        printf "FAIL: petscPressure moved from its reference (%.6g vs %.6g)\n" \
+            "${pressure_sigma}" "${REF_PRESSURE_SIGMA}"
         failures=$((failures + 1))
     fi
 fi
