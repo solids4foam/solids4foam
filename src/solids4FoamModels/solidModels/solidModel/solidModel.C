@@ -2894,15 +2894,16 @@ void Foam::solidModel::checkHighOrderMaterials() const
     }
 
     // Local change: the high-order Jacobian is allowed with more than one
-    // material. With either the combined interface stencil
-    // (twoSidedMaterialInterface) or PR #708's per-side stencils, hofvm
-    // assembles the consistent two-sided interface contribution using each
-    // side's stencil, material stiffness and interfaceTractionWeighting
+    // material. With either the joint interface stencil
+    // (materialInterfaceReconstruction jointFit) or PR #708's per-side
+    // stencils (twoSided), hofvm assembles the consistent two-sided interface
+    // contribution using each side's stencil, material stiffness and
+    // interfaceTractionWeighting
     // (internal faces; processor interface faces keep the owner side only).
     if
     (
         highOrderJacobian()
-     && !twoSidedMaterialInterface(mesh())
+     && !jointFitMaterialInterface(mesh())
      && !displacementLeastSquares().interfaceNeighbourFaceGradCoeffsPtr()
     )
     {
@@ -3441,7 +3442,7 @@ void Foam::solidModel::addInterfaceStabilisation
     // reconstruction, so the stabilisation need not hold them together and
     // interfaceStabilisationScaleFactor 0 (no stabilisation on these faces,
     // the earlier local scheme) is allowed
-    const bool combinedInterface = twoSidedMaterialInterface(mesh());
+    const bool combinedInterface = jointFitMaterialInterface(mesh());
 
     if
     (

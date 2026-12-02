@@ -40,6 +40,7 @@ SourceFiles
 #define cellZoneInterface_H
 
 #include "boolList.H"
+#include "word.H"
 #include "compatibilityFunctions.H"
 
 
@@ -67,9 +68,15 @@ namespace Foam
     //  across it in parallel and not in serial, and the two would disagree
     List<boolList> cellZoneInterfaceCoupled(const fvMesh& mesh);
 
-    //- Combined interface stencil (local option on the #708 branch):
-    //  twoSidedMaterialInterface in the solid model coeffs, default false
-    bool twoSidedMaterialInterface(const fvMesh& mesh);
+    //- Reconstruction on the faces between two materials, from
+    //  materialInterfaceReconstruction in the solid model coeffs:
+    //  twoSided (default, one stencil per side, each within its own
+    //  material) or jointFit (one stencil over both materials, shared by
+    //  both sides of the face)
+    word materialInterfaceReconstruction(const fvMesh& mesh);
+
+    //- Whether materialInterfaceReconstruction is jointFit
+    bool jointFitMaterialInterface(const fvMesh& mesh);
 
 } // End namespace Foam
 
