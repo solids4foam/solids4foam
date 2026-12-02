@@ -157,6 +157,7 @@ REGRESSION_TESTS=(
     "solids/linearElasticity/punch"
     "solids/linearElasticity/wobblyNewton"
     "solids/multiMaterial/layeredPipe"
+    "solids/multiMaterial/multiMaterialPlate"
     "solids/poroelasticity/rodAndSeabed"
     "solids/poroelasticity/stripFooting"
     "solids/thermoelasticity/hotSphere"
@@ -168,6 +169,7 @@ REGRESSION_TESTS=(
     "fluids/decayingTaylorGreenVortex"
     "fluids/cylinderInChannel"
     "fluids/poiseuilleChannel"
+    "fluids/stagnationPointFlow"
     "fluids/immersedBoundary/staticCylinderInChannel"
     "fluids/immersedBoundary/oscillatingCylinderInChannel"
     "fluids/immersedBoundary/translatingCylinderInChannel"
@@ -190,6 +192,7 @@ REGRESSION_TESTS=(
     "fluidSolidInteraction/channelLeaflet"
     "fluidSolidInteraction/fillingElasticContainer"
     "fluidSolidInteraction/hessenthalerFsi"
+    "fluidSolidInteraction/manufacturedSolutionFSI"
     "fluidSolidInteraction/membraneRoof"
     "fluidSolidInteraction/ringAddedMass"
     "fluidSolidInteraction/womersleyTube"
@@ -200,6 +203,7 @@ REGRESSION_TESTS=(
     "../applications/test/logStrainMechanicalConstitutiveLaw/case"
     "../applications/test/immersedSurfaceTraction/case"
     "../applications/test/circulationNetworkChecks/case"
+    "../applications/test/bdfDdtMovingMesh/case"
 )
 
 failures=0
