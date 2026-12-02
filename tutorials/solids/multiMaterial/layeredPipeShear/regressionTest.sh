@@ -156,6 +156,32 @@ done
 check_case() {
     local run_mode="$1"
 
+    # Allrun does not stop when a step fails, and the checks below read
+    # results that a failed run may still have written. So the solver must
+    # have finished, and no step that solids4Foam::runApplication ran may have
+    # failed (solids4Foam::runParallel reports no failure; the End check
+    # covers the parallel solver)
+    if grep -q "^End[[:space:]]*$" "${CASE_DIR}/${SOLVER_LOGFILE}" \
+        2> /dev/null
+    then
+        echo "PASS: the solver finished"
+    else
+        echo "FAIL: the solver did not finish; see" \
+            "${CASE_DIR}/${SOLVER_LOGFILE}"
+        failures=$((failures + 1))
+    fi
+
+    if [[ ! -r "${CASE_DIR}/${ALLRUN_LOGFILE}" ]]; then
+        echo "FAIL: Could not read ${CASE_DIR}/${ALLRUN_LOGFILE}"
+        failures=$((failures + 1))
+    elif grep -q "failed with exit code" "${CASE_DIR}/${ALLRUN_LOGFILE}"
+    then
+        echo "FAIL: a step of Allrun failed; see ${CASE_DIR}/${ALLRUN_LOGFILE}"
+        failures=$((failures + 1))
+    else
+        echo "PASS: every step of Allrun succeeded"
+    fi
+
     # A parallel run is one on the processors of system/decomposeParDict
     if [[ "${run_mode}" == "parallel" ]]; then
         if grep -Eq "^nProcs[[:space:]]*:[[:space:]]*${N_PROCS}[[:space:]]*$" \
