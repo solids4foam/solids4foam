@@ -92,7 +92,10 @@ converges the fluid response to each interface displacement tightly enough for
 the coupling: with four unrelaxed outer correctors, IQN-ILS stagnates above its
 tolerance in some time steps on several meshes of the verification study when
 every residual measure must meet it (`requireAllResidualMeasures` in
-`fsiProperties`). On foam-extend, `Allrun` selects the four unrelaxed outer
+`fsiProperties`). Some fluid solves reach the limit of 30 before meeting these
+tolerances, but raising the limit to 100, also with ten times tighter
+tolerances, changes the midpoint peak, trough and mean by at most 0.002% (see
+`verification/README.md`). On foam-extend, `Allrun` selects the four unrelaxed outer
 correctors instead (`system/fluid/fvSolution.unrelaxed`), because there
 `pimpleFluid` does not select the `pFinal` and `UFinal` factors and would relax
 the final corrector too (#795).

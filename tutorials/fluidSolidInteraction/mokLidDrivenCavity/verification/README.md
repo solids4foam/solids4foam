@@ -219,6 +219,27 @@ correctors these runs meet it in every time step to $$t = 70$$ s. The
 relaxation changes the peak, trough and mean of the tutorial by 0.10%, 0.21%
 and 0.14%.
 
+A fluid solve that reaches the limit of 30 is accepted without meeting its
+residual tolerances. In the solve of the last coupling iteration, which gives
+the accepted solution, this happens in 3.6% of the time steps on the 64 mesh,
+27% on the 96 mesh and 0.1% on the 64 mesh at $$\Delta t = 0.1$$ s, with
+velocity residuals up to 8.6 times the tolerance. To measure the effect, these
+three members were rerun (OpenFOAM v2512, two ranks) with a limit of 100,
+which no fluid solve reaches (at most 74 outer correctors), and with a limit
+of 100 together with ten times tighter residual tolerances (pressure
+$$10^{-5}$$, velocity $$10^{-7}$$) and linear solver tolerances of
+$$10^{-10}$$ (at most 91). The peak, trough and mean change by at most 0.002%,
+and the midpoint history by at most $$2.2 \times 10^{-5}$$ m (0.008% of the
+peak) at any time, against changes of 0.4-1.6% of the peak between mesh
+levels. The iteration error left by the limit of 30 is therefore negligible
+for the midpoint displacement, and the limit is kept. The periodic peak and
+trough of the vertical force on the membrane change by up to 0.25% and 0.43%
+(96 mesh), against 2.5% and 1.5% between the 64 and 96 meshes. On the 96 mesh
+the instantaneous force fluctuates from step to step by up to 7% of its peak;
+the two runs with a limit of 100 differ from each other in this fluctuation
+about as much as from the run with 30, so tighter fluid convergence does not
+remove it.
+
 ## Acceptance criteria
 
 `Allverify` returns zero only when every check passes. The numbers are in
