@@ -1102,8 +1102,10 @@ public:
                 return twoDCorrector_;
             }
 
-            //- Apply the 2-D point correction to the given points, unless
-            //  this processor holds no points of this region
+            //- Apply the 2-D point correction to the given points. On
+            //  OpenFOAM.com this is collective and must be called on every
+            //  processor, including those holding no points of this region;
+            //  elsewhere it is skipped on such processors
             void twoDCorrectPoints(vectorField& points) const;
 
             //- Is the model two-dimensional

@@ -63,7 +63,7 @@ namespace Foam
 #include "pointField.H"
 #include "labelList.H"
 #include "vector.H"
-#include <memory>
+#include "autoPtr.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -100,10 +100,10 @@ class twoDPointCorrectorS4f
         mutable bool isWedge_;
 
         //- 2-D plane unit normal
-        mutable std::unique_ptr<vector> planeNormalPtr_;
+        mutable autoPtr<vector> planeNormalPtr_;
 
         //- Indices of edges normal to plane
-        mutable std::unique_ptr<labelList> normalEdgeIndicesPtr_;
+        mutable autoPtr<labelList> normalEdgeIndicesPtr_;
 
         //- Wedge axis (if wedge geometry)
         mutable vector wedgeAxis_;

@@ -35,7 +35,8 @@ namespace Foam
     defineTypeNameAndDebug(twoDPointCorrectorS4f, 0);
 }
 
-const Foam::scalar Foam::twoDPointCorrectorS4f::edgeOrthogonalityTol = 1.0 - 1e-4;
+const Foam::scalar Foam::twoDPointCorrectorS4f::edgeOrthogonalityTol =
+    1.0 - 1e-4;
 
 
 // * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
@@ -43,7 +44,7 @@ const Foam::scalar Foam::twoDPointCorrectorS4f::edgeOrthogonalityTol = 1.0 - 1e-
 void Foam::twoDPointCorrectorS4f::calcAddressing() const
 {
     // Find geometry normal
-    planeNormalPtr_ = std::make_unique<vector>(0, 0, 0);
+    planeNormalPtr_.reset(new vector(Zero));
     auto& pn = *planeNormalPtr_;
 
     // Algorithm:
@@ -149,7 +150,7 @@ void Foam::twoDPointCorrectorS4f::calcAddressing() const
     }
 
     // Select edges to be included in check.
-    normalEdgeIndicesPtr_ = std::make_unique<labelList>(mesh_.nEdges());
+    normalEdgeIndicesPtr_.reset(new labelList(mesh_.nEdges()));
     auto& neIndices = *normalEdgeIndicesPtr_;
 
     const edgeList& meshEdges = mesh_.edges();
@@ -205,8 +206,8 @@ void Foam::twoDPointCorrectorS4f::calcAddressing() const
 
 void Foam::twoDPointCorrectorS4f::clearAddressing() const
 {
-    planeNormalPtr_.reset(nullptr);
-    normalEdgeIndicesPtr_.reset(nullptr);
+    planeNormalPtr_.clear();
+    normalEdgeIndicesPtr_.clear();
 }
 
 
