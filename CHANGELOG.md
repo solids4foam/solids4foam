@@ -531,6 +531,18 @@ release. For complete commit-level details and contributor information, see the
   the CI builds OpenFOAM-v2412 and v2312 only for pull requests labelled
   `test-openfoamv2412` or `test-openfoamv2312`, for pull requests into
   master, and when run manually.
+- The new top-level `Alltest` is the single test driver. By default, it runs
+  the regression tests and the one-time-step smoke test of the other
+  tutorials, skipping, as `-skip-regression-cases` does, the cases whose
+  regression test runs their `Allrun`, so each `Allrun` runs once;
+  `--smoke-tests` and `--regression-only` run one kind, and `-j`, `-list` and
+  `-help` work as before. The smoke tests now run concurrently too, through
+  the same scheduler as the regression tests, on all cores by default; cases
+  that share files in a common parent directory, such as the
+  `ArosticaEtAl2025` benchmarks, run one after another.
+  `tutorials/Alltest` and `tutorials/Alltest-regression` call it with
+  `--smoke-tests` and `--regression-only`, and hold no list of their own. The
+  CI regression jobs run `./Alltest` in one step.
 - `pimpleFluid` (OpenFOAM.com) `fluxConsistentPatches` also accepts
   fixed-pressure patches with a `fixedGradient` velocity condition, or one
   derived from it, such as `uniformFixedGradient`. There the boundary flux
