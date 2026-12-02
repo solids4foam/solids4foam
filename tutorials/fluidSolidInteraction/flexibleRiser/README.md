@@ -129,6 +129,12 @@ Until `couplingStartTime` (100, in `constant/fsiProperties`) only the fluid is
 solved, with the riser rigid. The coupling then switches on with the full
 fluid load on the riser.
 
+The fields are written in binary every 5 time units, which gives 60 time
+directories in a run to `endTime`. A time directory of the coupled part takes
+about 0.4 GB on 8 processors, so a full run takes roughly 20 GB, and about
+twice that once `reconstructPar` has run at the end of `./Allrun parallel`.
+`projectRingPoints.py` reads the points in binary or in ascii.
+
 To continue a stopped run from the last written time, set
 `startFrom latestTime;` in `system/controlDict` and start the solver again.
 `restart yes;` in `constant/solid/solidProperties` makes the solid write the

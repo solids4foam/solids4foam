@@ -39,9 +39,11 @@ writeInterval   320;
 
 purgeWrite      0;
 
-writeFormat     ascii;
+// Binary files are less than half the size of ascii files. Compression is
+// not available with the binary format
+writeFormat     binary;
 
-// The mesh points are written with enough digits for the fluid and solid
+// For anything still written in ascii: enough digits for the fluid and solid
 // interface points to coincide
 writePrecision  12;
 
