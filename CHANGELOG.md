@@ -914,8 +914,10 @@ release. For complete commit-level details and contributor information, see the
   mesh motion. They now use `twoDPointCorrectorS4f`, which evaluates the mesh
   directions on every processor and applies OpenFOAM's `twoDPointCorrector`
   only on processors holding cells. `perturbMeshPoints` also takes the same
-  number of correction iterations on every processor. Serial runs and
-  decompositions in which every processor holds cells are unchanged.
+  number of correction iterations on every processor; it still does not
+  synchronise points shared between processors, so of its parallel runs only
+  those in which one processor holds all the cells are supported. Serial runs
+  and decompositions in which every processor holds cells are unchanged.
 - `womersleyTube`: the initial solid displacement on the `interface` and
   `outer` patches read the face centres through a dangling reference to a
   temporary, which intermittently gave NaN or wrong values and stopped the

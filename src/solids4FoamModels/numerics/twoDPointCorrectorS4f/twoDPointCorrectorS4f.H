@@ -31,15 +31,13 @@ Description
 
     correctPoints must therefore be called on every processor.
 
-SourceFiles
-    twoDPointCorrectorS4f.C
-
 \*---------------------------------------------------------------------------*/
 
 #ifndef twoDPointCorrectorS4f_H
 #define twoDPointCorrectorS4f_H
 
 #include "twoDPointCorrector.H"
+#include "polyMesh.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -75,7 +73,11 @@ public:
     // Constructors
 
         //- Construct from mesh
-        explicit twoDPointCorrectorS4f(const polyMesh& mesh);
+        explicit twoDPointCorrectorS4f(const polyMesh& mesh)
+        :
+            mesh_(mesh),
+            corrector_(mesh)
+        {}
 
 
     //- Destructor
@@ -92,7 +94,22 @@ public:
 
         //- Correct the motion points; collective, so it must be called on
         //  every processor
-        void correctPoints(pointField& p) const;
+        void correctPoints(pointField& p) const
+        {
+            // Evaluate the mesh directions on every processor: the
+            // evaluation is collective and OpenFOAM's corrector first reaches
+            // it inside its loop over the edges normal to the plane, which a
+            // processor with no cells never enters
+            (void) mesh_.geometricD();
+
+            // OpenFOAM's corrector stops on a processor with no empty or
+            // wedge faces ("Cannot determine normal vector from patches"),
+            // and such a processor has no points to correct
+            if (mesh_.nCells())
+            {
+                corrector_.correctPoints(p);
+            }
+        }
 };
 
 
