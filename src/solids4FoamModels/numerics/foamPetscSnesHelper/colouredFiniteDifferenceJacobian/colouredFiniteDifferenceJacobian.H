@@ -131,7 +131,9 @@ public:
 
         //- Relative difference between J v and a forward difference of the
         //  residual along a random direction v at x (a consistency check of
-        //  the pattern and values; restores the system state)
+        //  the pattern and values; restores the system state). Returns
+        //  GREAT (and warns) if a norm is not finite or the residual does not
+        //  change along v, since the check then cannot validate the block
         scalar check(const Vec x, const scalar relStep = 1e-7);
 
         //- Has the Jacobian been built

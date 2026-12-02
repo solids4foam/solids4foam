@@ -275,8 +275,9 @@ residual is evaluated once per colour (about 40 colours in 2-D, 126 on the
 difference of the residual along a random direction; a relative difference
 above `solidJacobianCheckTolerance` (default 1e-4; typically about 1e-8) stops
 the run, as it would mean that the residual depends on cells beyond two layers
-or is not differentiable. With `solidJacobianRebuild deltaTChange` it is built
-once, again at the second time step if it was built in the first, and then only
+or is not differentiable; so does a check that cannot be evaluated (a NaN or
+infinite norm, or a residual that does not change along the direction). With
+`solidJacobianRebuild deltaTChange` it is built once, again at the second time step if it was built in the first, and then only
 when the time step or the previous time step changes by more than
 `solidJacobianRebuildTolerance` (default 0.05): the preconditioner needs the
 linearised elastic operator rather than the current tangent, and on

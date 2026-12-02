@@ -4059,7 +4059,11 @@ label newtonQuasiMonolithicCouplingInterface::formJacobian
                 {
                     const scalar relErr = solidFdJacobianPtr_->check(xSolid);
 
-                    if (firstBuild && relErr > solidJacobianCheckTolerance_)
+                    if
+                    (
+                        firstBuild
+                     && !(relErr <= solidJacobianCheckTolerance_)
+                    )
                     {
                         FatalErrorInFunction
                             << "The coloured finite-difference solid block "

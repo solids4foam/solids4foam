@@ -22,6 +22,7 @@ License
 #include "colouredFiniteDifferenceJacobian.H"
 #include "petscErrorHandling.H"
 #include "clockTime.H"
+#include <cmath>
 
 // * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
 
@@ -277,7 +278,27 @@ Foam::scalar Foam::colouredFiniteDifferenceJacobian::check
     AssertPETSc(VecDestroy(&f1));
     AssertPETSc(VecDestroy(&xp));
 
-    const scalar relErr = (nRef > 0) ? nErr/nRef : 0;
+    // A non-finite norm (NaN or Inf in the residual or in J) or a zero
+    // reference (the residual does not change along v, e.g. a residual that
+    // does not depend on the unknowns) cannot validate the block: return a
+    // large finite value, not 0 or NaN, so that a "relErr > tol" test fails
+    scalar relErr = GREAT;
+    if (!std::isfinite(nRef) || !std::isfinite(nErr))
+    {
+        WarningInFunction
+            << name_ << ": the directional check is not finite (|D_h R v| = "
+            << nRef << ", |J v - D_h R v| = " << nErr << ")" << endl;
+    }
+    else if (nRef <= 0)
+    {
+        WarningInFunction
+            << name_ << ": the residual does not change along the check "
+            << "direction (|J v - D_h R v| = " << nErr << ")" << endl;
+    }
+    else
+    {
+        relErr = nErr/nRef;
+    }
 
     Info<< "    " << name_ << ": directional check |J v - D_h R v|/|D_h R v| = "
         << relErr << endl;
