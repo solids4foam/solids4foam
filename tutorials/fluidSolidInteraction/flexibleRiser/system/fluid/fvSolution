@@ -46,10 +46,12 @@ solvers
         relTol          0;
     }
 
-    cellMotionU
+    // Mesh motion. The tolerance is relative to the total displacement of the
+    // mesh, so it is set well below the coupling tolerance
+    cellDisplacement
     {
         solver          GAMG;
-        tolerance       1e-06;
+        tolerance       1e-09;
         relTol          0;
         minIter         1;
         maxIter         100;

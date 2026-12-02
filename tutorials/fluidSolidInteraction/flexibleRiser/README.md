@@ -6,9 +6,10 @@ sort: 16
 
 Prepared by Ivan Batistić
 
-This case is work in progress: three coupled runs have failed, the longest
-one 25.7 time units after the coupling started, and the mesh motion condition
-changed after it has not been used in a coupled run (see [Status](#status)).
+This case is work in progress: four coupled runs have failed, the longest one
+67 time units after the coupling started, and the mesh motion solver set
+after it has only been used for six coupled time-steps (see
+[Status](#status)).
 
 ---
 
@@ -235,10 +236,10 @@ A third run, continued from `t = 95` with these tolerances, failed at
   maximum deflection of the riser was 0.64 D.
 
 The cause was the `slip` condition for the mesh motion on the `top` and
-`bottom` patches (`0/fluid/pointMotionU`): on these planes the riser points
-are fixed, but the points next to them moved by 65 % of the height of the
-first cell. The condition is now `fixedValue`. Checked by moving the mesh
-in one step to the riser shape at `t = 125`, and to that shape scaled:
+`bottom` patches: on these planes the riser points are fixed, but the points
+next to them moved by 65 % of the height of the first cell. The condition is
+now `fixedValue`. Checked by moving the mesh in one step to the riser shape
+at `t = 125`, and to that shape scaled:
 
 | Top and bottom | Deflection | Maximum non-orthogonality | Faces above 70 |
 | --- | --- | --- | --- |
@@ -248,10 +249,58 @@ in one step to the riser shape at `t = 125`, and to that shape scaled:
 | `fixedValue` | 0.96 D | 75.8 | 23 |
 | `fixedValue` | 1.28 D | 80.7 | 67 |
 
+A fourth run, from `t = 100` with `fixedValue`, failed at `t = 167.1`:
+
+- 4,292 coupled time-steps were accepted, after 2.9 coupling iterations on
+  average. A coupled time-step took about 5.4 s;
+- the deflection did not grow: at `z/L = 0.55` it stayed between 0.55 and
+  0.76 D from `t = 110` on, with a cross-flow period of about 5.4;
+- in the last two time-steps the pressure correctors of the fluid solver
+  stopped converging, and the Courant number then rose from 3.8 to 1000 in
+  four coupling iterations;
+- at `t = 165` the fluid mesh had 96 faces with a non-orthogonality above 70
+  degrees (maximum 84.1), in the first five cell layers at the riser wall,
+  scattered along the riser. Moving the undeformed mesh in one step to the
+  same riser shape gives a maximum of 66.0 degrees and no such faces.
+
+The cause was the solution of the mesh motion equation, with
+`velocityLaplacian` and `quadratic inverseDistance` as it was then:
+
+- with OpenFOAM v2412 and earlier, `inverseDistance` gives an unbounded
+  diffusivity on the faces of the riser. The residual that the linear solver
+  checks is then about 1e-18 after one iteration, whatever the error in the
+  rest of the mesh, so all 12,600 mesh motion solutions of this run stopped
+  after one multigrid cycle;
+- at `t = 165` the mesh velocity that the run wrote is about 500 times the
+  converged solution for the same riser motion;
+- `velocityLaplacian` adds up the mesh velocities, so these errors stayed in
+  the mesh;
+- OpenFOAM v2606 is not affected: the same solver makes three to six
+  iterations there.
+
+The mesh motion now uses `displacementLaplacian`, which finds the mesh from
+the displacement of the riser, and `quadratic inverseFaceDistance`, with a
+solver tolerance of 1e-9. Checked:
+
+- moving the mesh alone to the riser shape at `t = 165`, with OpenFOAM v2412
+  and v2606: both make four iterations for the first tolerance of 1e-6 and
+  give the same mesh (maximum non-orthogonality 66.0 degrees, and 64.2 after
+  two more solutions for the same shape);
+- coupled, with OpenFOAM v2606 on 8 processors: six coupled time-steps are
+  accepted after two or three coupling iterations, with 6 to 17 iterations
+  of the mesh motion solver, and a run continued from a written time gives
+  the fluid force within 1 % of the run that was not stopped;
+- `./Allrun parallel` from a clean case with OpenFOAM v2606 on 8 processors,
+  shortened to six time-steps with the coupling on from the third: it runs
+  to the end;
+- a coupled time-step takes about 12 % longer than with `velocityLaplacian`
+  when both converge.
+
 Not checked:
 
-- a coupled run with the `fixedValue` condition beyond three coupled
-  time-steps;
+- a coupled run with these mesh motion settings beyond six coupled
+  time-steps, or with OpenFOAM v2412;
+- whether `velocityLaplacian` keeps the mesh when its solutions converge;
 - the value of `outerCorrAbsoluteTolerance`, which is an estimate.
 
 Known problems:
