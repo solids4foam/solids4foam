@@ -8,6 +8,27 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- The high-order Jacobian (`highOrderJacobian true`) with more than one
+  material: on an internal material interface face both sides' reconstruction
+  coefficients are assembled, each with its own cell's stiffness, weighted
+  like the interface traction in the residual, with the stabilisation scaled
+  by `interfaceStabilisationScaleFactor`. `kExactLeastSquares` and
+  `pointLeastSquares` (through `cellLeastSquares`) now support the per-side
+  material interface reconstruction and processor interfaces, as
+  `movingLeastSquares` does. On `layeredPipe` the high-order Jacobian takes
+  the linear iterations from 22-24 to 2 (`movingLeastSquares`) and 6
+  (`kExactLeastSquares`, `pointLeastSquares`), up to a stiffness ratio of
+  20 000, with the same answer.
+- `materialInterfaceReconstruction twoSided | jointFit` in the solid model
+  coefficients. `twoSided` (default) reconstructs each side of a material
+  interface face from its own material. `jointFit` shares one stencil over
+  both materials, with `movingLeastSquares` only; it is much less accurate, as
+  the displacement gradient jumps at the interface, and is kept as an option.
+  `layeredPipe/testInterfaceOptions.sh` tests both.
+- Optional traction stiffness damping in `linGeomTotalDispSolid` and
+  `nonLinGeomTotalLagTotalDispSolid`: `tractionStiffnessDamping` (s) adds
+  `beta*(t - t0)/dt` to the face traction, and `tractionDampingInJacobian`
+  scales the stiffness of the Jacobian by `1 + beta/dt`. Off by default.
 - Added the `pointLeastSquares` high-order reconstruction scheme: the stored
   cell values are point values at the cell centres, one polynomial per cell
   is fitted to them and evaluated at the face quadrature points. It is
@@ -889,6 +910,16 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- The high-order Jacobian on symmetry-plane faces with `kExactLeastSquares`
+  and `pointLeastSquares`: `hofvm` assembled their `2*Nn + 1` coefficients
+  with the `2*stencilSize` layout of `movingLeastSquares`, out of range. On
+  `layeredPipe` the linear iterations drop from about 120 to 6.
+- `leastSquaresS4fVectors` in parallel multi-material cases: every rank now
+  initialises the communication schedule before any material-dependent work,
+  also a rank with no cells of one material; and a cell left with too few
+  effective samples once traction faces and material interfaces are excluded
+  gets a wider stencil, as rank-deficient cells already do (`sparseCells=` is
+  reported).
 - The `addTinyPatch` and `splitPatch` utilities, and the halo-depth estimate of
   the high-order least-squares stencil in parallel runs, no longer read
   destroyed memory. Each bound a `const vectorField&` to the temporary
