@@ -6,6 +6,7 @@ notes.txt
 todo*
 tutorialsTest*
 regressionTests*
+interfaceOptionTests
 **/verification/work/
 **/verification/postProcessing/
 **/verification/traction/work/

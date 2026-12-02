@@ -161,7 +161,10 @@ between the two materials is then evaluated from each side, each side
 reconstructed only from cells of its own material and evaluated by its own
 law, and the face traction is a weighted mean of the two sides' tractions
 (`interfaceTractionWeighting`: `average`, the default, `harmonic`,
-`stiffnessWeighted`, `stiffer` or `softer`). The two sides are held together by
+`stiffnessWeighted`, `stiffer` or `softer`). With
+`materialInterfaceReconstruction jointFit` in the solid model coefficients, the
+two sides of an interface face share one stencil over both materials instead
+(the default is `twoSided`). The two sides are held together by
 the momentum stabilisation, which on these faces uses
 `interfaceStabilisationScaleFactor` (default 1) in place of its own
 `scaleFactor`: with a weaker penalty the Krylov solver can stall. The result
@@ -169,7 +172,10 @@ does not depend on the order in which the materials are listed. A material
 interface may lie on a processor boundary, as with the `interface`
 decomposition: each processor then evaluates its own side, and the two sides'
 tractions are exchanged, giving the serial answer. A material interface on a
-cyclic patch is not supported.
+cyclic patch is not supported. `./testInterfaceOptions.sh` runs the
+`jointFit` reconstruction, the high-order Jacobian with two materials, and the
+checks that an unknown value or the replaced `twoSidedMaterialInterface`
+keyword stop.
 
 ```note
 For multi-material cases, solids4foam expects to find a cellZone for each
