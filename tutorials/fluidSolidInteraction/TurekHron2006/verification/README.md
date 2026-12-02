@@ -685,12 +685,10 @@ ending up to three periods earlier is reported as the window sensitivity.
   the recorded mesh, every quantity of the table below must agree with the
   recorded value to `0.1%`. Tightening the coupling tolerance to `1e-7`
   changed the L1 quantities by at most `0.002%`, halving the time step by at
-  most `0.05%`, and the L1-to-L2 changes are `0.04%` to `1.8%`. Agreement
-  has been shown only on the build of the recorded runs (`9e6d1bfb2`,
-  below): with it, the driver reproduces the first `0.05 s` of the coupled
-  L1 phase of the recorded run to `1e-6` of the `u_y` amplitude. On
-  development with #798, the difference there is about `1e-4`; a full run on
-  that build has not yet been compared with the recorded values.
+  most `0.05%`, and the L1-to-L2 changes are `0.04%` to `1.8%`. A full L1
+  run on development with #798 (OpenFOAM v2512, 24 ranks on one Intel Xeon
+  Gold 6252 node of UCD Sonic, `21.2 h`) agrees with the recorded values to
+  `0.052%` at most: see the table below.
 - On the finest level, each quantity must be within the tolerance of the
   block-structured study of the Featflow level-4 value.
 
@@ -735,6 +733,25 @@ GCIs are provisional indicators. The drag amplitude is not monotone.
 
 Failer and Richter (2020) give level 6 with `Δt = 0.001 s`, and the Featflow
 table is level 4 with `Δt = 0.00025 s`.
+
+L1 rerun with the driver on development with #798 (IQN-ILS, 24 ranks on an
+Intel Xeon Gold 6252 node of UCD Sonic, OpenFOAM v2512, `21.2 h`), against the
+recorded L1 values:
+
+| Quantity | Rerun | Recorded | Difference |
+|---|---:|---:|---:|
+| `u_x` mean (mm) | -2.8884 | -2.8898 | +0.050% |
+| `u_x` amplitude (mm) | 2.7356 | 2.7370 | -0.050% |
+| `u_y` amplitude (mm) | 34.973 | 34.982 | -0.025% |
+| frequency (Hz) | 5.4715 | 5.4714 | +0.001% |
+| drag mean (N/m) | 460.98 | 460.99 | -0.002% |
+| drag amplitude (N/m) | 28.412 | 28.427 | -0.051% |
+| lift amplitude (N/m) | 163.63 | 163.69 | -0.039% |
+
+The differences, relative to the magnitude of the recorded values, are a
+tenth (drag amplitude) to a fortieth of the L1-to-L2 changes. The rerun took
+`5.05` coupling iterations per step on average (at most 20), none at the
+limit.
 
 - **Window sensitivity:** sliding the window back by up to three periods
   changes the L3 quantities by at most `0.03%` (`u_y` amplitude `0.022%`,
