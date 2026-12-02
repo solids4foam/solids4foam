@@ -6,9 +6,9 @@ sort: 16
 
 Prepared by Ivan Batistić
 
-This case is work in progress: a coupled run failed 18 time units after the
-coupling started, and the settings changed since then have only been run for
-13 coupled time-steps (see [Status](#status)).
+This case is work in progress: two coupled runs have failed, 18 and 8 time
+units after the coupling started, and the solid solver tolerances set after
+the second one have not been run (see [Status](#status)).
 
 ---
 
@@ -200,10 +200,31 @@ fluid-only solution at `t = 90.9` and with the coupling switched on at
 - the fluid force on the riser changes smoothly from one time-step to the
   next.
 
+A second full run on 32 processors with OpenFOAM v2412, with these settings,
+failed at `t = 108.1`:
+
+- 516 coupled time-steps were each accepted by `outerCorrAbsoluteTolerance`,
+  after 2.7 coupling iterations on average, and the fluid force on the riser
+  changed smoothly from one time-step to the next;
+- in the next time-step the largest distance between the fluid and solid
+  interface points stayed between 1.4e-6 and 3.3e-6 D for 100 coupling
+  iterations. From the 14th iteration on nothing changed: the interface was
+  not moved, and the solid solver made no iterations, because its residual
+  was already below `snes_atol` (then 1e-3);
+- before that, more than half of the solid solutions had stopped on
+  `snes_stol` (then 1e-6) with a residual above `snes_atol`.
+
+A fluid-only time-step took about 0.9 s and a coupled time-step about 3.6 s.
+
+`snes_stol` and `snes_atol` in `system/solid/fvSolution` were tightened to
+1e-9 and 1e-5 after this run.
+
 Not checked:
 
-- more than these 13 coupled time-steps with the case as it is now. The
-  value of `outerCorrAbsoluteTolerance` is an estimate.
+- the case with these solid solver tolerances: it has not been run. The
+  lowest residual that the solid solver has reached in any run so far is
+  about 6e-5, so it is not known how many iterations 1e-5 takes;
+- the value of `outerCorrAbsoluteTolerance`, which is an estimate.
 
 Known problems:
 
@@ -214,7 +235,10 @@ Known problems:
   length. `Gauss linear` is used instead; `leastSquares` has not been tried
   again with this riser.
 - The settings that made the solid solver converge are `snes_atol` and
-  `ksp_rtol` in `system/solid/fvSolution`.
+  `ksp_rtol` in `system/solid/fvSolution`. The second failed run suggests
+  that the coupling iterations stall when `snes_stol` and `snes_atol` are
+  loose compared with the coupling tolerance; this has not been confirmed
+  with a run.
 
 ---
 
