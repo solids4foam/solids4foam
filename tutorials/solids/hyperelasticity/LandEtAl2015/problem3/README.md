@@ -77,9 +77,9 @@ displacement-pressure formulation. It differs from the two arms above in
 four ways (the `displacement` and `pressure` arms first, then
 `petscSnesPressure`):
 
-- **Fibre field:** `setFibreField` with the Laplace-based `t`; then
-  `setFibreField` with `method analyticLand2015`, the analytic definition of
-  the benchmark.
+- **Fibre field:** `setFibreField` with the default `rossiLassila` method
+  (Laplace-based `t`); then `setFibreField` with `method analyticLand2015`,
+  the analytic definition of the benchmark.
 - **Bulk modulus:** 16 MPa; then 160 MPa.
 - **Load steps:** dynamic (`backward`, rho = 3000 kg/m^3); then quasi-static
   (`d2dt2Schemes steadyState`).

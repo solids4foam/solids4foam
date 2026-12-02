@@ -35,7 +35,7 @@ Description
     fibre direction is
 
         f = sin(alpha) n(dX/du) + cos(alpha) n(dX/dv),
-        alpha = fibreAngleEndo + (fibreAngleEpi - fibreAngleEndo) t,
+        alpha = alphaEndo + (alphaEpi - alphaEndo) t,
 
     with n(a) = a/|a|. For u in (-pi, 0), sin(u) < 0, so, with
     rho = sqrt(x^2 + y^2), e_r = (x, y, 0)/rho and e_z = (0, 0, 1),
@@ -52,6 +52,20 @@ Description
     The direction is singular on the axis (rho = 0). Cells and faces whose
     centres are within axisTolerance of the axis take the sign-aligned average
     of the neighbouring fibres instead.
+
+    Entries of setFibreFieldDict (lengths in m, angles in degrees):
+
+        rShortEndo, rShortEpi, rLongEndo, rLongEpi   the radii (required):
+            positive, the epicardial ones larger than the endocardial ones
+        alphaEndo, alphaEpi     the fibre angles at t = 0 and 1 (required)
+        endocardialPatch        the patch with t = 0 (default inside)
+        epicardialPatch         the patch with t = 1 (default outside)
+        ellipsoidBracketTolerance
+            points outside the wall by no more than this, in units of g,
+            are clamped to the nearer surface (default 1e-10, not negative)
+        axisTolerance
+            distance from the axis within which the fibre is averaged
+            (default 1e-12 m, not negative)
 
 Author
     Aaron Mullen-Hales, UCD.
@@ -276,35 +290,34 @@ inline void addSignAligned
 }
 
 
-//- Set and write t, alphaRadians, f0 and f0f
-inline void setFibreField(const fvMesh& mesh, const dictionary& coeffs)
+//- Set and write t, alphaRadians, f0 and f0f, from the entries of
+//  setFibreFieldDict
+inline void setFibreField(const fvMesh& mesh, const dictionary& dict)
 {
     const geometry geom
     {
-        coeffs.lookupOrDefault<scalar>("rShortEndo", 0.007),
-        coeffs.lookupOrDefault<scalar>("rShortEpi", 0.010),
-        coeffs.lookupOrDefault<scalar>("rLongEndo", 0.017),
-        coeffs.lookupOrDefault<scalar>("rLongEpi", 0.020)
+        readScalar(dict.lookup("rShortEndo")),
+        readScalar(dict.lookup("rShortEpi")),
+        readScalar(dict.lookup("rLongEndo")),
+        readScalar(dict.lookup("rLongEpi"))
     };
 
-    const scalar alphaEndo =
-        degToRad(coeffs.lookupOrDefault<scalar>("fibreAngleEndo", 90.0));
-    const scalar alphaEpi =
-        degToRad(coeffs.lookupOrDefault<scalar>("fibreAngleEpi", -90.0));
+    const scalar alphaEndo = degToRad(readScalar(dict.lookup("alphaEndo")));
+    const scalar alphaEpi = degToRad(readScalar(dict.lookup("alphaEpi")));
 
     const word endoPatchName
     (
-        coeffs.lookupOrDefault<word>("endocardialPatch", "inside")
+        dict.lookupOrDefault<word>("endocardialPatch", "inside")
     );
     const word epiPatchName
     (
-        coeffs.lookupOrDefault<word>("epicardialPatch", "outside")
+        dict.lookupOrDefault<word>("epicardialPatch", "outside")
     );
 
     const scalar bracketTolerance =
-        coeffs.lookupOrDefault<scalar>("ellipsoidBracketTolerance", 1e-10);
+        dict.lookupOrDefault<scalar>("ellipsoidBracketTolerance", 1e-10);
     const scalar axisTolerance =
-        coeffs.lookupOrDefault<scalar>("axisTolerance", 1e-12);
+        dict.lookupOrDefault<scalar>("axisTolerance", 1e-12);
 
     if
     (
@@ -313,9 +326,18 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& coeffs)
      || geom.rLongEpi <= geom.rLongEndo
     )
     {
-        FatalIOErrorInFunction(coeffs)
+        FatalIOErrorInFunction(dict)
             << "The radii must be positive, and the epicardial radii larger "
             << "than the endocardial ones" << exit(FatalIOError);
+    }
+
+    // A negative axisTolerance would leave points on the axis, where the
+    // fibre direction divides by zero, to the off-axis formula
+    if (bracketTolerance < 0 || axisTolerance < 0)
+    {
+        FatalIOErrorInFunction(dict)
+            << "ellipsoidBracketTolerance and axisTolerance must not be "
+            << "negative" << exit(FatalIOError);
     }
 
     const label endoPatchID = mesh.boundaryMesh().findPatchID(endoPatchName);
@@ -323,10 +345,17 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& coeffs)
 
     if (endoPatchID < 0 || epiPatchID < 0)
     {
-        FatalIOErrorInFunction(coeffs)
+        FatalIOErrorInFunction(dict)
             << "Cannot find the endocardialPatch '" << endoPatchName
             << "' or the epicardialPatch '" << epiPatchName << "'"
             << exit(FatalIOError);
+    }
+
+    if (endoPatchID == epiPatchID)
+    {
+        FatalIOErrorInFunction(dict)
+            << "The endocardialPatch and the epicardialPatch are both '"
+            << endoPatchName << "'" << exit(FatalIOError);
     }
 
     Info<< "Analytic Land et al. (2015) fibre field" << nl

@@ -332,20 +332,32 @@ The mesh is overwritten!
   alphaEndo   -60;
   alphaEpi    60;
 
-  // analyticLand2015 only, all optional: radii in m, fibre angles in
-  // degrees and patch names; the defaults are the values of the benchmark
-  analyticLand2015Coeffs
-  {
-      rShortEndo          0.007;
-      rShortEpi           0.010;
-      rLongEndo           0.017;
-      rLongEpi            0.020;
-      fibreAngleEndo      90;
-      fibreAngleEpi       -90;
-      endocardialPatch    inside;
-      epicardialPatch     outside;
-  }
   ```
+
+  `analyticLand2015` takes the same radius and angle entries (required), and
+  optionally the patches with `t = 0` and `t = 1` and two tolerances:
+
+  ```c++
+  method      analyticLand2015;
+  rShortEndo  0.007;            // the values of the benchmark
+  rShortEpi   0.010;
+  rLongEndo   0.017;
+  rLongEpi    0.020;
+  alphaEndo   90;
+  alphaEpi    -90;
+
+  endocardialPatch            inside;     // default
+  epicardialPatch             outside;    // default
+  ellipsoidBracketTolerance   1e-10;      // default; not negative
+  axisTolerance               1e-12;      // default, in m; not negative
+  ```
+
+  The radii must be positive, with the epicardial ones larger than the
+  endocardial ones, and the two patches must differ. Points outside the wall
+  by no more than `ellipsoidBracketTolerance` (in units of the ellipsoid
+  equation) are clamped to the nearer surface; points further out are an
+  error. Within `axisTolerance` of the long axis, where the direction is
+  singular, the fibre is the sign-aligned average of its neighbours.
 
 - **Example of usage**
 
