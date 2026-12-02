@@ -92,8 +92,11 @@ converges the fluid response to each interface displacement tightly enough for
 the coupling: with four unrelaxed outer correctors, IQN-ILS stagnates above its
 tolerance in some time steps on several meshes of the verification study when
 every residual measure must meet it (`requireAllResidualMeasures` in
-`fsiProperties`). On foam-extend, `Allrun` selects the four unrelaxed outer
-correctors instead (`system/fluid/fvSolution.unrelaxed`), because there
+`fsiProperties`). Some fluid solves reach the limit of 30 without confirmed
+convergence, but raising the limit to 100, also with ten times tighter
+tolerances, changes the midpoint peak, trough and mean by at most 0.002% (see
+`verification/README.md`). On foam-extend, `Allrun` selects the four unrelaxed
+outer correctors instead (`system/fluid/fvSolution.unrelaxed`), because there
 `pimpleFluid` does not select the `pFinal` and `UFinal` factors and would relax
 the final corrector too (#795).
 
@@ -171,15 +174,17 @@ their peaks and 20% in their amplitudes.
 
 None of the published solutions demonstrates mesh or time-step insensitivity:
 each is a single computation on one mesh with one time step. The solids4foam
-solution changes little with the mesh and the time step: the response changes
-by 0.8% of the peak between the 64 x 64 and 96 x 96 meshes (the peak by 0.3%,
-and by a further 0.4% on a 128 x 128 mesh), and by 0.05% between time steps of
-0.05 s and 0.025 s. The remaining discretisation error is therefore much
-smaller than the 6-9% difference in the peak, and the
-solids4foam result may be the more accurate one, but this cannot be decided
-from the published data. An independent solution from a commercial finite
-element code (COMSOL, LS-DYNA or ANSYS) has been requested and will be added as
-a reference when it is available.
+solution was refined in mesh and time step: the response changes by 0.8% of
+the peak between the 64 x 64 and 96 x 96 meshes (the peak by 0.3%, and by a
+further 0.4% on a 128 x 128 mesh), and by 0.05% between time steps of 0.05 s
+and 0.025 s. These are the measured changes between refinement levels; they
+are smaller than the 6-9% difference in the peak, but they do not bound the
+remaining discretisation error, which has not been estimated: the peak is
+still changing by about 0.4% per refinement. Whether the solids4foam result or
+the published solutions are the more accurate cannot be decided from these
+data. An independent solution from a commercial finite element code (COMSOL,
+LS-DYNA or ANSYS) has been requested and will be added as a reference when it
+is available.
 
 The solution of Mok [2] lies about 25% lower, because his openings are defined
 by unconstrained mesh nodes rather than a prescribed inflow; see the
@@ -205,8 +210,9 @@ cd verification
 ./Allverify
 ```
 
-The time step of 0.1 s is converged to 0.2% of the peak, the response changes
-by 0.8% of the peak between the two finest meshes, and the standard and the
+Halving the time step from 0.1 s changes the response by 0.2% of the peak,
+the response changes by 0.8% of the peak between the two finest meshes, and
+the standard and the
 high-order solids agree to 0.03%. For this tension-dominated membrane the
 high-order solid gives no accuracy benefit: the standard solid reaches the same
 answer with two cells through the thickness, whereas the high-order solid needs
