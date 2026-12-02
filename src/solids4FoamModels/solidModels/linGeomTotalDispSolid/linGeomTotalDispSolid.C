@@ -1429,8 +1429,8 @@ label linGeomTotalDispSolid::formJacobian
             const volScalarField& K = tK();
 
             // tractionDampingInJacobian (local option, not from PR #708): the
-            // residual adds (beta/dt)*(t - t0) to the whole face traction, so its
-            // derivative is (1 + beta/dt) times the undamped one
+            // residual adds (beta/dt)*(t - t0) to the whole face traction, so
+            // its derivative is (1 + beta/dt) times the undamped one
             const scalar dampJ =
                 (
                     solidModelDict().lookupOrDefault<Switch>

@@ -475,7 +475,9 @@ static label hofvmLaplacianPETSc
                 const labelUList sideStencil =
                     (sideI == 0 ? stencil : neiStencil);
                 const CompactListList<vector>& sideCoeffs =
-                    (sideI == 0 ? gradCoeffs[faceI] : (*neiGradCoeffsPtr)[faceI]);
+                (
+                    sideI == 0 ? gradCoeffs[faceI] : (*neiGradCoeffsPtr)[faceI]
+                );
 
                 forAll(faceQuadWeights[faceI], qpI)
                 {

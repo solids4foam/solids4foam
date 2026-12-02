@@ -2659,7 +2659,8 @@ Foam::scalar Foam::solidModel::tractionStiffnessDamping() const
     if (beta < 0)
     {
         FatalErrorInFunction
-            << "tractionStiffnessDamping must be non-negative" << abort(FatalError);
+            << "tractionStiffnessDamping must be non-negative"
+            << abort(FatalError);
     }
 
     return beta;
