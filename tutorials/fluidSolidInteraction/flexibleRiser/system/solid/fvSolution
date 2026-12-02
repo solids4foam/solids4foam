@@ -29,11 +29,16 @@ solvers
             snes_type newtonls;
             snes_linesearch_type basic;
             snes_rtol "1e-6";
-            snes_stol "1e-6";
+            // The solid must be solved more tightly than the coupling
+            // tolerance (outerCorrAbsoluteTolerance in constant/fsiProperties):
+            // with snes_stol 1e-6 and snes_atol 1e-3 the solid stopped
+            // responding to small changes of the fluid load and the coupling
+            // iterations stalled
+            snes_stol "1e-9";
             // The prestressed riser is in equilibrium until the fluid loads
             // it, so the relative tolerances cannot be met in the first time
             // steps: the residual is then at the level of round-off
-            snes_atol "1e-3";
+            snes_atol "1e-5";
             snes_max_it "1000";
             snes_monitor;
             snes_converged_reason;
