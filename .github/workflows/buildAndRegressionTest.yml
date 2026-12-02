@@ -48,7 +48,8 @@ jobs:
           # third of the time of a conventional one, but compiles several
           # sources as one, which can hide a missing include. OpenFOAM-9, whose
           # job is not the longest, keeps a conventional build, so that the
-          # sources are also compiled one at a time with the PETSc headers
+          # sources are also compiled one at a time with the PETSc headers;
+          # its unity build is in buildAndTest.yml
           - name: "OpenFOAM-v2512-PETSc"
             image: "philippic/openfoam-v2512:ubuntu-24.04-petsc-no-openmp-system-blas-gmsh"
             source: "/usr/lib/openfoam/openfoam2512/etc/bashrc"
@@ -121,8 +122,9 @@ jobs:
           export MKL_NUM_THREADS=1
           ./tutorials/Alltest -skip-regression-cases
 
+      # Also when the job hits its time limit, which cancels it
       - name: Upload test logs
-        if: ${{ failure() }}
+        if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: regression-test-logs.${{ matrix.container-image.name }}

@@ -5,8 +5,8 @@
 #
 # Which versions are tested:
 #   - every pull request: OpenFOAM-v2512, OpenFOAM-9 and foam-extend-4.1,
-#     without PETSc, as conventional builds. Their PETSc variants are built
-#     and tested by buildAndRegressionTest.yml
+#     without PETSc. Their PETSc variants are built and tested by
+#     buildAndRegressionTest.yml
 #   - OpenFOAM-v2412 and OpenFOAM-v2312, each with and without PETSc: only on
 #     pull requests labelled "test-openfoamv2412" or "test-openfoamv2312"
 #     (adding the label starts the jobs of that version), on pull requests
@@ -63,7 +63,9 @@ jobs:
       # unity field selects the build mode: the entries without PETSc build
       # conventionally, which is the default a user gets, and those with
       # PETSc build as unity builds, where the generated sources must also see
-      # the PETSc headers
+      # the PETSc headers. OpenFOAM-9 is the exception: its PETSc regression
+      # job builds conventionally, so it builds as a unity build here, and
+      # both modes stay covered on every version
       ALL_ENTRIES: |
         [
           {
@@ -95,7 +97,7 @@ jobs:
             "image": "philippic/openfoam-9-ubuntu20.04:latest",
             "source": "/opt/openfoam9/etc/bashrc",
             "buildflags": "-j",
-            "unity": "0",
+            "unity": "1",
             "label": ""
           },
           {
