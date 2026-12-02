@@ -475,6 +475,10 @@ int main(int argc, char *argv[])
         // non-orthogonal faces
         validMesh = bool((nNegCellVol + nSmallCellVol + nNonOrthoFaces) == 0);
 
+        // All processors must take the same number of iterations, as the
+        // point motion and 2-D correction are collective
+        validMesh = returnReduce(validMesh, andOp<bool>());
+
         if (validMesh)
         {
             Info<< "    There are no negative or small cell volumes or "
