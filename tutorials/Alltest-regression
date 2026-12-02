@@ -280,6 +280,14 @@ fi
 
 echo "Using up to ${MAX_JOBS} parallel job(s)"
 
+# Open MPI binds the processes of a small run to the first cores, so two MPI
+# cases running at the same time would share the same cores while others
+# idle. Leave the placement to the operating system, unless already set
+if (( MAX_JOBS > 1 )); then
+    : "${OMPI_MCA_hwloc_base_binding_policy:=none}"
+    export OMPI_MCA_hwloc_base_binding_policy
+fi
+
 # case_slots <case>
 # Print the number of job slots that a case occupies: one per MPI process it
 # runs at a time, at most MAX_JOBS, or one for a serial case.
