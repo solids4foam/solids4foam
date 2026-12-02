@@ -8,7 +8,7 @@ source solids4FoamScripts.sh
 
 cleanCase
 \rm -f constant/polyMesh/boundary case.foam log.writeManufacturedSolution
-\rm -f log.perturbPlateMesh
+\rm -f log.skewPlateMesh
 \rm -f gmsh/*.msh 0/finite-area/p 0/finite-area/wExact 0/finite-area/MExact
 \rm -rf system/*Subset constant/faMesh/faBoundary constant/faMesh/faceLabels
 

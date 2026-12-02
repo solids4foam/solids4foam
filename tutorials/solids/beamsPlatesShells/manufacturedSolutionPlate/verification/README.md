@@ -27,10 +27,12 @@ Useful options:
 
 ```bash
 ./Allverify --quick                 # two coarsest levels, smoke test only
-./Allverify --variants hex,distHex  # skip the triangles (no gmsh needed)
+./Allverify --variants hex,skewHex  # skip the triangles (no gmsh needed)
 ./Allverify --levels 1,2,3          # skip the finest level
 ./Allverify --reuse                 # resume a sweep without re-running cases
 ./Allverify --coupled               # block-coupled solver, results under work/coupled
+./Allverify --strong                # coupled, strong free edge moment condition
+./Allverify --offset                # as --strong, with the offset correction
 ```
 
 Each level is a complete copy of the tutorial under the ignored
@@ -38,7 +40,8 @@ Each level is a complete copy of the tutorial under the ignored
 are never modified. Results are written to the ignored
 `verification/postProcessing/` directory as `mesh_convergence.csv`,
 `verification_summary.md`, the error norms under `profiles/`, and, when
-`gnuplot` is available, `manufacturedSolutionPlate_convergence.pdf`.
+`gnuplot` is available, one plot per variant,
+`manufacturedSolutionPlate_convergence_<variant>.pdf`.
 
 The `tri` variant needs `gmsh`. The segregated sweep takes about an hour for
 the quadrilateral variants and longer for the triangles, most of it on the two
@@ -53,7 +56,7 @@ level 2. The three variants are the mesh types of the tutorial `Allrun`:
 | Variant | Mesh | Orders checked |
 |:---|:---|:---:|
 | `hex` | uniform quadrilaterals from `blockMesh` | yes |
-| `distHex` | interior points moved randomly by up to 15% of the spacing | no |
+| `skewHex` | smooth fixed skew, about 18 degrees non-orthogonality | no |
 | `tri` | unstructured triangles from Gmsh | no |
 
 The loop gain of the explicitly coupled `clampedMoment` condition grows with
@@ -100,54 +103,57 @@ Quick runs (`--quick`) check completion and finite errors only.
 
 ## Reference results
 
-Recorded with OpenFOAM.com v2606 on an Apple M1 Ultra with `--coupled`, which
-converges in one solve (the second iteration confirms it); the segregated
-solver gives the same values to better than $$10^{-5}$$ relative (checked on
-the two coarsest levels of every variant). The $$L_\infty$$ norms are in the
-summary file; they are about twice the $$L_2$$ norms on the uniform mesh.
+Recorded with OpenFOAM.com v2606 on an Apple M1 Ultra with the coupled solver,
+which converges in one solve. Three treatments of the free edge are compared:
+the default one (`--coupled`), the strong free edge moment condition
+(`--strong`) and the strong condition with the offset correction (`--offset`).
+The tables give the relative $$L_2$$ errors of `w` and `M`; the other norms
+are in the summary files.
 
 ### hex
 
-| Level | Cells | L2 w | L2 M | L2 theta | Free w | Free M | Clamped M |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 625 | 1.22% | 1.07% | 1.68% | 2.00% | 4.54% | 0.44% |
-| 2 | 2500 | 0.57% | 0.59% | 0.86% | 0.98% | 2.23% | 0.13% |
-| 3 | 10000 | 0.28% | 0.31% | 0.44% | 0.49% | 1.11% | 0.04% |
-| 4 | 40000 | 0.14% | 0.16% | 0.22% | 0.24% | 0.55% | 0.01% |
+| Level | Cells | Default w | Default M | Strong w | Strong M |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 625 | 1.22% | 1.07% | 0.331% | 0.292% |
+| 2 | 2500 | 0.57% | 0.59% | 0.083% | 0.073% |
+| 3 | 10000 | 0.28% | 0.31% | 0.021% | 0.018% |
+| 4 | 40000 | 0.14% | 0.16% | 0.005% | 0.005% |
 
-Successive orders of the $$L_2$$ error of `w`: 1.09, 1.05, 1.03; net orders
-1.06 (`w`), 0.91 (`M`), 0.98 (`theta`). The clamped edge moment converges at
-second order, the free edge values at first order. The segregated solver
-needs 2873 and 4991 correctors on levels 1 and 2.
+Net orders: 1.06 and 0.91 with the default conditions, 2.00 and 2.00 with the
+strong condition. The offset correction vanishes on this mesh.
 
-### distHex
+### skewHex
 
-| Level | Cells | L2 w | L2 M | L2 theta | Free w | Free M | Clamped M |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 625 | 1.66% | 1.30% | 1.94% | 3.13% | 6.97% | 2.81% |
-| 2 | 2500 | 2.87% | 1.41% | 2.18% | 3.43% | 8.72% | 3.90% |
-| 3 | 10000 | 0.47% | 0.59% | 0.69% | 0.90% | 8.11% | 4.16% |
-| 4 | 40000 | 1.05% | 0.51% | 0.77% | 1.13% | 9.02% | 4.00% |
+| Level | Cells | Default w | Strong w | Strong M | Offset w | Offset M |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 625 | 34.5% | 3.57% | 1.44% | 0.499% | 0.524% |
+| 2 | 2500 | 35.8% | 1.73% | 0.65% | 0.135% | 0.170% |
+| 3 | 10000 | 36.3% | 0.85% | 0.31% | 0.040% | 0.064% |
+| 4 | 40000 | 36.6% | 0.42% | 0.15% | 0.013% | 0.028% |
 
-Each level has a different random perturbation, and the errors vary with it
-instead of decreasing: the net orders are 0.2 (`w`) and 0.5 (`M`).
+The default conditions do not converge. The strong condition converges at
+first order (1.03 and 1.09) and with the offset correction at 1.75 and 1.41.
 
 ### tri
 
-| Level | Cells | L2 w | L2 M | L2 theta | Free w | Free M | Clamped M |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 1472 | 42.7% | 51.7% | 69.2% | 83.2% | 116.2% | 16.7% |
-| 2 | 5828 | 44.4% | 52.5% | 70.1% | 89.1% | 122.4% | 18.8% |
-| 3 | 23266 | 42.4% | 50.7% | 67.3% | 83.2% | 135.8% | 8.9% |
-| 4 | 92578 | 38.7% | 48.0% | 63.6% | 70.8% | 134.1% | 16.2% |
+| Level | Cells | Default w | Strong w | Strong M | Offset w | Offset M |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1472 | 42.7% | 0.785% | 1.88% | 0.805% | 1.88% |
+| 2 | 5828 | 44.4% | 0.399% | 1.07% | 0.387% | 1.07% |
+| 3 | 23266 | 42.4% | 0.179% | 0.48% | 0.213% | 0.48% |
+| 4 | 92578 | 38.7% | 0.083% | 0.34% | 0.114% | 0.34% |
 
-The errors do not decrease with refinement.
+The default conditions do not converge. The strong condition converges at
+about first order (1.09 and 0.82), and the offset correction does not change
+that. The largest error of `M` stays at several percent in single cells on the
+clamped edge, where the edge moment is taken from the least-squares gradient.
 
 ## What limits the accuracy on skewed meshes
 
-The error on the perturbed and triangular meshes was traced by replacing each
-edge condition in turn by the exact boundary values (evaluated at the foot of
-the normal) and by distorting only parts of the mesh:
+The error of the default conditions on the skewed and triangular meshes was
+traced by replacing each edge condition in turn by the exact boundary values
+(evaluated at the foot of the normal) and by distorting only parts of the
+mesh:
 
 - With exact values on all edges, the interior discretisation on a smoothly
   skewed mesh gives the same 0.17% error as the uniform mesh.
@@ -164,11 +170,18 @@ extrapolates the edge value of `w` from the cell gradient, which imposes the
 vanishing bending moment only through a term of the order of the mesh spacing,
 so the discrete system is weakly constrained against this mode. On a uniform
 mesh the truncation errors of the condition are symmetric and do not excite it;
-on a skewed boundary they do. The condition is consistent, but the accuracy on
-general meshes requires a formulation that imposes the vanishing bending moment
-through the edge value of `M`, which is left for further work.
+on a skewed boundary they do.
 
-The study also exposed, and fixed, a scaling error of the explicit
-non-orthogonal correction in the block-coupled solver, which affected skewed
-meshes only; the correction is now assembled implicitly, so the coupled solver
-reproduces the converged segregated solution in one solve on any mesh.
+The strong condition removes this weakness by imposing the vanishing bending
+moment directly on the edge value of `M`, from the second difference of the
+edge displacements along the edge. What remains on a skewed mesh is a
+first-order error proportional to the offset: the finite area discretisation
+evaluates the normal slope on a boundary edge at the foot of the normal from
+the cell centre, while the flux belongs to the edge centre, and sets the
+boundary non-orthogonal correction to zero. The offset correction adds the
+change of the slope over that offset to the fluxes through the free edges.
+
+Both options are experimental and exist in the block-coupled solver only. A
+randomly perturbed mesh was also tried: with all edges clamped it is second
+order, with a free edge the error stays bounded at a few tenths of a percent
+but shows no clear order, since every level has a different random mesh.

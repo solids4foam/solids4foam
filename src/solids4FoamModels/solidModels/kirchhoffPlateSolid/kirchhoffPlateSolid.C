@@ -503,6 +503,14 @@ void kirchhoffPlateSolid::solveCoupled()
     const edgeScalarField& weights = mesh.weights();
     const scalarField& magLe = mesh.magLe().primitiveField();
 
+    // Experimental stabilisation factor (0.1 is the usual value in the
+    // displacement solvers)
+    const scalar stabFactor
+    (
+        solidModelDict().lookupOrDefault<scalar>("stabilisationFactor", 0.0)
+    );
+    const vectorField& areaC = mesh.areaCentres().primitiveField();
+
     // M equation: -laplacian(M) + rho*h*d2dt2(w) = p
     // w equation: laplacian(D, w) + M = 0, written for W = D*w
     forAll(own, e)
@@ -519,6 +527,36 @@ void kirchhoffPlateSolid::solveCoupled()
         add(wCell(o), wCell(n), upperW[e]/D);
         add(wCell(n), wCell(n), -upperW[e]/D);
         add(wCell(n), wCell(o), upperW[e]/D);
+
+        if (stabFactor > SMALL)
+        {
+            // Stabilisation: the compact difference along the line of the
+            // cell centres minus the same derivative from the interpolated
+            // cell gradients, which vanishes for smooth fields and damps
+            // cell-to-cell oscillations
+            const vector d = areaC[n] - areaC[o];
+            const scalar a = stabFactor*upperW[e]/D;
+            const scalar lo = a*weights[e];
+            const scalar ln = a*(1.0 - weights[e]);
+
+            add(wCell(o), wCell(n), a);
+            add(wCell(o), wCell(o), -a);
+            add(wCell(n), wCell(o), a);
+            add(wCell(n), wCell(n), -a);
+            addNormalGrad(wCell(o), o, d, -lo);
+            addNormalGrad(wCell(o), n, d, -ln);
+            addNormalGrad(wCell(n), o, d, lo);
+            addNormalGrad(wCell(n), n, d, ln);
+
+            add(mCell(o), mCell(n), -a);
+            add(mCell(o), mCell(o), a);
+            add(mCell(n), mCell(o), -a);
+            add(mCell(n), mCell(n), a);
+            addNormalGradM(mCell(o), o, d, lo);
+            addNormalGradM(mCell(o), n, d, ln);
+            addNormalGradM(mCell(n), o, d, -lo);
+            addNormalGradM(mCell(n), n, d, -ln);
+        }
 
         if (magSqr(corrVecs[e]) > SMALL)
         {
@@ -602,6 +640,53 @@ void kirchhoffPlateSolid::solveCoupled()
         const labelListList ends(freeEdgeStencil::edgeEndPoints(fap));
         const vectorField t(freeEdgeStencil::edgeTangents(fap, nbrs));
 
+        // Experimental strong form of the free edge conditions: the
+        // vanishing bending moment is imposed through the edge value of M,
+        // M_b = -(1 - nu)*(d2W_b/ds2 + kappa*g), instead of through the
+        // extrapolated edge displacement. The edge values sit at the feet
+        // of the normals from the cell centres, so these are the abscissae
+        // of the differences along the edge
+        const Switch strongMn
+        (
+            solidModelDict().lookupOrDefault<Switch>
+            (
+                "strongFreeEdgeMoment", false
+            )
+        );
+        vectorField X(Ce);
+        if (strongMn)
+        {
+            const vectorField Cf(fap.edgeFaceCentres());
+            X = Cf + n*(n & (Ce - Cf));
+        }
+
+        // True if the point is a corner between two free edges: a corner of
+        // the plate inside this patch, or a point on another patch with a
+        // free edge
+        auto freeAtPoint = [&](const label pointI)
+        {
+            const label localI = fap.pointLabels().find(pointI);
+
+            if (localI != -1 && fap.pointEdges()[localI].size() == 2)
+            {
+                return true;
+            }
+
+            forAll(bm, pI)
+            {
+                if
+                (
+                    pI != patchI
+                 && w_.boundaryField()[pI].type() == "freeEdgeDisplacement"
+                 && bm[pI].pointLabels().found(pointI)
+                )
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+
         // Add coeff*g_j to the row, where g_j = (W_b - W_P)*deltaCoeffs is
         // D times the normal slope on edge j
         auto addSlope = [&](const label row, const label j, const scalar coeff)
@@ -609,6 +694,60 @@ void kirchhoffPlateSolid::solveCoupled()
             add(row, wEdge(patchI, j), coeff*dc[j]);
             add(row, wCell(ef[j]), -coeff*dc[j]);
         };
+
+        // Experimental boundary non-orthogonal correction: the one-sided
+        // normal slope holds at the foot of the normal, which is offset
+        // along the edge from the edge centre by ks, so the flux through the
+        // edge is corrected with the change of the slope along the edge,
+        // Lb*ks*d(slope)/ds
+        if
+        (
+            strongMn
+         && wp.type() == "freeEdgeDisplacement"
+         && solidModelDict().lookupOrDefault<Switch>
+            (
+                "freeEdgeOffsetCorrection", false
+            )
+        )
+        {
+            forAll(ef, e)
+            {
+                const labelList& nbr = nbrs[e];
+
+                if (nbr.size() == 0)
+                {
+                    continue;
+                }
+
+                label m = e;
+                label p = e;
+                forAll(nbr, i)
+                {
+                    if (((Ce[nbr[i]] - Ce[e]) & t[e]) > 0)
+                    {
+                        p = nbr[i];
+                    }
+                    else
+                    {
+                        m = nbr[i];
+                    }
+                }
+
+                const scalar ks = (Ce[e] - X[e]) & t[e];
+                const scalar f = Lb[e]*ks/((X[p] - X[m]) & t[e]);
+                const label c = ef[e];
+
+                // W rows hold +laplacian
+                addSlope(wCell(c), p, f);
+                addSlope(wCell(c), m, -f);
+
+                // M rows hold -laplacian
+                add(mCell(c), mEdge(patchI, p), -f*dc[p]);
+                add(mCell(c), mCell(ef[p]), f*dc[p]);
+                add(mCell(c), mEdge(patchI, m), f*dc[m]);
+                add(mCell(c), mCell(ef[m]), -f*dc[m]);
+            }
+        }
 
         // Add coeff*q_j to the row, where q_j = D*kappa*dw/ds on edge j from
         // the rotation of the neighbouring edge normals and the neighbouring
@@ -687,14 +826,14 @@ void kirchhoffPlateSolid::solveCoupled()
                         Swap(jm, jp);
                     }
 
-                    hm = mag(Ce[jm] - Ce[e]);
-                    hp = mag(Ce[jp] - Ce[e]);
+                    hm = mag(X[jm] - X[e]);
+                    hp = mag(X[jp] - X[e]);
                 }
                 else if (nbr.size() == 1 && ends[e].size() == 1)
                 {
                     const label nbrI = nbr[0];
                     const label pointI = ends[e][0];
-                    const scalar h0 = mag(points[pointI] - Ce[e]);
+                    const scalar h0 = mag(points[pointI] - X[e]);
 
                     // Virtual node at the corner: zero at a clamped or
                     // supported corner (jc = -1). At a free corner the
@@ -718,12 +857,12 @@ void kirchhoffPlateSolid::solveCoupled()
                         hm = hc;
                         jm = jc;
                         qm = -qc;
-                        hp = mag(Ce[nbrI] - Ce[e]);
+                        hp = mag(X[nbrI] - X[e]);
                         jp = nbrI;
                     }
                     else
                     {
-                        hm = mag(Ce[nbrI] - Ce[e]);
+                        hm = mag(X[nbrI] - X[e]);
                         jm = nbrI;
                         hp = hc;
                         jp = jc;
@@ -797,7 +936,97 @@ void kirchhoffPlateSolid::solveCoupled()
             const label c = ef[e];
             const label row = wEdge(patchI, e);
 
-            if (wp.type() == "freeEdgeDisplacement")
+            if (wp.type() == "freeEdgeDisplacement" && strongMn)
+            {
+                // M_b + (1 - nu)*(d2W_b/ds2 + kappa*g_e) = 0
+                const scalar K = 1.0 - nu;
+                add(row, mEdge(patchI, e), 1.0);
+
+                // Add coeff*d2W_b/ds2 at an edge with two neighbours
+                auto addCentral = [&](const label j, const scalar coeff)
+                {
+                    label jm = nbrs[j][0];
+                    label jp = nbrs[j][1];
+                    const scalar hm = mag(X[jm] - X[j]);
+                    const scalar hp = mag(X[jp] - X[j]);
+                    const scalar denom = hm*hp*(hm + hp);
+                    add(row, wEdge(patchI, jp), 2.0*coeff*hm/denom);
+                    add(row, wEdge(patchI, j), -2.0*coeff*(hm + hp)/denom);
+                    add(row, wEdge(patchI, jm), 2.0*coeff*hp/denom);
+                };
+
+                // Curvature of the plate edge at edge j, kappa = t & dn/ds
+                auto edgeCurvature = [&](const label j)
+                {
+                    label m = j;
+                    label p = j;
+                    forAll(nbrs[j], i)
+                    {
+                        if (((Ce[nbrs[j][i]] - Ce[j]) & t[j]) > 0)
+                        {
+                            p = nbrs[j][i];
+                        }
+                        else
+                        {
+                            m = nbrs[j][i];
+                        }
+                    }
+
+                    return (t[j] & (n[p] - n[m]))/(mag(Ce[p] - Ce[m]) + VSMALL);
+                };
+
+                const labelList& nbr = nbrs[e];
+                scalar curvatureWeight = K;
+
+                if (nbr.size() == 2)
+                {
+                    addCentral(e, K);
+                }
+                else if (nbr.size() == 1 && ends[e].size() == 1)
+                {
+                    const label j1 = nbr[0];
+                    const label pointI = ends[e][0];
+                    const scalar h0 = mag(points[pointI] - X[e]);
+                    const scalar h1 = mag(X[j1] - X[e]);
+
+                    if (freeEdgeStencil::fixesValueAtPoint(w_, fap, pointI))
+                    {
+                        // W vanishes at the corner
+                        const scalar denom = h0*h1*(h0 + h1);
+                        add(row, wEdge(patchI, j1), 2.0*K*h0/denom);
+                        add(row, row, -2.0*K*(h0 + h1)/denom);
+                    }
+                    else if (freeAtPoint(pointI))
+                    {
+                        // Both bending moments, and so the moment sum,
+                        // vanish at a free-free corner: interpolate
+                        // d2W_b/ds2 + kappa*g between the corner and the
+                        // neighbour
+                        curvatureWeight = 0.0;
+                        if (nbrs[j1].size() == 2)
+                        {
+                            const scalar f = K*h0/(h0 + h1);
+                            addCentral(j1, f);
+                            addSlope(row, j1, f*edgeCurvature(j1));
+                        }
+                    }
+                    else
+                    {
+                        // Symmetry: mirror of this edge about the corner
+                        const scalar hc = 2.0*h0;
+                        const scalar denom = hc*h1*(hc + h1);
+                        add(row, wEdge(patchI, j1), 2.0*K*hc/denom);
+                        add(row, row, -2.0*K*(hc + h1)/denom);
+                        add(row, row, 2.0*K*h1/denom);
+                    }
+                }
+
+                if (nbr.size() > 0)
+                {
+                    addSlope(row, e, curvatureWeight*edgeCurvature(e));
+                }
+            }
+            else if (wp.type() == "freeEdgeDisplacement")
             {
                 // (W_b - W_P)*dc = n & grad(W)_P + nu/(1 - nu)*M_P/dc
                 // where at a free-free corner the right-hand side is that of

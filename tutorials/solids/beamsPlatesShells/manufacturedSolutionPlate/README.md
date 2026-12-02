@@ -19,7 +19,7 @@ Prepared by Ivan Batistić
 - Measure the order of accuracy of the deflection, the moment sum and the
   rotation in the $$L_2$$ and $$L_\infty$$ norms, and along the edges;
 - Show how the discretisation behaves on a uniform quadrilateral mesh, on a
-  randomly perturbed quadrilateral mesh and on an unstructured triangular
+  smoothly skewed quadrilateral mesh and on an unstructured triangular
   mesh.
 
 ---
@@ -63,14 +63,20 @@ Three meshes with the same nominal spacing are available:
 
 - `hex`: a uniform $$50 \times 50$$ quadrilateral mesh from `blockMesh`
   (default);
-- `distHex`: the same mesh with every interior point moved by a random
-  fraction of up to 15% of the local spacing, by `perturbPlateMesh.py`,
-  which moves the two surfaces of the one-cell-thick mesh together so that the
-  cells stay straight prisms (the `perturbMeshPoints` utility perturbs the two
-  surfaces independently and its mesh checks then fail on the twisted side
-  faces);
+- `skewHex`: the same mesh skewed by `skewPlateMesh.py` with a fixed smooth
+  mapping that leaves the plate edges in place, so that all cells, including
+  those along the edges, are non-orthogonal by up to about 18 degrees. The
+  mapping does not depend on the mesh, so the refinement levels form a
+  consistent family for measuring the order;
 - `tri`: an unstructured triangular mesh from Gmsh with the same target
-  spacing, extruded to one layer of prisms (`gmsh/tri-unstructured.geo`).
+  spacing, extruded to one layer of prisms (`gmsh/tri-unstructured.geo`),
+  shown in Figure 1.
+
+![Figure 1: The unstructured triangular finite area
+mesh](./images/manufacturedSolutionPlate-triMesh.png)
+
+Figure 1: The unstructured triangular finite area mesh of the `tri` variant
+(5828 cells); the clamped edge is on the left and the free edge on the right.
 
 ---
 
@@ -83,7 +89,7 @@ optional argument:
 
 ```bash
 ./Allrun            # uniform quadrilaterals (hex)
-./Allrun distHex    # randomly perturbed quadrilaterals
+./Allrun skewHex    # smoothly skewed quadrilaterals
 ./Allrun tri        # unstructured triangles, requires gmsh
 ```
 
@@ -104,20 +110,13 @@ be compiled with PETSc.
 
 ## Expected Results
 
-The errors are measured against the exact solution at the cell centres. On
-the $$50 \times 50$$ `hex` mesh the relative $$L_2$$ error of the deflection
-is 0.57% and that of the moment sum 0.59%; the largest deflection is
-$$0.04984$$ m at the cells next to the free edge, where the exact value at
-those cell centres is $$0.04873$$ m. The perturbed mesh gives errors of 2.9%
-and 1.4%, and the triangular mesh of 44% and 52%, see the verification study
-below for the reason. Figure 1 shows the convergence of the errors on the
-three meshes.
-
-![Figure 1: Convergence of the relative L2 errors of w and M on the three
-meshes](./images/manufacturedSolutionPlate-convergence.png)
-
-Figure 1: Relative $$L_2$$ errors of the deflection (solid) and the moment sum
-(dashed) against the mesh spacing for the three mesh types.
+The errors are measured against the exact solution at the cell centres. With
+the default settings, on the $$50 \times 50$$ `hex` mesh the relative $$L_2$$
+error of the deflection is 0.57% and that of the moment sum 0.59%; the
+largest deflection is $$0.04984$$ m at the cells next to the free edge, where
+the exact value at those cell centres is $$0.04873$$ m. On the skewed and
+triangular meshes the default free edge conditions do not converge, see the
+verification study below.
 
 ---
 
@@ -132,37 +131,52 @@ boundary values on the free and clamped edges, and the observed orders:
 cd verification
 ./Allverify              # segregated solver
 ./Allverify --coupled    # block-coupled solver, seconds per sweep
+./Allverify --strong     # coupled, strong free edge moment condition
+./Allverify --offset     # as --strong, with the free edge offset correction
 ```
 
-Both solvers give the same discrete solution to better than $$10^{-5}$$
-relative on every mesh. On the uniform mesh the errors converge at first
-order, which is the order of the one-sided estimates of the free edge
-conditions:
+Three treatments of the free edge are compared. The default one imposes the
+vanishing bending moment through the extrapolated edge displacement
+(`freeEdgeDisplacement`). The experimental `strongFreeEdgeMoment` option of
+the coupled solver imposes it through the edge value of the moment sum,
+$$M_b = -D (1 - \nu) (\partial^2 w_b / \partial s^2 + \kappa\,
+\partial w / \partial n)$$, and `freeEdgeOffsetCorrection` adds to the
+fluxes through free edges the correction for the offset between the edge
+centre and the foot of the normal from the cell centre, where the finite area
+discretisation evaluates the normal slope. Relative $$L_2$$ error of $$w$$ on
+the coarsest and finest levels, and the net order:
 
-| Cells | $$L_2$$ error $$w$$ | $$L_2$$ error $$M$$ | $$L_2$$ error $$\theta$$ |
-|:---:|---:|---:|---:|
-| 25 x 25 | 1.22% | 1.07% | 1.68% |
-| 50 x 50 | 0.57% | 0.59% | 0.86% |
-| 100 x 100 | 0.28% | 0.31% | 0.44% |
-| 200 x 200 | 0.14% | 0.16% | 0.22% |
+| Mesh | Default | Strong | Strong with offset |
+|:---|:---:|:---:|:---:|
+| `hex` | 1.22% to 0.14%, 1.06 | 0.33% to 0.005%, 2.00 | the same |
+| `skewHex` | 35% to 37%, none | 3.6% to 0.42%, 1.03 | 0.50% to 0.013%, 1.75 |
+| `tri` | 43% to 39%, none | 0.79% to 0.08%, 1.09 | 0.81% to 0.11%, 0.94 |
 
-with net orders of 1.06, 0.91 and 0.98. On the perturbed and triangular
-meshes the errors do not converge: they stay between 0.5% and 3% on the
-perturbed quadrilaterals and at about 40% on the triangles. The study
-isolates the cause by replacing each edge condition in turn by the exact
-boundary values: the interior discretisation, the clamped condition, the
-symmetry condition and the `freeEdgeMoment` condition all keep their
-accuracy on the skewed meshes, whereas the `freeEdgeDisplacement` condition
-does not. On a cell whose centre is offset tangentially from its boundary
-edge, the extrapolation of the edge displacement from the cell gradient
-excites a smooth spurious bending mode of the plate, equivalent to a shear
-force along the free edge, whose amplitude is proportional to the skewness
-and independent of the mesh spacing. On the uniform mesh the truncation
-errors are symmetric and this mode is never excited. The free edge
-conditions are therefore only verified on meshes whose boundary cells are
-orthogonal to the plate edges, and a form of the displacement condition that
-imposes the vanishing bending moment through the edge value of `M` is the
-subject of further work.
+The default conditions are first order on the uniform mesh and do not converge
+on meshes whose boundary cells are skewed: the extrapolation imposes the
+vanishing bending moment only through a term of the order of the mesh
+spacing, which leaves the discrete system weakly constrained against a
+smooth bending mode that the skewness excites. The strong form is second
+order on the uniform mesh and converges on both irregular meshes, and the
+offset correction recovers most of the second order on the smoothly skewed
+mesh. Figures 2 to 4 show the errors of the strong form with the offset
+correction.
+
+![Figure 2: Convergence of the relative L2 errors of w and M on the uniform
+mesh](./images/manufacturedSolutionPlate-convergence-hex.png)
+
+Figure 2: Relative $$L_2$$ errors of the deflection and the moment sum against
+the mesh spacing on the uniform quadrilateral mesh.
+
+![Figure 3: Convergence of the relative L2 errors of w and M on the skewed
+mesh](./images/manufacturedSolutionPlate-convergence-skewHex.png)
+
+Figure 3: The same errors on the smoothly skewed quadrilateral mesh.
+
+![Figure 4: Convergence of the relative L2 errors of w and M on the
+triangular mesh](./images/manufacturedSolutionPlate-convergence-tri.png)
+
+Figure 4: The same errors on the unstructured triangular mesh.
 
 ---
 

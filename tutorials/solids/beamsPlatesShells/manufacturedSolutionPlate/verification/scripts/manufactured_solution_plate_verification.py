@@ -4,7 +4,7 @@
 The plate is loaded so that the exact deflection is the manufactured solution
 defined in writeManufacturedSolution.py of the case, which satisfies the
 clamped, free and symmetry edge conditions of the tutorial. This study refines
-the mesh for each mesh variant (uniform quadrilaterals, randomly perturbed
+the mesh for each mesh variant (uniform quadrilaterals, smoothly skewed
 quadrilaterals and unstructured triangles), measures the errors of the
 deflection, the moment sum and the rotation against the exact solution, and
 checks the observed order of accuracy where the discretisation is expected
@@ -74,6 +74,18 @@ def parse_args() -> argparse.Namespace:
         "--coupled",
         action="store_true",
         help="use the block-coupled solver; results go under work/coupled",
+    )
+    parser.add_argument(
+        "--strong",
+        action="store_true",
+        help="coupled solver with the experimental strong free edge moment "
+        "condition; results go under work/strong",
+    )
+    parser.add_argument(
+        "--offset",
+        action="store_true",
+        help="as --strong, with the free edge offset correction; results go "
+        "under work/strongOffset",
     )
     return parser.parse_args()
 
@@ -188,6 +200,21 @@ def set_coupled(run_dir: Path) -> None:
     )
     if count != 1:
         raise RuntimeError(f"could not find the coupled entry in {path}")
+    path.write_text(new_text)
+
+
+def set_switch(run_dir: Path, name: str) -> None:
+    """Switch on an entry of kirchhoffPlateCoeffs in constant/solidProperties."""
+    path = run_dir / "constant" / "solidProperties"
+    new_text, count = re.subn(
+        r"^([ \t]*" + name + r"\s+)\w+;",
+        r"\1yes;",
+        path.read_text(),
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if count != 1:
+        raise RuntimeError(f"could not find {name} in {path}")
     path.write_text(new_text)
 
 
@@ -475,6 +502,8 @@ def run_level(
     manufactured,
     reuse: bool,
     coupled: bool,
+    strong: bool = False,
+    offset: bool = False,
 ) -> dict:
     run_dir = WORK_DIR / variant_name / f"mesh{level}"
     solver_log = run_dir / "log.solids4Foam"
@@ -498,6 +527,10 @@ def run_level(
         set_clamped_relaxation(run_dir, CLAMPED_PATCH, float(relaxation))
         if coupled:
             set_coupled(run_dir)
+        if strong:
+            set_switch(run_dir, "strongFreeEdgeMoment")
+        if offset:
+            set_switch(run_dir, "freeEdgeOffsetCorrection")
         print(
             f"Running {variant_name} mesh{level} ({cells_side} cells per side) in {run_dir}",
             flush=True,
@@ -675,33 +708,44 @@ def write_results(
 
 
 def create_plot(variant_names: list[str]) -> None:
+    """One plot per variant, since their errors differ by orders of magnitude."""
     plot_script = SCRIPT_DIR / "plotConvergence.gnuplot"
     if shutil.which("gnuplot") is None or not plot_script.is_file():
         return
-    output = POST_DIR / "manufacturedSolutionPlate_convergence.pdf"
-    completed = subprocess.run(
-        [
-            "gnuplot",
-            "-e",
-            f"profiles='{POST_DIR / 'profiles'}'; "
-            f"variants='{' '.join(variant_names)}'; "
-            f"output='{output}'",
-            str(plot_script),
-        ],
-        cwd=VERIFY_DIR,
-        text=True,
-        check=False,
-    )
-    if completed.returncode:
-        print("WARNING: gnuplot failed; the CSV results are still valid.")
-    else:
-        print(f"Plot: {output}")
+    for name in variant_names:
+        output = POST_DIR / f"manufacturedSolutionPlate_convergence_{name}.pdf"
+        completed = subprocess.run(
+            [
+                "gnuplot",
+                "-e",
+                f"profiles='{POST_DIR / 'profiles'}'; "
+                f"variant='{name}'; "
+                f"output='{output}'",
+                str(plot_script),
+            ],
+            cwd=VERIFY_DIR,
+            text=True,
+            check=False,
+        )
+        if completed.returncode:
+            print(f"WARNING: gnuplot failed for {name}; the CSV results are still valid.")
+        else:
+            print(f"Plot: {output}")
 
 
 def main() -> int:
     global WORK_DIR, POST_DIR
     args = parse_args()
-    if args.coupled:
+    if args.offset:
+        args.coupled = True
+        args.strong = True
+        WORK_DIR = WORK_DIR / "strongOffset"
+        POST_DIR = POST_DIR / "strongOffset"
+    elif args.strong:
+        args.coupled = True
+        WORK_DIR = WORK_DIR / "strong"
+        POST_DIR = POST_DIR / "strong"
+    elif args.coupled:
         WORK_DIR = WORK_DIR / "coupled"
         POST_DIR = POST_DIR / "coupled"
     reference = json.loads(REFERENCE_FILE.read_text())
@@ -754,6 +798,8 @@ def main() -> int:
                         manufactured,
                         args.reuse,
                         args.coupled,
+                        args.strong,
+                        args.offset,
                     )
                 )
             except RuntimeError as error:

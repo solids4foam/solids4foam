@@ -8,7 +8,7 @@
   ],
   "default_variants": [
     "hex",
-    "distHex",
+    "skewHex",
     "tri"
   ],
   "tutorial_level": 2,
@@ -19,9 +19,9 @@
       "description": "uniform quadrilateral mesh from blockMesh",
       "check_orders": true
     },
-    "distHex": {
-      "mesh": "distHex",
-      "description": "blockMesh mesh with the interior points moved randomly by up to 15% of the local spacing",
+    "skewHex": {
+      "mesh": "skewHex",
+      "description": "blockMesh mesh skewed by a fixed smooth mapping (about 18 degrees non-orthogonality)",
       "check_orders": false
     },
     "tri": {

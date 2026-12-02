@@ -45,6 +45,18 @@ Description
     schemes for ddt(w) only. The matrix and its factorisation are kept
     between time steps and reused as long as the coefficients do not change.
 
+    The coupled solver has three experimental options, all off by default.
+    "strongFreeEdgeMoment yes;" imposes the vanishing bending moment on a
+    free edge through the edge value of M,
+    M_b = -D*(1 - nu)*(d2w_b/ds2 + kappa*dw/dn), instead of through the
+    extrapolated edge displacement, which raises the order of accuracy on
+    uniform meshes from one to two and lets triangular meshes converge.
+    With it, "freeEdgeOffsetCorrection yes;" corrects the fluxes through
+    free edges for the offset between the edge centre and the foot of the
+    normal from the cell centre on non-orthogonal meshes.
+    "stabilisationFactor" scales the difference between the compact and the
+    interpolated-gradient Laplacians that is added to both equations.
+
 Author
     Philip Cardiff, UCD.
     Seevani Bali, UCD.

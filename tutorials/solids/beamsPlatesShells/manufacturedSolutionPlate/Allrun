@@ -13,7 +13,7 @@ Usage:
 
 Where [mesh] is one of:
   hex      uniform quadrilateral finite area mesh from blockMesh (default)
-  distHex  the blockMesh mesh with randomly perturbed interior points
+  skewHex  the blockMesh mesh skewed smoothly, with non-orthogonal cells
   tri      unstructured triangular mesh from Gmsh (requires gmsh)
 USAGE
 }
@@ -27,7 +27,7 @@ fi
 MESH="${1:-hex}"
 
 case "$MESH" in
-    hex|distHex|tri)
+    hex|skewHex|tri)
         ;;
     *)
         echo "Error: Unknown mesh '$MESH'"
@@ -59,12 +59,12 @@ fi
 # Create volume mesh
 echo "Using the ${MESH} mesh"
 case "$MESH" in
-    hex|distHex)
+    hex|skewHex)
         solids4Foam::runApplication blockMesh
-        if [[ "$MESH" == "distHex" ]]
+        if [[ "$MESH" == "skewHex" ]]
         then
-            echo "Running perturbPlateMesh.py"
-            python3 -I perturbPlateMesh.py > log.perturbPlateMesh 2>&1 || exit 1
+            echo "Running skewPlateMesh.py"
+            python3 -I skewPlateMesh.py > log.skewPlateMesh 2>&1 || exit 1
         fi
         ;;
     tri)
