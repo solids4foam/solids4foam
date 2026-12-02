@@ -118,6 +118,9 @@ void Foam::clampedMomentFaPatchScalarField::updateCoeffs()
         patch().lookupPatchField<areaTensorField, tensor>("grad(theta)");
 
     // Calculate correction vectors
+    // Note: in OpenFOAM.com delta() is the projection on the edge normal of
+    // the vector from the cell centre to the edge centre, so k vanishes and
+    // the non-orthogonal correction below is active in foam-extend only
     const vectorField n(patch().edgeNormals());
     const vectorField delta(patch().delta());
     const vectorField k((I - sqr(n)) & delta);
@@ -129,20 +132,8 @@ void Foam::clampedMomentFaPatchScalarField::updateCoeffs()
     );
 
     // Lookup fvMesh
-    // Fix for FSI: this is only correct for
-    // Apologies for this ugliness!
-    const fvMesh* vmeshPtr = NULL;
-    if (db().parent().parent().foundObject<fvMesh>("solid"))
-    {
-        vmeshPtr =
-            &db().parent().parent().parent().lookupObject<fvMesh>("solid");
-    }
-    else
-    {
-        vmeshPtr =
-            &db().parent().parent().parent().lookupObject<fvMesh>("region0");
-    }
-    const fvMesh& vmesh = *vmeshPtr;
+    const fvMesh& vmesh =
+        refCast<const fvMesh>(patch().boundaryMesh().mesh().mesh());
 
     // Lookup the solidModel object
     const solidModel& solMod = lookupSolidModel(vmesh);

@@ -23,11 +23,17 @@ License
 #include "faMesh.H"
 #include "DynamicList.H"
 
+// * * * * * * * * * * * * * Static Data Members  * * * * * * * * * * * * * //
+
+const Foam::scalar Foam::freeEdgeStencil::cornerCos = 0.8660254037844387;
+
+
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 Foam::labelListList Foam::freeEdgeStencil::edgeNeighbours(const faPatch& p)
 {
     const labelListList& pointEdges = p.pointEdges();
+    const vectorField n(p.edgeNormals());
 
     List<DynamicList<label> > dynNbrs(p.size());
 
@@ -35,7 +41,9 @@ Foam::labelListList Foam::freeEdgeStencil::edgeNeighbours(const faPatch& p)
     {
         const labelList& pe = pointEdges[pointI];
 
-        if (pe.size() == 2)
+        // Two edges are neighbours along the plate edge unless they meet at
+        // a corner of the plate inside the patch
+        if (pe.size() == 2 && (n[pe[0]] & n[pe[1]]) > cornerCos)
         {
             dynNbrs[pe[0]].append(pe[1]);
             dynNbrs[pe[1]].append(pe[0]);
@@ -57,6 +65,7 @@ Foam::labelListList Foam::freeEdgeStencil::edgeEndPoints(const faPatch& p)
 {
     const labelList& pointLabels = p.pointLabels();
     const labelListList& pointEdges = p.pointEdges();
+    const vectorField n(p.edgeNormals());
 
     List<DynamicList<label> > dynEnds(p.size());
 
@@ -67,6 +76,12 @@ Foam::labelListList Foam::freeEdgeStencil::edgeEndPoints(const faPatch& p)
         if (pe.size() == 1)
         {
             dynEnds[pe[0]].append(pointLabels[pointI]);
+        }
+        else if (pe.size() == 2 && (n[pe[0]] & n[pe[1]]) <= cornerCos)
+        {
+            // Corner of the plate inside the patch
+            dynEnds[pe[0]].append(pointLabels[pointI]);
+            dynEnds[pe[1]].append(pointLabels[pointI]);
         }
     }
 

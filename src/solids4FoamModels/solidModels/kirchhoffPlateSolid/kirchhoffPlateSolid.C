@@ -58,6 +58,43 @@ defineTypeNameAndDebug(kirchhoffPlateSolid, 0);
 addToRunTimeSelectionTable(solidModel, kirchhoffPlateSolid, dictionary);
 
 
+// * * * * * * * * * * * * * * Private Classes * * * * * * * * * * * * * * * //
+
+//- Matrix, vectors and solver of the block-coupled system, kept between
+//  time steps so that the factorisation is reused while the coefficients do
+//  not change
+struct kirchhoffPlateSolid::coupledSystem
+{
+#if defined(USE_PETSC) && defined(OPENFOAM_COM)
+    //- Coefficients the matrix was assembled from, in coordinate format
+    labelList rows;
+    labelList cols;
+    scalarList vals;
+
+    Mat A;
+    Vec b;
+    Vec x;
+    Vec r;
+    KSP ksp;
+
+    ~coupledSystem()
+    {
+        PetscBool finalized;
+        PetscFinalized(&finalized);
+
+        if (!finalized)
+        {
+            KSPDestroy(&ksp);
+            VecDestroy(&r);
+            VecDestroy(&x);
+            VecDestroy(&b);
+            MatDestroy(&A);
+        }
+    }
+#endif
+};
+
+
 // * * * * * * * * * * *  Private Member Functions * * * * * * * * * * * * * //
 
 bool kirchhoffPlateSolid::converged
@@ -501,8 +538,21 @@ void kirchhoffPlateSolid::solveCoupled()
         }
     }
 
-    // Inertia with the Euler scheme, consistent with the segregated
-    // algorithm: rho*h*(w - 2*w0 + w00)/deltaT^2
+    // Inertia, consistent with the segregated algorithm, which takes the
+    // time derivatives from ddtSchemes: rho*h*(w - 2*w0 + w00)/deltaT^2 with
+    // the Euler scheme and no inertia with the steadyState scheme
+    const word ddtSchemeName(mesh.ddtScheme("ddt(" + w_.name() + ')'));
+    const bool inertia =
+        rho_.value() > SMALL && ddtSchemeName != "steadyState";
+
+    if (inertia && ddtSchemeName != "Euler")
+    {
+        FatalErrorInFunction
+            << "The coupled Kirchhoff plate solver supports the Euler and "
+            << "steadyState schemes for ddt(" << w_.name() << "), not "
+            << ddtSchemeName << abort(FatalError);
+    }
+
     const scalar inertiaCoeff =
         rho_.value()*h_.value()/sqr(runTime().deltaTValue());
 
@@ -510,7 +560,7 @@ void kirchhoffPlateSolid::solveCoupled()
     {
         add(wCell(i), mCell(i), S[i]);
 
-        if (rho_.value() > SMALL)
+        if (inertia)
         {
             add(mCell(i), wCell(i), S[i]*inertiaCoeff/D);
         }
@@ -624,6 +674,8 @@ void kirchhoffPlateSolid::solveCoupled()
                 scalar hp = 0.0;
                 label jm = -1;
                 label jp = -1;
+                scalar qm = 0.0;
+                scalar qp = 0.0;
 
                 if (nbr.size() == 2)
                 {
@@ -645,21 +697,27 @@ void kirchhoffPlateSolid::solveCoupled()
                     const scalar h0 = mag(points[pointI] - Ce[e]);
 
                     // Virtual node at the corner: zero at a clamped or
-                    // supported corner (jc = -1), mirror of this edge at a
-                    // free corner (jc = e)
+                    // supported corner (jc = -1). At a free corner the
+                    // twisting moment vanishes, dg/ds = q, so the node is
+                    // the mirror of this edge (jc = e) with the slope
+                    // g_e -/+ 2*h0*q_e behind/ahead of the edge; q vanishes
+                    // on a straight edge
                     scalar hc = h0;
                     label jc = -1;
+                    scalar qc = 0.0;
 
                     if (!freeEdgeStencil::fixesValueAtPoint(w_, fap, pointI))
                     {
                         hc = 2.0*h0;
                         jc = e;
+                        qc = 2.0*h0;
                     }
 
                     if (((Ce[nbrI] - Ce[e]) & t[e]) > 0)
                     {
                         hm = hc;
                         jm = jc;
+                        qm = -qc;
                         hp = mag(Ce[nbrI] - Ce[e]);
                         jp = nbrI;
                     }
@@ -669,6 +727,7 @@ void kirchhoffPlateSolid::solveCoupled()
                         jm = nbrI;
                         hp = hc;
                         jp = jc;
+                        qp = qc;
                     }
                 }
                 else
@@ -679,15 +738,19 @@ void kirchhoffPlateSolid::solveCoupled()
                 const scalar denom = hm*hp*(hm + hp);
                 const scalar K = 1.0 - nu;
 
-                // d2g/ds2 = 2*(hm*g_p - (hm + hp)*g_e + hp*g_m)/denom
+                // d2g/ds2 = 2*(hm*g_p - (hm + hp)*g_e + hp*g_m)/denom, where
+                // the slope of a virtual node at a free corner is that of
+                // this edge plus qp*q_e or qm*q_e
                 addSlope(row, e, 2.0*K*(hm + hp)/denom);
                 if (jp != -1)
                 {
                     addSlope(row, jp, -2.0*K*hm/denom);
+                    addCurvatureSlope(row, e, -2.0*K*hm/denom*qp);
                 }
                 if (jm != -1)
                 {
                     addSlope(row, jm, -2.0*K*hp/denom);
+                    addCurvatureSlope(row, e, -2.0*K*hp/denom*qm);
                 }
 
                 // dq/ds = (hm^2*q_p - hp^2*q_m + (hp^2 - hm^2)*q_e)/denom
@@ -814,69 +877,94 @@ void kirchhoffPlateSolid::solveCoupled()
         }
     }
 
-    std::vector<PetscInt> nnz(nUnknowns, 0);
-    forAll(rows, k)
+    // The matrix and its factorisation are kept between time steps and
+    // reused as long as the assembled coefficients do not change
+    const bool reuse =
+        coupledSystemPtr_.valid()
+     && coupledSystemPtr_->rows == rows
+     && coupledSystemPtr_->cols == cols
+     && coupledSystemPtr_->vals == vals;
+
+    if (!reuse)
     {
-        ++nnz[rows[k]];
-    }
+        coupledSystemPtr_.reset(new coupledSystem);
+        coupledSystem& sys = coupledSystemPtr_();
+        sys.rows = rows;
+        sys.cols = cols;
+        sys.vals = vals;
 
-    Mat A;
-    MatCreate(PETSC_COMM_SELF, &A);
-    MatSetSizes(A, nUnknowns, nUnknowns, nUnknowns, nUnknowns);
-    MatSetType(A, MATSEQAIJ);
-    MatSeqAIJSetPreallocation(A, 0, nnz.data());
-
-    forAll(rows, k)
-    {
-        MatSetValue(A, rows[k], cols[k], vals[k], ADD_VALUES);
-    }
-
-    MatAssemblyBegin(A, MAT_FINAL_ASSEMBLY);
-    MatAssemblyEnd(A, MAT_FINAL_ASSEMBLY);
-
-    Vec b;
-    Vec x;
-    VecCreateSeq(PETSC_COMM_SELF, nUnknowns, &b);
-    VecDuplicate(b, &x);
-
-    // Direct solver by default, with MUMPS when PETSc has it: the PETSc LU
-    // factorisation does not pivot and can be inaccurate for this system.
-    // The options file can select another solver or package
-    KSP ksp;
-    KSPCreate(PETSC_COMM_SELF, &ksp);
-    KSPSetOperators(ksp, A, A);
-    KSPSetType(ksp, KSPPREONLY);
-    {
-        PC pc;
-        KSPGetPC(ksp, &pc);
-        PCSetType(pc, PCLU);
-
-        PetscBool hasMumps;
-        PetscHasExternalPackage("mumps", &hasMumps);
-        if (hasMumps)
+        std::vector<PetscInt> nnz(nUnknowns, 0);
+        forAll(rows, k)
         {
-            PCFactorSetMatSolverType(pc, MATSOLVERMUMPS);
+            ++nnz[rows[k]];
         }
-        else
-        {
-            WarningInFunction
-                << "PETSc was built without MUMPS: the PETSc LU "
-                << "factorisation does not pivot and may be inaccurate; "
-                << "check the reported true residual" << endl;
-        }
-    }
-    KSPSetFromOptions(ksp);
 
-    Vec r;
-    VecDuplicate(b, &r);
+        MatCreate(PETSC_COMM_SELF, &sys.A);
+        MatSetSizes(sys.A, nUnknowns, nUnknowns, nUnknowns, nUnknowns);
+        MatSetType(sys.A, MATSEQAIJ);
+        MatSeqAIJSetPreallocation(sys.A, 0, nnz.data());
+
+        forAll(rows, k)
+        {
+            MatSetValue(sys.A, rows[k], cols[k], vals[k], ADD_VALUES);
+        }
+
+        MatAssemblyBegin(sys.A, MAT_FINAL_ASSEMBLY);
+        MatAssemblyEnd(sys.A, MAT_FINAL_ASSEMBLY);
+
+        VecCreateSeq(PETSC_COMM_SELF, nUnknowns, &sys.b);
+        VecDuplicate(sys.b, &sys.x);
+        VecDuplicate(sys.b, &sys.r);
+
+        // Direct solver by default, with MUMPS when PETSc has it: the PETSc
+        // LU factorisation does not pivot and can be inaccurate for this
+        // system. The options file can select another solver or package
+        KSPCreate(PETSC_COMM_SELF, &sys.ksp);
+        KSPSetOperators(sys.ksp, sys.A, sys.A);
+        KSPSetType(sys.ksp, KSPPREONLY);
+        {
+            PC pc;
+            KSPGetPC(sys.ksp, &pc);
+            PCSetType(pc, PCLU);
+
+            PetscBool hasMumps;
+            PetscHasExternalPackage("mumps", &hasMumps);
+            if (hasMumps)
+            {
+                PCFactorSetMatSolverType(pc, MATSOLVERMUMPS);
+            }
+            else
+            {
+                WarningInFunction
+                    << "PETSc was built without MUMPS: the PETSc LU "
+                    << "factorisation does not pivot and may be inaccurate; "
+                    << "check the reported true residual" << endl;
+            }
+        }
+        KSPSetFromOptions(sys.ksp);
+    }
+
+    const Mat A = coupledSystemPtr_->A;
+    const Vec b = coupledSystemPtr_->b;
+    const Vec x = coupledSystemPtr_->x;
+    const Vec r = coupledSystemPtr_->r;
+    const KSP ksp = coupledSystemPtr_->ksp;
 
     Info<< "    Coupled system: " << nUnknowns << " unknowns, "
-        << rows.size() << " coefficients" << endl;
+        << rows.size() << " coefficients"
+        << (reuse ? ", factorisation reused" : "") << endl;
 
     // The system is linear and fully implicit, so the second iteration only
     // confirms the solution of the first
     const areaScalarField& w0 = w_.oldTime();
     const areaScalarField& w00 = w0.oldTime();
+
+    // Store the old-time fields now: the cell values below are set directly,
+    // which does not trigger the storage, and the first access to the
+    // boundary field after the solve would otherwise copy the new solution
+    // into the old-time field
+    w_.storeOldTimes();
+    M_.storeOldTimes();
 
     for (int iter = 0; iter < nCorr(); ++iter)
     {
@@ -886,7 +974,7 @@ void kirchhoffPlateSolid::solveCoupled()
             rhs[mCell(i)] = S[i]*p_[i];
             rhs[wCell(i)] = 0.0;
 
-            if (rho_.value() > SMALL)
+            if (inertia)
             {
                 rhs[mCell(i)] += S[i]*inertiaCoeff*(2.0*w0[i] - w00[i]);
             }
@@ -1019,12 +1107,6 @@ void kirchhoffPlateSolid::solveCoupled()
         }
     }
 
-    KSPDestroy(&ksp);
-    VecDestroy(&r);
-    VecDestroy(&x);
-    VecDestroy(&b);
-    MatDestroy(&A);
-
 #else
 
     FatalErrorInFunction
@@ -1102,7 +1184,7 @@ kirchhoffPlateSolid::kirchhoffPlateSolid
             IOobject::AUTO_WRITE
         ),
         mesh(),
-        dimensionedScalar("zero", dimPressure/dimArea, 0.0)
+        dimensionedScalar("zero", dimPressure*dimArea, 0.0)
     ),
     p_
     (
@@ -1171,7 +1253,8 @@ kirchhoffPlateSolid::kirchhoffPlateSolid
     bendingStiffness_("zero", dimPressure*dimVolume, 0.0),
     areaPatchID_(-1),
     areaShadowPatchID_(-1),
-    coupled_(solidModelDict().lookupOrDefault<Switch>("coupled", false))
+    coupled_(solidModelDict().lookupOrDefault<Switch>("coupled", false)),
+    coupledSystemPtr_()
 {
     // A Kirchhoff plate has one thickness and one bending stiffness, so one
     // isotropic linear elastic material is what its formulation is written
@@ -1193,6 +1276,12 @@ kirchhoffPlateSolid::kirchhoffPlateSolid
     nu_ = mech.nu();
     bendingStiffness_ = E_*pow(h_, 3)/(12*(1 - pow(nu_, 2)));
 }
+
+
+// * * * * * * * * * * * * * * * * Destructor  * * * * * * * * * * * * * * * //
+
+kirchhoffPlateSolid::~kirchhoffPlateSolid()
+{}
 
 
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //

@@ -48,17 +48,27 @@ namespace Foam
 
 namespace freeEdgeStencil
 {
-    //- For each edge of the patch, the other edges of the patch sharing one
-    //  of its points: two for an edge inside the patch, one for an edge at
-    //  an end of the patch
+    //- Cosine of the largest angle between the normals of two consecutive
+    //  edges of a smooth plate edge (30 degrees): where the normals of two
+    //  edges of the same patch turn by more, the plate has a corner there
+    //  and the edges are not differentiated across it
+    extern const scalar cornerCos;
+
+    //- For each edge of the patch, the other edges of the patch that share
+    //  one of its points and continue the plate edge smoothly: two for an
+    //  edge inside the patch, one for an edge at an end of the patch or at a
+    //  corner of the plate inside the patch
     labelListList edgeNeighbours(const faPatch& p);
 
     //- For each edge of the patch, its points that are not shared with
-    //  another edge of the patch, i.e. the corners of the plate on the edge
+    //  another edge of the patch or that are corners of the plate inside
+    //  the patch, i.e. the corners of the plate on the edge
     labelListList edgeEndPoints(const faPatch& p);
 
     //- True if the point lies on another patch where the field fixes its
-    //  value, i.e. the corner joins a clamped or supported edge
+    //  value, i.e. the corner joins a clamped or supported edge. Any
+    //  fixed-value condition counts, whatever its value: the free edge
+    //  conditions take the displacement to vanish along that edge
     bool fixesValueAtPoint
     (
         const areaScalarField& fld,

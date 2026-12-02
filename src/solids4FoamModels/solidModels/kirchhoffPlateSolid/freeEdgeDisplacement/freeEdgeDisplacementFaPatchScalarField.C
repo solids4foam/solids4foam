@@ -112,6 +112,16 @@ void Foam::freeEdgeDisplacementFaPatchScalarField::updateCoeffs()
         return;
     }
 
+    if (Pstream::parRun())
+    {
+        // A processor boundary would end the chain of edges and be treated
+        // as a corner of the plate
+        FatalErrorInFunction
+            << "The " << type() << " condition uses the neighbouring edges "
+            << "along the plate edge and does not run in parallel"
+            << abort(FatalError);
+    }
+
     // Lookup angle of rotation field
     const faPatchField<vector>& theta =
         patch().lookupPatchField<areaVectorField, vector>("theta");
@@ -121,6 +131,9 @@ void Foam::freeEdgeDisplacementFaPatchScalarField::updateCoeffs()
         patch().lookupPatchField<areaTensorField, tensor>("grad(theta)");
 
     // Calculate correction vectors
+    // Note: in OpenFOAM.com delta() is the projection on the edge normal of
+    // the vector from the cell centre to the edge centre, so k vanishes and
+    // the non-orthogonal correction below is active in foam-extend only
     const vectorField n(patch().edgeNormals());
     const vectorField delta(patch().delta());
     const vectorField k((I - sqr(n)) & delta);

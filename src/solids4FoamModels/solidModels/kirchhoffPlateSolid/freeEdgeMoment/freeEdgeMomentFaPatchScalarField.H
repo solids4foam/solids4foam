@@ -34,11 +34,23 @@ Description
     straight edge. The normal slope is taken from the transverse
     displacement condition on the same patch and differentiated along the
     edge. At a corner with a clamped or supported edge the slopes vanish; at
-    a corner with another free edge the twisting moment vanishes and the
-    slope is symmetric about the corner.
+    a corner with another free edge the twisting moment vanishes, so
+    d(dw/dn)/dt = kappa dw/dt there, which makes the slope symmetric about
+    the corner on a straight edge.
 
     The transverse displacement is expected to use the freeEdgeDisplacement
     condition on the same patch.
+
+    Limitations:
+    - At a corner with an edge where w is fixed, the slope is taken to
+      vanish. For a clamped edge this holds at any corner angle; for a
+      simply supported edge only at a right-angle corner. Any fixed-value
+      condition for w is treated as w = 0 along that edge.
+    - Two free sides of the plate may share a patch: the edges are not
+      differentiated across a corner where the edge normals turn by more
+      than 30 degrees.
+    - The condition does not run in parallel, as a processor boundary would
+      be treated as a corner of the plate.
 
 Author
     Ivan Batistic, FSB.

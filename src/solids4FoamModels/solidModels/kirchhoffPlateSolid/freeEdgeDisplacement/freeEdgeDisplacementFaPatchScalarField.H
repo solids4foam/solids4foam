@@ -21,6 +21,10 @@ Class
 Description
     Free plate edge boundary condition for transverse displacement
 
+    The condition uses the neighbouring edges along the plate edge at the
+    corners of the plate, so it does not run in parallel, as a processor
+    boundary would be treated as a corner of the plate.
+
 Author
     Philip Cardiff, UCD.
     Ivan Batistic, FSB.

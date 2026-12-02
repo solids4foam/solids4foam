@@ -137,6 +137,115 @@ if [ "$CHECK_ONLY" = false ]; then
     ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
 fi
 
+# ============================================================
+# Block-coupled solver
+# Two coarse 25 x 25 cases with "coupled yes;": the static case, and three
+# time steps from rest with a density of 1e6 kg/m3, which exercises the
+# inertia term and the old-time fields. The references are the values of the
+# segregated solver on the same mesh, which the coupled solver reproduces.
+# The coupled solver requires solids4foam compiled with PETSc.
+# ============================================================
+
+COUPLED_REL_TOL=1e-4
+REF_COUPLED_STATIC=0.070734392
+REF_COUPLED_TRANSIENT=(0.012020714 0.033023455 0.057265691)
+
+# Largest value in the nonuniform value list of the patch in a field file
+patch_max() {
+    awk -v patch="${PATCH}" '
+        BEGIN {inpatch=0; inlist=0; max=""}
+        $1 == patch {inpatch=1; next}
+        inpatch && /^\s*}/ {inpatch=0; inlist=0; next}
+        inpatch && /^\($/ {inlist=1; next}
+        inpatch && /^\)$/ {inlist=0; next}
+        inpatch && inlist && $1 ~ /^-?[0-9.]+([eE][-+]?[0-9]+)?$/ {
+            if (max == "" || $1 > max) {
+                max = $1
+            }
+        }
+        END {print max}
+    ' "$1"
+}
+
+# Replace the first match of a sed expression in a file, portably
+edit_file() {
+    sed -e "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+}
+
+# Copy of the tutorial on the coarse mesh with the coupled solver; optional
+# density and end time
+prepare_coupled_case() {
+    local d="$1"
+    local rho="${2:-}"
+    local end_time="${3:-}"
+
+    prepare_case "${d}"
+    ( cd "${d}" && ./Allclean > /dev/null 2>&1 ) || true
+    edit_file "${d}/constant/solidProperties" \
+        's/^\([[:space:]]*coupled[[:space:]]*\)no;/\1yes;/'
+    edit_file "${d}/system/blockMeshDict" 's/(50 50 1)/(25 25 1)/'
+    if [[ -n "${rho}" ]]; then
+        edit_file "${d}/constant/mechanicalProperties" \
+            "s/^\([[:space:]]*rho[[:space:]].*\][[:space:]]*\)0;/\1${rho};/"
+    fi
+    if [[ -n "${end_time}" ]]; then
+        edit_file "${d}/system/controlDict" \
+            "s/^\(endTime[[:space:]]*\)1;/\1${end_time};/"
+    fi
+}
+
+# Compare the largest deflection on the patch at a time with a reference
+check_coupled_value() {
+    local label="$1"
+    local field_file="$2"
+    local ref="$3"
+    local value=""
+
+    if [[ -f "${field_file}" ]]; then
+        value=$(patch_max "${field_file}")
+    fi
+
+    if [[ -n "${value}" ]] && awk "BEGIN {d = ${value} - ${ref};
+        if (d < 0) d = -d; exit !(d <= ${COUPLED_REL_TOL} * ${ref})}"
+    then
+        printf "PASS: %s: max w matches the reference (%.8g vs %.8g)\n" \
+            "${label}" "${value}" "${ref}"
+    else
+        printf "FAIL: %s: max w differs from the reference (%s vs %.8g)\n" \
+            "${label}" "${value:-none}" "${ref}"
+        failures=$((failures + 1))
+    fi
+}
+
+echo
+if [[ -z "${PETSC_DIR:-}" ]]; then
+    echo "Skipping the coupled solver checks as PETSc is not installed"
+else
+    COUPLED_DIR="${REGRESSION_ROOT}/coupled"
+    TRANSIENT_DIR="${REGRESSION_ROOT}/coupledTransient"
+
+    if [ "$CHECK_ONLY" = false ]; then
+        prepare_coupled_case "${COUPLED_DIR}"
+        ( cd "${COUPLED_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+        prepare_coupled_case "${TRANSIENT_DIR}" 1e6 3
+        ( cd "${TRANSIENT_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+    fi
+
+    check_coupled_value "coupled, static" \
+        "${COUPLED_DIR}/1/finite-area/w" "${REF_COUPLED_STATIC}"
+
+    for step in 1 2 3; do
+        check_coupled_value "coupled, transient, time step ${step}" \
+            "${TRANSIENT_DIR}/${step}/finite-area/w" \
+            "${REF_COUPLED_TRANSIENT[$((step - 1))]}"
+    done
+
+    if [ "$CHECK_ONLY" = false ]; then
+        ( cd "${COUPLED_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+        ( cd "${TRANSIENT_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+    fi
+fi
+
 echo
 if (( failures == 0 )); then
     echo "============================================================"

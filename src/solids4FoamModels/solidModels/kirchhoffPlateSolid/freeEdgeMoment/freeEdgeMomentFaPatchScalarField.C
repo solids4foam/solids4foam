@@ -114,6 +114,16 @@ void Foam::freeEdgeMomentFaPatchScalarField::updateCoeffs()
         return;
     }
 
+    if (Pstream::parRun())
+    {
+        // A processor boundary would end the chain of edges and be treated
+        // as a corner of the plate
+        FatalErrorInFunction
+            << "The " << type() << " condition differentiates along the "
+            << "plate edge and does not run in parallel"
+            << abort(FatalError);
+    }
+
     // Lookup the transverse displacement and its normal slope on this patch
     const areaScalarField& w = db().lookupObject<areaScalarField>("w");
     const scalarField dwdn(w.boundaryField()[patch().index()].snGrad());
@@ -223,6 +233,7 @@ void Foam::freeEdgeMomentFaPatchScalarField::updateCoeffs()
             scalar hc = 0.0;
             scalar gc = 0.0;
             scalar qc = 0.0;
+            scalar dgc = 0.0;
 
             if (freeEdgeStencil::fixesValueAtPoint(w, patch(), pointI))
             {
@@ -234,16 +245,19 @@ void Foam::freeEdgeMomentFaPatchScalarField::updateCoeffs()
             else
             {
                 // Corner with another free edge: the twisting moment
-                // vanishes so the slope is symmetric about the corner
+                // vanishes there, d(dw/dn)/ds = kappa*dw/ds, so the slope
+                // of the mirror node differs from that of this edge by
+                // 2*h0*kappa*dw/ds, which vanishes on a straight edge
                 hc = 2.0*h0;
                 gc = dwdn[edgeI];
                 qc = kappaDwds[edgeI];
+                dgc = 2.0*h0*kappaDwds[edgeI];
             }
 
             if (((Ce[nbrI] - Ce[edgeI]) & t[edgeI]) > 0)
             {
                 hm = hc;
-                gm = gc;
+                gm = gc - dgc;
                 qm = qc;
                 hp = mag(Ce[nbrI] - Ce[edgeI]);
                 gp = dwdn[nbrI];
@@ -255,7 +269,7 @@ void Foam::freeEdgeMomentFaPatchScalarField::updateCoeffs()
                 gm = dwdn[nbrI];
                 qm = kappaDwds[nbrI];
                 hp = hc;
-                gp = gc;
+                gp = gc + dgc;
                 qp = qc;
             }
         }

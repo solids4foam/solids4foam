@@ -37,7 +37,13 @@ Description
     free edge conditions, which the segregated algorithm couples explicitly
     with under-relaxation, become implicit. The discrete relations are the
     same as those of the segregated algorithm, so both approaches converge
-    to the same solution.
+    to the same solution, with the following restrictions of the coupled
+    solver: it always uses the least-squares gradient and the non-orthogonal
+    correction of the Laplacians, whatever gradSchemes and laplacianSchemes
+    select, so the two agree for the "leastSquares" gradient and "corrected"
+    Laplacian schemes; and it supports the "Euler" and "steadyState"
+    schemes for ddt(w) only. The matrix and its factorisation are kept
+    between time steps and reused as long as the coefficients do not change.
 
 Author
     Philip Cardiff, UCD.
@@ -143,6 +149,11 @@ class kirchhoffPlateSolid
         //  instead of the segregated corrector loop
         const Switch coupled_;
 
+        //- Matrix and solver of the block-coupled linear system, kept
+        //  between time steps
+        struct coupledSystem;
+        autoPtr<coupledSystem> coupledSystemPtr_;
+
 
     // Private Member Functions
 
@@ -219,8 +230,7 @@ public:
 
     // Destructor
 
-        virtual ~kirchhoffPlateSolid()
-        {}
+        virtual ~kirchhoffPlateSolid();
 
 
     // Member Functions
