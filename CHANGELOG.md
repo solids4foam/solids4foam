@@ -906,17 +906,16 @@ release. For complete commit-level details and contributor information, see the
   `decomposePar -regions '(fluid solid)' -copyUniform -time <time>`. The
   `perforatedPlate` regression test checks that a serial or parallel restart
   without the time state is refused.
-- Two-dimensional cases in parallel where a processor holds none of the
-  empty or wedge faces of a region, e.g. a processor with no cells of the
-  solid in a coupled fluid-solid decomposition: the 2-D point correction of
-  the solid models, the fluid-solid interface and the `perturbMeshPoints` and
-  `smoothlyDistortMeshPoints` utilities now uses `twoDPointCorrectorS4f`, a
-  copy of OpenFOAM's `twoDPointCorrector` that shares the plane normal
-  between processors and evaluates the mesh directions on every processor
-  before correcting, instead of stopping ("Cannot determine normal vector")
-  or deadlocking after mesh motion (OpenFOAM.com; the other versions keep
-  their `twoDPointCorrector`). Serial runs and decompositions in which every
-  processor has empty or wedge faces are unchanged.
+- Two-dimensional cases in parallel where a processor holds no cells of a
+  region, e.g. of the solid in a coupled fluid-solid decomposition: the 2-D
+  point correction of the solid models, the fluid-solid interface and the
+  `perturbMeshPoints` and `smoothlyDistortMeshPoints` utilities stopped there
+  ("Cannot determine normal vector") or, on OpenFOAM.com, deadlocked after
+  mesh motion. They now use `twoDPointCorrectorS4f`, which evaluates the mesh
+  directions on every processor and applies OpenFOAM's `twoDPointCorrector`
+  only on processors holding cells. `perturbMeshPoints` also takes the same
+  number of correction iterations on every processor. Serial runs and
+  decompositions in which every processor holds cells are unchanged.
 - `womersleyTube`: the initial solid displacement on the `interface` and
   `outer` patches read the face centres through a dangling reference to a
   temporary, which intermittently gave NaN or wrong values and stopped the
