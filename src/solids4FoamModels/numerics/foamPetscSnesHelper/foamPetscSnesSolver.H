@@ -278,7 +278,8 @@ public:
             }
 
             //- Rebuild the SNES object, the solution vector and the Jacobian
-            //  The system is told first, through resetCustomSolverState().
+            //  The system's resetCustomSolverState() is called after the old
+            //  objects are destroyed and before the new ones are built.
             //  The solution backup is kept
             void resetSnes();
 

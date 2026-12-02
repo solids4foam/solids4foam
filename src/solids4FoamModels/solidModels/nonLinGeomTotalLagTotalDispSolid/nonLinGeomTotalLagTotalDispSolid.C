@@ -629,7 +629,7 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveSnes()
         (
             p(),
             foamPetscSnesHelper::solution(),
-            blockSize_ -1 // Location of first component
+            blockSize_ - 1 // Location of first component
         );
     }
 

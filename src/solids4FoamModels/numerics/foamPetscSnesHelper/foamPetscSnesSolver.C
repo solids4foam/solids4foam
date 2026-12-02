@@ -140,23 +140,26 @@ PetscErrorCode convergenceCheckFoamPetscSnesSolver
     void *ctx
 )
 {
-  Foam::foamPetscSnesSolverContext *user =
+    Foam::foamPetscSnesSolverContext *user =
         (Foam::foamPetscSnesSolverContext *)ctx;
 
-  // PETSc default check
-  PetscCall(SNESConvergedDefault(snes, it, xnorm, gnorm, fnorm, reason, NULL));
-  if (*reason)
-  {
-      return 0;
-  }
+    // PETSc default check
+    PetscCall
+    (
+        SNESConvergedDefault(snes, it, xnorm, gnorm, fnorm, reason, NULL)
+    );
+    if (*reason)
+    {
+        return 0;
+    }
 
-  if (user->solver_.diverged())
-  {
-      *reason = SNES_DIVERGED_FUNCTION_DOMAIN;
-      user->solver_.diverged() = false;
-  }
+    if (user->solver_.diverged())
+    {
+        *reason = SNES_DIVERGED_FUNCTION_DOMAIN;
+        user->solver_.diverged() = false;
+    }
 
-  return 0;
+    return 0;
 }
 
 

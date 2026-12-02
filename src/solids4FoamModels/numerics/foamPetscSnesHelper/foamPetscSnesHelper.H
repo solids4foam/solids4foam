@@ -118,10 +118,12 @@ private:
         //- Solver, created at construction if the helper is initialised
         autoPtr<foamPetscSnesSolver> solverPtr_;
 
-        //- Diverged flag and SNES handle of a helper without a solver
-        //  (initialise = false), which, as before the split into
-        //  components, can be read and written
+        //- Diverged flag of a helper without a solver (initialise = false),
+        //  which, as before the split into components, can be read and
+        //  written
         bool divergedNoSolver_;
+
+        //- Null SNES handle returned by snes() for a helper without a solver
         SNES snesNoSolver_;
 
 
@@ -305,8 +307,17 @@ public:
 
 
         // Assembly
-        // See foamPetscMeshAssembly for the descriptions of these functions
+        // These forward to foamPetscMeshAssembly, where the arguments are
+        // described in full
 
+            //- Inserts the OpenFOAM fvMatrix 'fvM' into the PETSc matrix 'jac'.
+            //  Converts the finite volume matrix into block coefficients using
+            //  the specified row and column offsets (rowOffset, colOffset)
+            //  within each block.
+            //  nScalarEqns indicates the number of scalar equations to add,
+            //  e.g. 3 for a 3-D vector equation, 2 for 2-D vector equation, 1
+            //  for a scalar equation
+            //  A non-zero return value indicates an error.
             template<class Type>
             label InsertFvMatrixIntoPETScMatrix
             (
@@ -323,6 +334,10 @@ public:
                 );
             }
 
+            //- Inserts least squares gradient into a PETSc matrix at location
+            //  (rowOffset, colOffset) within the block
+            //  Only implemented for the gradient of a scalar, e.g. grad(p)
+            //  If "flipSign" is true, -grad(p) is inserted rather than grad(p)
             label InsertFvmGradIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -339,6 +354,11 @@ public:
                 );
             }
 
+            //- Insert linearisation of div(phi,U) into a PETSc matrix
+            //  where phi = Sf & Uf
+            //  An upwind discretisation is assumed
+            //  If "flipSign" is true, -div(phi,U) is inserted rather than
+            //  div(phi,U)
             label InsertFvmDivPhiUIntoPETScMatrix
             (
                 const volVectorField& U,
@@ -356,6 +376,9 @@ public:
                 );
             }
 
+            //- Insert div(U) into the scalar p equation of a a PETSc matrix
+            //  If "flipSign" is true, -div(phi,U) is inserted rather than
+            //  div(phi,U)
             label InsertFvmDivUIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -373,6 +396,11 @@ public:
                 );
             }
 
+            //- Extract a subset of components a raw scalar array 'x' into the
+            //  OpenFOAM field 'vf'. The array 'x' is organized in blocks of
+            //  'xBlockSize' scalars per block, and extraction begins at the
+            //  specified 'offset'. If 'compIndices' is empty, all components
+            //  are copied.
             template<class Type>
             void ExtractFieldComponents
             (
@@ -389,6 +417,10 @@ public:
                 );
             }
 
+            //- Same as above, but takes a PETSc "Vec x" instead of a raw
+            //  PetscScalar array pointer. The xBlockSize is looked up
+            //  from "Vec x"
+            //  Do NOT use this function if x has a non-constant block size
             template<class Type>
             void ExtractFieldComponents
             (
@@ -401,6 +433,11 @@ public:
                 assembly_.ExtractFieldComponents(x, vf, offset, compIndices);
             }
 
+            //- Inserts a subset of components from the OpenFOAM field 'vf' into
+            //  a raw scalar array 'x'. The array 'x' is organized in blocks of
+            //  'blockSize' scalars per cell, and insertion begins at the
+            //  specified 'offset'. If 'compIndices' is empty, all components
+            //  are copied.
             template<class Type>
             void InsertFieldComponents
             (
@@ -417,6 +454,10 @@ public:
                 );
             }
 
+            //- Same as above, but takes a PETSc "Vec x" instead of a raw
+            //  PetscScalar array pointer. The xBlockSize is looked up
+            //  from "Vec x"
+            //  Do NOT use this function if x has a non-constant block size
             template<class Type>
             void InsertFieldComponents
             (

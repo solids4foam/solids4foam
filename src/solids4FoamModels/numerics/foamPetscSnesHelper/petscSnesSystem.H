@@ -131,9 +131,11 @@ public:
         virtual void customiseSolver(SNES snes)
         {}
 
-        //- Called by the solver after it has rebuilt the SNES object, so
-        //  that state derived from the previous SNES object, e.g. cached
-        //  sub-matrices or index sets, can be cleared
+        //- Called by the solver when it rebuilds the SNES object, after the
+        //  previous SNES object, solution vector and Jacobian are destroyed
+        //  and before the new ones are built, so that state derived from the
+        //  previous SNES object, e.g. cached sub-matrices or index sets, can
+        //  be cleared. No SNES object exists during this call
         virtual void resetCustomSolverState()
         {}
 };
