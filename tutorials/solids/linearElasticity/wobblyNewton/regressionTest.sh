@@ -123,6 +123,13 @@ run_restart_cases() {
     return 0
 }
 
+# Return 0 if the argument is a finite, non-negative decimal number; this
+# rejects empty values, nan and inf
+is_norm() {
+    local re='^[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+)?$'
+    [[ "$1" =~ ${re} ]]
+}
+
 # Compare the initial SNES residuals of the first step after the restart
 check_restart_cases() {
     local full="${RESTART_FULL_DIR}"
@@ -143,7 +150,14 @@ check_restart_cases() {
         return 1
     fi
 
-    if awk "BEGIN {exit !((${a} - ${b})^2 <= (${RESTART_REL_TOL}*${a})^2)}"
+    if ! is_norm "${a}" || ! is_norm "${b}"; then
+        echo "FAIL: restart: non-finite or invalid initial SNES residual:" \
+            "'${b}' vs '${a}'"
+        return 1
+    fi
+
+    if awk -v a="${a}" -v b="${b}" -v tol="${RESTART_REL_TOL}" \
+        'BEGIN {exit !((a - b)^2 <= (tol*a)^2)}'
     then
         printf "PASS: restart: initial SNES residual %.6g vs %.6g\n" \
             "${b}" "${a}"
