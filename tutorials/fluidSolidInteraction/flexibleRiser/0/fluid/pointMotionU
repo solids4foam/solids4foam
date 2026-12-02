@@ -46,15 +46,19 @@ boundaryField
         value           uniform (0 0 0);
     }
 
+    // The ends of the riser are fixed, so the mesh points on the top and
+    // bottom planes are fixed too. With slip, the points next to the riser
+    // on these planes move while the riser points do not, and the first
+    // cells at the wall collapse as the riser deflects
     top
     {
-        type            slip;
+        type            fixedValue;
         value           uniform (0 0 0);
     }
 
     bottom
     {
-        type            slip;
+        type            fixedValue;
         value           uniform (0 0 0);
     }
 }

@@ -6,9 +6,9 @@ sort: 16
 
 Prepared by Ivan Batistić
 
-This case is work in progress: two coupled runs have failed, 18 and 8 time
-units after the coupling started, and the solid solver tolerances set after
-the second one have not been run (see [Status](#status)).
+This case is work in progress: three coupled runs have failed, the longest
+one 25.7 time units after the coupling started, and the mesh motion condition
+changed after it has not been used in a coupled run (see [Status](#status)).
 
 ---
 
@@ -219,15 +219,48 @@ A fluid-only time-step took about 0.9 s and a coupled time-step about 3.6 s.
 `snes_stol` and `snes_atol` in `system/solid/fvSolution` were tightened to
 1e-9 and 1e-5 after this run.
 
+A third run, continued from `t = 95` with these tolerances, failed at
+`t = 125.7`:
+
+- 1,641 coupled time-steps were accepted, after 2.7 coupling iterations on
+  average, with four to seven iterations of the solid solver in each;
+- two time-steps still needed 37 and 65 coupling iterations, with the
+  interface distance just above the tolerance for most of them, so the
+  solid solver tolerances were at most part of that problem;
+- in the last time-step the coupling iterations diverged, first at a few
+  interface points only;
+- at `t = 125` the fluid mesh had 143 faces with a non-orthogonality above
+  70 degrees (maximum 87), all between the first two cell layers at the
+  riser wall, in the first layer of cells along the riser at each end. The
+  maximum deflection of the riser was 0.64 D.
+
+The cause was the `slip` condition for the mesh motion on the `top` and
+`bottom` patches (`0/fluid/pointMotionU`): on these planes the riser points
+are fixed, but the points next to them moved by 65 % of the height of the
+first cell. The condition is now `fixedValue`. Checked by moving the mesh
+in one step to the riser shape at `t = 125`, and to that shape scaled:
+
+| Top and bottom | Deflection | Maximum non-orthogonality | Faces above 70 |
+| --- | --- | --- | --- |
+| mesh not moved | 0 | 53.6 | 0 |
+| `slip` | 0.64 D | 87.3 | 145 |
+| `fixedValue` | 0.64 D | 66.5 | 0 |
+| `fixedValue` | 0.96 D | 75.8 | 23 |
+| `fixedValue` | 1.28 D | 80.7 | 67 |
+
 Not checked:
 
-- the case with these solid solver tolerances: it has not been run. The
-  lowest residual that the solid solver has reached in any run so far is
-  about 6e-5, so it is not known how many iterations 1e-5 takes;
+- a coupled run with the `fixedValue` condition beyond three coupled
+  time-steps;
 - the value of `outerCorrAbsoluteTolerance`, which is an estimate.
 
 Known problems:
 
+- The fluid mesh degrades at the ends of the riser as the deflection grows
+  (see the table above): the cells along the riser (0.5 D) are coarse for
+  the bending of the riser next to its fixed ends, compared with the first
+  cell at the wall (0.0032 D). A deflection well above 1 D needs thinner
+  cell layers along the riser near its ends, or a thicker first cell.
 - With `leastSquares` as the fluid `gradSchemes`, the coupled solution of an
   earlier version of the case, with a riser 481.5 diameters long, diverged
   in the first coupled time-step. It started in the cells next to the riser
