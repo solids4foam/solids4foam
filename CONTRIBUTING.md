@@ -100,16 +100,16 @@ Go to the original solids4foam repository on GitHub and open a pull request
 
 Every ready PR into `development` goes through the steps below. Core
 maintainers (currently Philip Cardiff and Ivan Batistić) approve and merge.
-Contributing reviewers are welcome at every risk level.
+Contributing reviewers are welcome on any PR.
 
 ### 1. Automated review and risk label
 
 When a PR is marked ready, and on every later push, a Claude review is posted
 as one comment and updated in place. It labels the PR `ai-risk: low`,
-`ai-risk: medium` or `ai-risk: high`. A failed review is labelled
-`ai-risk: high` and `ai-review: incomplete`; re-run it or review by hand.
-Check that the report's commit SHA matches the PR head before relying on it.
-Iterate in draft to avoid a review on every push.
+`ai-risk: medium` or `ai-risk: high`. A failed review adds only
+`ai-review: incomplete` and leaves any earlier risk label as it was; re-run it
+or review by hand. Check that the report's commit SHA matches the PR head
+before relying on it. Iterate in draft to avoid a review on every push.
 
 **First-time contributors:** the review runs automatically only for authors
 who are owners, members, collaborators or previous contributors. For anyone
@@ -119,18 +119,20 @@ nothing suspicious, because the review sends its content to the API at our
 cost. The label starts the review, and later pushes to that PR are reviewed
 automatically. It authorises the review only, not a merge.
 
-Risk follows the consequences of a change, not its size or location. HIGH
-means the results of many existing cases change by default (shared operators,
-default values, widely used laws or boundary conditions, FSI coupling, restart
-data), or the change affects security. CI, agent configuration and this file
-are HIGH by path, and so is a PR that changes regression references in two or
-more tutorials. Opt-in additions and fixes confined to one class or tutorial
-are MEDIUM; documentation and changes confined to one tutorial's set-up can be
-LOW. The highest assessment applies: if a second review or a maintainer
-rates the risk higher, follow the higher risk's rule and say so on the PR. A
-second review posted with `--post` raises the label automatically, and later
-Claude reports keep that higher risk. Labels are never lowered by a second
-review.
+The model does not pick the risk. It reports how far the change reaches
+(from no behaviour change, through one case and opt-in features, to default
+behaviour of many cases, or CI and agent configuration), how likely a defect
+is, and whether a regression case or new test covers it. The workflow
+computes the label from those, and CI, agent configuration and this file are
+HIGH by path, as is a PR that changes regression references in two or more
+tutorials. The [review guide](.github/review/README.md#risk-label) gives the
+rules. The label is advisory: it helps you decide where to look, and sets no
+merge rule.
+
+The report's checklist holds at most four checks from the reviewer, each
+with a file and a pass criterion, plus fixed checks the workflow adds when
+the diff matches known pitfalls: collectives in parallel, references to
+temporaries, fork-specific code, restart, and PETSc versions.
 
 The reviews see every patch and, as far as the prompt budget allows, the full
 post-change text of modified files, with C/C++ sources first. The report lists
@@ -138,27 +140,27 @@ which files were seen in full. Unchanged code is used only as context for the
 changed lines; other files, such as callers elsewhere, are not seen. Human
 reviewers and private agents with a full checkout cover that.
 
-### 2. Merge rules
+### 2. Approvals
 
-<!-- markdownlint-disable MD013 -->
+Core maintainers decide how many approvals a PR needs; the AI label does not.
 
-| Risk | Second AI review | Human check | Who merges |
-| --- | --- | --- | --- |
-| LOW | Not needed | A maintainer works through the report's human review checklist | One core maintainer |
-| MEDIUM | Required, posted on the PR | Author addresses findings; maintainer checks the checklist | One core maintainer |
-| HIGH | Required, posted on the PR | As MEDIUM, plus numerical evidence | Both core maintainers approve |
-
-<!-- markdownlint-enable MD013 -->
+- **Default:** one core-maintainer approval. That maintainer works through the
+  report's checklist, and the author addresses findings before merge.
+- **`review: two-approvals`:** a maintainer adds this label when a PR needs
+  both core maintainers to approve, for example a change to default results
+  of many cases or to the review process itself. Anyone may suggest it in a
+  comment.
 
 At every level you may check things privately with your own AI assistant. Do
 not post another full AI review unless it adds something specific.
 
-### 3. Second independent AI review (MEDIUM and HIGH)
+### 3. Optional second AI review
 
-A core maintainer runs it once the PR is close to final, and again only after
-substantive changes. The reviewer gets the same instructions, patches and full
-files as the Claude report, but not the report or any PR comment, so the two are
-independent. From an up-to-date `development` checkout:
+A core maintainer may run a second, independent AI review when they want
+another opinion. No risk level requires it. The reviewer gets the same
+instructions, patches and full files as the Claude report, but not the report
+or any PR comment, so the two are independent. From an up-to-date
+`development` checkout:
 
 ```bash
 # Preferred: Codex (gpt-6-astra, xhigh), a different model family
@@ -169,20 +171,20 @@ node .github/scripts/secondReview.cjs <PR number> --post
 node .github/scripts/secondReview.cjs <PR number> --model fable --post
 ```
 
-Fable shares the first report's model family, so agreement is weaker
-evidence. It is fine for MEDIUM. For HIGH, use it only if the core maintainer
-running it judges the classification borderline and says so on the PR. If
-Fable declines and the API answers with another model, the script stops
-without posting; use Codex. Findings from
-either review are addressed by the author, with reviewers' help, before merge.
-A report whose SHA no longer matches the PR head is historical only.
+Its risk is shown in its own comment and never changes the `ai-risk` label.
+If it differs from the Claude report, the PR is labelled `ai-risk: disputed`;
+look at both reports' components to see where they differ. Fable shares the
+first report's model family, so agreement is weaker evidence. If Fable
+declines and the API answers with another model, the script stops without
+posting; use Codex. A report whose SHA no longer matches the PR head is
+historical only.
 
 ### Contributing reviewers
 
 You can check a numerical method, reproduce results, or explain a
-compatibility concern. State what you inspected and what remains uncertain. On
-LOW and MEDIUM PRs you may do the human-check pass; a core maintainer still
-merges. HIGH PRs still need both core maintainers.
+compatibility concern. State what you inspected and what remains uncertain.
+You may do the checklist pass on any PR; a core maintainer still approves and
+merges.
 
 Contributors develop into contributing reviewers through sustained work and
 paired reviews. Progression to core maintainer depends on review quality,

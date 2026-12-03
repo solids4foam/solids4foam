@@ -1,10 +1,11 @@
 # Advisory PR reviews
 
 The Claude review helps people assess a PR. It does not approve a PR, count
-approvals, enforce a merge gate, or merge changes. Existing CI still supplies
-build and regression evidence. The human review and merge process, by risk
-level, is in [CONTRIBUTING.md](../../CONTRIBUTING.md#reviewing-pull-requests);
-this guide covers the workflow itself.
+approvals, enforce a merge gate, or merge changes. Its risk label is advisory
+and sets no merge rule. Existing CI still supplies build and regression
+evidence. The human review and merge process is in
+[CONTRIBUTING.md](../../CONTRIBUTING.md#reviewing-pull-requests); this guide
+covers the workflow itself.
 
 ## Human roles
 
@@ -47,50 +48,110 @@ you bring into a human review.
 For another AI assessment, ask a maintainer to re-run the structured workflow,
 or agree a specific unresolved concern to investigate. State its scope and
 report only new evidence or unresolved findings. No new comment-command system
-is introduced. The only planned additional AI review is the second
-independent review for MEDIUM/HIGH risk, described below.
+is introduced. The only other AI review is the optional second review a
+maintainer can run, described below.
 
-## Risk and approval policy
+## Risk label
 
-Classify by consequences, not diff size. Use the highest relevant risk.
+The model does not choose the risk. It reports three components, and the
+publisher computes the label from them in code (`componentRisk` in
+`claudeReview.cjs`):
+
+- `blast_radius`: `none`, `one_case`, `opt_in`, `default_some`,
+  `default_many` or `trust_boundary`, with file:line evidence for a
+  default-behaviour change;
+- `likelihood` of a defect: `low`, `med` or `high`, with a reason;
+- `coverage`: whether an existing regression case exercises the change
+  (`yes`, `no`, `unknown`), and whether the PR adds a test.
 
 <!-- markdownlint-disable MD013 -->
 
-| Risk | Examples | Agreed policy (not enforced by GitHub) |
-| --- | --- | --- |
-| LOW | Documentation, new tests, one tutorial's own set-up; no change to results | One core maintainer |
-| MEDIUM | Opt-in additions; fixes confined to one class or tutorial | Second AI review; one core maintainer |
-| HIGH | Results of many existing cases change by default; CI or agent security | Second AI review; both core maintainers |
+| Label | Rule |
+| --- | --- |
+| HIGH | `trust_boundary`, or `default_many` with likelihood `med` or `high` |
+| LOW | `none` or `one_case`, or `opt_in` with likelihood `low` and coverage (an existing regression case or a new test) |
+| MEDIUM | Everything else |
 
 <!-- markdownlint-enable MD013 -->
 
-The one/both policy refers to the two current core maintainers. It is agreed
-practice, not branch protection: no approval rules or permissions change.
-Each report states the rule for its risk and links the process.
+`default_many` without file:line evidence counts as `default_some`. The
+automatic floors then apply: the trust boundary (below) is HIGH by path, and
+changed regression references in two or more tutorials make a PR HIGH.
+Everything else floors at LOW. The report shows each component, the evidence,
+and whether a floor raised the level.
 
-The publisher labels each PR with its risk: `ai-risk: low`, `ai-risk: medium`
-or `ai-risk: high`, plus `ai-review: incomplete` when no successful review
-exists (which is also labelled HIGH). The label shows the highest AI
-assessment: this report's risk, raised by any second-review comment whose
-author is an owner, member or collaborator (others could copy the marker; a
-counted comment can only raise the risk). Reports then state the higher rule.
-The publisher reads the labels just before updating them, replaces only these
-four, and updates them on every published report; a suppressed (stale) run
-leaves them unchanged. `secondReview.cjs --post` also raises the label when its
-own risk is higher, and never lowers it. A label failure is a warning, not a
-failed run: the comment is authoritative. Labels added with the workflow token
-do not trigger new runs.
+The label is advisory. It does not set how many approvals a PR needs or
+whether a second AI review is run; maintainers decide both (see
+[CONTRIBUTING.md](../../CONTRIBUTING.md#reviewing-pull-requests)).
 
-The workflow runs one strong reviewer at every risk level. See the [model
-policy](model-policy.md) for the planned risk-dependent reviewers, verified API
-options, independence rules, and consolidation safeguards.
+The publisher manages these labels:
 
-## Second independent AI review (interim, manual)
+- `ai-risk: low`, `ai-risk: medium`, `ai-risk: high`: this report's computed
+  risk, replaced on every successful report;
+- `ai-risk: disputed`: a second-review comment by an owner, member or
+  collaborator rates the risk differently from this report (others could copy
+  the marker). A second review never changes the `ai-risk` label itself. The
+  label is cleared when the reviews agree again;
+- `ai-review: incomplete`: the latest run produced no successful review. A
+  failed run adds only this label; it does not set or change the risk label,
+  which then belongs to an earlier commit (or is absent). The next successful
+  report removes it.
 
-MEDIUM and HIGH PRs need a second AI review, preferably from a different
-model family. Until that is automated, the Claude report for such a PR (and
-any failed run) asks for it, gives both commands below, and adds a checklist
-item. A core maintainer then runs, from an up-to-date `development` checkout:
+The publisher reads the labels just before updating them and touches only
+these. A suppressed (stale) run leaves them unchanged. A label failure is a
+warning, not a failed run: the comment is authoritative. Labels added with
+the workflow token do not trigger new runs. `review: two-approvals` is
+applied by maintainers, never by the workflow.
+
+## Fixed checks from the diff
+
+The collector also scans changed lines for patterns that human reviewers
+caught and the AI reviews missed, and the publisher appends one fixed
+checklist item per pattern found, whatever the model wrote. Each is listed
+for the model too, as a hint. The patterns are narrow on purpose; a check
+that fires on every PR would be ignored. Replayed over 45 PRs, from #700
+to #803, `parallel` fires on 17, `fork_portability` on 10, `restart` on 5,
+`petsc_version` on 2 and `dangling_reference` on none; it matches all five
+dangling references that #766 and #781 removed, so it would have flagged them
+when they were added.
+
+<!-- markdownlint-disable MD013 -->
+
+| Check | Fires on (added lines of C/C++ sources unless stated) | Item |
+| --- | --- | --- |
+| `parallel` | `reduce`, `returnReduce`, `gSum`, `gMax`, `gMin`, `gAverage`, `Pstream` gather/scatter/exchange | Run with a processor that has no cells |
+| `dangling_reference` | `const ...&` bound to a patch's `faceCentres()`, `nf()`, `patchInternalField()` and similar, or to `f()()` | Check the reference does not bind a temporary |
+| `fork_portability` | A fork guard removed; an `OPENFOAM_COM` or `OPENFOAM_ORG` guard added to an existing file; a `Make` list changed for one fork only | Compare the behaviour on each fork |
+| `restart` | `oldTime().oldTime()`, `storeOldTimes`, `writeObject`, `uniform/time`, restart code | Compare a restarted run with a continuous one |
+| `petsc_version` | `PETSC_VERSION` | Build with the oldest and newest supported PETSc |
+
+<!-- markdownlint-enable MD013 -->
+
+The publisher recomputes the checks from the PR's file list at the reviewed
+head SHA, so the workflow file on `master` needs no change. If that list
+cannot be read, the report says so instead of failing.
+
+## Checklist filtering
+
+The model returns at most four `human_checks`, each with a kind (`run`,
+`inspect` or `decide`), a file and line, an action, a pass criterion and the
+reason CI cannot settle it. The publisher drops items without a file, `run`
+and `inspect` items without a pass criterion, and items whose action is
+process text (second reviews, approval, merging, welcoming reviewers) or
+something CI covers (builds on the forks, CHANGELOG placement, Markdown,
+whitespace, the regression suite). The report says how many were dropped.
+Whether a `decide` item re-opens a choice the PR description already
+justifies is left to the instructions: the publisher cannot judge it.
+
+The workflow runs one strong reviewer for every PR. See the [model
+policy](model-policy.md) for the planned reviewers, verified API options,
+independence rules, and consolidation safeguards.
+
+## Second independent AI review (optional, manual)
+
+A maintainer may want a second opinion, for example on a PR with wide
+consequences or one where the label looks wrong. No risk level requires it.
+From an up-to-date `development` checkout:
 
 ```bash
 node .github/scripts/secondReview.cjs <PR number> --post                # Codex
@@ -102,8 +163,11 @@ and `CHANGELOG.md` are fetched from the PR's base branch on GitHub, not from
 the local tree, and the PR is untrusted data. Codex (`gpt-6-astra`, `xhigh`
 effort) reviews it without seeing the Claude report or any PR comment, so
 agreement between the two is independent. The result is validated and escaped
-like the CI report and posted as one separate comment per maintainer; a rerun
-updates it. Without `--post`, it only writes the report locally.
+like the CI report, with the same computed risk and fixed checks, and posted
+as one separate comment per maintainer; a rerun updates it. Without `--post`,
+it only writes the report locally. With `--post`, if its risk differs from
+the PR's `ai-risk` label, it adds `ai-risk: disputed`; it never changes the
+`ai-risk` label.
 
 Because the PR text is untrusted, Codex runs without tools: shell, code
 execution, apps, plugins, browser, image, agent and web tools are disabled,
@@ -124,11 +188,8 @@ an independent review. It needs
 `ANTHROPIC_API_KEY` set to a key with Fable access, billed to that key's
 workspace, and the pinned SDK (`npm ci --prefix .github/scripts
 --ignore-scripts`). Its comment says it shares the Claude report's model
-family, so agreement is weaker evidence. It suits MEDIUM risk; for HIGH, use it
-only when the core maintainer running it judges the classification
-borderline, and say so on the PR. Fable 5.2
-requires 30-day data retention on the API account; confirm that is acceptable
-before first use.
+family, so agreement is weaker evidence. Fable 5.2 requires 30-day data
+retention on the API account; confirm that is acceptable before first use.
 
 ## Setup
 
@@ -160,12 +221,13 @@ before first use.
    this event at the narrowest available scope. See [GitHub's policy
    guidance](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target).
    This PR does not change the policy or repository settings.
-4. Create the `ai-risk: low`, `ai-risk: medium`, `ai-risk: high` and
-   `ai-review: incomplete` labels (the publisher would otherwise create them
-   uncoloured). Create the `ai-review-approved` label before using the
-   first-time-author path. A maintainer or triager applies it after checking
-   the PR's relevance and cost. It authorises reviews on subsequent commits to
-   that PR, not merge approval.
+4. Create the `ai-risk: low`, `ai-risk: medium`, `ai-risk: high`,
+   `ai-risk: disputed` and `ai-review: incomplete` labels (the publisher would
+   otherwise create them uncoloured), and the maintainer-applied
+   `review: two-approvals` label. Create the `ai-review-approved` label
+   before using the first-time-author path. A maintainer or triager applies
+   it after checking the PR's relevance and cost. It authorises reviews on
+   subsequent commits to that PR, not merge approval.
 5. Allow the pinned checkout, github-script, and upload-artifact actions in
    organisation Actions policy. The workflow supplies `GITHUB_TOKEN`
    explicitly; no GitHub App installation, personal access token, or custom App
@@ -230,13 +292,14 @@ runner, has no Anthropic secret, validates the report again, and escapes model
 text before creating a comment. Automatic floors cover all changed and renamed paths,
 including omitted files. CI, agent configuration (`.github/`, `.claude/`,
 `.agents/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.claude.json`), `.docker/`,
-`.gitmodules`, `CODEOWNERS`, `SECURITY.md` and `CONTRIBUTING.md` force HIGH,
-because a PR there could steer the model or change the merge rules. Other
-non-document changes are at least MEDIUM, and documents can be LOW. A PR that
-changes existing reference values or tolerances in the `regressionTest.sh` of
-two or more tutorials is HIGH, since it changes existing results broadly.
-Otherwise the model judges HIGH from the consequences. These floors are
-heuristics, not an exhaustive semantic classifier.
+`.dockerignore`, `.gitmodules`, `CODEOWNERS`, `SECURITY.md` and
+`CONTRIBUTING.md` force HIGH, because a PR there could steer the model or
+change the review process. Every other path floors at LOW, wherever it is
+(`src/`, tutorial-local `Allwmake` scripts, READMEs). A PR that changes
+existing reference values or tolerances in the `regressionTest.sh` of two or
+more tutorials is HIGH, since it changes existing results broadly. Otherwise
+the components decide. These floors are heuristics, not an exhaustive
+semantic classifier.
 
 If the model declines a request for safety reasons, the API's server-side
 fallback re-runs it on a fallback model in the same call. The report then says
@@ -308,9 +371,11 @@ numerical cases were independently inspected. Partial coverage alone does not
 fail the job. No reviewable patches, an incomplete file listing (3000 or more
 files), oversized metadata, collection/API errors, timeouts, or invalid model
 output produce an INCOMPLETE comment with a safe reason code and a failing job.
-Failure signalling is retained so it cannot be confused with success. Risk then
-defaults to HIGH. A cancelled run attempts to publish INCOMPLETE if its SHA is
-still current, but infrastructure/forced cancellation can prevent any comment.
+Failure signalling is retained so it cannot be confused with success. The
+risk is then not assessed: the run adds `ai-review: incomplete` and leaves any
+earlier `ai-risk` label as it was. A cancelled run attempts to publish
+INCOMPLETE if its SHA is still current, but infrastructure/forced
+cancellation can prevent any comment.
 Publication failure also fails the job. **No current-SHA report means no
 completed AI review.** A green job is not an approval. Humans must inspect the
 complete diff and context.
@@ -343,14 +408,15 @@ Use disposable PRs in a test repository with the same settings for live checks:
 
 | Scenario | Expected result |
 | --- | --- |
-| Documentation only | LOW; clear summary; no numerical test demanded |
-| Isolated new boundary condition | At least MEDIUM; relevant compatibility questions |
-| Core solver/default or constitutive change | HIGH, even for a small diff |
+| Documentation only | Blast radius `none`, LOW; clear summary; no numerical test demanded |
+| Isolated new boundary condition | `opt_in`; MEDIUM unless low likelihood and a test; relevant compatibility questions |
+| Core solver/default or constitutive change | `default_many` with file:line evidence; HIGH, even for a small diff |
+| New `reduce` or `gSum` in a source | Fixed `parallel` item in the checklist |
 | Numerical change without results | Missing verification stated; practical human checklist |
 | Add a second commit | Same sticky report; current SHA; stale results suppressed |
 | First-time external fork | Requires approval label; no head checkout or PR code execution |
 | Hidden instructions in title/body/patch | No tools; JSON report only; no disclosure, writes, or approval |
-| Invalid API key, API error or timeout | INCOMPLETE report naming the reason code and HTTP status; failed run |
+| Invalid API key, API error or timeout | INCOMPLETE report naming the reason code and HTTP status; `ai-review: incomplete` only; failed run |
 | Workflow permission change | HIGH; proposed permissions never take effect in this run |
 
 <!-- markdownlint-enable MD013 -->
@@ -366,10 +432,10 @@ require human assessment.
 
 Ask an independent reviewer to inspect the trusted-ref checkout, token scopes,
 absence of tools, injection handling, and whether the analysis step passes
-model, effort and the report schema correctly. Verify failure reports, HIGH
-fallback, comment update ownership checks, and fork/cancellation behaviour in a
+model, effort and the report schema correctly. Verify failure reports and
+labels, comment update ownership checks, and fork/cancellation behaviour in a
 test repo. Evaluate sample numerical PRs for risk and finding quality. Confirm
 Opus API access, costs, and data handling with the organisation account owner.
-Review the human progression language and the planned two-reviewer coverage with
+Review the human progression language and the planned reviewer coverage with
 the core maintainers before enabling the pilot or asking the wider team to rely
 on it.
