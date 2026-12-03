@@ -114,6 +114,14 @@ run_empty_processor_test() {
         return 0
     fi
 
+    # foam-extend cannot build a 2-D mesh on a processor with no cells:
+    # polyMesh::calcDirections stops ("Some processors detect different
+    # empty (2-D) directions") before any solids4foam code runs
+    if [[ "${WM_PROJECT:-}" == "foam" ]]; then
+        echo "SKIP: empty processor (foam-extend's polyMesh::calcDirections)"
+        return 0
+    fi
+
     local d="${REGRESSION_ROOT}/emptyProcessor"
     local s="${REGRESSION_ROOT}/emptyProcessorSerial"
     local p="${REGRESSION_ROOT}/emptyProcessorPerturb"
