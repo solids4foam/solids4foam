@@ -496,6 +496,11 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- The matrix-free PETSc SNES options of the `wobblyNewton` and
+  `LandEtAl2015/problem2` tutorials (`petscOptions.mf.hypre`,
+  `petscOptions.hypre`) use GMRES with a restart of 100 and an inexact Newton
+  step (`-ksp_rtol 1e-3`) instead of `lgmres` at its defaults. The answers are
+  unchanged; Krylov iterations fall by 19-39% and run times by 6-20%.
 - `pimpleFluid` (OpenFOAM.com) `fluxConsistentPatches` also accepts
   fixed-pressure patches with a `fixedGradient` velocity condition, or one
   derived from it, such as `uniformFixedGradient`. There the boundary flux
