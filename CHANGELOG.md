@@ -567,9 +567,23 @@ release. For complete commit-level details and contributor information, see the
 - `foamPetscSnesHelper` is split into `petscSnesSystem` (the residual,
   Jacobian and solver hooks of a nonlinear system), `foamPetscSnesSolver`
   (the SNES object, vectors and options) and `foamPetscMeshAssembly` (the
-  numbering and matrix assembly for one mesh); the helper keeps its interface
-  and creates its solver on first use. A class that customises the solver
-  must now override `customiseSolver(SNES)`, which takes the SNES object.
+  numbering and matrix assembly for one mesh). The helper keeps its public
+  interface and creates its solver on first use, so the models in
+  solids4foam that use it are unchanged. Classes outside solids4foam that
+  derive from it may need changes:
+  - the private virtual `initialiseSnes()` is gone; the SNES object is now
+    built by `foamPetscSnesSolver`. A class that overrode it to set up the
+    SNES, KSP or PC should override `customiseSolver(SNES)` instead, which
+    is called before every `SNESSolve()`, after the PETSc options are
+    applied (not once, when the SNES is created), so it should be
+    idempotent; set-up of the Jacobian or the solution vector belongs in
+    `initialiseJacobian(Mat&)` and `initialiseSolution(Vec&)`, which are
+    called when the SNES object is built;
+  - `initialiseJacobian(jac, mesh, ...)`, `initialiseSolution(x, mesh, ...)`
+    and the assembly operators stop with an error if given a mesh other than
+    the helper's own;
+  - `resetCustomSolverState()` is a new hook, called by `resetSnes()` between
+    destroying the old SNES objects and building the new ones.
 - The interface-to-interface mappings (`AMI`, `directMap`, `GGI` and `RBF`)
   print their per-call messages in debug mode only, as the `directMap` point
   transfer already did, which shortens the logs of the fluid-solid

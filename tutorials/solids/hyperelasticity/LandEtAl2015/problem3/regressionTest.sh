@@ -295,6 +295,67 @@ if ! run_mixed_framework; then
 fi
 
 # ------------------------------------------------------------
+# The mixed arm restarted
+# ------------------------------------------------------------
+# nonLinearGeometryTotalLagrangianTotalDisplacement with a pressure, run for
+# three steps, with the predictor off, and continued from the second, so it
+# restarts from a non-zero displacement and pressure with two old times for
+# the backward scheme. See solids4Foam::checkSnesRestart for what is compared
+RESTART_WRITE_TIME=0.02
+RESTART_END_TIME=0.03
+RESTART_NORM_TOL=1e-3
+RESTART_FIELD_TOL=1e-6
+
+run_mixed_restart() {
+    local full="${REGRESSION_ROOT}/pressureRestartFull"
+    local rest="${REGRESSION_ROOT}/pressureRestart"
+    local dict="${full}/system/controlDict"
+    local props="${full}/constant/solidProperties.pressure"
+
+    rm -rf "${full}"; mkdir -p "${full}"
+    for item in "${SCRIPT_DIR}"/*; do
+        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
+        cp -a "${item}" "${full}/"
+    done
+
+    solids4Foam::setDictEntry "${dict}" endTime "${RESTART_END_TIME}" \
+        && solids4Foam::setDictEntry "${dict}" writeInterval 0.01 \
+        && solids4Foam::setDictEntry "${dict}" writeFormat ascii \
+        && solids4Foam::setDictEntry "${dict}" writePrecision 14 \
+        && solids4Foam::setDictEntry "${props}" restart yes \
+            solutionAlgorithm \
+        && solids4Foam::setDictEntry "${props}" predictor no \
+            solutionAlgorithm \
+        || return 1
+
+    ( cd "${full}" && ./Allrun pressure > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+
+    if solids4Foam::regressionCaseSkipped "${full}/${ALLRUN_LOGFILE}"; then
+        echo "SKIP: mixed restart (the tutorial skipped here)"
+        return 0
+    fi
+
+    if ! grep -q "^End" "${full}/${SOLVER_LOGFILE}" 2>/dev/null; then
+        echo "FAIL: mixed restart: the uninterrupted run failed"
+        return 1
+    fi
+
+    solids4Foam::restartCase "${full}" "${rest}" "${RESTART_WRITE_TIME}" \
+        || return 1
+
+    local nfailed=0
+    solids4Foam::checkSnesRestart "mixed restart" "${full}" "${rest}" \
+        "${RESTART_WRITE_TIME}" "${RESTART_END_TIME}" "${RESTART_END_TIME}" \
+        "${RESTART_NORM_TOL}" "${RESTART_FIELD_TOL}" D p || nfailed=$?
+
+    return "${nfailed}"
+}
+
+if ! run_mixed_restart; then
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
 # The active tension from a field
 # ------------------------------------------------------------
 # Every tutorial gives electroMechanicalLaw a constant activeTension, so this
