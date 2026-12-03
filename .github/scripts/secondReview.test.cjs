@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {collect, changed, formatSecond, runFable, disputeLabel, parseArgs, marker, fable} =
+const {collect, changed, formatSecond, runFable, disputeChange, parseArgs, marker, fable} =
   require('./secondReview.cjs');
 const {buildPrompt, inputFile} = require('./claudeReview.cjs');
 
@@ -165,13 +165,15 @@ test('options are parsed strictly; a mistyped option never changes the reviewer 
   }
 });
 
-test('a second review never changes the ai-risk label; a different rating adds disputed', () => {
-  assert.equal(disputeLabel(['bug'], 'MEDIUM'), null);  // no CI report yet
-  assert.equal(disputeLabel(['ai-risk: medium', 'bug'], 'MEDIUM'), null);
-  assert.equal(disputeLabel(['ai-risk: medium'], 'HIGH'), 'ai-risk: disputed');
-  assert.equal(disputeLabel(['ai-risk: medium'], 'LOW'), 'ai-risk: disputed');
-  assert.equal(disputeLabel(['ai-risk: medium', 'ai-risk: disputed'], 'HIGH'), null);
-  assert.equal(disputeLabel(['ai-risk: low', 'ai-review: incomplete'], 'HIGH'), 'ai-risk: disputed');
+test('a second review never changes the ai-risk label; disputed follows agreement', () => {
+  assert.equal(disputeChange(['bug'], ['HIGH']), null);  // no CI report yet
+  assert.equal(disputeChange(['ai-risk: medium', 'bug'], ['MEDIUM']), null);
+  assert.equal(disputeChange(['ai-risk: medium'], ['HIGH']), 'add');
+  assert.equal(disputeChange(['ai-risk: medium'], ['MEDIUM', 'LOW']), 'add');
+  assert.equal(disputeChange(['ai-risk: medium', 'ai-risk: disputed'], ['HIGH']), null);
+  // A rerun that now agrees clears it.
+  assert.equal(disputeChange(['ai-risk: medium', 'ai-risk: disputed'], ['MEDIUM']), 'remove');
+  assert.equal(disputeChange(['ai-risk: low', 'ai-review: incomplete'], ['HIGH']), 'add');
   // Ambiguous label state: leave it to the next CI report.
-  assert.equal(disputeLabel(['ai-risk: low', 'ai-risk: high'], 'HIGH'), null);
+  assert.equal(disputeChange(['ai-risk: low', 'ai-risk: high'], ['HIGH']), null);
 });

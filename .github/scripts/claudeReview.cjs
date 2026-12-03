@@ -17,7 +17,7 @@ const limits = {summary: 2000, reason: 1000, verification: 2000, file: 300,
   claim: 800, evidence: 1200, suggested_check: 600, findings: 10,
   blastEvidence: 3, note: 200, likelihood: 400,
   checks: 4, action: 500, pass_criterion: 300, why_ci_cannot: 200};
-const nullableText = max => ({type: ['string', 'null'], maxLength: max});
+const nullableText = max => ({type: ['string', 'null'], minLength: 1, maxLength: max});
 const nullableLine = {type: ['integer', 'null'], minimum: 1};
 const text = max => ({type: 'string', minLength: 1, maxLength: max});
 const findingProperties = {
@@ -357,8 +357,10 @@ function classifyRisk(proposed, floor) {
 function coverageExercised(coverage) {
   return coverage.existing_regression_exercises_change === 'yes' || coverage.new_test === true;
 }
+// A citation of the default change: a file and a line.
+const citesLine = blast => blast.evidence.some(item => item.line !== null);
 function componentRisk({blast_radius: blast, likelihood, coverage}) {
-  const level = blast.level === 'default_many' && !blast.evidence.length ? 'default_some' : blast.level;
+  const level = blast.level === 'default_many' && !citesLine(blast) ? 'default_some' : blast.level;
   if (level === 'trust_boundary') return 'HIGH';
   if (level === 'default_many' && likelihood.level !== 'low') return 'HIGH';
   if (level === 'none' || level === 'one_case') return 'LOW';
@@ -411,7 +413,10 @@ function riskFloor(files) {
 // fires on every PR would be ignored.
 const cxxFile = /\.(C|H|c|h|cc|hh|cpp|hpp|cxx|hxx)$/;
 const sourceFile = path => cxxFile.test(path) || /(^|\/)Make\/(files|options)[^/]*$/.test(path);
-const codeLine = text => !/^\s*(\/\/|\/\*|\*)/.test(text);
+// Lines over maxScanLength are skipped: style limits code lines to 80
+// characters, and the cap keeps every pattern test cheap on crafted input.
+const maxScanLength = 400;
+const codeLine = text => text.length <= maxScanLength && !/^\s*(\/\/|\/\*|\*)/.test(text);
 const domainChecks = [
   {id: 'parallel', kind: 'run', sides: '+',
     pattern: /(^|[^\w.])(reduce|returnReduce|gSum|gSumMag|gMax|gMin|gAverage)\s*\(|\bU?Pstream::(gather|scatter|gatherList|scatterList|combineGather|combineScatter|listCombineGather|listCombineScatter|broadcast|exchange)\b|\bPstreamBuffers\b/,
@@ -453,18 +458,31 @@ const domainChecks = [
 ];
 const maxCheckLocations = 3;
 // Changed lines of a unified diff: [{side: '+' or '-', line (in the new
-// file; for a removed line, where it was), text}].
+// file; for a removed line, where it was), text}]. An assignment split
+// after `=` is joined with its next line on the same side, so a declaration
+// wrapped at 80 characters is scanned as one statement.
 function changedLines(patch) {
   const out = [];
   let line = 0;
   for (const raw of (typeof patch === 'string' ? patch : '').split('\n')) {
     const hunk = raw.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
     if (hunk) { line = Number(hunk[1]); continue; }
-    if (raw.startsWith('+')) out.push({side: '+', line: line++, text: raw.slice(1)});
-    else if (raw.startsWith('-')) out.push({side: '-', line, text: raw.slice(1)});
-    else if (raw.startsWith(' ')) line++;
+    const side = raw[0];
+    if (side !== '+' && side !== '-') {
+      if (side === ' ') line++;
+      continue;
+    }
+    const text = raw.slice(1);
+    const last = out[out.length - 1];
+    if (last?.side === side && last.open && last.text.length + text.length <= maxScanLength) {
+      last.text += ' ' + text.trim();
+    } else {
+      out.push({side, line, text});
+    }
+    out[out.length - 1].open = /=\s*$/.test(text);
+    if (side === '+') line++;
   }
-  return out;
+  return out.map(({side, line: at, text: t}) => ({side, line: at, text: t}));
 }
 // The checks the PR's files trigger, in domainChecks order, each with up to
 // maxCheckLocations locations ({file, line}) and a total count.
@@ -549,7 +567,7 @@ function formatComponents(data, floor, text) {
     `from the components below; automatic floor: ${risks.includes(floor) ? floor : 'HIGH, unavailable'})` :
     `components give ${computed}; automatic floor ${risks.includes(floor) ? floor : 'HIGH, unavailable'} applies)`) +
     `\n\n- Blast radius: ${blast.level}` + (evidence ? `. Evidence: ${evidence}` : '') +
-    (blast.level === 'default_many' && !blast.evidence.length ?
+    (blast.level === 'default_many' && !citesLine(blast) ?
       ' (no file:line evidence of the default change, so counted as default_some)' : '') +
     `\n- Likelihood of a defect: ${data.likelihood.level}. ${text(data.likelihood.reason)}` +
     `\n- Coverage: an existing regression case exercises the change: ` +
@@ -581,7 +599,7 @@ function formatAssessment(data, floor, triggered = [], max = Infinity) {
 const secondReviewCommand = (number, fable) =>
   `\`node .github/scripts/secondReview.cjs ${number}${fable ? ' --model fable' : ''} --post\``;
 function reviewProcessNotice(number, guide = 'CONTRIBUTING.md', own = null, seconds = []) {
-  const shown = seconds.length ? `\n\nSecond AI review${seconds.length === 1 ? '' : 's'} posted by a ` +
+  const shown = seconds.length ? `\n\nSecond AI review${seconds.length === 1 ? '' : 's'} of this commit posted by a ` +
     `maintainer: ${seconds.join(', ')}` + (own ? `; this report: ${own}. ` +
       (isDisputed(own, seconds) ? `They differ, so the PR is labelled \`${disputedLabel}\`. ` :
         'They agree. ') : '. ') + 'A second review never changes the risk label.' : '';
@@ -624,9 +642,12 @@ async function setRiskLabels(github, context, number, risk, {failed = false, dis
 // "**Risk: X**" line.
 const secondMarker = '<!-- solids4foam-ai-review-second -->';
 const maintainerAssociations = ['OWNER', 'MEMBER', 'COLLABORATOR'];
-function secondReviewRisks(comments) {
+// With `sha`, only reviews of that commit count: a review of an earlier
+// commit is historical and cannot dispute the current report.
+function secondReviewRisks(comments, sha = null) {
   return comments.filter(c => maintainerAssociations.includes(c.author_association) &&
-    c.body?.startsWith(secondMarker))
+    c.body?.startsWith(secondMarker) &&
+    (sha === null || c.body.match(/^Reviewed commit: `([0-9a-f]{40})`$/m)?.[1] === sha))
     .map(c => c.body.match(/^\*\*Risk: (LOW|MEDIUM|HIGH)\*\*/m)?.[1])
     .filter(Boolean);
 }
@@ -873,7 +894,7 @@ async function publish({github, context, core}, env = process.env) {
   const marker = '<!-- solids4foam-ai-review -->';
   const comments = await github.paginate(github.rest.issues.listComments,
     {...context.repo, issue_number: pr.number, per_page: 100});
-  const seconds = secondReviewRisks(comments);
+  const seconds = secondReviewRisks(comments, pr.head.sha);
   let body, coverage, risk = null;
   let failed = false;
   try {

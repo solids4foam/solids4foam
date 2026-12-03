@@ -130,7 +130,8 @@ rules. The label is advisory: it helps you decide where to look, and sets no
 merge rule.
 
 The report's checklist holds at most four checks from the reviewer, each
-with a file and a pass criterion, plus fixed checks the workflow adds when
+with a file, and with a pass criterion unless it is a decision, plus fixed
+checks the workflow adds when
 the diff matches known pitfalls: collectives in parallel, references to
 temporaries, fork-specific code, restart, and PETSc versions.
 
@@ -172,7 +173,8 @@ node .github/scripts/secondReview.cjs <PR number> --model fable --post
 ```
 
 Its risk is shown in its own comment and never changes the `ai-risk` label.
-If it differs from the Claude report, the PR is labelled `ai-risk: disputed`;
+If it differs from the Claude report of the same commit, the PR is labelled
+`ai-risk: disputed`;
 look at both reports' components to see where they differ. Fable shares the
 first report's model family, so agreement is weaker evidence. If Fable
 declines and the API answers with another model, the script stops without

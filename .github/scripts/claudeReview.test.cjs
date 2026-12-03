@@ -855,8 +855,10 @@ test('the transient retry waits as the server asks, within the deadline', async 
   assert.equal(JSON.parse(core.outputs.telemetry).attempts, 1);
 });
 
-const secondComment = (risk, author_association = 'OWNER') => ({id: 9, user: {login: 'maintainer'},
-  author_association, body: `${secondMarker}\n## Second independent AI review\n\n` +
+// An old-format second-review comment of commit `sha` (the fixture's head by default).
+const secondComment = (risk, author_association = 'OWNER', sha = 'a'.repeat(40)) => ({id: 9,
+  user: {login: 'maintainer'}, author_association,
+  body: `${secondMarker}\n## Second independent AI review\n\nReviewed commit: \`${sha}\`\n\n` +
     `**Status: analysis completed.**\n\n**Risk: ${risk}** (path floor: LOW)\n`});
 
 test('second-review risks count only maintainer comments, old and new format', () => {
@@ -866,9 +868,14 @@ test('second-review risks count only maintainer comments, old and new format', (
   assert.deepEqual(secondReviewRisks([secondComment('HIGH', 'CONTRIBUTOR'),
     secondComment('HIGH', 'NONE'), secondComment('LOW', 'COLLABORATOR')]), ['LOW']);
   assert.deepEqual(secondReviewRisks([{author_association: 'OWNER', body: '**Risk: HIGH**'}]), []);
+  // Only reviews of the given commit count.
+  const sha = 'a'.repeat(40);
+  assert.deepEqual(secondReviewRisks([secondComment('LOW'), secondComment('HIGH', 'OWNER', 'c'.repeat(40))],
+    sha), ['LOW']);
   // A new-format comment, as formatSecond renders it.
-  const body = `${secondMarker}\n## Second\n\n` + formatAssessment(JSON.parse(response('MEDIUM')), 'LOW');
-  assert.deepEqual(secondReviewRisks([{author_association: 'OWNER', body}]), ['MEDIUM']);
+  const body = `${secondMarker}\n## Second\n\nReviewed commit: \`${sha}\`\n\n` +
+    formatAssessment(JSON.parse(response('MEDIUM')), 'LOW');
+  assert.deepEqual(secondReviewRisks([{author_association: 'OWNER', body}], sha), ['MEDIUM']);
   assert.equal(isDisputed('MEDIUM', []), false);
   assert.equal(isDisputed('MEDIUM', ['MEDIUM']), false);
   assert.equal(isDisputed('MEDIUM', ['MEDIUM', 'HIGH']), true);
@@ -883,14 +890,15 @@ test('a second review never changes the label; a different rating marks it dispu
     await publish(f, env({REVIEW_JSON: response('MEDIUM'), ...extra}));
     const body = f.comments[0].body;
     assert.match(body, /\*\*Risk: MEDIUM\*\*/);
-    assert.match(body, new RegExp(`posted by a maintainer: ${second}; this report: MEDIUM\\. ` +
+    assert.match(body, new RegExp(`of this commit posted by a maintainer: ${second}; this report: MEDIUM\\. ` +
       'They differ, so the PR is labelled `ai-risk: disputed`'));
     assert.deepEqual(f.labels, [['add', 'ai-risk: medium', 'ai-risk: disputed']]);
   }
 });
 
-test('an agreeing or non-maintainer second review clears the disputed label', async () => {
-  for (const comment of [secondComment('MEDIUM'), secondComment('HIGH', 'CONTRIBUTOR')]) {
+test('an agreeing, non-maintainer or earlier-commit second review clears the disputed label', async () => {
+  for (const comment of [secondComment('MEDIUM'), secondComment('HIGH', 'CONTRIBUTOR'),
+    secondComment('HIGH', 'OWNER', 'c'.repeat(40))]) {
     const f = fixture();
     f.current.labels = [{name: 'ai-risk: high'}, {name: 'ai-risk: disputed'}];
     f.existingComments.push(comment);
@@ -1058,6 +1066,8 @@ test('label table: the publisher computes the risk from the components', () => {
     [parts('default_many', 'low'), 'MEDIUM'],
     // ... and only with file:line evidence of the default change.
     [parts('default_many', 'high', 'yes', true, 0), 'MEDIUM'],
+    [{...parts('default_many', 'high'), blast_radius: {level: 'default_many',
+      evidence: [{file: 'src/a.C', line: null, note: 'Somewhere.'}]}}, 'MEDIUM'],
     [parts('default_some', 'high'), 'MEDIUM'], [parts('default_some', 'low', 'yes', true), 'MEDIUM'],
     // No behaviour change, or one case: LOW whatever the likelihood.
     [parts('none', 'high'), 'LOW'], [parts('one_case', 'high', 'no'), 'LOW'],
@@ -1213,4 +1223,24 @@ test('the publisher appends the fixed checks from the reviewed head file list', 
   assert.deepEqual(await publish(g, env()), {status: 'completed', coverage: 'complete'});
   assert.match(g.comments[0].body, /fixed checks required by the diff could not be computed/);
   assert.equal(g.failures.length, 0);
+});
+
+test('fixed checks: wrapped declarations are joined; long lines are skipped in linear time', () => {
+  assert.deepEqual(ids([cxx('src/a.C', '+    const vectorField& n =', '+        patch().nf();')]),
+    ['dangling_reference']);
+  assert.deepEqual(triggeredChecks([cxx('src/a.C', '+    x = 1;', '+    const vectorField& n =',
+    '+        patch().nf();')])[0].locations, [{file: 'src/a.C', line: 22}]);
+  assert.deepEqual(ids([cxx('src/a.C', '+    const vectorField& n =', '     patch().nf();')]), []);
+  // Crafted long lines cannot make the scan slow.
+  const started = Date.now();
+  const long = ['restart', 'const ', 'reduce', 'oldTime().'].map(w => '+' + w.repeat(200000));
+  assert.deepEqual(ids([cxx('src/a.C', ...long)]), []);
+  assert.ok(Date.now() - started < 2000);
+});
+
+test('nullable model text is non-empty in the schema too', () => {
+  const props = schema.properties.human_checks.items.properties;
+  assert.equal(props.file.minLength, 1);
+  assert.equal(props.pass_criterion.minLength, 1);
+  assert.equal(schema.properties.findings.items.properties.file.minLength, 1);
 });

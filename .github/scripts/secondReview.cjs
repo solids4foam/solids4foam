@@ -6,8 +6,9 @@
 //   node .github/scripts/secondReview.cjs <PR number> [--model fable] [--post]
 //
 // With --post it posts its report as a separate comment. It never changes the
-// PR's ai-risk label; if its risk differs from the label, it adds
-// `ai-risk: disputed`.
+// PR's ai-risk label; it adds `ai-risk: disputed` when a maintainer's second
+// review of this commit rates the risk differently from the label, and
+// removes it when they all agree.
 //
 // The default reviewer is Codex (gpt-6-astra, xhigh), a different model family
 // from the CI report. --model fable uses Claude Fable 5.2 (high) through the
@@ -170,23 +171,30 @@ function post(number, body, dir) {
   return JSON.parse(run('gh', ['api', '-X', method, endpoint, '--input', file])).html_url;
 }
 
-// The label to add when this review's risk differs from the PR's ai-risk
-// label, or null: no risk label yet (no CI report), the same risk, or already
-// marked disputed. A second review never changes the ai-risk label itself;
-// the next CI report recomputes `ai-risk: disputed` from all second reviews.
-function disputeLabel(names, risk) {
+// The disputed-label change after posting, from all maintainers' second
+// reviews of this commit (`risks`), or null. A second review never changes
+// the ai-risk label itself: with no risk label yet (no CI report) or an
+// ambiguous one, nothing changes.
+function disputeChange(names, risks) {
   const shown = review.risks.filter(r => names.includes(review.riskLabels[r]));
-  if (shown.length !== 1 || names.includes(review.disputedLabel)) return null;
-  return review.isDisputed(shown[0], [risk]) ? review.disputedLabel : null;
+  if (shown.length !== 1) return null;
+  const disputed = review.isDisputed(shown[0], risks);
+  const present = names.includes(review.disputedLabel);
+  return disputed === present ? null : disputed ? 'add' : 'remove';
 }
-function markDisputed(number, risk, dir) {
+function reconcileDisputed(number, sha, dir) {
   const names = githubApi.list(`repos/${repo}/issues/${number}/labels?per_page=100`).map(l => l.name);
-  const label = disputeLabel(names, risk);
-  if (!label) return null;
-  const file = path.join(dir, 'labels.json');
-  fs.writeFileSync(file, JSON.stringify({labels: [label]}));
-  run('gh', ['api', '-X', 'POST', `repos/${repo}/issues/${number}/labels`, '--input', file]);
-  return label;
+  const comments = githubApi.list(`repos/${repo}/issues/${number}/comments?per_page=100`);
+  const change = disputeChange(names, review.secondReviewRisks(comments, sha));
+  const label = encodeURIComponent(review.disputedLabel);
+  if (change === 'remove') {
+    run('gh', ['api', '-X', 'DELETE', `repos/${repo}/issues/${number}/labels/${label}`]);
+  } else if (change === 'add') {
+    const file = path.join(dir, 'labels.json');
+    fs.writeFileSync(file, JSON.stringify({labels: [review.disputedLabel]}));
+    run('gh', ['api', '-X', 'POST', `repos/${repo}/issues/${number}/labels`, '--input', file]);
+  }
+  return change;
 }
 
 // Options: --post, --model <astra|fable> or --model=<...>, --trusted-ref=<branch>.
@@ -238,9 +246,8 @@ async function main(argv) {
   }
   if (options.post) {
     console.log(`Posted: ${post(number, body, dir)}`);
-    const risk = review.reportRisk(review.validate(raw.trim()), collected.floor);
-    const added = markDisputed(number, risk, dir);
-    if (added) console.log(`This review rates the risk ${risk}, unlike the PR's label: added "${added}".`);
+    const change = reconcileDisputed(number, collected.pr.head.sha, dir);
+    if (change) console.log(`${change === 'add' ? 'Added' : 'Removed'} "${review.disputedLabel}".`);
   } else {
     console.log(`Report: ${dir}/comment.md\nTo publish it: gh pr comment ${number} ` +
       `-R ${repo} --body-file ${dir}/comment.md`);
@@ -250,5 +257,5 @@ async function main(argv) {
 if (require.main === module) {
   main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exit(1); });
 }
-module.exports = {collect, changed, formatSecond, runFable, disputeLabel, parseArgs, marker, model,
+module.exports = {collect, changed, formatSecond, runFable, disputeChange, parseArgs, marker, model,
   effort, fable};

@@ -88,10 +88,11 @@ The publisher manages these labels:
 
 - `ai-risk: low`, `ai-risk: medium`, `ai-risk: high`: this report's computed
   risk, replaced on every successful report;
-- `ai-risk: disputed`: a second-review comment by an owner, member or
-  collaborator rates the risk differently from this report (others could copy
-  the marker). A second review never changes the `ai-risk` label itself. The
-  label is cleared when the reviews agree again;
+- `ai-risk: disputed`: a second-review comment of the same commit, by an
+  owner, member or collaborator, rates the risk differently from this report
+  (others could copy the marker; reviews of earlier commits are historical).
+  A second review never changes the `ai-risk` label itself. The label is
+  cleared when the reviews agree again;
 - `ai-review: incomplete`: the latest run produced no successful review. A
   failed run adds only this label; it does not set or change the risk label,
   which then belongs to an earlier commit (or is absent). The next successful
@@ -127,9 +128,12 @@ when they were added.
 
 <!-- markdownlint-enable MD013 -->
 
-The publisher recomputes the checks from the PR's file list at the reviewed
-head SHA, so the workflow file on `master` needs no change. If that list
-cannot be read, the report says so instead of failing.
+Lines over 400 characters are not scanned, which keeps the scan linear on
+crafted input, and an assignment wrapped after `=` is joined with its next
+line. Strings and unstarred block-comment lines are not recognised, so they
+can trigger a check. The publisher recomputes the checks from the PR's file
+list at the reviewed head SHA, so the workflow file on `master` needs no
+change. If that list cannot be read, the report says so instead of failing.
 
 ## Checklist filtering
 
@@ -165,9 +169,10 @@ effort) reviews it without seeing the Claude report or any PR comment, so
 agreement between the two is independent. The result is validated and escaped
 like the CI report, with the same computed risk and fixed checks, and posted
 as one separate comment per maintainer; a rerun updates it. Without `--post`,
-it only writes the report locally. With `--post`, if its risk differs from
-the PR's `ai-risk` label, it adds `ai-risk: disputed`; it never changes the
-`ai-risk` label.
+it only writes the report locally. With `--post`, it then adds
+`ai-risk: disputed` if a maintainer's second review of this commit rates the
+risk differently from the PR's `ai-risk` label, and removes it if they all
+agree; it never changes the `ai-risk` label.
 
 Because the PR text is untrusted, Codex runs without tools: shell, code
 execution, apps, plugins, browser, image, agent and web tools are disabled,
@@ -410,7 +415,7 @@ Use disposable PRs in a test repository with the same settings for live checks:
 | --- | --- |
 | Documentation only | Blast radius `none`, LOW; clear summary; no numerical test demanded |
 | Isolated new boundary condition | `opt_in`; MEDIUM unless low likelihood and a test; relevant compatibility questions |
-| Core solver/default or constitutive change | `default_many` with file:line evidence; HIGH, even for a small diff |
+| Core solver/default or constitutive change | `default_many` with file:line evidence; HIGH with likelihood `med` or `high`, even for a small diff |
 | New `reduce` or `gSum` in a source | Fixed `parallel` item in the checklist |
 | Numerical change without results | Missing verification stated; practical human checklist |
 | Add a second commit | Same sticky report; current SHA; stale results suppressed |
