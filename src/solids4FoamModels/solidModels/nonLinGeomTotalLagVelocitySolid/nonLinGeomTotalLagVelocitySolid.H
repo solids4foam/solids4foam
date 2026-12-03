@@ -168,8 +168,19 @@ class nonLinGeomTotalLagVelocitySolid
         //  quadrature points, as in nonLinGeomTotalLagTotalDispSolid
         tmp<surfaceVectorField> currentSf() const;
 
-        //- Construct impK from the mechanicalConstitutiveLaw framework
+        //- Read a field of the start time on a restart with 'restart yes',
+        //  or return an empty tmp if it was not written or this is not a
+        //  restart
+        template<class GeoField>
+        tmp<GeoField> readRestartField(const word& name) const;
+
+        //- Construct impK from the mechanicalConstitutiveLaw framework, or,
+        //  on a restart, read that of the original run
         tmp<volScalarField> makeImpK() const;
+
+        //- Interpolate impK to the faces, or, on a restart, read that of the
+        //  original run
+        tmp<surfaceScalarField> makeImpKf() const;
 
         //- Make coefficient for velocity-based momentum stabilisation
         void makeVelocityMomentumStabilisationCoeff();
@@ -181,7 +192,7 @@ class nonLinGeomTotalLagVelocitySolid
         void enforceTractionBoundaries
         (
             surfaceVectorField& force,          // force at the faces
-            volVectorField& D,                  // displacement field
+            const volVectorField& D,            // displacement field
             const surfaceVectorField& nCurrent, // deformed unit normals
             const surfaceScalarField& magSfCurrent // deformed face areas
         ) const;
@@ -324,7 +335,7 @@ public:
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-} // End namespace solidModel
+} // End namespace solidModels
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 

@@ -28,9 +28,13 @@ namespace Foam
 namespace solidModels
 {
 
+// * * * * * * * * * * * * * * Static Data Members * * * * * * * * * * * * * //
+
 defineTypeNameAndDebug(linGeomVelocitySolid, 0);
 addToRunTimeSelectionTable(solidModel, linGeomVelocitySolid, dictionary);
 
+
+// * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
 linGeomVelocitySolid::linGeomVelocitySolid
 (
@@ -40,6 +44,7 @@ linGeomVelocitySolid::linGeomVelocitySolid
 :
     nonLinGeomTotalLagVelocitySolid(typeName, runTime, region, true)
 {}
+
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
