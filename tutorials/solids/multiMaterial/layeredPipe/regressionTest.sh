@@ -751,8 +751,10 @@ if [ "$CHECK_ONLY" = false ]; then
     else
         run_high_order_arm movingLeastSquares
         run_high_order_arm kExactLeastSquares
+        run_high_order_arm pointLeastSquares
         run_high_order_processor_interface_arm movingLeastSquares
         run_high_order_processor_interface_arm kExactLeastSquares
+        run_high_order_processor_interface_arm pointLeastSquares
     fi
 fi
 
