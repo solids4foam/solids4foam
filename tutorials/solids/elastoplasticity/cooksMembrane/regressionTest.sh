@@ -125,6 +125,15 @@ run_empty_processor_test() {
         cp -a "${SCRIPT_DIR}/${item}" "${d}/" || return 1
     done
 
+    # As in Allrun: e.g. foam-extend reads the blockMeshDict from
+    # constant/polyMesh
+    if ! ( cd "${d}" && solids4Foam::convertCaseFormat . \
+        > log.convertCaseFormat 2>&1 )
+    then
+        echo "FAIL: empty processor: could not convert the case format"
+        return 1
+    fi
+
     "${SOLIDS4FOAM_SED}" -i.bak \
         "s/^endTime .*/endTime         ${EMPTY_END_TIME};/; s/^writeInterval .*/writeInterval   ${EMPTY_END_TIME};/" \
         "${d}/system/controlDict" || return 1
