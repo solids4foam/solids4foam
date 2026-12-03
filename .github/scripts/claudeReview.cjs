@@ -3,41 +3,63 @@ const fs = require('node:fs');
 const os = require('node:os');
 const nodePath = require('node:path');
 const risks = ['LOW', 'MEDIUM', 'HIGH'];
+// The model does not choose the risk. It reports three components (#787
+// follow-up) and the publisher computes the label from them (componentRisk).
+const blastLevels = ['none', 'one_case', 'opt_in', 'default_some', 'default_many', 'trust_boundary'];
+const likelihoodLevels = ['low', 'med', 'high'];
+const coverageAnswers = ['yes', 'no', 'unknown'];
+const checkKinds = ['run', 'inspect', 'decide'];
 // Size limits, in characters, for every model-written field. They are chosen so
 // that ANY report the schema accepts also passes validate() and can be
 // published (see maxReportBytes and fitComment); a schema-valid report is never
 // discarded for its size.
 const limits = {summary: 2000, reason: 1000, verification: 2000, file: 300,
-  claim: 800, evidence: 1200, suggested_check: 600, checklist: 800,
-  findings: 10, checklistItems: 5};
+  claim: 800, evidence: 1200, suggested_check: 600, findings: 10,
+  blastEvidence: 3, note: 200, likelihood: 400,
+  checks: 4, action: 500, pass_criterion: 300, why_ci_cannot: 200};
+const nullableText = max => ({type: ['string', 'null'], maxLength: max});
+const nullableLine = {type: ['integer', 'null'], minimum: 1};
+const text = max => ({type: 'string', minLength: 1, maxLength: max});
 const findingProperties = {
   kind: {type: 'string', enum: ['defect', 'risk', 'question']},
   severity: {type: 'string', enum: ['blocking', 'important', 'minor']},
   category: {type: 'string', enum: ['numerics', 'architecture', 'compatibility',
     'verification', 'security', 'build', 'style']},
-  file: {type: ['string', 'null'], maxLength: limits.file},
-  line: {type: ['integer', 'null'], minimum: 1},
-  ...Object.fromEntries(['claim', 'evidence', 'suggested_check'].map(key =>
-    [key, {type: 'string', minLength: 1, maxLength: limits[key]}]))
+  file: nullableText(limits.file),
+  line: nullableLine,
+  ...Object.fromEntries(['claim', 'evidence', 'suggested_check'].map(key => [key, text(limits[key])]))
 };
-const schema = {
-  type: 'object', additionalProperties: false,
-  required: ['risk', 'summary', 'reason', 'findings', 'verification', 'human_review'],
-  properties: {
-    risk: {type: 'string', enum: risks},
-    ...Object.fromEntries(['summary', 'reason', 'verification'].map(key =>
-      [key, {type: 'string', minLength: 1, maxLength: limits[key]}])),
-    findings: {type: 'array', maxItems: limits.findings, items: {type: 'object',
-      additionalProperties: false, required: Object.keys(findingProperties),
-      properties: findingProperties}},
-    human_review: {type: 'array', minItems: 1, maxItems: limits.checklistItems,
-      items: {type: 'string', minLength: 1, maxLength: limits.checklist}}
-  }
+const blastEvidenceProperties = {file: text(limits.file), line: nullableLine, note: text(limits.note)};
+const checkProperties = {
+  kind: {type: 'string', enum: checkKinds},
+  file: nullableText(limits.file),
+  line: nullableLine,
+  action: text(limits.action),
+  pass_criterion: nullableText(limits.pass_criterion),
+  why_ci_cannot: text(limits.why_ci_cannot)
 };
-// Most model-written characters a schema-valid report can hold (38,000).
+const object = properties => ({type: 'object', additionalProperties: false,
+  required: Object.keys(properties), properties});
+const reportProperties = {
+  ...Object.fromEntries(['summary', 'reason', 'verification'].map(key => [key, text(limits[key])])),
+  blast_radius: object({
+    level: {type: 'string', enum: blastLevels},
+    evidence: {type: 'array', maxItems: limits.blastEvidence, items: object(blastEvidenceProperties)}
+  }),
+  likelihood: object({level: {type: 'string', enum: likelihoodLevels}, reason: text(limits.likelihood)}),
+  coverage: object({
+    existing_regression_exercises_change: {type: 'string', enum: coverageAnswers},
+    new_test: {type: 'boolean'}
+  }),
+  findings: {type: 'array', maxItems: limits.findings, items: object(findingProperties)},
+  human_checks: {type: 'array', maxItems: limits.checks, items: object(checkProperties)}
+};
+const schema = object(reportProperties);
+// Most model-written characters a schema-valid report can hold (41,100).
 const maxReportChars = limits.summary + limits.reason + limits.verification +
   limits.findings*(limits.file + limits.claim + limits.evidence + limits.suggested_check) +
-  limits.checklistItems*limits.checklist;
+  limits.blastEvidence*(limits.file + limits.note) + limits.likelihood +
+  limits.checks*(limits.file + limits.action + limits.pass_criterion + limits.why_ci_cannot);
 // The report reaches the publisher as an environment variable, and Linux
 // rejects a single variable over 128 KiB. Up to 3 bytes per character (any
 // non-ASCII text such as Greek symbols) plus keys, enums and whitespace keeps
@@ -50,16 +72,42 @@ function exactKeys(data, keys) {
 function validText(value, max) {
   return typeof value === 'string' && value.trim() && value.length <= max;
 }
+const nullOr = (value, check) => value === null || check(value);
+const validLine = line => nullOr(line, value => Number.isSafeInteger(value) && value >= 1);
 // Error messages name the field and limit (never the model's text), so the
 // one retry in analyse() can say what to fix.
 function validate(raw) {
   if (typeof raw !== 'string' || Buffer.byteLength(raw) > maxReportBytes) throw new Error('Invalid report size');
   const data = JSON.parse(raw);
-  if (!exactKeys(data, schema.required) || !risks.includes(data.risk)) throw new Error('Invalid report: fields or risk');
+  if (!exactKeys(data, schema.required)) throw new Error('Invalid report: fields');
   for (const key of ['summary', 'reason', 'verification']) {
     if (!validText(data[key], limits[key])) {
       throw new Error(`Invalid report text: ${key} must be 1 to ${limits[key]} characters`);
     }
+  }
+  const blast = data.blast_radius;
+  if (!exactKeys(blast, ['level', 'evidence']) || !blastLevels.includes(blast.level)) {
+    throw new Error(`Invalid blast_radius: level must be one of ${blastLevels.join(', ')}`);
+  }
+  if (!Array.isArray(blast.evidence) || blast.evidence.length > limits.blastEvidence ||
+      blast.evidence.some(item => !exactKeys(item, Object.keys(blastEvidenceProperties)) ||
+        !validText(item.file, limits.file) || !validLine(item.line) || !validText(item.note, limits.note))) {
+    throw new Error(`Invalid blast_radius.evidence: at most ${limits.blastEvidence} items, each a ` +
+      `file (1 to ${limits.file} characters), a line (null or a positive integer) and a note ` +
+      `(1 to ${limits.note} characters)`);
+  }
+  const likelihood = data.likelihood;
+  if (!exactKeys(likelihood, ['level', 'reason']) || !likelihoodLevels.includes(likelihood.level) ||
+      !validText(likelihood.reason, limits.likelihood)) {
+    throw new Error(`Invalid likelihood: level one of ${likelihoodLevels.join(', ')} and a reason ` +
+      `of 1 to ${limits.likelihood} characters`);
+  }
+  const coverage = data.coverage;
+  if (!exactKeys(coverage, ['existing_regression_exercises_change', 'new_test']) ||
+      !coverageAnswers.includes(coverage.existing_regression_exercises_change) ||
+      typeof coverage.new_test !== 'boolean') {
+    throw new Error('Invalid coverage: existing_regression_exercises_change yes, no or unknown, ' +
+      'and new_test true or false');
   }
   if (!Array.isArray(data.findings) || data.findings.length > limits.findings) {
     throw new Error(`Invalid findings: at most ${limits.findings}`);
@@ -76,18 +124,28 @@ function validate(raw) {
         throw new Error(`Invalid finding text: findings[${i}].${key} must be 1 to ${limits[key]} characters`);
       }
     }
-    if (finding.file !== null && !validText(finding.file, limits.file)) {
+    if (!nullOr(finding.file, value => validText(value, limits.file))) {
       throw new Error(`Invalid file: findings[${i}].file must be null or 1 to ${limits.file} characters`);
     }
-    if (finding.line !== null && (!Number.isSafeInteger(finding.line) || finding.line < 1)) {
+    if (!validLine(finding.line)) {
       throw new Error(`Invalid line: findings[${i}].line must be null or a positive integer`);
     }
   });
-  if (!Array.isArray(data.human_review) || !data.human_review.length ||
-      data.human_review.length > limits.checklistItems ||
-      data.human_review.some(item => !validText(item, limits.checklist))) {
-    throw new Error(`Invalid checklist: 1 to ${limits.checklistItems} items of 1 to ${limits.checklist} characters`);
+  if (!Array.isArray(data.human_checks) || data.human_checks.length > limits.checks) {
+    throw new Error(`Invalid human_checks: at most ${limits.checks} items`);
   }
+  data.human_checks.forEach((check, i) => {
+    if (!exactKeys(check, Object.keys(checkProperties)) || !checkKinds.includes(check.kind) ||
+        !nullOr(check.file, value => validText(value, limits.file)) || !validLine(check.line) ||
+        !validText(check.action, limits.action) ||
+        !nullOr(check.pass_criterion, value => validText(value, limits.pass_criterion)) ||
+        !validText(check.why_ci_cannot, limits.why_ci_cannot)) {
+      throw new Error(`Invalid human_checks[${i}]: kind run, inspect or decide; file null or 1 to ` +
+        `${limits.file} characters; line null or a positive integer; action 1 to ${limits.action}, ` +
+        `pass_criterion null or 1 to ${limits.pass_criterion}, why_ci_cannot 1 to ` +
+        `${limits.why_ci_cannot} characters`);
+    }
+  });
   return data;
 }
 
@@ -288,19 +346,43 @@ function classifyRisk(proposed, floor) {
   if (!risks.includes(proposed) || !risks.includes(floor)) return 'HIGH';
   return risks[Math.max(risks.indexOf(proposed), risks.indexOf(floor))];
 }
+// The risk the components give, before the automatic floor. Rules:
+// - HIGH: the trust boundary, or default behaviour of many cases changes with
+//   at least medium likelihood;
+// - LOW: no behaviour change or one case only, or an opt-in addition that is
+//   unlikely to be wrong and is exercised by a regression case or a new test;
+// - otherwise MEDIUM.
+// `default_many` needs file:line evidence of the default change; without it
+// the report is treated as `default_some` and says so.
+function coverageExercised(coverage) {
+  return coverage.existing_regression_exercises_change === 'yes' || coverage.new_test === true;
+}
+function componentRisk({blast_radius: blast, likelihood, coverage}) {
+  const level = blast.level === 'default_many' && !blast.evidence.length ? 'default_some' : blast.level;
+  if (level === 'trust_boundary') return 'HIGH';
+  if (level === 'default_many' && likelihood.level !== 'low') return 'HIGH';
+  if (level === 'none' || level === 'one_case') return 'LOW';
+  if (level === 'opt_in' && likelihood.level === 'low' && coverageExercised(coverage)) return 'LOW';
+  return 'MEDIUM';
+}
+// The published risk: the components' risk raised to the automatic floor.
+function reportRisk(data, floor) {
+  return classifyRisk(componentRisk(data), floor);
+}
 // Automatic floors. Only the trust boundary (CI, agent configuration, the
-// published images and the merge rules) is HIGH by path, because a PR there
-// could steer the model. For other code the model judges HIGH from the
-// consequences, with referenceRisk as a backstop.
+// published images and the contribution rules) has a floor, HIGH, because a
+// PR there could steer the model or the workflow. Everything else floors at
+// LOW: the components decide, with referenceRisk as a backstop.
 function pathRisk(path) {
-  if (/^(\.github\/|\.claude\/|\.agents\/|\.docker\/)/.test(path) || path === 'CONTRIBUTING.md' ||
+  if (/^(\.github\/|\.claude\/|\.agents\/|\.docker\/)/.test(path) ||
+      ['CONTRIBUTING.md', '.dockerignore'].includes(path) ||
       /(^|\/)(CLAUDE(\.local)?\.md|AGENTS\.md|SECURITY\.md|CODEOWNERS|\.gitmodules|\.mcp\.json|\.claude\.json)$/.test(path)) {
     return 'HIGH';
   }
-  return /\.(md|rst|txt|png|jpg|jpeg|svg|pdf)$/i.test(path) ? 'LOW' : 'MEDIUM';
+  return 'LOW';
 }
 // A PR that changes existing regression references in at least this many
-// tutorials changes existing results broadly: HIGH whatever the model says.
+// tutorials changes existing results broadly: HIGH whatever the components say.
 const referenceTutorials = 2;
 // An existing tutorial regressionTest.sh that loses a non-comment line holding
 // a number (a reference value or tolerance), or whose patch is not available.
@@ -318,15 +400,162 @@ function riskFloor(files) {
   return files.reduce((floor, file) => [file.filename, file.previous_filename].filter(Boolean)
     .reduce((risk, path) => classifyRisk(pathRisk(path), risk), floor), referenceRisk(files));
 }
-// Process and policy text belongs in the fixed "Review process" section, not
-// in the checklist; such items are left out of the rendered report.
-const processItem = /second (independent )?AI review|two-reviewer|contributing reviewers?\b[^.]*welcome|approval and merging|merging remain|core maintainers? (must|decide|approve)/i;
-function checklist(items, text) {
-  const kept = items.filter(item => !processItem.test(item));
-  return kept.length ? kept.map(item => `- [ ] ${text(item)}`).join('\n') :
-    '_No item beyond the findings above._';
+
+// Deterministic domain checks. Each fires on a pattern in the changed lines
+// of C/C++ sources (or Make lists), or on a file name, and adds one required
+// item to the checklist, whatever the model wrote. They target what human
+// reviewers caught and the AI reviews missed: empty processors in parallel
+// (#715, #792), references to temporaries (#765, #779), behaviour on the other
+// forks (#792), restart against a continuous run (#740, #791) and the minimum
+// PETSc version (#790). The patterns are deliberately narrow; a check that
+// fires on every PR would be ignored.
+const cxxFile = /\.(C|H|c|h|cc|hh|cpp|hpp|cxx|hxx)$/;
+const sourceFile = path => cxxFile.test(path) || /(^|\/)Make\/(files|options)[^/]*$/.test(path);
+const codeLine = text => !/^\s*(\/\/|\/\*|\*)/.test(text);
+const domainChecks = [
+  {id: 'parallel', kind: 'run', sides: '+',
+    pattern: /(^|[^\w.])(reduce|returnReduce|gSum|gSumMag|gMax|gMin|gAverage)\s*\(|\bU?Pstream::(gather|scatter|gatherList|scatterList|combineGather|combineScatter|listCombineGather|listCombineScatter|broadcast|exchange)\b|\bPstreamBuffers\b/,
+    action: 'Run the changed code in parallel, with a decomposition that leaves at least one ' +
+      'processor with no cells (or no faces on the changed patch).',
+    pass: 'it neither hangs nor fails, and matches the serial result to solver tolerance.'},
+  {id: 'dangling_reference', kind: 'inspect', sides: '+',
+    // A primitiveMesh (`mesh.faceCentres()`) returns a reference; a patch
+    // returns a temporary.
+    pattern: /\bconst\b[^=;(){}]*&\s*\w+\s*=[^;]*((?<!\bmesh(\(\))?)\.(faceCentres|faceAreas|faceCellCentres|faceNormals|nf|delta|patchInternalField|patchNeighbourField|subField|component)\s*\(|\)\s*\(\s*\)\s*;)/,
+    action: 'Check each `const ...&` that binds a function result here: it must refer to an object ' +
+      'that outlives it, not to a temporary (a returned `tmp`, `SubField` or field).',
+    pass: 'every such reference binds a stored or named object, or the code holds a copy.'},
+  // Fork guards are in most new classes, so only these signals count: a fork
+  // guard removed, or one fork's own guard (.com or .org) added to an existing
+  // file; and a Make list changed for one side only (`files.foamextend`
+  // without `files.openfoam` or `files`, or the reverse).
+  {id: 'fork_portability', kind: 'inspect',
+    removed: /^\s*#\s*(if|ifdef|ifndef|elif)\b.*\b(OPENFOAM(_COM|_ORG|_NOT_EXTEND)?|FOAMEXTEND)\b/,
+    addedToExisting: /^\s*#\s*(if|ifdef|ifndef|elif)\b.*\bOPENFOAM_(COM|ORG)\b/,
+    makeTwin: true,
+    action: 'Compare the OpenFOAM.com, OpenFOAM.org and foam-extend sides of the changed `#if` ' +
+      'blocks, or the `Make` list changed for one fork only.',
+    pass: 'each fork gets the same behaviour, or the PR states the fork-specific limitation. ' +
+      'CI compiling each fork is not enough.'},
+  // Old-old time levels, stored or written state, the time state and
+  // restart code; not every use of oldTime().
+  {id: 'restart', kind: 'run', sides: '+',
+    pattern: /\.oldTime\(\)\s*\.oldTime\(\)|\b(storeOldTimes?|writeObject|writeOpt)\s*\(|"uniform"|uniform\/time"|\b\w*[Rr]estart\w*\s*[(_]/,
+    action: 'Run an affected case continuously, and again stopped part-way and restarted from ' +
+      'a written time.',
+    pass: 'the restarted run matches the continuous run at the end time to solver tolerance.'},
+  {id: 'petsc_version', kind: 'run', sides: '+',
+    pattern: /PETSC_VERSION\w*/,
+    action: 'Build with the oldest PETSc version solids4foam supports and with the newest, for ' +
+      'example with the manual `buildAndTest-petscVersions.yml` workflow; regular CI does not ' +
+      'cover the version range.',
+    pass: 'both build, and the minimum PETSc version is stated in the PR or the docs.'}
+];
+const maxCheckLocations = 3;
+// Changed lines of a unified diff: [{side: '+' or '-', line (in the new
+// file; for a removed line, where it was), text}].
+function changedLines(patch) {
+  const out = [];
+  let line = 0;
+  for (const raw of (typeof patch === 'string' ? patch : '').split('\n')) {
+    const hunk = raw.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) { line = Number(hunk[1]); continue; }
+    if (raw.startsWith('+')) out.push({side: '+', line: line++, text: raw.slice(1)});
+    else if (raw.startsWith('-')) out.push({side: '-', line, text: raw.slice(1)});
+    else if (raw.startsWith(' ')) line++;
+  }
+  return out;
 }
-function formatAssessment(data, risk, floor, max = Infinity) {
+// The checks the PR's files trigger, in domainChecks order, each with up to
+// maxCheckLocations locations ({file, line}) and a total count.
+// A Make list changed for foam-extend only, or for OpenFOAM only.
+function oneSidedMakeList(path, changed) {
+  const list = path.match(/^(.*\/)?Make\/([^/.]+)\.(foamextend|openfoam)$/);
+  if (!list) return false;
+  const dir = `${list[1] || ''}Make/${list[2]}`;
+  return list[3] === 'foamextend' ? !changed.has(`${dir}.openfoam`) && !changed.has(dir) :
+    !changed.has(`${dir}.foamextend`);
+}
+function triggeredChecks(files) {
+  const found = new Map();
+  const hit = (check, file, line) => {
+    if (!found.has(check.id)) found.set(check.id, []);
+    found.get(check.id).push({file, line});
+  };
+  const changed = new Set(files.map(file => file.filename));
+  const existing = file => ['modified', 'renamed', 'changed'].includes(file.status);
+  for (const file of files) {
+    for (const check of domainChecks) {
+      if (check.makeTwin && oneSidedMakeList(file.filename, changed)) {
+        hit(check, file.filename, null);
+        continue;
+      }
+      if (!sourceFile(file.filename)) continue;
+      const lineHit = changedLines(file.patch).find(item => codeLine(item.text) && (
+        check.pattern ? check.sides.includes(item.side) && check.pattern.test(item.text) :
+          item.side === '-' ? check.removed.test(item.text) :
+            existing(file) && check.addedToExisting.test(item.text)));
+      if (lineHit) hit(check, file.filename, lineHit.line);
+    }
+  }
+  return domainChecks.filter(check => found.has(check.id)).map(check => ({id: check.id,
+    kind: check.kind, action: check.action, pass_criterion: check.pass,
+    locations: found.get(check.id).slice(0, maxCheckLocations), count: found.get(check.id).length}));
+}
+
+// Model checklist items the publisher leaves out: process and policy text
+// (the fixed "Review process" section states it), and what CI already covers.
+// Whether a "decide" item re-opens a choice the PR body justifies is left to
+// the instructions: the publisher cannot judge it.
+const boilerplate = [
+  /second (independent )?(AI )?review|two-reviewer|independent (technical )?assessments?|\bwelcome\b|\b(approv(e|es|al|als)|merg(e|es|ing))\b|core maintainers?/i,
+  /\bmarkdownlint\b|trailing whitespace|\blink check/i,
+  /\bCHANGELOG\b[^.]*\b(Unreleased|section|placement|placed|sits|heading)\b/i,
+  /\b(CI|builds?|compiles?|compilation)\b[^.]{0,80}\b(pass|passes|passing|green|succeeds?|cleanly)\b/i,
+  /\bbuilds? (cleanly |successfully )?(on|across|for|with)\b[^.]{0,60}\b(foam-extend|OpenFOAM|variants?|forks?)\b/i,
+  /\b(regression (suite|tests?)|Alltest-regression)\b[^.]{0,40}\b(pass|passes|green)\b/i
+];
+function keptCheck(check) {
+  if (check.file === null) return false;
+  if (check.kind !== 'decide' && check.pass_criterion === null) return false;
+  return !boilerplate.some(pattern => pattern.test(check.action));
+}
+function formatChecklist(checks, triggered, text) {
+  const location = (file, line) => text(file) + (line === null ? '' : `:${line}`);
+  const kept = checks.filter(keptCheck);
+  const items = kept.map(c => `- [ ] **${c.kind}** ${location(c.file, c.line)}: ${text(c.action)}` +
+    (c.pass_criterion === null ? '' : ` **Pass if:** ${text(c.pass_criterion)}`));
+  const required = (triggered || []).map(c => `- [ ] **${c.kind}** (${c.id}; ` +
+    c.locations.map(l => location(l.file, l.line)).join(', ') +
+    (c.count > c.locations.length ? ` and ${c.count - c.locations.length} more` : '') +
+    `): ${c.action} **Pass if:** ${c.pass_criterion}`);
+  const left = checks.length - kept.length;
+  return (items.length ? items.join('\n') : '_No item from the reviewer._') +
+    (required.length ? '\n\nRequired by the diff (fixed checks, not chosen by the model):\n\n' +
+      required.join('\n') : '') +
+    (triggered === null ? '\n\n_The fixed checks required by the diff could not be computed: ' +
+      'the PR file list was unavailable._' : '') +
+    (left ? `\n\n_${left} reviewer item${left === 1 ? '' : 's'} left out: no file, no pass ` +
+      'criterion, or covered by CI or the review process._' : '');
+}
+function formatComponents(data, floor, text) {
+  const blast = data.blast_radius;
+  const computed = componentRisk(data);
+  const risk = classifyRisk(computed, floor);
+  const evidence = blast.evidence.map(e => text(e.file) + (e.line === null ? '' : `:${e.line}`) +
+    ` (${text(e.note)})`).join('; ');
+  const cov = data.coverage;
+  return `**Risk: ${risk}** (` + (risk === computed ?
+    `from the components below; automatic floor: ${risks.includes(floor) ? floor : 'HIGH, unavailable'})` :
+    `components give ${computed}; automatic floor ${risks.includes(floor) ? floor : 'HIGH, unavailable'} applies)`) +
+    `\n\n- Blast radius: ${blast.level}` + (evidence ? `. Evidence: ${evidence}` : '') +
+    (blast.level === 'default_many' && !blast.evidence.length ?
+      ' (no file:line evidence of the default change, so counted as default_some)' : '') +
+    `\n- Likelihood of a defect: ${data.likelihood.level}. ${text(data.likelihood.reason)}` +
+    `\n- Coverage: an existing regression case exercises the change: ` +
+    `${cov.existing_regression_exercises_change}; new test: ${cov.new_test ? 'yes' : 'no'}`;
+}
+function formatAssessment(data, floor, triggered = [], max = Infinity) {
   const text = value => plain(value, max);
   const findings = data.findings.map(f => {
     const location = f.file === null ? 'PR-wide' : text(f.file) + (f.line === null ? '' : `:${f.line}`);
@@ -337,79 +566,73 @@ function formatAssessment(data, risk, floor, max = Infinity) {
   return `**Status: analysis completed. Advisory only; no approval.**\n\n` +
     (max === Infinity ? '' : '_Some report text was shortened to fit the GitHub comment ' +
       'size limit; no finding was removed._\n\n') +
-    `**Risk: ${risk}** (automatic floor: ${risks.includes(floor) ? floor : 'HIGH, unavailable'})\n\n` +
-    `${text(data.reason)}\n\n### Summary\n\n${text(data.summary)}\n\n### Findings\n\n` +
+    formatComponents(data, floor, text) +
+    `\n\n${text(data.reason)}\n\n### Summary\n\n${text(data.summary)}\n\n### Findings\n\n` +
     (findings || 'No actionable issue identified in the supplied evidence.') +
     `\n\n### Verification evidence and limits\n\n${text(data.verification)}\n\n` +
-    `### Human review checklist\n\n` + checklist(data.human_review, text) +
+    `### Human review checklist\n\n` + formatChecklist(data.human_checks, triggered, text) +
     '\n\nContributing reviewer: what did you independently check? ' +
     'Use this standard AI report; core maintainers decide approval and merging.';
 }
 
-// Merge rule and second-review advice by risk; CONTRIBUTING.md
-// ("Reviewing pull requests") is the human-facing description.
+// The fixed process section. The AI risk is advisory and sets no merge rule:
+// maintainers decide how many approvals a PR needs (CONTRIBUTING.md,
+// "Reviewing pull requests").
 const secondReviewCommand = (number, fable) =>
   `\`node .github/scripts/secondReview.cjs ${number}${fable ? ' --model fable' : ''} --post\``;
-function secondReviewNotice(risk, number, guide = 'CONTRIBUTING.md', raisedFrom = null) {
-  const intro = `\n\n### Review process\n\nSee [Reviewing pull requests](${guide}). ` +
-    'If a second review or a maintainer rates the risk higher, the higher risk\'s rule applies. ' +
-    (raisedFrom ? `A second review posted by a maintainer rated this PR ${risk}, above this ` +
-      `report's ${raisedFrom}, so the ${risk} rule applies. ` : '');
-  if (risk === 'LOW') {
-    return intro + 'LOW risk: one core maintainer works through the human review ' +
-      'checklist and may merge. No second AI review is needed.';
-  }
-  const high = risk === 'HIGH';
-  return intro + (high ?
-    'HIGH risk: both core maintainers must approve before merging.' :
-    'MEDIUM risk: one core maintainer may merge after the checks below.') +
-    '\n\n### Second independent AI review\n\n' +
-    `Required for ${risk} risk, but not yet automated. A core maintainer runs it ` +
-    'from an up-to-date `development` checkout once the PR is close to final. It ' +
-    'receives the same instructions, repository guide, patches and full files, without this report ' +
-    'or any PR comment, and posts its result as a separate comment.\n\n' +
-    `- Preferred: Codex (gpt-6-astra, xhigh), a different model family: ${secondReviewCommand(number, false)}\n` +
-    `- Substitute: Claude Fable 5.2 (high) through the Anthropic API: ${secondReviewCommand(number, true)}. ` +
-    'It shares this report\'s model family, so agreement is weaker evidence' +
-    (high ? '. For HIGH risk, use it only if the core maintainer running it judges the ' +
-      'classification borderline and says so on the PR.' : '.') +
-    '\n\nThis report alone does not meet the two-reviewer policy.\n\n' +
-    '- [ ] Second independent AI review posted (core maintainer)' +
-    (high ? '\n- [ ] Both core maintainers approve' : '');
+function reviewProcessNotice(number, guide = 'CONTRIBUTING.md', own = null, seconds = []) {
+  const shown = seconds.length ? `\n\nSecond AI review${seconds.length === 1 ? '' : 's'} posted by a ` +
+    `maintainer: ${seconds.join(', ')}` + (own ? `; this report: ${own}. ` +
+      (isDisputed(own, seconds) ? `They differ, so the PR is labelled \`${disputedLabel}\`. ` :
+        'They agree. ') : '. ') + 'A second review never changes the risk label.' : '';
+  return `\n\n### Review process\n\nSee [Reviewing pull requests](${guide}). The risk label ` +
+    'is advisory and sets no merge rule. One core-maintainer approval is the default; a ' +
+    `maintainer adds the \`${twoApprovalsLabel}\` label when two core approvals are needed. ` +
+    'A maintainer may run an optional second AI review, which does not see this report: ' +
+    `${secondReviewCommand(number, false)} (Codex), or ${secondReviewCommand(number, true)}.` + shown;
 }
 
-// Labels show the highest AI assessment in PR lists: this report's risk,
-// raised by any second review a maintainer posted (secondReviewRisk). The
-// workflow replaces only the labels it manages. Labels are read just before
-// the update, so a change made during the run is not overwritten blindly.
+// Labels show this report's risk in PR lists. A second review never changes
+// it; when a maintainer's second review rates the risk differently, the PR
+// also gets `ai-risk: disputed`. A failed run only adds `ai-review: incomplete`
+// and leaves any existing risk label, which belongs to an earlier commit. The
+// workflow replaces only the labels it manages and never sets
+// `review: two-approvals`, which maintainers apply. Labels are read just
+// before the update, so a change made during the run is not overwritten blindly.
 const riskLabels = {LOW: 'ai-risk: low', MEDIUM: 'ai-risk: medium', HIGH: 'ai-risk: high'};
 const incompleteLabel = 'ai-review: incomplete';
-async function setRiskLabels(github, context, number, risk, failed) {
-  const managed = [...Object.values(riskLabels), incompleteLabel];
-  const wanted = failed ? [riskLabels.HIGH, incompleteLabel] : [riskLabels[risk] || riskLabels.HIGH];
+const disputedLabel = 'ai-risk: disputed';
+const twoApprovalsLabel = 'review: two-approvals';
+async function setRiskLabels(github, context, number, risk, {failed = false, disputed = false} = {}) {
+  const managed = failed ? [] : [...Object.values(riskLabels), incompleteLabel, disputedLabel];
+  const wanted = failed ? [incompleteLabel] :
+    [riskLabels[risk] || riskLabels.HIGH, ...(disputed ? [disputedLabel] : [])];
   const labels = await github.paginate(github.rest.issues.listLabelsOnIssue,
     {...context.repo, issue_number: number, per_page: 100});
-  const present = labels.map(label => label.name).filter(name => managed.includes(name));
-  for (const name of present.filter(name => !wanted.includes(name))) {
+  const names = labels.map(label => label.name);
+  for (const name of names.filter(name => managed.includes(name) && !wanted.includes(name))) {
     await github.rest.issues.removeLabel({...context.repo, issue_number: number, name});
   }
-  const missing = wanted.filter(name => !present.includes(name));
+  const missing = wanted.filter(name => !names.includes(name));
   if (missing.length) {
     await github.rest.issues.addLabels({...context.repo, issue_number: number, labels: missing});
   }
 }
 
-// The highest risk in second-review comments posted by maintainers. Others
-// could copy the marker, so only these authors count; a counted comment can
-// only raise the risk, never lower it.
+// The risks in second-review comments posted by maintainers. Others could copy
+// the marker, so only these authors count. Old and new comments both carry a
+// "**Risk: X**" line.
 const secondMarker = '<!-- solids4foam-ai-review-second -->';
 const maintainerAssociations = ['OWNER', 'MEMBER', 'COLLABORATOR'];
-function secondReviewRisk(comments) {
+function secondReviewRisks(comments) {
   return comments.filter(c => maintainerAssociations.includes(c.author_association) &&
     c.body?.startsWith(secondMarker))
     .map(c => c.body.match(/^\*\*Risk: (LOW|MEDIUM|HIGH)\*\*/m)?.[1])
-    .filter(Boolean)
-    .reduce((highest, risk) => highest ? classifyRisk(risk, highest) : risk, null);
+    .filter(Boolean);
+}
+// Disputed: any second review differs from this report by a level or more.
+function isDisputed(own, seconds) {
+  return risks.includes(own) && seconds.some(risk => risk !== own);
 }
 function formatCoverage(coverage, max = Infinity, listed = Infinity) {
   const omitted = coverage.omitted.slice(0, listed);
@@ -433,11 +656,11 @@ function formatCoverage(coverage, max = Infinity, listed = Infinity) {
 // GitHub rejects comments over 65,536 characters, and escaping can expand
 // model text up to five times. Rather than discard a valid report, shorten
 // each text field (and the path lists) step by step until it fits. The last
-// step fits any schema-valid report: 48 fields of 121 characters, escaped,
-// plus 20 full-file and 20 not-reviewed paths, is under 60,000 characters
-// (tested with the worst escaping).
+// step fits any schema-valid report: 66 model fields and 15 check locations
+// of 61 characters, escaped, plus 10 full-file and 10 not-reviewed paths, is
+// under 60,000 characters (tested with the worst escaping).
 const commentLimit = 60000;
-const fitSteps = [[Infinity, Infinity], [1000, 100], [500, 50], [250, 30], [120, 20]];
+const fitSteps = [[Infinity, Infinity], [1000, 100], [500, 50], [250, 30], [120, 20], [60, 10]];
 function fitComment(render) {
   for (const [max, listed] of fitSteps) {
     const body = render(max, listed);
@@ -479,9 +702,15 @@ function buildPrompt(pr, files, read = readCheckout, fullFiles = []) {
   // API call sends them as the system prompt and the user message; the local
   // second review sends `prompt`, which is exactly system + blank line + data.
   const system = `${instructions}\n\n${guide}`;
+  // Deterministic checks are computed from all changed files, including any
+  // left out of the prompt. Only their fixed ids appear outside the untrusted
+  // block; their locations (PR file paths) stay inside it.
+  const triggered = triggeredChecks(files);
+  const checks = triggered.map(c => ({id: c.id, locations: c.locations}));
   const data = () => `Reviewed head: ${pr.head.sha}\nBase: ${pr.base.sha}\n` +
+    `Deterministic checks triggered by the diff: ${triggered.map(c => c.id).join(', ') || 'none'}\n` +
     `\nUNTRUSTED PR DATA (JSON):\n${JSON.stringify({title: pr.title, body: pr.body,
-      files: selected, not_reviewed: omitted, full_files: full})}`;
+      deterministic_checks: checks, files: selected, not_reviewed: omitted, full_files: full})}`;
   const prompt = () => `${system}\n\n${data()}`;
   // Reserve manifest space before selecting any patches; never silently truncate a patch.
   // The limit covers instructions and guide (~18 KB escaped) plus the file manifest.
@@ -509,7 +738,7 @@ function buildPrompt(pr, files, read = readCheckout, fullFiles = []) {
     full.push({path: file.path, ref: pr.head.sha, content: file.content});
     if (Buffer.byteLength(JSON.stringify(prompt())) > promptBudget) full.pop();
   }
-  return {prompt: prompt(), system, data: data(), room,
+  return {prompt: prompt(), system, data: data(), room, triggered,
     coverage: {status: omitted.length ? 'partial' : 'complete', omitted,
       full_files: full.map(item => item.path)}};
 }
@@ -527,7 +756,6 @@ function buildPrompt(pr, files, read = readCheckout, fullFiles = []) {
 // 1000 requests per hour.
 const maxFullFiles = 40;
 const maxFullFileBytes = 1000000;
-const cxxFile = /\.(C|H|c|h|cc|hh|cpp|hpp|cxx|hxx)$/;
 const dataFile = /(^|\/)(polyMesh|0|0\.orig)\/|\.(csv|dat|xy|vtk|vtu|vtp|stl|obj|msh|gz|tgz|xz|zip|png|jpe?g|gif|svg|pdf|eps)$/i;
 function fullFilePriority(path) {
   if (dataFile.test(path) || path === 'CHANGELOG.md') return null;
@@ -645,8 +873,8 @@ async function publish({github, context, core}, env = process.env) {
   const marker = '<!-- solids4foam-ai-review -->';
   const comments = await github.paginate(github.rest.issues.listComments,
     {...context.repo, issue_number: pr.number, per_page: 100});
-  const second = secondReviewRisk(comments);
-  let body, coverage, risk = 'HIGH';
+  const seconds = secondReviewRisks(comments);
+  let body, coverage, risk = null;
   let failed = false;
   try {
     if (env.REVIEW_RESULT !== 'success' || env.CLAUDE_CONCLUSION !== 'success') throw new Error('execution_failed');
@@ -656,11 +884,18 @@ async function publish({github, context, core}, env = process.env) {
         (coverage.full_files !== undefined && (!Array.isArray(coverage.full_files) ||
           coverage.full_files.some(path => typeof path !== 'string'))) ||
         Buffer.byteLength(env.REVIEW_COVERAGE) > 30000) throw new Error('Invalid coverage');
-    const own = classifyRisk(data.risk, env.RISK_FLOOR);
-    risk = second ? classifyRisk(own, second) : own;
+    // The deterministic checks, recomputed from the same head SHA's file list
+    // (checked above), so the workflow file on master needs no new output.
+    // A failure here must not discard a valid report: the checklist says so.
+    let triggered = null;
+    try {
+      triggered = triggeredChecks(await github.paginate(github.rest.pulls.listFiles,
+        {...args, per_page: 100}));
+    } catch { /* Reported in the checklist. */ }
+    risk = reportRisk(data, env.RISK_FLOOR);
     body = fitComment((max, listed) => heading + formatCoverage(coverage, max, listed) +
-      formatAssessment(data, own, env.RISK_FLOOR, max) +
-      secondReviewNotice(risk, pr.number, guide, risk !== own ? own : null));
+      formatAssessment(data, env.RISK_FLOOR, triggered, max) +
+      reviewProcessNotice(pr.number, guide, risk, seconds));
   } catch {
     failed = true;
     const known = ['metadata_too_large', 'nothing_reviewable', 'file_list_incomplete',
@@ -670,9 +905,9 @@ async function publish({github, context, core}, env = process.env) {
       analysisReasons.includes(analysis.failure_reason) ? `analysis_${analysis.failure_reason}${status}` :
         'execution_or_report_failed';
     body = heading + '**Status: INCOMPLETE — no successful AI review.**\n\n' +
-      '**Risk: HIGH (conservative fallback; classification unassessed).**\n\n' +
+      '**Risk: not assessed.** Any `ai-risk` label on this PR is from an earlier commit.\n\n' +
       `Reason: ${reason}. Human review is required. See the workflow run for details.` +
-      secondReviewNotice('HIGH', pr.number, guide);
+      reviewProcessNotice(pr.number, guide, null, seconds);
   }
   const previous = comments.find(comment => comment.user?.login === 'github-actions[bot]' &&
     comment.body?.startsWith(marker));
@@ -681,7 +916,8 @@ async function publish({github, context, core}, env = process.env) {
   else await github.rest.issues.createComment({...context.repo, issue_number: pr.number, body});
   // The comment is the record; a label failure is reported but does not hide it.
   try {
-    await setRiskLabels(github, context, pr.number, risk, failed);
+    await setRiskLabels(github, context, pr.number, risk,
+      {failed, disputed: !failed && isDisputed(risk, seconds)});
   } catch {
     core.warning('Could not update the ai-risk labels; the review comment is authoritative.');
   }
@@ -689,6 +925,10 @@ async function publish({github, context, core}, env = process.env) {
   return {status: failed ? 'failed' : 'completed', coverage: failed ? 'incomplete' : coverage.status};
 }
 module.exports = {promptBudget, maxFullFiles, maxFullFileBytes, fullFileCandidates, fileText,
-  fetchFullFiles, buildReviewPrompt, riskLabels, incompleteLabel, setRiskLabels, secondMarker,
-  secondReviewRisk, risks, schema, apiSchema, analyse, inputFile, replayContent, addUsage, retryDelay, clientOptions, maxRequests, analysisReasons, httpStatus, limits, maxReportChars, maxReportBytes, commentLimit, fitComment, validate, classifyRisk, pathRisk, referenceRisk, riskFloor, buildPrompt,
-  formatAssessment, formatCoverage, secondReviewNotice, plain, prepare, publish};
+  fetchFullFiles, buildReviewPrompt, riskLabels, incompleteLabel, disputedLabel, twoApprovalsLabel,
+  setRiskLabels, secondMarker, secondReviewRisks, isDisputed, risks, schema, apiSchema, analyse,
+  inputFile, replayContent, addUsage, retryDelay, clientOptions, maxRequests, analysisReasons,
+  httpStatus, limits, maxReportChars, maxReportBytes, commentLimit, fitComment, validate,
+  classifyRisk, componentRisk, reportRisk, pathRisk, referenceRisk, riskFloor, changedLines,
+  triggeredChecks, domainChecks, keptCheck, formatChecklist, buildPrompt, formatAssessment,
+  formatCoverage, reviewProcessNotice, plain, prepare, publish};
