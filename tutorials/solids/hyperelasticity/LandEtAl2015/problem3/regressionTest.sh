@@ -312,11 +312,15 @@ run_mixed_restart() {
     local dict="${full}/system/controlDict"
     local props="${full}/constant/solidProperties.pressure"
 
-    rm -rf "${full}"; mkdir -p "${full}"
+    # Called under 'if !', where set -e does not apply: every step returns on
+    # failure. Cleaned first: a copied solver log would stop the solver from
+    # being run
+    rm -rf "${full}" && mkdir -p "${full}" || return 1
     for item in "${SCRIPT_DIR}"/*; do
         [[ "$(basename "${item}")" == "regressionTests" ]] && continue
-        cp -a "${item}" "${full}/"
+        cp -a "${item}" "${full}/" || return 1
     done
+    ( cd "${full}" && ./Allclean > /dev/null 2>&1 ) || true
 
     solids4Foam::setDictEntry "${dict}" endTime "${RESTART_END_TIME}" \
         && solids4Foam::setDictEntry "${dict}" writeInterval 0.01 \

@@ -1451,8 +1451,8 @@ function solids4Foam::restartCase()
 # compareFieldFiles
 #     Compare the internal values of two files of the same field, component by
 #     component: the largest difference must be at most TOL times the largest
-#     magnitude of the first, which must not be zero. Prints PASS or FAIL and
-#     returns 0 or 1
+#     magnitude of the first, which must not be zero. Every value must be a
+#     finite number. Prints PASS or FAIL and returns 0 or 1
 # Arguments:
 #     1: LABEL
 #     2: FIELD_FILE_A
@@ -1475,11 +1475,16 @@ function solids4Foam::compareFieldFiles()
         return 1
     fi
 
-    # Prints "max|a| max|a - b|", or nothing if the lengths differ
+    # Prints "max|a| max|a - b|", or nothing if the lengths differ or a value
+    # is not a finite number (nan, inf or empty)
     RESULT=$(
         paste <(echo "${VA}") <(echo "${VB}") \
             | awk -F '\t' '
-                NF != 2 || $1 == "" || $2 == "" {bad = 1}
+                function isNumber(v)
+                {
+                    return v ~ /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/
+                }
+                NF != 2 || !isNumber($1) || !isNumber($2) {bad = 1}
                 {
                     a = ($1 < 0 ? -$1 : $1); if (a > m) m = a
                     d = $1 - $2; if (d < 0) d = -d; if (d > e) e = d
@@ -1490,7 +1495,8 @@ function solids4Foam::compareFieldFiles()
 
     if [[ -z "${RESULT}" ]]
     then
-        echo "FAIL: ${LABEL}: the fields have different sizes"
+        echo "FAIL: ${LABEL}: the fields differ in size or hold a value" \
+            "that is not a finite number"
         return 1
     fi
 
