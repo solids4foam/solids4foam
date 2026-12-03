@@ -4062,7 +4062,10 @@ label newtonQuasiMonolithicCouplingInterface::formJacobian
                     if
                     (
                         firstBuild
-                     && !(relErr <= solidJacobianCheckTolerance_)
+                     && !colouredFiniteDifferenceJacobian::directionalCheckPasses
+                        (
+                            relErr, solidJacobianCheckTolerance_
+                        )
                     )
                     {
                         FatalErrorInFunction

@@ -280,9 +280,7 @@ Foam::scalar Foam::colouredFiniteDifferenceJacobian::check
 
     // A non-finite norm (NaN or Inf in the residual or in J) or a zero
     // reference (the residual does not change along v, e.g. a residual that
-    // does not depend on the unknowns) cannot validate the block: return a
-    // large finite value, not 0 or NaN, so that a "relErr > tol" test fails
-    scalar relErr = GREAT;
+    // does not depend on the unknowns) cannot validate the block
     if (!std::isfinite(nRef) || !std::isfinite(nErr))
     {
         WarningInFunction
@@ -295,15 +293,31 @@ Foam::scalar Foam::colouredFiniteDifferenceJacobian::check
             << name_ << ": the residual does not change along the check "
             << "direction (|J v - D_h R v| = " << nErr << ")" << endl;
     }
-    else
-    {
-        relErr = nErr/nRef;
-    }
+
+    const scalar relErr = directionalCheckError(nErr, nRef);
 
     Info<< "    " << name_ << ": directional check |J v - D_h R v|/|D_h R v| = "
         << relErr << endl;
 
     return relErr;
+}
+
+
+Foam::scalar Foam::colouredFiniteDifferenceJacobian::directionalCheckError
+(
+    const scalar nErr,
+    const scalar nRef
+)
+{
+    if (!std::isfinite(nRef) || !std::isfinite(nErr) || !(nRef > 0))
+    {
+        return GREAT;
+    }
+
+    const scalar relErr = nErr/nRef;
+
+    // nErr/nRef can still overflow for a tiny positive reference
+    return std::isfinite(relErr) ? relErr : GREAT;
 }
 
 
