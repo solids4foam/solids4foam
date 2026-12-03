@@ -70,12 +70,18 @@ release. For complete commit-level details and contributor information, see the
   velocity; the displacement follows from it with the `ddt(U)` scheme
   (backward, BDF2), and the stress is evaluated at the new time, which is
   second order in time and damps high-frequency modes. They work on
-  axisymmetric (wedge) meshes and with `highOrderResidual`, and are the
-  solid models of the quasi-monolithic fluid-solid coupling of #233. They
-  need the `backward` scheme for `ddt(U)`, and `restart yes` to be
-  restarted; the run stops otherwise. The
-  `cantileverVibration` tutorial runs one with `./Allrun velocity`, and its
-  regression test checks it against the displacement formulation.
+  axisymmetric (wedge) meshes, and are the solid models of the
+  quasi-monolithic fluid-solid coupling of #233.
+  `nonLinearGeometryTotalLagrangianVelocity` also works with
+  `highOrderResidual`; `linearGeometryVelocity` does not, and stops if it is
+  set. They need the `backward` scheme for `ddt(U)`, and `restart yes` to be
+  restarted; the run stops otherwise. With `restart yes` they write the
+  implicit stiffness (`impK`, `interpolate(impK)`) and read it back on a
+  restart, as `nonLinearGeometryTotalLagrangianTotalDisplacement` does, so
+  that a restarted run solves the same equations as an uninterrupted one.
+  The `cantileverVibration` tutorial runs one with `./Allrun velocity`, and
+  its regression test checks it against the displacement formulation, with
+  a halved time-step, in parallel and across a restart.
 - `nonLinearGeometryTotalLagrangianTotalDisplacement`: the optional
   `tractionPatchSurfaceGradient yes;` takes the tangential rows of the
   displacement gradient on traction patches from the surface gradient over

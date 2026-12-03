@@ -61,7 +61,6 @@ void nonLinGeomTotalLagVelocitySolid::predict()
     // Predict D using the velocity field
     // Note: the case may be steady-state but U can still be calculated using a
     // transient method
-    // D() = D().oldTime() + U()*runTime().deltaT();
     D() = D().oldTime() + U()*runTime().deltaT()
         + 0.5*sqr(runTime().deltaT())*A_;
 
@@ -84,8 +83,6 @@ void nonLinGeomTotalLagVelocitySolid::predict()
     {
         // Predict p using the dp/dt field
         p() = p().oldTime() + autoPtrRef(dpdtPtr_)*runTime().deltaT();
-        // p() = p().oldTime() + dpdt*runTime().deltaT()
-        //     + 0.5*sqr(runTime().deltaT())*d2pdt2;
 
         sigma() = dev(sigma()) - p()*I;
     }
@@ -242,8 +239,57 @@ tmp<surfaceVectorField> nonLinGeomTotalLagVelocitySolid::currentSf() const
 }
 
 
+template<class GeoField>
+tmp<GeoField> nonLinGeomTotalLagVelocitySolid::readRestartField
+(
+    const word& name
+) const
+{
+    if (!restart() || mesh().time().startTimeIndex() == 0)
+    {
+        return tmp<GeoField>();
+    }
+
+    IOobject io
+    (
+        name,
+        mesh().time().timeName(),
+        mesh(),
+        IOobject::MUST_READ,
+        IOobject::NO_WRITE
+    );
+
+#ifdef OPENFOAM_NOT_EXTEND
+    if (!io.typeHeaderOk<GeoField>(true))
+#else
+    if (!io.headerOk())
+#endif
+    {
+        return tmp<GeoField>();
+    }
+
+    Info<< "Reading " << name << " of the start time" << endl;
+
+    return tmp<GeoField>(new GeoField(io, mesh()));
+}
+
+
 tmp<volScalarField> nonLinGeomTotalLagVelocitySolid::makeImpK() const
 {
+    // The implicit stiffness is frozen at the start of the run, at the
+    // deformation of the start time. A restart would evaluate it at the
+    // deformation of the restart time instead, so the values of the original
+    // run are read, if they were written (with 'restart yes'), as in
+    // nonLinGeomTotalLagTotalDispSolid
+    {
+        tmp<volScalarField> tImpK(readRestartField<volScalarField>("impK"));
+
+        if (tImpK.valid())
+        {
+            return tImpK;
+        }
+    }
+
     // With the mixed displacement-pressure formulation the implicit stiffness
     // is the deviatoric scalar tangent, as in nonLinGeomTotalLagTotalDispSolid
     const tangentRequest req =
@@ -300,6 +346,27 @@ tmp<volScalarField> nonLinGeomTotalLagVelocitySolid::makeImpK() const
 }
 
 
+tmp<surfaceScalarField> nonLinGeomTotalLagVelocitySolid::makeImpKf() const
+{
+    // Frozen with impK (see makeImpK). On a restart of a solid that moves a
+    // fluid mesh, the mesh read is the deformed mesh of the start time, so the
+    // interpolation weights differ from those of the original run as well.
+    // The name is that given by fvc::interpolate, which the scheme names of
+    // the terms with impKf are formed from
+    tmp<surfaceScalarField> tImpKf
+    (
+        readRestartField<surfaceScalarField>("interpolate(impK)")
+    );
+
+    if (tImpKf.valid())
+    {
+        return tImpKf;
+    }
+
+    return fvc::interpolate(impK_);
+}
+
+
 void nonLinGeomTotalLagVelocitySolid::makeVelocityMomentumStabilisationCoeff()
 {
     if (!velocityMomentumStabilisationCoeffPtr_.empty())
@@ -349,7 +416,7 @@ nonLinGeomTotalLagVelocitySolid::velocityMomentumStabilisationCoeff()
 void nonLinGeomTotalLagVelocitySolid::enforceTractionBoundaries
 (
     surfaceVectorField& force,
-    volVectorField& D,
+    const volVectorField& D,
     const surfaceVectorField& nCurrent,
     const surfaceScalarField& magSfCurrent
 ) const
@@ -475,14 +542,8 @@ void nonLinGeomTotalLagVelocitySolid::enforceTractionBoundaries
         {
             const vectorField& nPatch = nCurrent.boundaryField()[patchI];
 
-            // Set shear traction to zero
-            // traction.boundaryFieldRef()[patchI] =
-                // sqr(nPatch) & traction.boundaryField()[patchI];
+            // Set the shear traction to zero
             forceP = sqr(nPatch) & force.boundaryField()[patchI];
-
-
-            /// Hmnnnn.. do we need to extrapolate the traction on all
-            // boundaries!?
         }
     }
 }
@@ -582,8 +643,8 @@ bool nonLinGeomTotalLagVelocitySolid::evolveSnes()
         foamPetscSnesHelper::solution(),
         0, // Location of first component
         solidModel::twoD()
-      ? makeList<label>({0,1})
-      : makeList<label>({0,1,2})
+      ? makeList<label>({0, 1})
+      : makeList<label>({0, 1, 2})
     );
 
     // Solve the nonlinear system and check the convergence
@@ -598,8 +659,8 @@ bool nonLinGeomTotalLagVelocitySolid::evolveSnes()
         UI,
         0, // Location of first component
         solidModel::twoD()
-      ? makeList<label>({0,1})
-      : makeList<label>({0,1,2})
+      ? makeList<label>({0, 1})
+      : makeList<label>({0, 1, 2})
     );
 
     U().correctBoundaryConditions();
@@ -607,25 +668,6 @@ bool nonLinGeomTotalLagVelocitySolid::evolveSnes()
     if (solvePressure())
     {
         notImplemented("Not implemented for solvePressure");
-
-        // // Map the PETSc solution to the p field
-        // // p is located in the last ("blockSize - 1") component
-        // scalarField& pI = p();
-        // foamPetscSnesHelper::ExtractFieldComponents<scalar>
-        // (
-        //     foamPetscSnesHelper::solution(),
-        //     pI,
-        //     blockSize_ - 1 // Location of p component
-        // );
-
-        // p().correctBoundaryConditions();
-
-        // // Update dpdt
-        // autoPtrRef(dpdtPtr_) = fvc::ddt(p());
-    }
-    else
-    {
-        // Update p field, which we use
     }
 
     // Update the displacement from the converged velocity
@@ -738,7 +780,7 @@ nonLinGeomTotalLagVelocitySolid::nonLinGeomTotalLagVelocitySolid
         fvc::d2dt2(D())
     ),
     impK_(makeImpK()),
-    impKf_(fvc::interpolate(impK_)),
+    impKf_(makeImpKf()),
     rImpK_(1.0/impK_),
     dpdtPtr_(),
     predictor_(solidModelDict().lookupOrDefault<Switch>("predictor", false)),
@@ -830,9 +872,9 @@ nonLinGeomTotalLagVelocitySolid::nonLinGeomTotalLagVelocitySolid
     const word ddtUScheme
     (
 #ifdef OPENFOAM_NOT_EXTEND
-        mesh().ddtScheme("ddt(" + U().name() +')')
+        mesh().ddtScheme("ddt(" + U().name() + ')')
 #else
-        mesh().schemesDict().ddtScheme("ddt(" + U().name() +')')
+        mesh().schemesDict().ddtScheme("ddt(" + U().name() + ')')
 #endif
     );
 
@@ -924,9 +966,9 @@ nonLinGeomTotalLagVelocitySolid::nonLinGeomTotalLagVelocitySolid
         const word ddtDScheme
         (
 #ifdef OPENFOAM_NOT_EXTEND
-            mesh().ddtScheme("ddt(" + D().name() +')')
+            mesh().ddtScheme("ddt(" + D().name() + ')')
 #else
-            mesh().schemesDict().ddtScheme("ddt(" + D().name() +')')
+            mesh().schemesDict().ddtScheme("ddt(" + D().name() + ')')
 #endif
         );
 
@@ -955,6 +997,12 @@ nonLinGeomTotalLagVelocitySolid::nonLinGeomTotalLagVelocitySolid
 
         gradD().storeOldTime();
 
+        // The implicit stiffness is frozen at the start of the run: write it,
+        // so that a restart uses that of the original run (see makeImpK)
+        const_cast<volScalarField&>(impK_).writeOpt() = IOobject::AUTO_WRITE;
+        const_cast<surfaceScalarField&>(impKf_).writeOpt() =
+            IOobject::AUTO_WRITE;
+
         // The framework restores its own constitutive state through the
         // registered state fields, so there is nothing to tell it here
     }
@@ -963,9 +1011,9 @@ nonLinGeomTotalLagVelocitySolid::nonLinGeomTotalLagVelocitySolid
     const word gradDScheme
     (
 #ifdef OPENFOAM_NOT_EXTEND
-        mesh().gradScheme("grad(" + D().name() +')')
+        mesh().gradScheme("grad(" + D().name() + ')')
 #else
-        mesh().schemesDict().gradScheme("grad(" + D().name() +')')
+        mesh().schemesDict().gradScheme("grad(" + D().name() + ')')
 #endif
     );
 
@@ -1131,8 +1179,8 @@ label nonLinGeomTotalLagVelocitySolid::formResidual
         UI,
         0, // Location of first component
         solidModel::twoD()
-      ? makeList<label>({0,1})
-      : makeList<label>({0,1,2})
+      ? makeList<label>({0, 1})
+      : makeList<label>({0, 1, 2})
     );
 
     // Enforce the boundary conditions
@@ -1219,9 +1267,9 @@ label nonLinGeomTotalLagVelocitySolid::formResidual
         // Traction vectors at the faces
         surfaceVectorField traction(n & fvc::interpolate(sigma()));
 
-        // Add stabilisation to the traction
-        // We add this before enforcing the traction condition as the stabilisation
-        // is set to zero on traction boundaries
+        // Add stabilisation to the traction. It is added before the traction
+        // condition is enforced, as the stabilisation is set to zero on
+        // traction boundaries
         if (velocityBasedMomentumStabilisation_)
         {
             const volTensorField gradU("gradU", fvc::grad(U));
@@ -1261,13 +1309,10 @@ label nonLinGeomTotalLagVelocitySolid::formResidual
                 hofvc::surfaceIntegrate(sigmaQuad(), gradDQuad(), mesh);
         }
 
-        // Add stabilisation to the traction
-        // We add this before enforcing the traction condition as the stabilisation
-        // is set to zero on traction boundaries
-        // Todo: consider stabilisation in the deformed configuration (or formulate
-        // the traction in the reference configuration)
-        // CAREFUL: D may not have corrected BCs with non-ortho corrections; maybe
-        // formulate in terms of alpha scheme instead
+        // Add stabilisation to the traction. It is added before the traction
+        // condition is enforced, as the stabilisation is set to zero on
+        // traction boundaries. The stabilisation is formed in the undeformed
+        // configuration
         if (velocityBasedMomentumStabilisation_)
         {
             const volTensorField gradU("gradU", fvc::grad(U));
@@ -1337,8 +1382,8 @@ label nonLinGeomTotalLagVelocitySolid::formResidual
         f,
         0, // Location of first component
         solidModel::twoD()
-      ? makeList<label>({0,1})
-      : makeList<label>({0,1,2})
+      ? makeList<label>({0, 1})
+      : makeList<label>({0, 1, 2})
     );
 
     if (solvePressure())
@@ -1365,28 +1410,12 @@ label nonLinGeomTotalLagVelocitySolid::formJacobian
         UI,
         0, // Location of first component
         solidModel::twoD()
-      ? makeList<label>({0,1})
-      : makeList<label>({0,1,2})
+      ? makeList<label>({0, 1})
+      : makeList<label>({0, 1, 2})
     );
 
     // Enforce the boundary conditions
     U.correctBoundaryConditions();
-
-    if (solvePressure())
-    {
-        notImplemented("Not checked yet for solvePressure");
-
-        // // Copy x into the p field
-        // volScalarField& p = const_cast<volScalarField&>(this->p());
-        // scalarField& pI = p;
-        // foamPetscSnesHelper::ExtractFieldComponents<scalar>
-        // (
-        //     x, pI, blockSize_ - 1
-        // );
-
-        // // Enforce the boundary conditions
-        // p.correctBoundaryConditions();
-    }
 
     // The stress is a function of DImplicit_, whose derivative with respect
     // to U is DImplicitVelocityCoeff() (2*deltaT/3 for a constant
@@ -1422,62 +1451,13 @@ label nonLinGeomTotalLagVelocitySolid::formJacobian
     if (solvePressure())
     {
         notImplemented("Not checked yet for solvePressure");
-
-        // const volScalarField& p = this->p();
-
-        // const volScalarField kappa("kappa", mechanicalManager().kappa());
-        // //const volScalarField rKappa(1.0/mechanicalManager().kappa());
-        // const volScalarField rKappa(1.0/kappa);
-        // const surfaceScalarField kappaf(fvc::interpolate(kappa));
-        // const dimensionedScalar omega(solidModelDict().lookup("omega"));
-        // {
-        //     // Calculate pressure equation matrix
-        //     //const dimensionedScalar one("one", dimless, 1);
-        //     fvScalarMatrix approxPressureJ
-        //     (
-        //       - fvm::Sp(rKappa, p)
-        //       + fvm::laplacian
-        //         (
-        //             omega/sqr(mesh().deltaCoeffs())/impKf_,
-        //             p,
-        //             "jacobian-laplacian(rAU,p)"
-        //         )
-        //     );
-
-        //     // Insert the pressure equation
-        //     foamPetscSnesHelper::InsertFvMatrixIntoPETScMatrix<scalar>
-        //     (
-        //         approxPressureJ, jac, blockSize_ - 1, blockSize_ - 1, 1
-        //     );
-        // }
-
-        // // Insert D-in-p equation coeffs coming from tr(grad(D)) == div(D)
-        // foamPetscSnesHelper::InsertFvmDivUIntoPETScMatrix
-        // (
-        //     p,
-        //     D,
-        //     jac,
-        //     blockSize_ - 1,            // row offset
-        //     0,                         // column offset
-        //     solidModel::twoD() ? 2 : 3 // number of scalar components of D
-        // );
-
-        // // Insert p-in-D term
-        // // Insert "-grad(p)" (equivalent to "-div(p*I)") into the D equation
-        // foamPetscSnesHelper::InsertFvmGradIntoPETScMatrix
-        // (
-        //     p,
-        //     jac,
-        //     0,                         // row offset
-        //     blockSize_ - 1,            // column offset
-        //     solidModel::twoD() ? 2 : 3 // number of scalar equations to insert
-        // );
     }
 
     return 0;
 }
 
 #endif // USE_PETSC
+
 
 tmp<vectorField> nonLinGeomTotalLagVelocitySolid::tractionBoundarySnGrad
 (
