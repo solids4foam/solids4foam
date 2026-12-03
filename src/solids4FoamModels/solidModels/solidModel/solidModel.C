@@ -3281,7 +3281,7 @@ void Foam::solidModel::combineInterfaceTraction
                 mesh(),
                 IOobject::NO_READ,
                 IOobject::NO_WRITE,
-                IOobject::REGISTER
+                true
             ),
             mesh(),
             dimensionedScalar("half", dimless, 0.5)
@@ -3540,7 +3540,7 @@ void Foam::solidModel::addInterfaceStabilisation
                     mesh(),
                     IOobject::NO_READ,
                     IOobject::NO_WRITE,
-                    IOobject::REGISTER
+                    true
                 ),
                 mesh(),
                 dimensionedScalar("one", dimless, 1.0)
