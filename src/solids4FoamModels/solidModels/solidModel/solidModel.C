@@ -42,6 +42,9 @@ License
 #include "hofvc.H"
 #include "cellZoneInterface.H"
 #include "processorFvPatch.H"
+#ifndef FOAMEXTEND
+    #include "PstreamBuffers.H"
+#endif
 #include "fvm.H"
 #include "fvc.H"
 #include "fvMatrices.H"
@@ -2966,6 +2969,9 @@ namespace
 
         const label nInternalFaces = mesh.nInternalFaces();
 
+#ifdef FOAMEXTEND
+        // foam-extend has no PstreamBuffers: send on every patch with a
+        // blocking (buffered) send, then receive
         forAll(mesh.boundary(), patchI)
         {
             const fvPatch& patch = mesh.boundary()[patchI];
@@ -2982,7 +2988,8 @@ namespace
 
                 refCast<const processorFvPatch>(patch).send
                 (
-                    Pstream::commsTypes::blocking, sendValues
+                    Pstream::commsTypes::blocking,
+                    sendValues
                 );
             }
         }
@@ -2998,7 +3005,8 @@ namespace
                 Field<Type> receiveValues(patch.size());
                 refCast<const processorFvPatch>(patch).receive
                 (
-                    Pstream::commsTypes::blocking, receiveValues
+                    Pstream::commsTypes::blocking,
+                    receiveValues
                 );
 
                 forAll(receiveValues, i)
@@ -3007,6 +3015,56 @@ namespace
                 }
             }
         }
+#else
+        PstreamBuffers pBufs(Pstream::commsTypes::nonBlocking);
+
+        forAll(mesh.boundary(), patchI)
+        {
+            const fvPatch& patch = mesh.boundary()[patchI];
+
+            if (isA<processorFvPatch>(patch))
+            {
+                const label start = patch.patch().start() - nInternalFaces;
+
+                Field<Type> sendValues(patch.size());
+                forAll(sendValues, i)
+                {
+                    sendValues[i] = boundaryValues[start + i];
+                }
+
+                UOPstream os
+                (
+                    refCast<const processorFvPatch>(patch).neighbProcNo(),
+                    pBufs
+                );
+                os << sendValues;
+            }
+        }
+
+        pBufs.finishedSends();
+
+        forAll(mesh.boundary(), patchI)
+        {
+            const fvPatch& patch = mesh.boundary()[patchI];
+
+            if (isA<processorFvPatch>(patch))
+            {
+                const label start = patch.patch().start() - nInternalFaces;
+
+                UIPstream is
+                (
+                    refCast<const processorFvPatch>(patch).neighbProcNo(),
+                    pBufs
+                );
+                Field<Type> receiveValues(is);
+
+                forAll(receiveValues, i)
+                {
+                    boundaryValues[start + i] = receiveValues[i];
+                }
+            }
+        }
+#endif
     }
 
 
