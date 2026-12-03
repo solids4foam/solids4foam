@@ -1435,7 +1435,8 @@ label linGeomTotalDispSolid::formJacobian
                 (
                     solidModelDict().lookupOrDefault<Switch>
                     (
-                        "tractionDampingInJacobian", false
+                        "tractionDampingInJacobian",
+                        false
                     )
                  && tractionStiffnessDamping() > 0
                 )
@@ -1475,7 +1476,8 @@ label linGeomTotalDispSolid::formJacobian
                 (
                     solidModelDict().lookupOrDefault<Switch>
                     (
-                        "tractionDampingInJacobian", false
+                        "tractionDampingInJacobian",
+                        false
                     )
                  && tractionStiffnessDamping() > 0
                 )

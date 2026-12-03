@@ -496,15 +496,27 @@ static label hofvmLaplacianPETSc
 
                         addTensorCoeff
                         (
-                            matrix, values, coeff, globalOwnRow,
-                            sideStencil[cI], blockSize, nScalarEqns,
-                            rowOffset, colOffset
+                            matrix,
+                            values,
+                            coeff,
+                            globalOwnRow,
+                            sideStencil[cI],
+                            blockSize,
+                            nScalarEqns,
+                            rowOffset,
+                            colOffset
                         );
                         addTensorCoeff
                         (
-                            matrix, values, -coeff, globalNeiRow,
-                            sideStencil[cI], blockSize, nScalarEqns,
-                            rowOffset, colOffset
+                            matrix,
+                            values,
+                            -coeff,
+                            globalNeiRow,
+                            sideStencil[cI],
+                            blockSize,
+                            nScalarEqns,
+                            rowOffset,
+                            colOffset
                         );
                     }
                 }

@@ -335,7 +335,8 @@ namespace Foam
         (
             dict.lookupOrDefault<word>
             (
-                "materialInterfaceReconstruction", "twoSided"
+                "materialInterfaceReconstruction",
+                "twoSided"
             )
         );
 
@@ -371,7 +372,8 @@ namespace Foam
             dictPtr
          && dictPtr->lookupOrDefault<Switch>
             (
-                "wideStencilForSparseSamples", false
+                "wideStencilForSparseSamples",
+                false
             );
     }
 
