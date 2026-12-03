@@ -213,18 +213,44 @@ release. For complete commit-level details and contributor information, see the
 - Added the `BDF` ddt scheme, `default BDF 3;` in `ddtSchemes`, which applies
   the backward differentiation formula of order 1 to 6 to `fvm::ddt` and
   `fvc::ddt`, including the `ddtCorr` flux corrections used by the
-  pressure-velocity coupling. It requires a static mesh, and it reduces the
-  order during start-up. `BDF 1` and `BDF 2` support a variable time-step
-  (`adjustTimeStep yes`), with `BDF 2` using the same variable-step
-  coefficients as `backward`; orders 3 and above require a constant
-  time-step, so `adjustTimeStep` cannot be used with them. They are also not
-  A-stable, and a warning is printed when one is selected. It is the
-  first-derivative counterpart of the `BDF` d2dt2 scheme, for fluids, and is
-  currently only available for OpenFOAM.com (#638). `Test-fvcDdt`, run by
-  the `decayingTaylorGreenVortex` regression test, checks the start-up order
+  pressure-velocity coupling. It reduces the order during start-up. `BDF 1`
+  and `BDF 2` support a variable time-step (`adjustTimeStep yes`), with
+  `BDF 2` using the same variable-step coefficients as `backward`; orders 3
+  and above require a constant time-step, so `adjustTimeStep` cannot be used
+  with them. They are also not A-stable, and a warning is printed when one is
+  selected. A restart on a static mesh resumes at full order, also from a
+  time written after an earlier restart. It is the first-derivative
+  counterpart of the `BDF` d2dt2 scheme, for fluids, and is currently only
+  available for OpenFOAM.com (#638). `Test-fvcDdt`, run by the
+  `decayingTaylorGreenVortex` regression test, checks the start-up order
   ramp, exactness for time polynomials and the observed order of accuracy
-  for orders 1 to 6, restart, and a density or flux without stored old-time
-  levels.
+  for orders 1 to 6, restart, also twice, and a density or flux without
+  stored old-time levels.
+- The `BDF` ddt scheme works on moving meshes: the formula is applied to the
+  cell integrals with the volumes of the previous steps, which the scheme
+  keeps itself (fvMesh stores only two), and its mesh flux is the combination
+  of the stored mesh fluxes that satisfies the geometric conservation law
+  exactly, reducing to `backward`'s at order 2. The volume history holds the
+  volumes each step ended with, also when the mesh moves again after the last
+  ddt call of a step (`additionalMeshCorrection`). The mesh-flux history
+  starts with the volume history, and the order of the mesh flux, and of the
+  ddt terms once the mesh has moved on the step, is limited by its genuine
+  old levels, so the conservation law also holds when `meshPhi` is first
+  called late. On a moving mesh a restart ramps the order up from Euler
+  again. The Robin-Neumann FSI coupling and the FSI wall conditions select
+  their form by the names `Euler` and `backward`, so they now stop with a
+  fatal error if the fluid ddt, `ddt(U)` or `ddt(rho,U)`, is `BDF`, rather
+  than quietly taking their Euler form. `fieldWeights(vf)` returns the
+  weights the scheme applies to `vf` on the current step, for code that must
+  use the same ones. The `bdfDdtMovingMesh` regression test
+  (`applications/test/bdfDdtMovingMesh/case`) runs `Test-bdfDdtMovingMesh`,
+  which checks the observed orders 1 to 6, the conservation law, the
+  agreement of the implicit and explicit forms and exactness for time
+  polynomials on a prescribed mesh motion, against the exact rate of change
+  of the cell integrals, the conservation law with the mesh moved after the
+  last ddt call of each step, with ddt terms evaluated before the mesh moves
+  and with `meshPhi` first called late, and the
+  weights returned by `fieldWeights`.
 - A method of manufactured solutions tutorial for finite strains,
   `tutorials/solids/hyperelasticity/manufacturedSolution`, with a
   compressible neo-Hookean solid and the total Lagrangian solid model. A
@@ -522,6 +548,17 @@ release. For complete commit-level details and contributor information, see the
   that solve for another field (e.g. velocity) can set the stabilisation
   dimensions; `interpolatePointDisplacement` is public, and `shearModulus()`
   returns the initial shear modulus from the constitutive law framework.
+- `mokLidDrivenCavity`: the non-final PIMPLE outer correctors are now
+  under-relaxed (p 0.3, U 0.7) and repeated, up to 30 times, until the
+  residualControl tolerances are met (p 1e-4, U 1e-6); the final corrector is
+  not relaxed. foam-extend keeps the four unrelaxed outer correctors
+  (`fvSolution.unrelaxed`) until its `pimpleFluid` selects the `pFinal` and
+  `UFinal` factors (#795). Before, four unrelaxed outer correctors were used,
+  with which IQN-ILS stagnated above its tolerance in some time steps on
+  several meshes of the verification study when `requireAllResidualMeasures`
+  was set. The midpoint peak, trough and mean of the tutorial change by at
+  most 0.21%; the regression references and the recorded verification results
+  are updated.
 - `womersleyTube` verification (`verification/Allverify --reuse`): a stored
   run is now reused only if, in addition to the case and tutorial files, the
   time schedule, the case inputs as the driver writes them and the content of
@@ -534,6 +571,10 @@ release. For complete commit-level details and contributor information, see the
   ends in April 2027). The Dockerfiles of these base images, with OpenFOAM,
   PETSc and Gmsh, are now kept in `.docker/base`, with a workflow that builds
   them (#767).
+- `movingWallPressure` and `elasticWallPressure` include the viscous term
+  of the wall-normal momentum equation by default (`viscousTerm yes`), which
+  changes the results of existing cases with either condition; set
+  `viscousTerm no` to reproduce earlier results (see Fixed, #721).
 - The `beamInCrossFlow` tutorial now follows the stationary 3-D benchmark of
   Richter (2012), section 7.2: the plate moves to x = 0.4-0.5 m, the solid is
   St Venant-Kirchhoff with E = 1.4 MPa (was 10 kPa) and nu = 0.4, and the
@@ -955,6 +996,42 @@ release. For complete commit-level details and contributor information, see the
   extrapolated interface force 0.054% from independent solutions (SU2 with
   CalculiX, FEniCSx); with skew correction they agree to 0.003%. Other
   partitioned FSI cases on strongly deformed meshes may need the same entry.
+- `movingWallPressure` (#721):
+  - It now works in enclosed fluid domains, where no boundary fixes the
+    pressure; it stopped in `adjustPhi` ("Continuity error cannot be
+    removed"). `pimpleFluid` now adds the flux of the prescribed gradient
+    to the predicted flux after `adjustPhi`, whose check needs a vanishing
+    net boundary flux, and updates the condition just before, so that this
+    flux and the pressure equation use the same gradient. With
+    `movingWallPressure` instead of `zeroGradient` on the interface,
+    the IQN-ILS amplitude loss of `ringAddedMass` (2.1% per period on the
+    coarsest mesh at the strong level) disappears, as with Robin-Neumann
+    coupling.
+  - `ringAddedMass` gains `./Allrun movingWallPressure` (IQN-ILS with
+    `movingWallPressure` on the interface of its enclosed fluid domain),
+    which its regression test runs: it must finish without an `adjustPhi`
+    error, and the ratio of the second to the first displacement peak must
+    be one to 1e-3 (with `zeroGradient` IQN-ILS loses 0.57% in this half
+    period).
+  - It includes the viscous term of the wall-normal momentum equation,
+    `n & (laplacian(nuEff, U) + div(nuEff*dev2(T(grad(U)))))` in the wall
+    cells, and on OpenFOAM.com the normal fvOptions momentum source, by
+    default. **This changes the results of existing cases.**
+    `viscousTerm no` restores the earlier condition, which prescribes only
+    the acceleration term; with a fixed-pressure boundary it reproduces the
+    earlier results exactly.
+  - Any velocity condition can be used with it: the acceleration is that of
+    `newMovingWallVelocity`, or else the time derivative of the boundary
+    velocity. The density comes from the `rho` field or the fluid's
+    `transportProperties`, which are no longer read from disk at every
+    update.
+- `elasticWallPressure` (Robin-Neumann coupling) includes the same viscous
+  and source terms by default: the Robin condition uses the solid normal
+  acceleration minus these terms, and `pimpleFluid` and `interFluid` add the
+  corresponding flux, so that the converged interface flux still equals the
+  mesh flux. **This changes the results of existing Robin-Neumann cases.**
+  `viscousTerm no` restores the earlier condition exactly. The terms are
+  evaluated for both conditions by the new `wallNormalMomentum`.
 - A high-order (face-quadrature) parallel run no longer stops at the end of the
   first time step when a processor holds no cells. The constitutive law manager
   decided from the row count whether a compact integration-point layout was
