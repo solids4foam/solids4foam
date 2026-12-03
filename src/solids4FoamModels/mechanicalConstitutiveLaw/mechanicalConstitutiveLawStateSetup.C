@@ -276,7 +276,13 @@ void Foam::mechanicalConstitutiveLawStateSetup::readPrescribed
     // A prescribed state belongs to its law's material
     gatherToIntegrationPoints
     (
-        mesh_, lawCells_[lawI], src, topo, ipIDs, fld, &coupledInterface_
+        mesh_,
+        lawCells_[lawI],
+        src,
+        topo,
+        ipIDs,
+        fld,
+        &coupledInterface_
     );
 }
 

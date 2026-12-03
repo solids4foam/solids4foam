@@ -3073,7 +3073,8 @@ void Foam::solidModel::combineInterfaceTraction
     (
         highOrderCoeffsDict().lookupOrDefault<word>
         (
-            "interfaceTractionWeighting", "average"
+            "interfaceTractionWeighting",
+            "average"
         )
     );
 
@@ -3146,7 +3147,8 @@ void Foam::solidModel::combineInterfaceTraction
     const label nInternalFaces = mesh().nInternalFaces();
     vectorField otherTraction
     (
-        mesh().nFaces() - nInternalFaces, vector::zero
+        mesh().nFaces() - nInternalFaces,
+        vector::zero
     );
 
     forAll(mesh().boundary(), patchI)
@@ -3300,7 +3302,8 @@ void Foam::solidModel::addInterfaceStabilisation
     (
         highOrderCoeffsDict().lookupOrDefault<scalar>
         (
-            "interfaceStabilisationScaleFactor", 1.0
+            "interfaceStabilisationScaleFactor",
+            1.0
         )
     );
     const scalar scale = momentumStabilisation().scaleFactor();

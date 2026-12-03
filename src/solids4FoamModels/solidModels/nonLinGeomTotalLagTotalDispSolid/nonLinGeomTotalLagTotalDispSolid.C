@@ -817,7 +817,9 @@ void Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::correctStressQuad()
         quadDeformationGradient(gradDQuadNei0(), FQuadNei0Ptr_);
         quadInverseAndJacobian
         (
-            FQuadNei0Ptr_(), FinvQuadNei0Ptr_, JQuadNei0Ptr_
+            FQuadNei0Ptr_(),
+            FinvQuadNei0Ptr_,
+            JQuadNei0Ptr_
         );
 
         mechanicalManager().updateStressFiniteStrain
@@ -1488,7 +1490,9 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
                 traction,
                 hofvc::surfaceIntegrate
                 (
-                    sigmaQuadNei(), gradDQuadNei(), mesh
+                    sigmaQuadNei(),
+                    gradDQuadNei(),
+                    mesh
                 )(),
                 impK_
             );
