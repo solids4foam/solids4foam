@@ -107,7 +107,9 @@ options matter for plasticity:
 - `-snes_linesearch_type basic`: when the load reverses at $$t = 10$$ s, the
   predicted displacement continues the loading while the plastic cells unload
   elastically. Full Newton steps cross back into the elastic range in a few
-  iterations, while a backtracking line search can stall there.
+  iterations. A backtracking line search (`bt`) also converged with the
+  default Krylov tolerance. Combined with the loose `-ksp_rtol 1e-3` used
+  here, it stalled at this step on a mesh refined four times.
 
 `./Allclean` links `constant/solidProperties` back to the segregated settings.
 

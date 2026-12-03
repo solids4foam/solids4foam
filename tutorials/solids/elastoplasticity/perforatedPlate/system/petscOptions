@@ -3,8 +3,8 @@
 # Newton with full steps. Each step starts from the linear predictor, which
 # overshoots when the load reverses at t = 10 s: there the plastic cells start
 # to unload elastically. Full steps cross back into the elastic range in a few
-# iterations; a backtracking line search ("bt") can instead take ever shorter
-# steps along the plastic direction and fail
+# iterations. A backtracking line search ("bt") with the loose Krylov
+# tolerance below took ever shorter steps there on a refined mesh and failed
 -snes_type newtonls
 -snes_linesearch_type basic
 -snes_rtol 1e-6
