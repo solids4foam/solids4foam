@@ -131,8 +131,32 @@ public:
 
         //- Relative difference between J v and a forward difference of the
         //  residual along a random direction v at x (a consistency check of
-        //  the pattern and values; restores the system state)
+        //  the pattern and values; restores the system state). Returns
+        //  GREAT (and warns) if a norm is not finite or the residual does not
+        //  change along v, since the check then cannot validate the block
         scalar check(const Vec x, const scalar relStep = 1e-7);
+
+        //- The relative error of the directional check from the norms
+        //  nErr = |J v - D_h R v| and nRef = |D_h R v|: nErr/nRef, or GREAT
+        //  if either norm is not finite or nRef is not positive, since the
+        //  check then cannot validate the block. Used by check()
+        static scalar directionalCheckError
+        (
+            const scalar nErr,
+            const scalar nRef
+        );
+
+        //- Whether a directional check error passes the tolerance: false
+        //  for an error above it and for NaN (a NaN compares false with
+        //  everything, so "relErr > tol" would pass it)
+        static bool directionalCheckPasses
+        (
+            const scalar relErr,
+            const scalar tol
+        )
+        {
+            return relErr <= tol;
+        }
 
         //- Has the Jacobian been built
         bool built() const
