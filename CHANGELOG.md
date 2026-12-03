@@ -33,7 +33,11 @@ release. For complete commit-level details and contributor information, see the
   The velocity solid models integrate the displacement with the backward
   (BDF2) scheme of `ddt(U)` and evaluate the stress and the interface
   traction once, at the new time, which is second order in time and damps
-  high-frequency modes. In `newtonIcoFluid`, a `fixedGradient` pressure on a
+  high-frequency modes. With `restart yes` they write the implicit stiffness
+  (`impK`, `interpolate(impK)`) and read it back on a restart, so that a
+  restarted run solves the same equations as an uninterrupted one;
+  `linearGeometryVelocity` does not support `highOrderResidual`. In
+  `newtonIcoFluid`, a `fixedGradient` pressure on a
   wall with fixed velocity, such as the interface in the monolithic tutorial
   variants, has its gradient set from the normal momentum equation at the
   wall (conditions derived from `fixedGradient`, such as

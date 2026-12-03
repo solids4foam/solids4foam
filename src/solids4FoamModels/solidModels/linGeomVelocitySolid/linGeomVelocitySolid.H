@@ -19,7 +19,10 @@ Class
     linGeomVelocitySolid
 
 Description
-    Velocity-based linear geometry solid model.
+    Velocity-based linear geometry solid model: the
+    nonLinearGeometryTotalLagrangianVelocity model with the small-strain
+    stress applied on the undeformed faces. The high-order residual
+    (highOrderResidual) is not available for this model.
 
 Author
     Philip Cardiff, UCD.  All rights reserved.
