@@ -421,7 +421,10 @@ run_restart_arm() {
     local props="${full}/constant/solidProperties.${approach}"
     local nprocs=""
 
+    # Cleaned first, as run_case does: a copied solver log would stop the
+    # solver from being run
     prepare_case "${full}" || return 1
+    ( cd "${full}" && ./Allclean > /dev/null 2>&1 ) || true
 
     solids4Foam::setDictEntry "${dict}" endTime "${RESTART_END_TIME}" \
         && solids4Foam::setDictEntry "${dict}" writeInterval 1 \

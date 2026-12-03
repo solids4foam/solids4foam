@@ -79,6 +79,9 @@ run_restart_cases() {
     rm -rf "${RESTART_DIR}" || return 1
     copy_case "${full}" || return 1
 
+    # A copied solver log would stop the solver from being run
+    ( cd "${full}" && ./Allclean > /dev/null 2>&1 ) || true
+
     solids4Foam::setDictEntry "${dict}" endTime "${RESTART_END_TIME}" \
         && solids4Foam::setDictEntry "${dict}" writeInterval \
             "${RESTART_WRITE_TIME}" \
