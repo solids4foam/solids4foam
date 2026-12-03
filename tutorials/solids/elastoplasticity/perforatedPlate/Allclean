@@ -12,6 +12,13 @@ cleanCase
 # Restore the stored case format
 solids4Foam::restoreCaseFormat .
 
+# Link back to the default solution algorithm. Only a link is replaced: the
+# regression test edits a copy of the file, which must survive this script
+if [ -L constant/solidProperties ]
+then
+    ln -nsf solidProperties.segregated constant/solidProperties
+fi
+
 # Remove the regression test cases too with ./Allclean all
 if [ "${1:-}" = "all" ]
 then

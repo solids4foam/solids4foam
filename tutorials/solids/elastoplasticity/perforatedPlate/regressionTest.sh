@@ -265,6 +265,133 @@ else
 fi
 
 # ------------------------------------------------------------
+# PETSc SNES
+# ------------------------------------------------------------
+# The same case solved by Newton-Krylov (./Allrun petscSnes): the residual,
+# including the plastic return mapping, is evaluated matrix-free and the compact
+# approximate Jacobian only preconditions it. The answer must be the segregated
+# one, to the same reference tolerance, and the solve must be Newton-like: the
+# limits below sit above the measured counts (at most 4 Newton iterations in a
+# time step, about 14 Krylov iterations per Newton iteration) and far below
+# those of a run without -snes_mf_operator, which converges only linearly
+PETSC_SNES_MAX_NEWTON=6
+PETSC_SNES_MAX_KRYLOV_PER_NEWTON=25
+
+run_petsc_snes_test() {
+    if [[ -z "${PETSC_DIR:-}" ]]; then
+        echo "SKIP: petscSnes (PETSc is not installed)"
+        return 0
+    fi
+
+    prepare_case "petscSnes"
+
+    if ! ( cd "${CASE_DIR}" && ./Allrun petscSnes > "${ALLRUN_LOGFILE}" 2>&1 )
+    then
+        echo "FAIL: petscSnes: the run did not finish"
+        grep -m1 "FOAM FATAL" -A4 "${CASE_DIR}/${SOLVER_LOGFILE}" || true
+        return 1
+    fi
+
+    local log="${CASE_DIR}/${SOLVER_LOGFILE}"
+    local arm_failures=0
+
+    if grep -q "using PETSc SNES" "${log}"; then
+        echo "PASS: petscSnes: solved with PETSc SNES"
+    else
+        echo "FAIL: petscSnes: did not use PETSc SNES"
+        return 1
+    fi
+
+    if grep -q "Nonlinear solve did not converge" "${log}"; then
+        echo "FAIL: petscSnes: a Newton solve did not converge"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    # Newton iterations: the largest in a time step, and their total, from
+    # "Nonlinear solve converged due to <reason> iterations <n>"; Krylov
+    # iterations from "Linear solve converged due to <reason> iterations <n>"
+    local stats nSolves maxNewton totNewton totKrylov
+    stats=$(awk '
+        /Nonlinear solve converged/ {
+            n = $NF + 0; s++; t += n; if (n > m) m = n
+        }
+        /Linear solve converged/ { k += $NF }
+        END { printf "%d %d %d %d\n", s, m, t, k }
+    ' "${log}")
+    # The script splits on newlines and tabs only (IFS above), so set it here
+    IFS=' ' read -r nSolves maxNewton totNewton totKrylov <<< "${stats}"
+
+    if [[ -z "${totKrylov}" ]] || (( nSolves == 0 || totNewton == 0 )); then
+        echo "FAIL: petscSnes: no Newton iterations in the log"
+        return 1
+    fi
+
+    if (( maxNewton <= PETSC_SNES_MAX_NEWTON )); then
+        echo "PASS: petscSnes: at most ${maxNewton} Newton iterations in a" \
+            "time step (${totNewton} in ${nSolves} steps)"
+    else
+        echo "FAIL: petscSnes: ${maxNewton} Newton iterations in a time step" \
+            "(limit ${PETSC_SNES_MAX_NEWTON})"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    if awk "BEGIN {exit !(${totKrylov} <= \
+        ${PETSC_SNES_MAX_KRYLOV_PER_NEWTON}*${totNewton})}"
+    then
+        printf "PASS: petscSnes: %.1f Krylov iterations per Newton iteration\n" \
+            "$(awk "BEGIN {print ${totKrylov}/${totNewton}}")"
+    else
+        printf "FAIL: petscSnes: %.1f Krylov iterations per Newton iteration" \
+            "$(awk "BEGIN {print ${totKrylov}/${totNewton}}")"
+        echo " (limit ${PETSC_SNES_MAX_KRYLOV_PER_NEWTON})"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    local eps sig yielding
+    eps=$(extract_max_epsilon)
+    sig=$(extract_max_sigma)
+    yielding=$(extract_yielding_points)
+
+    if [[ -z "${eps}" || -z "${sig}" || -z "${yielding}" ]]; then
+        echo "FAIL: petscSnes: could not extract one or more quantities"
+        return 1
+    fi
+
+    if (( yielding >= YIELD_MIN && yielding <= YIELD_MAX )); then
+        printf "PASS: petscSnes: yielding = %d\n" "${yielding}"
+    else
+        printf "FAIL: petscSnes: yielding = %d\n" "${yielding}"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    local q a b n
+    for q in eps sig; do
+        if [[ "${q}" == "eps" ]]; then
+            a="${REF_EPS}"; b="${eps}"; n="epsilonEq"
+        else
+            a="${REF_SIG}"; b="${sig}"; n="sigmaEq"
+        fi
+
+        if awk "BEGIN {exit !(($a - $b)^2 <= (${REF_REL_TOL}*$a)^2)}"; then
+            printf "PASS: petscSnes: %s matches the reference (%.8g vs %.8g)\n" \
+                "$n" "$b" "$a"
+        else
+            printf "FAIL: petscSnes: %s differs from the reference (%.8g vs %.8g)\n" \
+                "$n" "$b" "$a"
+            arm_failures=$((arm_failures + 1))
+        fi
+    done
+
+    ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+
+    (( arm_failures == 0 ))
+}
+
+if ! run_petsc_snes_test; then
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
 # Restart
 # ------------------------------------------------------------
 # Three things are checked here, and the second is the one that gives the

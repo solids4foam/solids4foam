@@ -1,10 +1,35 @@
 #!/bin/bash
 
+# Usage: ./Allrun [segregated|petscSnes]
+#   segregated  the segregated solution algorithm (constant/solidProperties
+#               as it is, by default solidProperties.segregated)
+#   petscSnes   Newton-Krylov with PETSc SNES (solidProperties.petscSnes and
+#               system/petscOptions); skipped when PETSc is not installed
+# With no argument constant/solidProperties is used as it is
+
 # Source tutorial run functions
 . $WM_PROJECT_DIR/bin/tools/RunFunctions
 
 # Source solids4Foam scripts
 source solids4FoamScripts.sh
+
+# Select the solution algorithm
+case "${1:-}" in
+    "")
+        ;;
+    segregated|petscSnes)
+        if [ "$1" = "petscSnes" ]
+        then
+            solids4Foam::requirePetscOrExitSilently
+        fi
+        echo "Using the $1 approach"
+        ln -nsf "solidProperties.$1" constant/solidProperties
+        ;;
+    *)
+        echo "Unknown approach '$1': use segregated or petscSnes"
+        exit 1
+        ;;
+esac
 
 # Check case version is correct
 solids4Foam::convertCaseFormat .
@@ -14,5 +39,3 @@ solids4Foam::runApplication blockMesh
 
 # Run the solver
 solids4Foam::runApplication solids4Foam
-
-
