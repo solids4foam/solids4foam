@@ -395,12 +395,16 @@ compare_d() {
         return 1
     fi
     result=$(paste <(echo "$va") <(echo "$vb") | awk -F '\t' '
-        NF != 2 || $1 == "" || $2 == "" {bad = 1}
+        function isNumber(v) {
+            return v ~ /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/
+        }
+        NF != 2 || !isNumber($1) || !isNumber($2) {bad = 1}
         {a = ($1 < 0 ? -$1 : $1); if (a > m) m = a
          d = $1 - $2; if (d < 0) d = -d; if (d > e) e = d}
         END {if (!bad && m > 0) printf "%.6g %.6g", e/m, m}')
     if [[ -z "$result" ]]; then
-        echo "FAIL: ${label}: the D fields differ in size or are zero"
+        echo "FAIL: ${label}: the D fields differ in size, are zero or hold" \
+            "a value that is not a finite number"
         return 1
     fi
     local rel max
@@ -435,7 +439,10 @@ run_velocity_refinement() {
                     "$VELOCITY_REFINE_END" "$dt" "$VELOCITY_REFINE_END" \
                     "$approach" || return 1
             fi
-            tips+=("$(awk '!/^#/ && NF >= 5 {m = $5} END {print m}' \
+            # The tip at the last sample, which must be at the end time
+            tips+=("$(awk -v end="$VELOCITY_REFINE_END" '
+                !/^#/ && NF >= 5 {t = $1; m = $5}
+                END {if ((t - end)^2 <= 1e-18) print m}' \
                 "${root}/${approach}${i}/postProcessing/0/solidPointDisplacement_pointDisp.dat" \
                 2>/dev/null)")
         done
