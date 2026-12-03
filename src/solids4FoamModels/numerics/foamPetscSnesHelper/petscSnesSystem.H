@@ -127,7 +127,12 @@ public:
         }
 
         //- Called by the solver after the PETSc options are pushed, before
-        //  SNESSolve(), e.g. to adjust the KSP or PC
+        //  every SNESSolve(), e.g. to adjust the KSP or PC. It replaces the
+        //  former private virtual foamPetscSnesHelper::initialiseSnes() as
+        //  the place to customise the solver objects; as it runs before
+        //  every solve, not once, it should be idempotent. Set-up of the
+        //  Jacobian or the solution vector belongs in initialiseJacobian and
+        //  initialiseSolution, which run when the SNES object is built
         virtual void customiseSolver(SNES snes)
         {}
 

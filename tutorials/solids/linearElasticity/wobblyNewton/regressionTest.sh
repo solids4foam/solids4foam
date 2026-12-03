@@ -26,14 +26,17 @@ GRADIENT_N_PROCS=2
 GRADIENT_SERIAL_LOGFILE="log.Test-leastSquaresS4fGrad.serial"
 GRADIENT_PARALLEL_LOGFILE="log.Test-leastSquaresS4fGrad.parallel"
 
-# Restart check: the initial SNES residual of the first step after the
-# restart must match that of the uninterrupted run. Seeded from the written
-# displacement, they differ only through the written precision; a solution
-# vector left at zero gives a residual several times larger
+# Restart check, with solids4Foam::checkSnesRestart: the run continued from
+# RESTART_WRITE_TIME must resume at RESTART_FIRST_STEP, start that step from
+# the initial SNES residual of the uninterrupted run and end with the same D.
+# Seeded from the written displacement, the residuals differ only through the
+# written precision; a solution vector left at zero gives one several times
+# larger. The predictor is off, so the first iterate is the seeded one
 RESTART_WRITE_TIME=0.02
 RESTART_END_TIME=0.04
 RESTART_FIRST_STEP=0.03
-RESTART_REL_TOL=1e-3
+RESTART_NORM_TOL=1e-3
+RESTART_FIELD_TOL=1e-6
 
 prepare_case() {
     rm -rf "${CASE_DIR}"
@@ -62,112 +65,47 @@ copy_case() {
     done
 }
 
-# The initial SNES residual of the step at the given time
-first_snes_norm() {
-    awk -v t="Time = $2" '
-        $0 == t {found = 1}
-        found && /SNES Function norm/ {print $NF; exit}
-    ' "$1"
-}
-
 RESTART_FULL_DIR="${REGRESSION_ROOT}/restartFull"
 RESTART_DIR="${REGRESSION_ROOT}/restart"
 
 # Run the uninterrupted and the restarted cases
 run_restart_cases() {
     local full="${RESTART_FULL_DIR}"
-    local rest="${RESTART_DIR}"
+    local dict="${full}/system/controlDict"
+    local props="${full}/constant/solidProperties"
 
     # Called under 'if !', where set -e does not apply: every step returns on
-    # failure
-    rm -rf "${rest}" || return 1
+    # failure. setDictEntry reports an entry it could not set
+    rm -rf "${RESTART_DIR}" || return 1
     copy_case "${full}" || return 1
 
-    solids4Foam::requireGnuSed || return 1
-    "${SOLIDS4FOAM_SED}" -i \
-        -e "s/^endTime .*/endTime         ${RESTART_END_TIME};/" \
-        -e "s/^writeInterval .*/writeInterval   ${RESTART_WRITE_TIME};/" \
-        -e "s/^writeFormat .*/writeFormat     ascii;/" \
-        -e "s/^writePrecision .*/writePrecision  14;/" \
-        "${full}/system/controlDict" || return 1
-    "${SOLIDS4FOAM_SED}" -i \
-        "s/^    solutionAlgorithm PETScSNES;/    solutionAlgorithm PETScSNES;\n    restart yes;/" \
-        "${full}/constant/solidProperties" || return 1
+    solids4Foam::setDictEntry "${dict}" endTime "${RESTART_END_TIME}" \
+        && solids4Foam::setDictEntry "${dict}" writeInterval \
+            "${RESTART_WRITE_TIME}" \
+        && solids4Foam::setDictEntry "${dict}" writeFormat ascii \
+        && solids4Foam::setDictEntry "${dict}" writePrecision 14 \
+        && solids4Foam::setDictEntry "${props}" restart yes \
+            solutionAlgorithm \
+        && solids4Foam::setDictEntry "${props}" predictor no \
+            solutionAlgorithm \
+        || return 1
 
-    if ! grep -q "restart yes;" "${full}/constant/solidProperties"; then
-        echo "FAIL: restart: could not set 'restart yes'"
-        return 1
-    fi
-
-    if ! ( cd "${full}" && ./Allrun > log.Allrun 2>&1 ); then
+    if ! ( cd "${full}" && ./Allrun > log.Allrun 2>&1 ) \
+        || ! grep -q "^End" "${full}/log.solids4Foam" 2>/dev/null
+    then
         echo "FAIL: restart: the uninterrupted run failed"
         return 1
     fi
 
-    if [[ ! -d "${full}/${RESTART_WRITE_TIME}" ]]; then
-        echo "FAIL: restart: no time ${RESTART_WRITE_TIME} was written"
-        return 1
-    fi
-
-    cp -a "${full}" "${rest}" || return 1
-    rm -rf "${rest:?}/${RESTART_END_TIME}" "${rest}/log.solids4Foam" \
-        "${rest}/postProcessing" || return 1
-    "${SOLIDS4FOAM_SED}" -i "s/^startFrom .*/startFrom       latestTime;/" \
-        "${rest}/system/controlDict" || return 1
-
-    if ! ( cd "${rest}" && solids4Foam > log.solids4Foam 2>&1 ); then
-        echo "FAIL: restart: the restarted run failed"
-        return 1
-    fi
-
-    return 0
+    solids4Foam::restartCase "${full}" "${RESTART_DIR}" "${RESTART_WRITE_TIME}"
 }
 
-# Return 0 if the argument is a finite, non-negative decimal number; this
-# rejects empty values, nan and inf
-is_norm() {
-    local re='^[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+)?$'
-    [[ "$1" =~ ${re} ]]
-}
-
-# Compare the initial SNES residuals of the first step after the restart
+# Compare the restarted run with the uninterrupted one
 check_restart_cases() {
-    local full="${RESTART_FULL_DIR}"
-    local rest="${RESTART_DIR}"
-
-    if [[ ! -f "${full}/log.solids4Foam" || ! -f "${rest}/log.solids4Foam" ]]
-    then
-        echo "FAIL: restart: the solver logs are missing"
-        return 1
-    fi
-
-    local a b
-    a=$(first_snes_norm "${full}/log.solids4Foam" "${RESTART_FIRST_STEP}")
-    b=$(first_snes_norm "${rest}/log.solids4Foam" "${RESTART_FIRST_STEP}")
-
-    if [[ -z "${a}" || -z "${b}" ]]; then
-        echo "FAIL: restart: could not read the initial SNES residuals"
-        return 1
-    fi
-
-    if ! is_norm "${a}" || ! is_norm "${b}"; then
-        echo "FAIL: restart: non-finite or invalid initial SNES residual:" \
-            "'${b}' vs '${a}'"
-        return 1
-    fi
-
-    if awk -v a="${a}" -v b="${b}" -v tol="${RESTART_REL_TOL}" \
-        'BEGIN {exit !((a - b)^2 <= (tol*a)^2)}'
-    then
-        printf "PASS: restart: initial SNES residual %.6g vs %.6g\n" \
-            "${b}" "${a}"
-    else
-        printf "FAIL: restart: initial SNES residual %.6g vs %.6g\n" \
-            "${b}" "${a}"
-        return 1
-    fi
-
-    return 0
+    solids4Foam::checkSnesRestart restart \
+        "${RESTART_FULL_DIR}" "${RESTART_DIR}" "${RESTART_WRITE_TIME}" \
+        "${RESTART_FIRST_STEP}" "${RESTART_END_TIME}" "${RESTART_NORM_TOL}" \
+        "${RESTART_FIELD_TOL}" D
 }
 
 CHECK_ONLY=false
