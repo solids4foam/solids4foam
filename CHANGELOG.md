@@ -218,7 +218,10 @@ release. For complete commit-level details and contributor information, see the
   fatal error if the fluid ddt, `ddt(U)` or `ddt(rho,U)`, is `BDF`, rather
   than quietly taking their Euler form. `fieldWeights(vf)` returns the
   weights the scheme applies to `vf` on the current step, for code that must
-  use the same ones. The `bdfDdtMovingMesh` regression test
+  use the same ones. `newMovingWallVelocity` takes its wall velocity and
+  acceleration from these weights, keeping as many old face-centre levels as
+  the order needs, so it can be used with `BDF`, e.g. for a prescribed wall
+  motion. The `bdfDdtMovingMesh` regression test
   (`applications/test/bdfDdtMovingMesh/case`) runs `Test-bdfDdtMovingMesh`,
   which checks the observed orders 1 to 6, the conservation law, the
   agreement of the implicit and explicit forms and exactness for time

@@ -24,12 +24,34 @@ License
 #include "surfaceFields.H"
 #include "fvcMeshPhi.H"
 #include "backwardDdtScheme.H"
-#include "bdfFsiCheck.H"
+#ifdef OPENFOAM_COM
+    #include "bdfDdtScheme.H"
+#endif
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 namespace Foam
 {
+
+// * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
+
+const vectorField& newMovingWallVelocityFvPatchVectorField::oldFaceCentres
+(
+    const label k
+) const
+{
+    if (k == 1)
+    {
+        return oldFc_;
+    }
+    else if (k == 2)
+    {
+        return oldoldFc_;
+    }
+
+    return olderFc_[k - 3];
+}
+
 
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
@@ -147,6 +169,7 @@ newMovingWallVelocityFvPatchVectorField::newMovingWallVelocityFvPatchVectorField
     Fc_(pivpvf.Fc_),
     oldFc_(pivpvf.oldFc_),
     oldoldFc_(pivpvf.oldoldFc_),
+    olderFc_(pivpvf.olderFc_),
     acceleration_(pivpvf.acceleration_),
     continuityNormalGradient_(pivpvf.continuityNormalGradient_)
 {}
@@ -164,6 +187,7 @@ newMovingWallVelocityFvPatchVectorField::newMovingWallVelocityFvPatchVectorField
     Fc_(pivpvf.oldFc_),
     oldFc_(pivpvf.oldFc_),
     oldoldFc_(pivpvf.oldoldFc_),
+    olderFc_(pivpvf.olderFc_),
     acceleration_(pivpvf.acceleration_),
     continuityNormalGradient_(pivpvf.continuityNormalGradient_)
 {}
@@ -209,28 +233,78 @@ void newMovingWallVelocityFvPatchVectorField::updateCoeffs()
 #endif
     );
 
-    bdfFsiCheck
-    (
-        mesh,
-        U.name(),
-        "newMovingWallVelocityFvPatchVectorField::updateCoeffs"
-    );
+    // The weights a_0..a_q that a BDF ddt scheme applies to U on this step,
+    // with the order q ramping up at the start of a run, and the old
+    // face-centre levels its full order needs beyond oldoldFc_. The weights
+    // are empty for the Euler and backward schemes
+    scalarList bdfWeights;
+    label nOlderFc = 0;
 
-    if (ddtScheme == fv::backwardDdtScheme<vector>::typeName)
+#ifdef OPENFOAM_COM
+    if (ddtScheme == fv::bdfDdtScheme<vector>::typeName)
     {
-        if (myTimeIndex_ < mesh.time().timeIndex())
-        {
-            oldoldFc_ = oldFc_;
-            oldFc_ = Fc_;
+        const tmp<fv::ddtScheme<vector>> tddtU
+        (
+            fv::ddtScheme<vector>::New
+            (
+                mesh,
+                mesh.ddtScheme("ddt(" + U.name() + ')')
+            )
+        );
 
-            myTimeIndex_ = mesh.time().timeIndex();
+        bdfWeights =
+            refCast<const fv::bdfDdtScheme<vector>>(tddtU()).fieldWeights(U);
+
+        // The scheme entry is "BDF <order> ..."
+        ITstream& is = mesh.ddtScheme("ddt(" + U.name() + ')');
+        const word schemeName(is);
+        nOlderFc = max(readLabel(is) - 2, 0);
+    }
+#endif
+
+    if (myTimeIndex_ < mesh.time().timeIndex())
+    {
+        // Levels added here start as the oldest level held, as the whole
+        // history does at the start of a run
+        if (olderFc_.size() < nOlderFc)
+        {
+            const vectorField oldest
+            (
+                olderFc_.empty() ? oldoldFc_ : olderFc_.last()
+            );
+
+            olderFc_.setSize(nOlderFc, oldest);
         }
 
-        forAll(Fc_, i)
+        forAllReverse(olderFc_, i)
         {
-            Fc_[i] = pp[i].centre(points);
+            olderFc_[i] = i > 0 ? olderFc_[i - 1] : oldoldFc_;
         }
 
+        oldoldFc_ = oldFc_;
+        oldFc_ = Fc_;
+
+        myTimeIndex_ = mesh.time().timeIndex();
+    }
+
+    forAll(Fc_, i)
+    {
+        Fc_[i] = pp[i].centre(points);
+    }
+
+    if (bdfWeights.size())
+    {
+        Up = bdfWeights[0]*Fc_;
+
+        for (label k = 1; k < bdfWeights.size(); ++k)
+        {
+            Up += bdfWeights[k]*oldFaceCentres(k);
+        }
+
+        Up /= mesh.time().deltaT().value();
+    }
+    else if (ddtScheme == fv::backwardDdtScheme<vector>::typeName)
+    {
         scalar deltaT = mesh.time().deltaT().value();
         scalar deltaT0 = mesh.time().deltaT0().value();
 
@@ -252,18 +326,6 @@ void newMovingWallVelocityFvPatchVectorField::updateCoeffs()
     }
     else // Euler
     {
-        if (myTimeIndex_ < mesh.time().timeIndex())
-        {
-            oldoldFc_ = oldFc_;
-            oldFc_ = Fc_;
-            myTimeIndex_ = mesh.time().timeIndex();
-        }
-
-        forAll(Fc_, i)
-        {
-            Fc_[i] = pp[i].centre(points);
-        }
-
         Up = (Fc_ - oldFc_)/mesh.time().deltaT().value();
     }
 
@@ -282,7 +344,25 @@ void newMovingWallVelocityFvPatchVectorField::updateCoeffs()
     vectorField::operator=(Up);
 
     // Update acceleration
-    if
+    if (bdfWeights.size())
+    {
+        // The same weights, applied to the wall velocity and to the old wall
+        // velocities held by U
+        acceleration_ = bdfWeights[0]*Up;
+
+        const volVectorField* Uk = &U;
+
+        for (label k = 1; k < bdfWeights.size(); ++k)
+        {
+            Uk = &Uk->oldTime();
+
+            acceleration_ +=
+                bdfWeights[k]*Uk->boundaryField()[this->patch().index()];
+        }
+
+        acceleration_ /= mesh.time().deltaT().value();
+    }
+    else if
     (
         (ddtScheme == fv::backwardDdtScheme<vector>::typeName)
      && (myTimeIndex_ > 1)
