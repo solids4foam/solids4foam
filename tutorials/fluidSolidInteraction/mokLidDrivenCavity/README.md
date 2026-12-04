@@ -161,27 +161,30 @@ published solutions**
 | :--- | ---: | ---: | ---: |
 | solids4foam, tutorial (32 x 32) | 0.289 | 0.198 | 0.242 |
 | solids4foam, 96 x 96 | 0.286 | 0.204 | 0.244 |
-| Kratos, openings fixed, 128 x 128 [6] | 0.284 | 0.206 | 0.244 |
-| Valdés [3] | 0.270 | 0.197 | 0.232 |
+| Kratos, openings fixed, 128 x 128 [6] | 0.283 | 0.206 | 0.244 |
+| Valdés [3] | 0.269 | 0.197 | 0.232 |
 | Kratos Multiphysics example [4] (moving openings) | 0.262 | 0.203 | 0.232 |
 | Mok [2] (other opening definition) | 0.215 | 0.143 | 0.177 |
 
 **Table 2: Periodic response of the midpoint for $$t = 20$$-$$70$$ s.**
 
 The independent Kratos solution with fixed openings [6], computed on meshes up
-to 128 x 128 with its own convergence study, agrees with solids4foam: on the
-same sequence of meshes and time steps the 96 x 96 peak, trough and mean differ
-by -0.77%, +0.71% and -0.13%, and the trough and mean differences shrink with
-refinement. The two codes use slightly different outlet conditions, which
-limits the comparison to about 1%.
+to 128 x 128 with its own convergence study, agrees closely with solids4foam:
+on the same sequence of meshes and time steps the 96 x 96 peak, trough and
+mean differ by -0.71%, +0.86% and -0.04% (Kratos relative to solids4foam), and
+the trough and mean differences shrink with refinement. The two codes use
+slightly different outlet conditions, which limits the comparison to about 1%.
 
 The published single-mesh solutions of Valdés [3] and Tiba et al. [5] lie
-below both converged solutions: the solids4foam 96 x 96 peak is 6.2% above
-that of Valdés and 3.3% above that of Tiba et al., and the trough is 3.9%
-above that of Valdés. The mean lies within their range. None of the published
-solutions demonstrates mesh or time-step insensitivity. The solids4foam
-solution changes by 0.8% of the peak between the 64 x 64 and 96 x 96 meshes
-(the peak by 0.3%), and by 0.04% between time steps of 0.05 s and 0.025 s.
+below both codes' finest-mesh solutions: the solids4foam 96 x 96 peak is 6.1%
+above that of Valdés and 3.3% above that of Tiba et al., and the trough is
+3.8% above that of Valdés. The mean lies within their range. None of the
+published solutions demonstrates mesh or time-step insensitivity. The
+solids4foam solution changes by 0.8% of the peak between the 64 x 64 and
+96 x 96 meshes (the peak by 0.3%, and by a further 0.4% on a 128 x 128 mesh),
+and by 0.05% between time steps of 0.05 s and 0.025 s. These are the measured
+changes between refinement levels; they do not bound the remaining
+discretisation error, which has not been estimated.
 
 The solution of Mok [2] lies about 25% lower, because his openings are defined
 by unconstrained mesh nodes rather than a prescribed inflow; see the
@@ -213,8 +216,8 @@ the standard and the
 high-order solids agree to 0.03%. For this tension-dominated membrane the
 high-order solid gives no accuracy benefit: the standard solid reaches the same
 answer with two cells through the thickness, whereas the high-order solid needs
-eight and costs 1.2 times as much. A separate 128 x 128 run gives a peak 0.4%
-below the 96 x 96 level. The study is separate from
+eight and costs 1.2-1.5 times as much. A separate 128 x 128 run gives a peak
+0.4% below the 96 x 96 level. The study is separate from
 `regressionTest.sh` and is not run by the normal tutorial test suites. See the
 verification README for the benchmark definition, the reference quality, the
 acceptance criteria and the recorded results.
