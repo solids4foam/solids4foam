@@ -53,7 +53,7 @@ linearGeometryTotalDisplacementCoeffs
 
         displacement
         {
-            // movingLeastSquares or kExactLeastSquares
+            // movingLeastSquares, kExactLeastSquares or pointLeastSquares
             type movingLeastSquares;
             polynomialOrder 3;
             faceStencilExtraCells 25;
