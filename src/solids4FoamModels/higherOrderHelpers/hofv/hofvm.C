@@ -432,12 +432,27 @@ static label hofvmLaplacianPETSc
         (diffusivityPtr && interfaceFaceFlags.size())
       ? reconstruction.interfaceNeighbourFaceGradStencilPtr()
       : nullptr;
+#ifdef FOAMEXTEND
+    List<CompactListList<vector>>* neiGradCoeffsPtr =
+        neiStencilsPtr
+      ? const_cast<List<CompactListList<vector>>*>
+        (
+            reconstruction.interfaceNeighbourFaceGradCoeffsPtr()
+        )
+      : nullptr;
+#else
     const List<CompactListList<vector>>* neiGradCoeffsPtr =
         neiStencilsPtr
       ? reconstruction.interfaceNeighbourFaceGradCoeffsPtr()
       : nullptr;
+#endif
     const surfaceScalarField* ownWeightPtr =
-        mesh.findObject<surfaceScalarField>("materialInterfaceOwnerWeight");
+        mesh.foundObject<surfaceScalarField>("materialInterfaceOwnerWeight")
+      ? &mesh.lookupObject<surfaceScalarField>
+        (
+            "materialInterfaceOwnerWeight"
+        )
+      : nullptr;
 
     // Loop over internal faces
     forAll(owner, faceI)
@@ -458,7 +473,9 @@ static label hofvmLaplacianPETSc
         if (neiGradCoeffsPtr && interfaceFaceFlags[faceI])
         {
             const scalar wOwn =
-                ownWeightPtr ? ownWeightPtr->primitiveField()[faceI] : 0.5;
+                ownWeightPtr
+              ? Foam::primitiveField(*ownWeightPtr)[faceI]
+              : 0.5;
             const scalarField& gammaCells = *diffusivityPtr;
             auto& neiStencils = compactListListCRef(*neiStencilsPtr);
             const labelUList neiStencil = neiStencils[faceI];
@@ -474,7 +491,11 @@ static label hofvmLaplacianPETSc
                     gammaCells[sideI == 0 ? ownCellID : neiCellID];
                 const labelUList sideStencil =
                     (sideI == 0 ? stencil : neiStencil);
+#ifdef FOAMEXTEND
+                CompactListList<vector>& sideCoeffs =
+#else
                 const CompactListList<vector>& sideCoeffs =
+#endif
                 (
                     sideI == 0 ? gradCoeffs[faceI] : (*neiGradCoeffsPtr)[faceI]
                 );
@@ -1483,14 +1504,21 @@ void Foam::hofvm::insertAlphaStabIntoPETScMatrix
     // (solidModel::addInterfaceStabilisation, PR #708); apply the same
     // factor here (registered as materialInterfaceStabMultiplier)
     const surfaceScalarField* interfaceMultPtr =
-        mesh.findObject<surfaceScalarField>("materialInterfaceStabMultiplier");
+        mesh.foundObject<surfaceScalarField>("materialInterfaceStabMultiplier")
+      ? &mesh.lookupObject<surfaceScalarField>
+        (
+            "materialInterfaceStabMultiplier"
+        )
+      : nullptr;
 
     // Internal-face stabilisation is added to the owner cell and subtracted
     // from the neighbour cell.
     forAll(owner, faceI)
     {
         const scalar interfaceMult =
-            interfaceMultPtr ? interfaceMultPtr->primitiveField()[faceI] : 1.0;
+            interfaceMultPtr
+          ? Foam::primitiveField(*interfaceMultPtr)[faceI]
+          : 1.0;
         if (interfaceMult == 0)
         {
             continue;
