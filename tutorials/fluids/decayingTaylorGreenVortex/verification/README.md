@@ -178,12 +178,13 @@ both problems.
   pressure $$p = A(t)^2 p_0$$. The pressure is no longer constant, so its
   error is checked too, up to a constant.
 
-Because the convection is a gradient, a wrong convection term changes the
-pressure and leaves the velocity correct. Running the steady problem with
-convection on and the Stokes source shows it. The velocity still converges
-(order 2.6 between 40 and 80 cells per side), while the pressure error stays
-at 0.169 on 20 to 80 cells per side, which is $$A^2$$ times the L2 norm of
-$$p_0$$. The pressure error is the check of the convection term.
+Because the convection is a gradient, an error in the convection term that is
+itself a gradient, such as a missing or wrongly scaled term, changes only the
+pressure. Running the steady problem with convection on and the Stokes source
+shows it. The velocity still converges (order 2.6 between 40 and 80 cells per
+side), while the pressure error stays at 0.169 on 20 to 80 cells per side,
+which is $$A^2$$ times the L2 norm of $$p_0$$. Other errors, such as the
+discretisation error of the term, show in both fields, so both are checked.
 
 Only the second-order residual includes convection so far, and the studies
 run it by default. They are the reference for a high-order convection term.

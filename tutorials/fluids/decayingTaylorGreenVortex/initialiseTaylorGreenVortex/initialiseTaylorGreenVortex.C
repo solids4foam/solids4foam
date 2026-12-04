@@ -56,8 +56,9 @@ Description
 
     with u0 = [u, v](x, y, 0), so that the exact solution with convection on
     is the same velocity and pressure. For the Taylor-Green velocity the
-    convection is a gradient, (u0 & grad) u0 = -grad p(x, y, 0), so a wrong
-    convection term changes the pressure and not the velocity.
+    convection is a gradient, (u0 & grad) u0 = -grad p(x, y, 0), so a
+    convection error that is a gradient, such as a wrongly scaled term,
+    changes only the pressure.
 
  Author
     Philip Cardiff, UCD.
@@ -88,6 +89,7 @@ vector exactU(const point& c)
         0
     );
 }
+
 
 // Gradient of exactU, with (gradU)_ij = d u_j / d x_i
 tensor exactGradU(const point& c)

@@ -23,8 +23,9 @@ The steady source of initialiseTaylorGreenVortex -steadyNavierStokesSource
 also balances the convection, so the exact solution is unchanged. The
 Taylor-Green convection is a gradient, (u0 & grad) u0 = -grad p0, so the
 unsteady vortex keeps its velocity and its exact pressure becomes A(t)^2 p0,
-which is checked too. A wrong convection term moves the pressure, not the
-velocity. Only the second-order residual includes convection so far.
+which is checked too. A convection error that is a gradient, such as a
+wrongly scaled term, moves only the pressure, and other errors move both
+fields. Only the second-order residual includes convection so far.
 
 By default the steady study runs the second-order, k = 2 and k = 3 residuals,
 and the unsteady study the second-order and k = 3 residuals.

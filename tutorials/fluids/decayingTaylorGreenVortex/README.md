@@ -562,12 +562,12 @@ results.
 high-order residuals of `newtonIcoFluid` on the Stokes problems.**
 
 `verification/Allverify navierStokes` runs the same two problems with
- convection (`convection yes`). The steady body force
- (`initialiseTaylorGreenVortex -steadyNavierStokesSource`) also balances the
- convection, and the unsteady vortex is an exact Navier-Stokes solution whose
- pressure decays as $$A(t)^2 p_0$$. Only the second-order residual includes
- convection so far, and it converges at second order in the velocity and the
- pressure. These studies are the reference for a high-order convection term.
+convection (`convection yes`). The steady body force
+(`initialiseTaylorGreenVortex -steadyNavierStokesSource`) also balances the
+convection, and the unsteady vortex is an exact Navier-Stokes solution whose
+pressure decays as $$A(t)^2 p_0$$. Only the second-order residual includes
+convection so far, and it converges at second order in the velocity and the
+pressure. These studies are the reference for a high-order convection term.
 
 ## References
 
