@@ -171,8 +171,9 @@ published solutions**
 The independent Kratos solution with fixed openings [6], computed on meshes up
 to 128 x 128 with its own convergence study, agrees closely with solids4foam:
 on the same sequence of meshes and time steps the 96 x 96 peak, trough and
-mean differ by -0.71%, +0.86% and -0.04% (Kratos relative to solids4foam), and
-the trough and mean differences shrink with refinement. The two codes use
+mean differ by -0.71%, +0.86% and -0.04% (Kratos relative to solids4foam); the
+trough difference shrinks with every refinement and the mean difference from
+32 x 32 on. The two codes use
 slightly different outlet conditions, which limits the comparison to about 1%.
 
 The published single-mesh solutions of Valdés [3] and Tiba et al. [5] lie

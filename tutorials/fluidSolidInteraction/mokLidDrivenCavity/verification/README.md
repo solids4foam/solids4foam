@@ -29,8 +29,9 @@ per study, `verification_summary.md`, and, when `gnuplot` is available, a
 `<study>_histories.png` plot against the published curves. `Allverify` returns
 zero only when every check passes. Each completed member records its settings,
 rank count and a fingerprint of the tutorial inputs in
-`verification_member.json`; `--reuse` reuses a member only when these match
-and its solver log ends normally, and reruns it otherwise.
+`verification_member.json`; `--reuse` reuses a member only when its settings
+and fingerprint match and its solver log ends normally, and reruns it
+otherwise. A reused member keeps, and reports, the rank count it ran with.
 
 ## Benchmark definition and reference quality
 
@@ -63,8 +64,9 @@ the published curves fall into two groups (see the figure below).
   It fixes only the horizontal mesh displacement of the side walls, so its
   inlet and outlet nodes slide up the walls with the mesh, and at the peak
   both openings are about 15% smaller than 0.125 m. It therefore does not solve
-  the group B problem, and its peak lies 9-11% below the group B solutions at
-  every level. It is kept for context only.
+  the group B problem: on each mesh from 16 x 16 to 96 x 96 its peak lies
+  9.0-9.5% below that of the fixed-opening Kratos solution on the same mesh
+  and time step. It is kept for context only.
 - Kassiotis et al. (2011, Fig. 7a) use OpenFOAM with two unconstrained faces on
   each side wall and $$p = 0$$ at the outlet; their curve lies between the
   groups. They also note that imposing the pressure at both the inlet and the
@@ -100,11 +102,11 @@ the periodic window $$t = 20$$-$$70$$ s the references give:
 | Kratos example (Zorrilla), moving openings | - | 0.2619 | 0.2033 | 0.2316 |
 | Kassiotis et al. (2011) | - | 0.2433 | 0.2066 | 0.2255 |
 | Mok (2001) | A | 0.2149 | 0.1426 | 0.1773 |
-| Gerbeau and Vidrascu (2003) | A | 0.2132 | 0.1545 | 0.1828 |
+| Gerbeau and Vidrascu (2003) | A | 0.2133 | 0.1545 | 0.1828 |
 | Wall (1999), to 50 s | A | 0.1770 | 0.1474 | 0.1610 |
 
 Within group B the peak spreads by 5.2% (Valdés to Kratos), the trough by
-4.6% and the mean by 6.2%. None of the published sources reports a mesh or
+4.6% and the mean by 6.3%. None of the published sources reports a mesh or
 time-step study. The periods agree (5 s), and in every curve the membrane
 rises into the cavity.
 
@@ -198,7 +200,7 @@ spread of the references and than the changes between meshes.
 
 ### Solid discretisation study (64 mesh, $$\Delta t = 0.1$$ s, serial)
 
-| Solid | Cells in $$h$$ | Peak (m) | Trough (m) | Mean (m) | FSI its | Time |
+| Solid | Cells in $$h$$ | Peak (m) | Trough (m) | Mean (m) | FSI its | Clock |
 |---|---|---|---|---|---|---|
 | standard | 2 | 0.2868 | 0.2025 | 0.2438 | 2.5/6 | 2477 |
 | standard | 8 | 0.2868 | 0.2025 | 0.2439 | 2.5/6 | 2499 |
@@ -320,15 +322,16 @@ $$t = 10$$ s, before the periodic state, and checks only that they complete.
   same combined sequence (16 x 16 at 0.2 s to 96 x 96 at 0.025 s) the peak
   differs by -1.9%, -0.14%, -0.64% and -0.71%, the trough by +5.8%, +4.8%,
   +2.2% and +0.86%, and the mean by +1.5%, +2.1%, +0.57% and -0.04% (Kratos
-  relative to solids4foam). The trough and mean differences shrink with
-  refinement, the peak difference stays below 1% from 32 x 32 on, and the
-  largest difference between the 96 x 96 histories after $$t = 20$$ s is
-  2.3 mm, 0.8% of the peak. On the 128 x 128 mesh the peaks differ by 0.46%.
-  This is within the resolution of about 1% set by the different outlet
-  conditions.
-- Both codes therefore place the peak and the trough on their finest meshes
-  above the published group B values of Valdés and Tiba et al., and the mean
-  inside their range. The published solutions use numerically dissipative
+  relative to solids4foam). The trough difference shrinks with every
+  refinement and the mean difference from 32 x 32 on, the peak difference
+  stays below 1% from 32 x 32 on, and the largest difference between the
+  96 x 96 histories after $$t = 20$$ s is 2.3 mm, 0.8% of the peak. On the
+  128 x 128 mesh the peaks differ by 0.46%. This is within the resolution of
+  about 1% set by the different outlet conditions.
+- Both codes therefore place the peak on their finest meshes above the
+  published group B values of Valdés and Tiba et al., and the trough above
+  that of Valdés (Tiba et al. give no trough), with the mean inside their
+  range. The published solutions use numerically dissipative
   time integrators (generalised-alpha and Bossak schemes) on single, coarse
   meshes, but whether that explains the difference has not been established.
 - The peak is still changing with refinement in both codes: in solids4foam by
@@ -374,14 +377,16 @@ The margins of the finest members to the acceptance limits are:
 | highOrder_ny8 | history band | 1.31% of peak | - | 8.69% |
 
 Every result lies inside, or within 1.2% of, the group B envelope; the peak
-is the binding check. The mesh and time-step tables give no clock times: the
-node was shared with other users' jobs, and the 64 x 64 member took 4211 s
-on two ranks, 2.8 times as long as in the earlier Sonic run, so the times
-measured there (the solid table included) indicate the relative, not the
-absolute, cost. The 96 x 96 member took 10461 s on four ranks.
+is the binding check. The mesh and time-step tables give no clock times. The
+xenosim node was shared with other users' jobs, and there the 64 x 64 member
+took 4211 s on two ranks, 2.8 times as long as in the earlier Sonic run, so
+the xenosim times, including the solver clock times in seconds in the solid
+table, indicate the relative, not the absolute, cost. The 96 x 96 member took
+10461 s on four ranks.
 
 With `--quick` the driver runs the two coarsest members of each study to
-$$t = 10$$ s, which took about 12 minutes on two ranks.
+$$t = 10$$ s, which took about 12 minutes on two ranks in the earlier Sonic
+run (not repeated on xenosim).
 
 ## Known limitations
 
