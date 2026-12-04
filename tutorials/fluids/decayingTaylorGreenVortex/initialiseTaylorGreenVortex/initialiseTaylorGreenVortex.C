@@ -85,6 +85,7 @@ scalar exactP(const point& c)
     return 0.25*(Foam::cos(2*pi*c.x()) + Foam::cos(2*pi*c.y())) + pOffset;
 }
 
+
 vector exactGradP(const point& c)
 {
     return -0.5*pi*vector

@@ -91,7 +91,8 @@ pressure stabilisation and either the second-order residual or the high-order
 residual (`highOrderCoeffs`, `kExactLeastSquares` with 20 extra stencil
 cells), on the static uniform meshes. The fields start from exact cell
 averages (`initialiseTaylorGreenVortex -cellAverage`), and the errors are those
-of the cell averages.
+of the cell averages. The body force, the wall velocity and the exact solution
+take the viscosity from `constant/transportProperties`.
 
 - **Steady forced Stokes (step 7).** `initialiseTaylorGreenVortex
   -steadyStokesSource 0.1` writes the cell averages of the body force
