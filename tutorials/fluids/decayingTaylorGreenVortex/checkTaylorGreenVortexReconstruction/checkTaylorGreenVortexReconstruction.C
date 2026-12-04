@@ -46,6 +46,11 @@ Description
     a fixed gradient, so they are not in the pressure stencils and the
     pressure reconstruction is one-sided at the walls.
 
+    The values that the decayingTaylorGreenVortexVelocity condition gives at
+    the face quadrature points of the U scheme are also compared directly
+    with the exact velocity (quadratureValues). They are exact, so their
+    maximum error must be at round-off level.
+
 Author
     Amirhossein Taran, UCD.
 
@@ -56,6 +61,7 @@ Author
 #include "emptyFvPatch.H"
 #include "fvMeshQuadrature.H"
 #include "leastSquaresScheme.H"
+#include "patchQuadratureValues.H"
 #include "compatibilityFunctions.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -306,6 +312,59 @@ void checkField
     printNorm(fieldName, "boundaryFaceGrad", boundaryFaceGrad);
 }
 
+
+//- Compare the values that the quadratureValuePatchField patches of vf give
+//  at the face quadrature points of quad with the exact values, and print
+//  the maximum error and the number of points
+template<class Type, class ExactValue>
+void checkQuadratureValues
+(
+    const word& fieldName,
+    const fvMeshQuadrature& quad,
+    const GeometricField<Type, fvPatchField, volMesh>& vf,
+    const ExactValue& exactValue
+)
+{
+    // Quadrature points are indexed by global face labels
+    auto& faceQuadPoints = compactListListCRef(quad.faceQuadPoints());
+
+    scalar maxError = 0;
+    label nPoints = 0;
+
+    forAll(vf.boundaryField(), patchI)
+    {
+        const fvPatchField<Type>& pf = vf.boundaryField()[patchI];
+
+        if (!isA<quadratureValuePatchField<Type>>(pf))
+        {
+            continue;
+        }
+
+        // The same call as the high-order schemes use, which also checks
+        // the number of values per face
+        autoPtr<CompactListList<Type>> tValues =
+            patchQuadratureValues(pf, quad);
+        auto& values = compactListListCRef(autoPtrRef(tValues));
+
+        const label start = pf.patch().start();
+
+        forAll(pf, faceI)
+        {
+            forAll(values[faceI], qI)
+            {
+                const point& q = faceQuadPoints[faceI + start][qI];
+
+                maxError =
+                    Foam::max(maxError, mag(values[faceI][qI] - exactValue(q)));
+                ++nPoints;
+            }
+        }
+    }
+
+    Info<< "    " << fieldName << " quadratureValues LInf = " << maxError
+        << " (" << nPoints << " points)" << nl;
+}
+
 } // End anonymous namespace
 
 
@@ -452,6 +511,17 @@ int main(int argc, char *argv[])
             [Re, t](const point& c)
             {
                 return exactGradU(c, Re, t);
+            }
+        );
+
+        checkQuadratureValues
+        (
+            "U",
+            UScheme().quadrature(),
+            U,
+            [Re, t](const point& c)
+            {
+                return exactU(c, Re, t);
             }
         );
 

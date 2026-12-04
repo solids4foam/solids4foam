@@ -42,6 +42,12 @@ where $$u$$ is the non-dimensional $$x$$ component of velocity, $$v$$ is the
  pressure, $$t$$ is time, $$Re$$ is the Reynolds number taken here to be $$10$$,
  and $$C$$ is an arbitrary constant.
 
+With unit velocity and length scales, $$Re = 1/\nu$$. The
+`decayingTaylorGreenVortexVelocity` condition and the verification utilities
+take $$\nu$$ from `constant/transportProperties` ($$\nu = 0.1$$), but the
+error function object in `system/controlDict` and the `codedFixedValue`
+example below set $$Re = 10$$ directly: change them too if $$\nu$$ is changed.
+
 The time-varying analytical solution for velocity is prescribed as a boundary
  condition using a custom boundary condition called `decayingTaylorGreenVortexVelocity`
  or a `codedFixedValue` boundary condition as follows:
@@ -55,6 +61,7 @@ The time-varying analytical solution for velocity is prescribed as a boundary
 
         code
         #{
+            // Re = 1/nu, with nu from constant/transportProperties
             const scalar Re = 10;
             const scalar t = db().time().value();
             const scalar pi = constant::mathematical::pi;
@@ -275,7 +282,8 @@ functions
 
         codeEnd
         #{
-            // Define the exact U
+            // Define the exact U. Re = 1/nu: keep it in step with nu in
+            // constant/transportProperties, which the wall condition reads
             const scalar Re = 10;
             const scalar t = time().value();
             const scalar pi = constant::mathematical::pi;

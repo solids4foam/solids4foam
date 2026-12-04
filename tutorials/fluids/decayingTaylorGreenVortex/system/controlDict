@@ -65,7 +65,8 @@ functions
 
         codeEnd
         #{
-            // Define the exact U
+            // Define the exact U. Re = 1/nu: keep it in step with nu in
+            // constant/transportProperties, which the wall condition reads
             const scalar Re = 10;
             const scalar t = time().value();
             const scalar pi = constant::mathematical::pi;

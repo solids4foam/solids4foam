@@ -29,8 +29,10 @@ for polynomials of degree 6. It reconstructs both fields with the
 
 The velocity walls are in the U stencils, and the
 `decayingTaylorGreenVortexVelocity` condition gives the exact velocity at their
-quadrature points. The pressure walls have a fixed gradient, so the pressure
-reconstruction is one-sided there.
+quadrature points. The utility checks these values directly, through the same
+call the high-order schemes use, and the driver requires their maximum error
+to be below $$10^{-12}$$ on every mesh and for every k. The pressure walls
+have a fixed gradient, so the pressure reconstruction is one-sided there.
 
 The driver runs the utility on the uniform and graded meshes of the tutorial
 (levels 2 to 6, from 100 to 25,600 cells) and computes the observed order of

@@ -15,6 +15,10 @@ must be at least the k-exact order minus 0.2: k + 1 for the values and k for
 the gradients. Higher orders pass, as symmetric stencils on smooth meshes can
 cancel the leading error term. The boundary-face errors are reported but not
 checked.
+
+The exact wall velocity that the decayingTaylorGreenVortexVelocity condition
+gives at the face quadrature points is checked directly: on every mesh and
+for every k, its maximum error must be at round-off level.
 """
 
 from __future__ import annotations
@@ -54,8 +58,15 @@ CHECKED_MEASURES = (
 )
 TOLERANCE = 0.2
 
+# Maximum error of the wall velocity at the face quadrature points, whose
+# exact value is of order one
+QUADRATURE_VALUES_TOLERANCE = 1e-12
+
 NORM_LINE = re.compile(
     r"^\s+(U|p) (\w+) L2 = (\S+) LInf = (\S+)\s*$"
+)
+QUADRATURE_VALUES_LINE = re.compile(
+    r"^\s+U quadratureValues LInf = (\S+) \((\d+) points\)\s*$"
 )
 
 
@@ -99,10 +110,11 @@ def prepare_case(case: Path) -> None:
     shutil.copytree(TUTORIAL / "0.orig", case / "0")
 
 
-def parse_log(log: Path) -> tuple[int, dict]:
+def parse_log(log: Path) -> tuple[int, dict, dict]:
     n_cells = None
     order = None
     errors = {}
+    quadrature_values = {}
     for line in log.read_text().splitlines():
         match = re.match(r"^Number of cells (\d+)", line)
         if match:
@@ -112,18 +124,24 @@ def parse_log(log: Path) -> tuple[int, dict]:
         if match:
             order = int(match.group(1))
             continue
+        match = QUADRATURE_VALUES_LINE.match(line)
+        if match and order is not None:
+            quadrature_values[order] = (
+                float(match.group(1)), int(match.group(2))
+            )
+            continue
         match = NORM_LINE.match(line)
         if match and order is not None:
             field, measure, l2, linf = match.groups()
             errors[(order, field, measure)] = (float(l2), float(linf))
     if n_cells is None or len(errors) != (
         len(POLYNOMIAL_ORDERS) * len(FIELDS) * len(MEASURES)
-    ):
+    ) or len(quadrature_values) != len(POLYNOMIAL_ORDERS):
         raise RuntimeError(f"Could not read the errors from {log}")
-    return n_cells, errors
+    return n_cells, errors, quadrature_values
 
 
-def run_level(family: str, level: int) -> tuple[int, dict]:
+def run_level(family: str, level: int) -> tuple[int, dict, dict]:
     case = WORK_ROOT / f"{family}.{level}"
     prepare_case(case)
     run(
@@ -156,6 +174,20 @@ def report(family: str, levels: list[int], results: dict) -> bool:
     passed = True
     n_cells = [results[level][0] for level in levels]
     print(f"\n{family} meshes, cells: {' '.join(str(n) for n in n_cells)}")
+
+    # The wall velocity at the face quadrature points must be exact
+    worst = max(
+        results[level][2][k] for level in levels for k in POLYNOMIAL_ORDERS
+    )
+    n_points = min(
+        results[level][2][k][1] for level in levels for k in POLYNOMIAL_ORDERS
+    )
+    ok = worst[0] <= QUADRATURE_VALUES_TOLERANCE and n_points > 0
+    passed = passed and ok
+    print(
+        f"\n  U wall quadrature values: maximum error {worst[0]:9.3e}, "
+        f"at least {n_points} points per mesh  [{'PASS' if ok else 'FAIL'}]"
+    )
 
     for k in POLYNOMIAL_ORDERS:
         print(
@@ -192,7 +224,7 @@ def write_csv(results: dict) -> Path:
             ["family", "level", "nCells", "polynomialOrder", "field",
              "measure", "L2", "LInf"]
         )
-        for (family, level), (n_cells, errors) in sorted(results.items()):
+        for (family, level), (n_cells, errors, _) in sorted(results.items()):
             for (k, field, measure), (l2, linf) in sorted(errors.items()):
                 writer.writerow(
                     [family, level, n_cells, k, field, measure, l2, linf]
