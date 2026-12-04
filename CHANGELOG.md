@@ -948,6 +948,12 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- The `tutorials/Alltest` smoke test also limits the solver settings in the
+  variants of `fvSolution` and `solidProperties`, such as
+  `solidProperties.segregated`. A case whose `Allrun` copied a variant over
+  the modified file ran to full convergence: `multiMaterialPlate` took about
+  three minutes for its one time step, half of the whole smoke test on
+  OpenFOAM-v2512 without PETSc. It now takes 4 s.
 - The `addTinyPatch` and `splitPatch` utilities, and the halo-depth estimate of
   the high-order least-squares stencil in parallel runs, no longer read
   destroyed memory. Each bound a `const vectorField&` to the temporary
