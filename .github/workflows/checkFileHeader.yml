@@ -8,13 +8,14 @@ on:
 
 # A new push to a pull request cancels the run for the previous push, whose
 # files the new run checks again. A push to development or master checks only
-# the files that push changed, so each has a group of its own: in a shared
-# group, GitHub would drop a pending run when a newer one queued, and the files
-# of the dropped push would not be checked
+# the files that push changed, so each run that is not for a pull request has
+# a group of its own: in a shared group, GitHub would drop a pending run when
+# a newer one queued, e.g. a manual run of the same commit, and the files of
+# the dropped push would not be checked
 concurrency:
   group: >-
     ${{ github.workflow }}-${{ github.event.pull_request.number
-    || format('{0}-{1}', github.ref, github.sha) }}
+    || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The GITHUB_TOKEN is only needed to read the repository
