@@ -259,12 +259,15 @@ cd verification
 ./Allverify --benchmark fsi2         # the same for FSI2
 ./Allverify --coupling robin         # the FSI3 sweep with Robin-Neumann coupling
 ./Allverify --study coupling         # Robin-Neumann vs IQN-ILS on FSI3
+./Allverify --mesh-family gmsh       # FSI3 on the Gmsh family (expensive)
 ```
 
 The study is separate from `regressionTest.sh`, which checks the `FSI3`
 variant, and it is not run by the normal tutorial test suites. See the
 verification README for the mesh levels, options, acceptance criteria and
-recorded results.
+recorded results. `--mesh-family gmsh` runs the FSI3 study of the
+solids4foam verification paper, on an unstructured Gmsh fluid mesh family
+with three levels; it needs Gmsh and is meant for a cluster.
 
 ---
 
