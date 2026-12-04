@@ -204,6 +204,7 @@ REGRESSION_TESTS=(
     "../applications/test/immersedSurfaceTraction/case"
     "../applications/test/circulationNetworkChecks/case"
     "../applications/test/bdfDdtMovingMesh/case"
+    "../applications/test/newMovingWallVelocity/case"
 )
 
 failures=0

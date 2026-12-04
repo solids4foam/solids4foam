@@ -57,7 +57,8 @@ class newMovingWallVelocityFvPatchVectorField
     //- Face centres of the old levels beyond oldoldFc_, kept for a BDF ddt
     //  scheme of order 3 and above: element i is level i + 3. They are not
     //  written: after a restart on a moving mesh the BDF order ramps up
-    //  again, and they are filled before it uses them
+    //  again, and they are filled before it uses them; on a static mesh,
+    //  where the order does not ramp, all levels are equal
     List<vectorField> olderFc_;
 
     // Acceleration

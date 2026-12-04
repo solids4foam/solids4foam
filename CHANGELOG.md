@@ -221,7 +221,11 @@ release. For complete commit-level details and contributor information, see the
   use the same ones. `newMovingWallVelocity` takes its wall velocity and
   acceleration from these weights, keeping as many old face-centre levels as
   the order needs, so it can be used with `BDF`, e.g. for a prescribed wall
-  motion. The `bdfDdtMovingMesh` regression test
+  motion; it stops if only `ddt(rho,U)` is `BDF`. The
+  `newMovingWallVelocity` regression test
+  (`applications/test/newMovingWallVelocity/case`) checks its velocity and
+  acceleration orders with `Euler`, `backward` and `BDF 1` to `4`, and a
+  restart on a static mesh. The `bdfDdtMovingMesh` regression test
   (`applications/test/bdfDdtMovingMesh/case`) runs `Test-bdfDdtMovingMesh`,
   which checks the observed orders 1 to 6, the conservation law, the
   agreement of the implicit and explicit forms and exactness for time

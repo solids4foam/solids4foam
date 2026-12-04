@@ -433,6 +433,13 @@ public:
             return fv::ddtScheme<Type>::mesh();
         }
 
+        //- Order selected in the scheme entry, used once enough old time
+        //  levels are available
+        label maxOrder() const
+        {
+            return order_;
+        }
+
         //- The difference weights a_0..a_q that fvm::ddt(vf) and
         //  fvc::ddt(vf) apply on this step, for code that must use the same
         //  weights as the scheme, e.g. a time history of a flux correction.

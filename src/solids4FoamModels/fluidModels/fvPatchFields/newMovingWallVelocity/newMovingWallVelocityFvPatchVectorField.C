@@ -241,6 +241,32 @@ void newMovingWallVelocityFvPatchVectorField::updateCoeffs()
     label nOlderFc = 0;
 
 #ifdef OPENFOAM_COM
+    // The formula is chosen from ddt(U), but interFluid solves with
+    // ddt(rho,U). Stop if only ddt(rho,U) is BDF, as the wall would then
+    // silently use a lower order than the momentum equation
+    {
+        const word& bdfName = fv::bdfDdtScheme<vector>::typeName;
+        const word rhoUName("ddt(rho," + U.name() + ')');
+        const dictionary& ddtDict = mesh.schemesDict().subDict("ddtSchemes");
+
+        if
+        (
+            ddtScheme != bdfName
+         && ddtDict.found(rhoUName)
+         && word(ddtDict.lookup(rhoUName)) == bdfName
+        )
+        {
+            FatalErrorInFunction
+                << "The ddt scheme of " << rhoUName << " is BDF, but that of"
+                << " ddt(" << U.name() << ") is " << ddtScheme << "." << nl
+                << "    newMovingWallVelocity takes its formula from ddt("
+                << U.name() << "), so the wall velocity would not be"
+                << " consistent with the momentum equation." << nl
+                << "    Give ddt(" << U.name() << ") the same BDF scheme."
+                << exit(FatalError);
+        }
+    }
+
     if (ddtScheme == fv::bdfDdtScheme<vector>::typeName)
     {
         const tmp<fv::ddtScheme<vector>> tddtU
@@ -252,30 +278,29 @@ void newMovingWallVelocityFvPatchVectorField::updateCoeffs()
             )
         );
 
-        bdfWeights =
-            refCast<const fv::bdfDdtScheme<vector>>(tddtU()).fieldWeights(U);
+        const fv::bdfDdtScheme<vector>& bdfDdtU =
+            refCast<const fv::bdfDdtScheme<vector>>(tddtU());
 
-        // The scheme entry is "BDF <order> ..."
-        ITstream& is = mesh.ddtScheme("ddt(" + U.name() + ')');
-        const word schemeName(is);
-        nOlderFc = max(readLabel(is) - 2, 0);
+        bdfWeights = bdfDdtU.fieldWeights(U);
+        nOlderFc = max(bdfDdtU.maxOrder() - 2, 0);
     }
 #endif
 
+    // Levels added here start as the oldest level held, as the whole
+    // history does at the start of a run. They are added before the first
+    // new time step too, as a restart on a static mesh resumes at full order
+    if (olderFc_.size() < nOlderFc)
+    {
+        const vectorField oldest
+        (
+            olderFc_.empty() ? oldoldFc_ : olderFc_.last()
+        );
+
+        olderFc_.setSize(nOlderFc, oldest);
+    }
+
     if (myTimeIndex_ < mesh.time().timeIndex())
     {
-        // Levels added here start as the oldest level held, as the whole
-        // history does at the start of a run
-        if (olderFc_.size() < nOlderFc)
-        {
-            const vectorField oldest
-            (
-                olderFc_.empty() ? oldoldFc_ : olderFc_.last()
-            );
-
-            olderFc_.setSize(nOlderFc, oldest);
-        }
-
         forAllReverse(olderFc_, i)
         {
             olderFc_[i] = i > 0 ? olderFc_[i - 1] : oldoldFc_;
@@ -294,11 +319,13 @@ void newMovingWallVelocityFvPatchVectorField::updateCoeffs()
 
     if (bdfWeights.size())
     {
-        Up = bdfWeights[0]*Fc_;
+        // The weights sum to zero, so the old levels are taken relative to
+        // Fc_: this avoids the round-off of weighting absolute coordinates
+        Up = vector::zero;
 
         for (label k = 1; k < bdfWeights.size(); ++k)
         {
-            Up += bdfWeights[k]*oldFaceCentres(k);
+            Up += bdfWeights[k]*(oldFaceCentres(k) - Fc_);
         }
 
         Up /= mesh.time().deltaT().value();
