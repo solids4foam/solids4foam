@@ -304,7 +304,11 @@ fi
 RESTART_WRITE_TIME=0.02
 RESTART_END_TIME=0.03
 RESTART_NORM_TOL=1e-3
-RESTART_FIELD_TOL=1e-6
+# The fields may differ by what the nonlinear solve leaves: snes_rtol is
+# 1e-6 here, and on Linux CI the final D of a restart differed by 1.3e-6 of
+# its largest value. RESTART_FIELD_TOL is ten times the SNES relative
+# tolerance; a restart that starts from the wrong state differs by O(1e-2)
+RESTART_FIELD_TOL=1e-5
 
 run_mixed_restart() {
     local full="${REGRESSION_ROOT}/pressureRestartFull"

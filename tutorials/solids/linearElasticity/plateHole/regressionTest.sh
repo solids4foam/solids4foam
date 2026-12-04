@@ -406,7 +406,11 @@ done
 RESTART_WRITE_TIME=1
 RESTART_END_TIME=2
 RESTART_NORM_TOL=1e-3
-RESTART_FIELD_TOL=1e-6
+# The fields may differ by what the nonlinear solve leaves. This case uses
+# the PETSc default snes_rtol (1e-8); RESTART_FIELD_TOL is that of the other
+# restart arms, ten times the loosest SNES relative tolerance among them
+# (1e-6). A restart that starts from the wrong state differs by O(1e-2)
+RESTART_FIELD_TOL=1e-5
 RESTART_ARMS=(
     "petscSnesPressure serial"
     "petscSnes parallel"

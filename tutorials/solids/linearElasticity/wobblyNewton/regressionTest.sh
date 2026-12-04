@@ -36,7 +36,11 @@ RESTART_WRITE_TIME=0.02
 RESTART_END_TIME=0.04
 RESTART_FIRST_STEP=0.03
 RESTART_NORM_TOL=1e-3
-RESTART_FIELD_TOL=1e-6
+# The fields may differ by what the nonlinear solve leaves: snes_rtol is
+# 1e-6 here (petscOptions.mf.hypre). RESTART_FIELD_TOL is ten times the SNES
+# relative tolerance; a restart that starts from the wrong state differs by
+# O(1e-2)
+RESTART_FIELD_TOL=1e-5
 
 prepare_case() {
     rm -rf "${CASE_DIR}"
