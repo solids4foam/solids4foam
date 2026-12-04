@@ -19,8 +19,9 @@ Nu2 = 0.3
 mu1 = E1/(2*(1 + Nu1))
 mu2 = E2/(2*(1 + Nu2))
 
-# Tangential traction on the outer surface
-tau = 4.0e6
+# Tangential traction on the outer surface: Allrun sets it from
+# system/tangentialTractionDict with gnuplot -e "tau=<value>"
+if (!exists("tau")) tau = 4.0e6
 
 # Angle of the sampled line from the x axis
 a = 45.375*pi/180
@@ -32,8 +33,12 @@ uTheta1(x) = (x < R2) ? tau*R3**2/(2*mu1)*(x/R1**2 - 1/x) : 1/0
 uTheta2(x) = (x >= R2) ? 0.5*tau*R3**2\
  * ((1/(mu1*R1**2) - 1/(mu1*R2**2) + 1/(mu2*R2**2))*x - 1/(mu2*x)) : 1/0
 
-fileSigma = "postProcessing/sample/1/line_sigma:Transformed.xy"
-fileD = "postProcessing/sample/1/line_D.xy"
+# Directory of the sampled line at the latest time: Allrun sets it with
+# gnuplot -e "dir='<directory>'", as foam-extend writes the samples to
+# postProcessing/sets and the other variants to postProcessing/sample
+if (!exists("dir")) dir = "postProcessing/sample/1"
+fileSigma = dir."/line_sigma:Transformed.xy"
+fileD = dir."/line_D.xy"
 
 set grid
 set xrange [49:101]

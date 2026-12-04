@@ -186,8 +186,11 @@ Figure 2: Shear stress along a radius
 
 Figure 3 shows the circumferential displacement for $$E_2/E_1 = 10$$. Its
 slope changes at the material interface, where the shear strain is
-discontinuous. The predicted displacement of the outer surface is given in
-Table 1 for the five ratios.
+discontinuous. The sampled value at the interface is a face value, close to
+the mean of the two cells next to it, so it lies slightly off the corner of
+the analytical curve there, by about 1% on the regression test mesh; this
+comes from the sampling, not from the solution in the cells. The predicted
+displacement of the outer surface is given in Table 1 for the five ratios.
 
 ![Figure 3: Circumferential displacement along a radius for E2/E1 = 10](./images/layeredPipeShear-uTheta.png)
 

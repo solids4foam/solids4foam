@@ -22,8 +22,16 @@ fi
 # analytical solution.
 # ============================================================
 
-# Tangential traction on the outer surface
-TAU=4e6
+# Tangential traction on the outer surface, the traction entry of
+# system/tangentialTractionDict, which the case copies
+TAU=$(awk '$1 == "traction" { sub(/;.*/, "", $2); print $2; exit }' \
+    "${SCRIPT_DIR}/system/tangentialTractionDict")
+
+if [[ -z "${TAU}" ]]; then
+    echo "FAIL: Could not read the traction from" \
+        "system/tangentialTractionDict"
+    exit 1
+fi
 
 # The test runs the tutorial mesh with half the block divisions in the radial
 # and the circumferential directions, which is 6000 cells in place of 24 000.
@@ -58,8 +66,7 @@ OTHER_STRESS_MAX=1e-6
 # direction as positive, so that a traction of the opposite sign gives
 # u_theta of the opposite sign. The radii, the materials, E2/E1 = 10, are
 # those of system/blockMeshDict and constant/mechanicalProperties.template,
-# and the traction is TAU, which is independent of
-# system/tangentialTractionDict
+# and the traction is TAU, from system/tangentialTractionDict
 R_BORE=0.05
 R_INTERFACE=0.07
 R_OUTER=0.1

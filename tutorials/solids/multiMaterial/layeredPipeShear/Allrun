@@ -126,8 +126,17 @@ done
 # Create plots
 if command -v gnuplot &> /dev/null
 then
+    # The sampled line at the latest time: foam-extend writes it to
+    # postProcessing/sets and the other variants to postProcessing/sample
+    SAMPLE_DIR=$(ls -d postProcessing/sample/*/ postProcessing/sets/*/ \
+        2> /dev/null | sort -V | tail -n 1)
+    SAMPLE_DIR="${SAMPLE_DIR%/}"
+    TAU=$(awk '$1 == "traction" { sub(/;.*/, "", $2); print $2; exit }' \
+        system/tangentialTractionDict)
+
     echo "Generating sigmaRTheta.png and uTheta.png using gnuplot"
-    gnuplot -e "ratio=${E_RATIO}" plot.gnuplot &> /dev/null
+    gnuplot -e "ratio=${E_RATIO}" -e "tau=${TAU}" -e "dir='${SAMPLE_DIR}'" \
+        plot.gnuplot &> /dev/null
 else
     echo "Please install gnuplot if you would like to generate the plots"
 fi
