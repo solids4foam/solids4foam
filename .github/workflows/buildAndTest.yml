@@ -8,11 +8,11 @@
 #     without PETSc. Their PETSc variants are built and tested by
 #     buildAndRegressionTest.yml
 #   - OpenFOAM-v2412 and OpenFOAM-v2312, each with and without PETSc: only on
-#     pull requests labelled "test-openfoamv2412" or "test-openfoamv2312"
-#     (adding the label starts the jobs of that version), on pull requests
-#     targeting master, which precede a release, and when run manually. A
-#     pull request retargeted to master gets them from its next push (a
-#     re-run keeps the old base branch), or from the labels
+#     pull requests labelled "test-openfoamv2412" or "test-openfoamv2312",
+#     on pull requests targeting master, which precede a release, and when
+#     run manually. Adding a label starts the jobs of that version, whatever
+#     the base branch. A pull request retargeted to master gets them from its
+#     next push (a re-run keeps the old base branch), or from the labels
 #
 # Draft pull requests are not tested: the jobs run when the pull request is
 # marked ready for review, and on every push after that.
@@ -142,8 +142,11 @@ jobs:
               all=true
           fi
           # Adding a label builds only the entries it selects, as the runs
-          # for the pushes build the rest. Otherwise, build the entries for
-          # every pull request and those selected by the pull request's labels
+          # for the pushes build the rest. This holds for any base branch, so
+          # that a label also adds its version to a pull request retargeted
+          # to master, whose earlier runs did not build it. Otherwise, build
+          # the entries for every pull request and those selected by the pull
+          # request's labels
           matrix="$(
               jq -c \
                   --argjson all "${all}" \
@@ -152,7 +155,7 @@ jobs:
                   --argjson labels "${PR_LABELS:-null}" \
                   'map(select(
                       if $action == "labeled" then
-                          .label != "" and .label == $label and ($all | not)
+                          .label != "" and .label == $label
                       else
                           .label == "" or $all
                           or (.label as $l | ($labels // []) | any(. == $l))

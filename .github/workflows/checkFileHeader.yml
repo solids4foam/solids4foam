@@ -6,9 +6,15 @@ on:
   pull_request:
   workflow_dispatch:
 
-# A new push to a pull request cancels the run for the previous push
+# A new push to a pull request cancels the run for the previous push, whose
+# files the new run checks again. A push to development or master checks only
+# the files that push changed, so each has a group of its own: in a shared
+# group, GitHub would drop a pending run when a newer one queued, and the files
+# of the dropped push would not be checked
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: >-
+    ${{ github.workflow }}-${{ github.event.pull_request.number
+    || format('{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The GITHUB_TOKEN is only needed to read the repository
@@ -65,6 +71,10 @@ jobs:
           git diff -z --name-only --diff-filter=ACMRT "${base}" "${head}" \
               > "${changed}"
 
+          # The script rewrites a file whose header differs from the expected
+          # one, or that has trailing whitespace, and then exits with 1; it
+          # exits with 0 when the file is unchanged. Every file is checked,
+          # and the step fails if any was rewritten, showing the change
           chmod +x ./applications/scripts/solids4FoamChangeCopyright.sh
           failed=0
           while IFS= read -r -d '' file; do
@@ -74,8 +84,16 @@ jobs:
                   *) continue ;;
               esac
               echo "Checking: ${file}"
-              ./applications/scripts/solids4FoamChangeCopyright.sh "${file}" \
-                  || failed=1
+              if ! ./applications/scripts/solids4FoamChangeCopyright.sh \
+                  "${file}"
+              then
+                  echo "::error file=${file}::The header is not the" \
+                      "expected one, or a line ends in whitespace; run" \
+                      "applications/scripts/solids4FoamChangeCopyright.sh" \
+                      "on it"
+                  git --no-pager diff -- "${file}" || true
+                  failed=1
+              fi
           done < "${changed}"
 
           exit "${failed}"
