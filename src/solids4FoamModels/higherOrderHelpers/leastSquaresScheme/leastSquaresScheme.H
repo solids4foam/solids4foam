@@ -231,6 +231,24 @@ public:
         virtual const List<CompactListList<vector>>&
         faceGradCoeffs() const = 0;
 
+        //- Addressing for interfaceNeighbourFaceGradCoeffsPtr(); nullptr where
+        //  a scheme has none (local change on the #708 branch)
+        virtual const CompactListList<label>*
+        interfaceNeighbourFaceGradStencilPtr() const
+        {
+            return nullptr;
+        }
+
+        //- Face-gradient coefficients of the neighbour side of the material
+        //  interfaces (over interfaceNeighbourFaceGradStencilPtr()), for the
+        //  high-order Jacobian; nullptr where a scheme has none (local change
+        //  on the #708 branch)
+        virtual const List<CompactListList<vector>>*
+        interfaceNeighbourFaceGradCoeffsPtr() const
+        {
+            return nullptr;
+        }
+
         //- Return owner-side face-centre value coefficients
         const CompactListList<scalar>& ownerFaceCentreValueCoeffs() const;
 

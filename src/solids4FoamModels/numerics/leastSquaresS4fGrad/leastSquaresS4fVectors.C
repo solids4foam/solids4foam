@@ -436,6 +436,11 @@ void Foam::leastSquaresS4fVectors::calcLeastSquaresVectors() const
 
     const fvMesh& mesh = this->mesh();
 
+    // Local patch (formerly the LD_PRELOAD parallelGradientFix): every rank
+    // must initialise the lazy communication schedule before any
+    // cell-dependent work, including ranks with no cells of one material
+    (void)mesh.lduAddr();
+
     // Set local references to mesh data
     const labelUList& owner = mesh.owner();
     const labelUList& neighbour = mesh.neighbour();
@@ -737,6 +742,54 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
 
     const cellList& cells = mesh.cells();
 
+    // Local patch (formerly the LD_PRELOAD parallelGradientFix): count only
+    // the samples admitted by the material-aware stencil. A full-rank cell may
+    // still have too few samples once traction faces and material interfaces
+    // are excluded; widen it as well, in addition to the rank/simplex checks
+    const Field<bool> interface(cellZoneInterface(mesh));
+    const List<boolList> interfaceCoupled(cellZoneInterfaceCoupled(mesh));
+    labelList effectiveSamples(mesh.nCells(), 0);
+    forAll(owner, faceI)
+    {
+        if (!interface[faceI])
+        {
+            ++effectiveSamples[owner[faceI]];
+            ++effectiveSamples[neighbour[faceI]];
+        }
+    }
+    forAll(mesh.boundary(), patchI)
+    {
+        const fvsPatchScalarField& pw = w.boundaryField()[patchI];
+        const fvPatch& patch = pw.patch();
+        if (patch.type() == "empty")
+        {
+            continue;
+        }
+        const bool contributes =
+            pw.coupled()
+         || isA<symmetryPolyPatch>(mesh.boundaryMesh()[patchI])
+#ifdef OPENFOAM_NOT_EXTEND
+         || isA<symmetryPlanePolyPatch>(mesh.boundaryMesh()[patchI])
+#endif
+         || useBoundaryFaceValues_[patchI];
+        if (contributes)
+        {
+            const labelUList& faceCells = patch.faceCells();
+            forAll(faceCells, faceI)
+            {
+                if (!pw.coupled() || !interfaceCoupled[patchI][faceI])
+                {
+                    ++effectiveSamples[faceCells[faceI]];
+                }
+            }
+        }
+    }
+    const label maxSparseSamples = mesh.nGeometricD();
+    // Widening such cells changes their gradient, so it is optional
+    const bool widenSparse = wideStencilForSparseSamples(mesh);
+    label nSparseSamples = 0;
+    label nAddedForSamples = 0;
+
     labelList cellToWide(mesh.nCells(), -1);
     label nWide = 0;
     label nSimplex = 0;
@@ -752,7 +805,17 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
 
         const bool simplex = (cells[cellI].size() <= maxSimplexFaces);
 
-        if (deficient || simplex)
+        const bool sparseSamples = effectiveSamples[cellI] <= maxSparseSamples;
+        if (sparseSamples)
+        {
+            ++nSparseSamples;
+            if (widenSparse && !deficient && !simplex)
+            {
+                ++nAddedForSamples;
+            }
+        }
+
+        if (deficient || simplex || (widenSparse && sparseSamples))
         {
             cellToWide[cellI] = nWide++;
 
@@ -778,6 +841,15 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
             << " max cond(dd) = "
             << returnReduce(maxCond, maxOp<scalar>()) << endl;
     }
+
+    Info<< "EffectiveGradientStencil: mesh=" << mesh.name()
+        << " samples<=" << maxSparseSamples
+        << " sparseCells=" << returnReduce(nSparseSamples, sumOp<label>())
+        << " widened=" << (widenSparse ? "yes" : "no")
+        << " addedWideCells=" << returnReduce(nAddedForSamples, sumOp<label>())
+        << " totalWideCells=" << returnReduce(nWide, sumOp<label>())
+        << " totalCells=" << returnReduce(mesh.nCells(), sumOp<label>())
+        << endl;
 
     wideCells_.setSize(nWide);
     wideStencil_.setSize(nWide);
@@ -811,9 +883,7 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
     // so this costs nothing there
     const labelList materialID(cellMaterialID(mesh));
 
-    // As for the face stencil, an interface running along a processor
-    // boundary has to be skipped explicitly
-    const List<boolList> interfaceCoupled(cellZoneInterfaceCoupled(mesh));
+    // interfaceCoupled is set above (effective sample count)
 
     forAll(wideCells_, wcI)
     {
