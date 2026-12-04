@@ -2,9 +2,13 @@
 #
 # Each job builds solids4foam with PETSc, runs the regression tests
 # (tutorials/Alltest-regression) on all the runner's cores, and then runs the
-# one-time-step smoke test (tutorials/Alltest) of the tutorials that the
-# regression tests do not cover. Together, they test every tutorial on
-# these versions with PETSc, so buildAndTest.yml does not build them again.
+# one-time-step smoke test (tutorials/Alltest) of the other tutorials. The
+# smoke test skips a regression case only if its regressionTest.sh runs the
+# case's Allrun, so every tutorial's Allrun runs in one of the two steps, and
+# buildAndTest.yml does not build these versions again. A regression test may
+# run Allrun with arguments that select other variants than the smoke test's
+# default; buildAndTest.yml still smoke-tests every tutorial's default
+# variant on the same versions without PETSc.
 #
 # Draft pull requests are not tested: the jobs run when the pull request is
 # marked ready for review, and on every push after that.

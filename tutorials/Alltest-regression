@@ -20,7 +20,10 @@ IFS=$'\n\t'
 #
 #     tutorials/Alltest -skip-regression-cases reads the case list from
 #     "Alltest-regression -list", so the list below is the single record of
-#     which tutorials the regression tests cover.
+#     which tutorials the regression tests cover. It skips a listed case only
+#     if the case's regressionTest.sh runs its Allrun, so a regression test
+#     that runs only other checks, e.g. wobblyNewton's, does not stop the
+#     smoke test of its case.
 #
 #------------------------------------------------------------------------------
 
@@ -208,17 +211,20 @@ REGRESSION_TESTS=(
     "../applications/test/bdfDdtMovingMesh/case"
 )
 
-# The known slow cases, which start first, slowest first, so that with -j the
-# longest case does not start near the end and set the total time. The rest
-# follow in the order of REGRESSION_TESTS. Each entry must also be listed in
+# The known slow cases, which start first, so that with -j the longest case
+# does not start near the end and set the total time. The rest follow in the
+# order of REGRESSION_TESTS. Each entry must also be listed in
 # REGRESSION_TESTS. The order comes from the serial run times on the GitHub
 # runners, in seconds, noted alongside; update it when a case becomes much
-# slower or faster.
+# slower or faster. It is slowest first, except that sphericalCavity, which
+# takes two job slots, comes third: after three one-slot cases, it would wait
+# for a free pair of slots while one core idled, for 5 to 11 minutes on the
+# 4-core runners
 START_FIRST=(
     "fluidSolidInteraction/channelLeaflet"                # 1073
     "fluids/immersedBoundary/immersedHronTurekFsi2"       # 490
+    "solids/linearElasticity/sphericalCavity"             # 328, 2 slots
     "solids/hyperelasticity/LandEtAl2015/problem3"        # 392
-    "solids/linearElasticity/sphericalCavity"             # 328
     "fluidSolidInteraction/fillingElasticContainer"       # 314
     "solids/hyperelasticity/manufacturedSolution"         # 309
     "fluidSolidInteraction/collapsibleChannel"            # 278
@@ -282,10 +288,17 @@ echo "Using up to ${MAX_JOBS} parallel job(s)"
 
 # Open MPI binds the processes of a small run to the first cores, so two MPI
 # cases running at the same time would share the same cores while others
-# idle. Leave the placement to the operating system, unless already set
+# idle. Leave the placement to the operating system, unless already set.
+# Open MPI 4 reads OMPI_MCA_hwloc_base_binding_policy; Open MPI 5 launches
+# through PRRTE, which reads PRTE_MCA_hwloc_default_binding_policy. MPICH's
+# launcher does not bind by default. Another MPI that binds by default may
+# still place concurrent cases on the same cores: run with -j 1 there, or
+# turn its binding off
 if (( MAX_JOBS > 1 )); then
     : "${OMPI_MCA_hwloc_base_binding_policy:=none}"
+    : "${PRTE_MCA_hwloc_default_binding_policy:=none}"
     export OMPI_MCA_hwloc_base_binding_policy
+    export PRTE_MCA_hwloc_default_binding_policy
 fi
 
 # case_slots <case>

@@ -18,7 +18,10 @@
 #
 #     With -skip-regression-cases, the cases that tutorials/Alltest-regression
 #     runs are skipped, so that a CI job that runs both scripts runs each case
-#     once.
+#     once. A listed case is skipped only if its regressionTest.sh runs the
+#     case's Allrun, with or without arguments: see regressionRunsAllrun
+#     below. A case whose regression test runs only other checks, such as
+#     wobblyNewton, is still smoke-tested here.
 #
 #------------------------------------------------------------------------------
 cd "${0%/*}" || exit  # Run from this directory
@@ -97,6 +100,21 @@ function logReport()
     fi
 }
 
+# regressionRunsAllrun <case>
+# Succeeds if the regressionTest.sh of a tutorial case, comments aside, runs
+# the case's Allrun script, as "./Allrun" or ".../Allrun", with or without
+# arguments. Only such a case is skipped by -skip-regression-cases: its
+# regression test runs the solver through the same script as this smoke
+# test, possibly selecting variants with arguments. A regression test that
+# runs only other checks leaves the case to this smoke test.
+function regressionRunsAllrun()
+{
+    local script="$1/regressionTest.sh"
+    [ -f "$script" ] || return 1
+    sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]#.*//' "$script" \
+        | grep -Eq '/Allrun([^[:alnum:]_.]|$)'
+}
+
 # Run cases (similar to foamRunTutorials)
 function runCases()
 {
@@ -106,11 +124,13 @@ function runCases()
         thisScript="$PWD/$thisScript"
     fi
 
-    # Skip the cases covered by Alltest-regression, when asked to
+    # Skip the cases covered by Alltest-regression, when asked to. Each skip
+    # is recorded, so that the summary counts the cases actually skipped
     if [ -n "$skipCases" ] \
     && echo "$skipCases" | grep -Fxq -- "${PWD#"$testRootDir"/}"
     then
         echo; echo "skip ${PWD#"$testRootDir"/}: run by Alltest-regression"
+        echo "${PWD#"$testRootDir"/}" >> "$testRootDir/skippedCases"
         return 0
     fi
 
@@ -156,6 +176,7 @@ function runCases()
 
 rootDir="./"
 skipCases=""
+keptCases=""
 
 # Parse options
 while [ "$#" -gt 0 ]
@@ -167,9 +188,22 @@ do
     -skip-regression-cases | --skip-regression-cases)
         # The tutorial cases only: the regression tests outside tutorials are
         # not Alltest cases
-        skipCases=$(./Alltest-regression -list | grep -v '^\.\./') \
+        listedCases=$(./Alltest-regression -list | grep -v '^\.\./') \
             || die "Cannot read the case list of Alltest-regression"
-        [ -n "$skipCases" ] || die "Alltest-regression lists no cases"
+        [ -n "$listedCases" ] || die "Alltest-regression lists no cases"
+        # Of those, the cases whose regression test runs their Allrun
+        skipCases=""
+        keptCases=""
+        while IFS= read -r listedCase
+        do
+            if regressionRunsAllrun "$listedCase"
+            then
+                skipCases="${skipCases:+$skipCases$'\n'}$listedCase"
+            else
+                keptCases="${keptCases:+$keptCases$'\n'}$listedCase"
+            fi
+        done <<< "$listedCases"
+        [ -n "$skipCases" ] || die "No regression test runs its case's Allrun"
         ;;
     *)
         die "Unknown option/argument: '$1'"
@@ -284,6 +318,14 @@ done
 rm Allrun* Alltest*
 
 # Run cases recursively
+if [ -n "$keptCases" ]
+then
+    echo "Smoke-testing these cases of Alltest-regression, as their" \
+         "regression tests do not run their Allrun:"
+    while IFS= read -r keptCase; do echo "    $keptCase"; done <<< "$keptCases"
+    echo
+fi
+rm -f skippedCases
 echo "Running cases "; echo "    $PWD"; echo
 runCases
 
@@ -320,8 +362,23 @@ echo "    Number of cases where the solver failed: ${N_FAILED_SOLVER}"
 echo "    Number of cases where another command failed: ${N_FAILED_OTHER}"
 if [ -n "$skipCases" ]
 then
+    nSkipped=0
+    [ -f skippedCases ] && nSkipped=$(sort -u skippedCases | wc -l)
     echo "    Number of cases skipped, as Alltest-regression runs them:" \
-         "$(echo "$skipCases" | wc -l)"
+         "${nSkipped}"
+    # A listed case that was not reached, e.g. because the Allrun of a parent
+    # directory ran it, was smoke-tested rather than skipped
+    notReached="$skipCases"
+    if [ -f skippedCases ]
+    then
+        notReached=$(echo "$skipCases" | grep -Fxv -f skippedCases || true)
+    fi
+    if [ -n "$notReached" ]
+    then
+        echo "    Listed by Alltest-regression but not skipped, as they were" \
+             "not reached:"
+        while IFS= read -r c; do echo "        $c"; done <<< "$notReached"
+    fi
 fi
 echo
 
