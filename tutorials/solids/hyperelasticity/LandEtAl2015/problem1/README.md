@@ -44,8 +44,9 @@ run.
 ![Geometry](./images/heartTissueBeam-geometry.png)**Figure 1 - Beam reference configuration, with point A indicated**
 
 ```note
-This case is foam-extend-only because it uses the block-coupled
-pressure-displacement solid model from [1].
+The default approach is foam-extend-only because it uses the block-coupled
+pressure-displacement solid model from [1]. The `petscSnesPressure` approach
+below runs on OpenFOAM.com (OpenFOAM.org has not been tested).
 ```
 
 ---
@@ -113,6 +114,37 @@ In parallel, the script decomposes the case according to
 decomposed fields. If `gnuplot` is installed, the script also runs
 `tipPointDisplacement.gplt` after the solver finishes and generates
 `tipPointDisplacement.png`.
+
+### Mixed displacement-pressure approach
+
+```bash
+./Allrun petscSnesPressure                  # 40 x 4 x 4 cells
+CELLS_ACROSS=8 ./Allrun petscSnesPressure   # 80 x 8 x 8 cells
+```
+
+`petscSnesPressure` solves the problem in one quasi-static load step with the
+mixed displacement-pressure formulation of the total-Lagrangian solid model
+and PETSc SNES. The material is the
+transversely isotropic Guccione law of the problem, with the fibres along the
+beam and a bulk modulus of 16 MPa (`mechanicalProperties.petscSnesPressure`).
+The case uses one representative stabilisation configuration: momentum
+`diffStencilLaplacian` (scale factor 0.1) and pressure
+`generalisedEvenOrderLaplacian` with m = `laplacianPower` = 2 (counted from
+zero), unnormalised (scale factor 0.1, Jacobian scale factor 1), with
+`mixedImplicitStiffness twoMu` and `scaleMixedPETScFields yes`. The PETSc
+options are the published Schur-complement field split with BoomerAMG blocks
+and a relative linear tolerance of 1e-3. The files of the approach have the
+suffix `.petscSnesPressure`, including `0.orig.petscSnesPressure`; those of
+the default approach have the suffix `.coupled`, and `Allclean` restores them.
+
+`Allrun` reports the deformed z of the material point (10, 0.5, 1) mm and,
+with gnuplot, plots it in `tipZ.png` against the minimum, median and maximum
+(4.025, 4.168 and 4.189 mm) of the 23 solutions reported in [2]. The default
+mesh gives 3.704 mm and the 80 x 8 x 8 mesh 4.038 mm, within that range. On
+the 160 x 16 x 16 mesh the single load step needs more residual evaluations
+than PETSc's default limit (each Krylov iteration of the matrix-free operator
+is one); that mesh needs load stepping or a larger `snes_max_funcs`.
+`regressionTest.sh` checks the default mesh.
 
 ---
 

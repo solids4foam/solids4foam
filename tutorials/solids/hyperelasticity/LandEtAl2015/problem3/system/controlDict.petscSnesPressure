@@ -1,0 +1,67 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      controlDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+application     solids4Foam;
+
+startFrom       startTime;
+
+startTime       0;
+
+stopAt          endTime;
+
+endTime         1;
+
+deltaT          0.01;
+
+writeControl    runTime;
+
+writeInterval   0.1;
+
+cycleWrite      0;
+
+writeFormat     ascii;
+
+writePrecision  6;
+
+timeFormat      general;
+
+timePrecision   6;
+
+runTimeModifiable no;
+
+// Quasi-static load steps: the endocardial pressure and the active tension
+// both ramp from zero at t = 0 to their full values at t = 1
+functions
+{
+    // Displacement of the mesh points nearest the undeformed endocardial
+    // (0, 0, -17) mm and epicardial (0, 0, -20) mm apices. The deformed apex
+    // z coordinate is z + Dz
+    endoApex
+    {
+        type          solidPointDisplacement;
+        point         (0 0 -0.017);
+    }
+
+    epiApex
+    {
+        type          solidPointDisplacement;
+        point         (0 0 -0.020);
+    }
+}
+
+// ************************************************************************* //

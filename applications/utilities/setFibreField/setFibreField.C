@@ -21,10 +21,10 @@ Application
 Description
     Set the initial fibre field for cardiac simulations.
 
-    Both methods first solve laplacian(t) = 0 for the transmural coordinate
-    t, which needs fixedValue 0 (endocardium) and 1 (epicardium) conditions
-    in 0/t and zeroGradient elsewhere. The method is selected in the
-    optional dictionary system/setFibreFieldDict:
+    The rossiLassila and ellipsoid methods first solve laplacian(t) = 0 for
+    the transmural coordinate t, which needs fixedValue 0 (endocardium) and
+    1 (epicardium) conditions in 0/t and zeroGradient elsewhere. The method
+    is selected in the optional dictionary system/setFibreFieldDict:
 
     \verbatim
     method      rossiLassila;   // default when the dictionary is absent
@@ -73,16 +73,35 @@ Description
         nCorrectors 3;
         \endverbatim
 
+    analyticLand2015
+        t and the fibre direction f0 (cell and face values) of problem 3 of
+        Land et al. (2015), evaluated directly from the ellipsoid
+        parametrisation of the problem definition, without the Laplace solve
+        (analyticLand2015FibreField.H, which lists its entries). With the
+        values of the benchmark:
+
+        \verbatim
+        method      analyticLand2015;
+        rShortEndo  0.007;
+        rShortEpi   0.010;
+        rLongEndo   0.017;
+        rLongEpi    0.020;
+        alphaEndo   90;
+        alphaEpi    -90;
+        \endverbatim
+
 Author
     Philip Cardiff, UCD.
     ellipsoid method: Created by Claude Opus 5.5, supervised by Chanikya
     Valeti, UCD.
+    analyticLand2015 method: Aaron Mullen-Hales, UCD.
 \*---------------------------------------------------------------------------*/
 
 #include "fvCFD.H"
 #include "transform.H"
 #include "unitConversion.H"
 #include "compatibilityFunctions.H"
+#include "analyticLand2015FibreField.H"
 
 // Rotation tensor for a rotation of omega about the axis a, by Rodrigues'
 // formula. OpenFOAM.com and .org provide this as rotationAboutAxis() in
@@ -196,15 +215,30 @@ int main(int argc, char *argv[])
 
     const word method(dict.lookupOrDefault<word>("method", "rossiLassila"));
 
-    if (method != "rossiLassila" && method != "ellipsoid")
+    if
+    (
+        method != "rossiLassila"
+     && method != "ellipsoid"
+     && method != "analyticLand2015"
+    )
     {
         FatalErrorIn(args.executable())
             << "Unknown method '" << method << "' in setFibreFieldDict. "
-            << "Valid methods are rossiLassila and ellipsoid."
-            << exit(FatalError);
+            << "Valid methods are rossiLassila, ellipsoid and "
+            << "analyticLand2015." << exit(FatalError);
     }
 
     Info<< "Method: " << method << nl << endl;
+
+    // analyticLand2015 evaluates t itself, without the Laplace solve
+    if (method == "analyticLand2015")
+    {
+        analyticLand2015::setFibreField(mesh, dict);
+
+        Info<< "\nEnd\n" << endl;
+
+        return 0;
+    }
 
     // Read the transmural distance field
     // This will be calculated using the given boundary conditions

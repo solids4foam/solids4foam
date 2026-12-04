@@ -49,6 +49,63 @@ echo "Final probe |D| in [${MAG_D_MIN}, ${MAG_D_MAX}] m"
 echo "============================================================"
 echo
 
+# The reader of the probe files (probeZ.awk, used by Allrun) on small
+# fixtures: the valid files give the final Dz, and an empty, blank, short,
+# nonnumeric or malformed file is refused instead of being read as zero
+check_probe_reader() {
+    local reader="$1" dir name out rc nRead=0 nRefused=0 ok=0
+    dir=$(mktemp -d)
+
+    printf '%s\n' '# Time Dx Dy Dz magD' '' '0.5 0 0 0.001 0.001' \
+        '1 0 0 0.0027 0.0027' '' > "${dir}/valid"
+    printf '1 0 0 -2.5e-3 2.5e-3' > "${dir}/noFinalNewline"
+    : > "${dir}/empty"
+    printf '# Time Dx Dy Dz magD\n\n\n' > "${dir}/blank"
+    printf '1 0 0 0.001 0.001\n2 0 0\n' > "${dir}/shortRow"
+    printf '1 0 0 nan nan\n' > "${dir}/nan"
+    printf '1 0 0 abc 0.001\n2 0 0 0.002 0.002\n' > "${dir}/malformed"
+    printf '1 0 0 0.001 0.001\r\n' > "${dir}/crlf"
+
+    for pair in "valid 3.7000" "noFinalNewline -1.5000"; do
+        IFS=' ' read -r name expected <<< "${pair}"
+        rc=0
+        out=$(awk -v z0=1 -f "${reader}" "${dir}/${name}" 2>/dev/null) || rc=$?
+        if (( rc == 0 )) && [[ "${out}" == "${expected}" ]]; then
+            nRead=$((nRead + 1))
+        else
+            echo "FAIL: probeZ.awk read ${name} as '${out}' (exit ${rc}),"\
+                "expected ${expected}"
+            ok=1
+        fi
+    done
+
+    for name in empty blank shortRow nan malformed crlf missing; do
+        rc=0
+        out=$(awk -v z0=1 -f "${reader}" "${dir}/${name}" 2>/dev/null) || rc=$?
+        if (( rc != 0 )) && [[ -z "${out}" ]]; then
+            nRefused=$((nRefused + 1))
+        else
+            echo "FAIL: probeZ.awk accepted ${name} as '${out}'"
+            ok=1
+        fi
+    done
+
+    rm -rf "${dir}"
+
+    if (( ok == 0 )); then
+        echo "PASS: probe reader: ${nRead} valid files read," \
+            "${nRefused} invalid files refused"
+    fi
+
+    return ${ok}
+}
+
+if ! check_probe_reader "${SCRIPT_DIR}/probeZ.awk"; then
+    echo "Regression test FAILED (probe reader)"
+    exit 1
+fi
+echo
+
 prepare_case() {
     rm -rf "${CASE_DIR}"
     mkdir -p "${CASE_DIR}"
@@ -386,6 +443,181 @@ EOF
 }
 
 if [[ -n "${magD}" ]] && ! run_field_framework; then
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
+# The published mixed configuration (./Allrun petscSnesPressure)
+# ------------------------------------------------------------
+# The analytic fibre definition of the benchmark (setFibreField, method
+# analyticLand2015), a bulk modulus of 160 MPa, quasi-static load steps, the
+# mixed formulation with mixedImplicitStiffness twoMu and the mixed system
+# scaling, and the generalised even-order Laplacian pressure stabilisation with
+# m = 2. On the default mesh (1 620 cells) the deformed apices are at
+# z = -11.9352 mm (endocardium) and -15.7802 mm (epicardium) (OpenFOAM.com
+# v2312, PETSc 3.22, macOS), against -12.35 mm and -15.45 mm for the converged
+# incompressible solution of one participant of Land et al. (2015). Every load
+# step must converge with no failed linear solve, and both apices must stay
+# within 1 % of the recorded values
+ENDO_APEX_Z_REF=-11.9352
+EPI_APEX_Z_REF=-15.7802
+APEX_REL_TOL=0.01
+
+run_published_mixed() {
+    local d="${REGRESSION_ROOT}/petscSnesPressure"
+
+    rm -rf "${d}"; mkdir -p "${d}"
+    for item in "${SCRIPT_DIR}"/*; do
+        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
+        cp -a "${item}" "${d}/"
+    done
+    "${SOLIDS4FOAM_SED}" -i 's/^writePrecision.*/writePrecision  14;/' \
+        "${d}/system/controlDict.petscSnesPressure"
+
+    ( cd "${d}" && ./Allrun petscSnesPressure > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+
+    if solids4Foam::regressionCaseSkipped "${d}/${ALLRUN_LOGFILE}"; then
+        echo "SKIP: published mixed arm (the tutorial skipped here)"
+        return 0
+    fi
+
+    # The fibre field must be the analytic one, a unit vector tangent to the
+    # ellipsoids
+    if ! grep -q "Analytic Land et al. (2015) fibre field" \
+        "${d}/log.setFibreField" 2>/dev/null
+    then
+        echo "FAIL: the published mixed arm did not use the analytic fibre field"
+        return 1
+    fi
+    local fn
+    fn=$(awk -F'= ' '/max \|f \. n\|/ {print $2}' "${d}/log.setFibreField")
+    if [[ -z "${fn}" ]] || ! awk "BEGIN {exit !(${fn} <= 1e-12)}"; then
+        echo "FAIL: the analytic fibres are not tangent to the ellipsoids (${fn})"
+        return 1
+    fi
+    echo "PASS: analytic fibre field (max |f . n| = ${fn})"
+
+    if ! grep -q "Mixed system scaling: pressure unknown scale" \
+        "${d}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: the published mixed arm did not scale the mixed system"
+        return 1
+    fi
+
+    if ! grep -q "^End" "${d}/${SOLVER_LOGFILE}"; then
+        echo "FAIL: the published mixed arm did not run to completion"
+        return 1
+    fi
+
+    # Every load step converged, and no linear solve failed
+    if grep -qE "Nonlinear solve did not converge|SNES convergence error" \
+        "${d}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: a load step of the published mixed arm did not converge"
+        return 1
+    fi
+    local nfail
+    nfail=$(grep -c "Linear solve did not converge" "${d}/${SOLVER_LOGFILE}" || true)
+    if (( nfail > 0 )); then
+        echo "FAIL: ${nfail} failed linear solve(s) in the published mixed arm"
+        return 1
+    fi
+    echo "PASS: every load step converged, with no failed linear solve"
+
+    # The apex probes, read as Allrun reads them
+    local endoZ epiZ ok=0
+    local probe="${d}/postProcessing/0/solidPointDisplacement"
+    if ! endoZ=$(awk -v z0=-17 -f "${d}/probeZ.awk" "${probe}_endoApex.dat") \
+    || ! epiZ=$(awk -v z0=-20 -f "${d}/probeZ.awk" "${probe}_epiApex.dat")
+    then
+        echo "FAIL: missing or unreadable apex displacement history"
+        return 1
+    fi
+    for pair in "endocardial ${endoZ} ${ENDO_APEX_Z_REF}" \
+                "epicardial ${epiZ} ${EPI_APEX_Z_REF}"; do
+        IFS=' ' read -r name val ref <<< "${pair}"
+        if awk "BEGIN {exit !((${val} - (${ref}))^2 <= (${APEX_REL_TOL}*(${ref}))^2)}"
+        then
+            printf "PASS: deformed %s apex z = %.4f mm (reference %.4f mm)\n" \
+                "${name}" "${val}" "${ref}"
+        else
+            printf "FAIL: deformed %s apex z = %.4f mm (reference %.4f mm)\n" \
+                "${name}" "${val}" "${ref}"
+            ok=1
+        fi
+    done
+
+    # The mid-wall line was sampled
+    if ! ls "${d}"/postProcessing/sampleMidLine/*/midLine_D.xy > /dev/null 2>&1
+    then
+        echo "FAIL: the mid-wall line was not sampled"
+        return 1
+    fi
+
+    return ${ok}
+}
+
+if ! run_published_mixed; then
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
+# A failed step of the published mixed configuration
+# ------------------------------------------------------------
+# With an epicardial radius smaller than the endocardial one, setFibreField
+# refuses the dictionary. ./Allrun petscSnesPressure must then exit nonzero,
+# name setFibreField, and neither launch the solver nor post-process
+run_published_mixed_failure() {
+    local d="${REGRESSION_ROOT}/petscSnesPressureFailure"
+
+    rm -rf "${d}"; mkdir -p "${d}"
+    for item in "${SCRIPT_DIR}"/*; do
+        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
+        cp -a "${item}" "${d}/"
+    done
+    "${SOLIDS4FOAM_SED}" -i 's/^\( *rShortEpi \+\).*/\10.005;/' \
+        "${d}/system/setFibreFieldDict.petscSnesPressure"
+
+    local rc=0
+    ( cd "${d}" && ./Allrun petscSnesPressure > "${ALLRUN_LOGFILE}" 2>&1 ) \
+        || rc=$?
+
+    if solids4Foam::regressionCaseSkipped "${d}/${ALLRUN_LOGFILE}"; then
+        echo "SKIP: published mixed failure arm (the tutorial skipped here)"
+        return 0
+    fi
+
+    local ok=0
+    if (( rc == 0 )); then
+        echo "FAIL: ./Allrun petscSnesPressure exited 0 after setFibreField" \
+            "failed"
+        ok=1
+    fi
+    if ! grep -q "^setFibreField failed" "${d}/${ALLRUN_LOGFILE}"; then
+        echo "FAIL: ./Allrun petscSnesPressure did not name setFibreField"
+        ok=1
+    fi
+    if [[ -e "${d}/${SOLVER_LOGFILE}" ]] \
+    || grep -q "Running solids4Foam" "${d}/${ALLRUN_LOGFILE}"
+    then
+        echo "FAIL: the solver was launched after setFibreField failed"
+        ok=1
+    fi
+    if grep -q "Deformed endocardial apex" "${d}/${ALLRUN_LOGFILE}" \
+    || [[ -e "${d}/postProcessing" || -e "${d}/log.postProcess" ]]
+    then
+        echo "FAIL: a failed run was post-processed"
+        ok=1
+    fi
+    if (( ok == 0 )); then
+        printf "PASS: failed setFibreField stops ./Allrun (exit %d): %s\n" \
+            "${rc}" "$(grep "^setFibreField failed" "${d}/${ALLRUN_LOGFILE}")"
+    fi
+
+    return ${ok}
+}
+
+if ! run_published_mixed_failure; then
     failures=$((failures + 1))
 fi
 

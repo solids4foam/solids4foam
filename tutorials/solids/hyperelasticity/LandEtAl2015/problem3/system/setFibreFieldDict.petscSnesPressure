@@ -1,0 +1,41 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      setFibreFieldDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// The analytic fibre definition of problem 3 of Land et al. (2015): t and the
+// fibre direction follow from the ellipsoid parametrisation of the geometry,
+// with the fibre angle varying linearly from +90 degrees on the endocardium to
+// -90 degrees on the epicardium. Without this dictionary, setFibreField uses
+// its Laplace-based construction (method rossiLassila)
+method              analyticLand2015;
+
+// Semi-axes of the endocardial and epicardial ellipsoids (m)
+rShortEndo          0.007;
+rShortEpi           0.010;
+rLongEndo           0.017;
+rLongEpi            0.020;
+
+// Fibre angle (degrees) on the endocardium (t = 0) and epicardium (t = 1)
+alphaEndo           90;
+alphaEpi            -90;
+
+// t is exactly 0 on this patch and 1 on that
+endocardialPatch    inside;
+epicardialPatch     outside;
+
+// ************************************************************************* //

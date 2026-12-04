@@ -8,6 +8,25 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- Mixed displacement-pressure solids (`solvePressure` with
+  `linearGeometryTotalDisplacement` and
+  `nonLinearGeometryTotalLagrangianTotalDisplacement`):
+  - opt-in `mixedImplicitStiffness twoMu`, taking the implicit stiffness from
+    the 2μ the law declares (`tangentRequest::scalarShear`; `linearElastic`,
+    `neoHookeanElastic`, `GuccioneElastic` and `electroMechanicalLaw`). The
+    default, `deviatoric`, is unchanged;
+  - optional algebraic scaling of the mixed PETSc system in both solvers
+    (`scaleMixedPETScFields`, `pressureUnknownScale`,
+    `pressureUnknownScaleValue`, `pressureScaleByTwoMu`,
+    `pressureScaleFactor`), by Philip Cardiff and Chanikya Valeti (#627).
+    Off by default. The automatic 2μ scale is the volume average of the
+    declared 2μ; a law that declares none is refused with a pointer to an
+    explicit scale;
+  - parallel runs: the D-in-p coupling across processor patches, by Chanikya
+    Valeti (#652).
+- `manufacturedSolution` tutorial: a mixed displacement-pressure approach
+  (`petscSnesPressure`) with pressure-error norms, a regression arm and a
+  verification variant with measured convergence orders.
 - Added the `pointLeastSquares` high-order reconstruction scheme: the stored
   cell values are point values at the cell centres, one polynomial per cell
   is fitted to them and evaluated at the face quadrature points. It is
@@ -20,6 +39,17 @@ release. For complete commit-level details and contributor information, see the
   `Test-highOrderGrad` use it instead of checking the scheme type. The
   high-order regression suites and the manufactured-solution tutorials run
   the new scheme as `highOrder-pointLeastSquares`.
+- Optional spectral normalisation of the Laplacian-family pressure
+  stabilisation models (`spectralNormalisation`, `referenceNyquistDirections`),
+  by Aaron Mullen-Hales (#627). Off by default. The order is
+  m = `laplacianPower`, counted from zero; with normalisation the m = 0
+  branch uses the ideal `scaleFactor/(4*rStar)*snGrad(p)` form.
+  `referenceNyquistDirections` is limited by the geometric mesh directions,
+  so a one-cell empty or wedge direction is excluded.
+- `stabilisationFourierCheck`, which verifies the stabilisation operators
+  against their analytical Fourier symbols, by Aaron Mullen-Hales (#627), and
+  the `pressureStabilisationFourier` tutorial and regression test that run it
+  with the parameter-validation checks and an example of its field output.
 - `logStrain` mechanical constitutive law: a finite-strain composite that
   drives a small-strain sub-law with the elastic logarithmic strain, by the
   exponential-map return mapping of Eterovic and Bathe and of Simo, ported
@@ -76,6 +106,30 @@ release. For complete commit-level details and contributor information, see the
   `tractionPatchSurfaceGradient` (#756) and the outlet
   `fluxConsistentPatches` entry (#776). The coarse case is part of
   `tutorials/Alltest-regression`.
+- Mixed displacement-pressure arms, each with one representative
+  stabilisation configuration, `mixedImplicitStiffness twoMu` and the scaled
+  PETSc system, in the tutorials:
+  - `linearElasticity/cooksMembrane` (`petscSnesPressure`): the nearly
+    incompressible membrane (nu = 0.4999), with a verification approach
+    against Bijelonja et al. (2006);
+  - `hyperelasticity/cooksMembrane` (`petscSnesPressure`), with an optional
+    refinement (`CELLS_PER_SIDE`) and a plot against the Abaqus and deal.II
+    references;
+  - `LandEtAl2015/problem1` (`petscSnesPressure`), which previously ran on
+    foam-extend only, with a plot against the solutions of Land et al.
+    (2015) and a regression test;
+  - `LandEtAl2015/problem2` (`petscPressure`), quasi-static as published, with
+    a verification variant;
+  - `LandEtAl2015/problem3` (`petscSnesPressure`): the published
+    configuration, with the analytic fibre definition of the benchmark, a bulk
+    modulus of 160 MPa and quasi-static load steps, extracting the deformed
+    apices and mid-wall line, with a plot and a regression arm. The existing
+    `displacement` and `pressure` arms are unchanged.
+- An `analyticLand2015` method for the `setFibreField` utility, selected in
+  `system/setFibreFieldDict`: `t` and the fibre field of problem 3 of Land et
+  al. (2015), evaluated from the ellipsoid parametrisation of the problem
+  definition, by Aaron Mullen-Hales. The default method, `rossiLassila`, is
+  unchanged.
 - Cook's membrane verification studies now store the per-mesh tip
   displacements of the published references migrated from solid-benchmarks
   (Simo and Armero, César de Sá et al., Areias and Abaqus for the
@@ -930,6 +984,18 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `linearGeometryTotalDisplacement` now refuses `solvePressure` with the
+  high-order Jacobian, as the total-Lagrangian solver does: that Jacobian
+  reconstructs the shear modulus from the implicit stiffness assuming
+  impK = (4/3)μ + K, which is negative for the mixed formulation.
+- `foamPetscSnesHelper::InsertFvmGradIntoPETScMatrix`: on processor patches
+  the off-processor coefficient of a cell's row now uses that cell's volume
+  and least-squares vector, as for an internal face, so the assembled
+  gradient block is the same in parallel as in serial (Philip Cardiff). This
+  affects the preconditioner of parallel mixed-solid runs, not the residual.
+  `newtonIcoFluid` calls the same function, but its parallel Jacobian
+  assembly still stops earlier, at the convection term, which has no
+  processor-patch implementation.
 - The `addTinyPatch` and `splitPatch` utilities, and the halo-depth estimate of
   the high-order least-squares stencil in parallel runs, no longer read
   destroyed memory. Each bound a `const vectorField&` to the temporary

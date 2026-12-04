@@ -275,10 +275,10 @@ The mesh is overwritten!
 ## `setFibreField`
 
 - **Utility purpose**
-  Set the fibre field of a cardiac case. Both methods first solve
-  `laplacian(t) = 0` for the transmural coordinate `t`, which needs
-  `fixedValue 0` (endocardium) and `fixedValue 1` (epicardium) conditions in
-  `0/t`, and `zeroGradient` elsewhere.
+  Set the fibre field of a cardiac case. The `rossiLassila` and `ellipsoid`
+  methods first solve `laplacian(t) = 0` for the transmural coordinate `t`,
+  which needs `fixedValue 0` (endocardium) and `fixedValue 1` (epicardium)
+  conditions in `0/t`, and `zeroGradient` elsewhere.
 
   - `rossiLassila` (default): the fibre field `f0` (cell and face values) of
     the Land et al. (2015) ellipsoidal ventricle benchmarks; the longitudinal
@@ -290,6 +290,22 @@ The mesh is overwritten!
     definition of Aróstica et al. (2025), eq. (12)-(16), a port of the
     benchmark's reference implementation. The ellipsoid method was created by
     Claude Opus 5.5, supervised by Chanikya Valeti, UCD.
+  - `analyticLand2015`: `t` and the fibre `f0` (cell and face values) of
+    problem 3 of Land et al. (2015), evaluated directly from the ellipsoid
+    parametrisation of the problem definition, without the Laplace solve.
+    `t` is the root of the ellipsoid equation, found by bisection, and is
+    exactly 0 and 1 on the two patches. The fibre is
+    `sin(alpha) n(dX/du) + cos(alpha) n(dX/dv)`, with the parametrisation `u`
+    in `[-pi, 0)` of the problem definition. The log reports the largest
+    departures from unit length, from tangency to the ellipsoids and from the
+    prescribed angle.
+
+  Only the fibre direction, `f0 f0`, enters the `GuccioneElastic` and
+  `electroMechanicalLaw` laws, so the orientation (sign) of `f0` does not
+  matter. `rossiLassila` and `analyticLand2015` give different fibre fields:
+  on the default mesh of `LandEtAl2015/problem3` they differ by 12 degrees
+  (median) and up to 25 degrees, almost entirely through the transmural
+  coordinate `t`.
 
 - **Arguments**
   None
@@ -302,7 +318,8 @@ The mesh is overwritten!
   without it, `rossiLassila` is used:
 
   ```c++
-  method      ellipsoid;      // rossiLassila (default) or ellipsoid
+  method      ellipsoid;      // rossiLassila (default), ellipsoid or
+                              // analyticLand2015
 
   // Non-orthogonal correctors for the Laplace solve of t, default 0
   nCorrectors 3;
@@ -314,7 +331,33 @@ The mesh is overwritten!
   rLongEpi    0.097;
   alphaEndo   -60;
   alphaEpi    60;
+
   ```
+
+  `analyticLand2015` takes the same radius and angle entries (required), and
+  optionally the patches with `t = 0` and `t = 1` and two tolerances:
+
+  ```c++
+  method      analyticLand2015;
+  rShortEndo  0.007;            // the values of the benchmark
+  rShortEpi   0.010;
+  rLongEndo   0.017;
+  rLongEpi    0.020;
+  alphaEndo   90;
+  alphaEpi    -90;
+
+  endocardialPatch            inside;     // default
+  epicardialPatch             outside;    // default
+  ellipsoidBracketTolerance   1e-10;      // default; not negative
+  axisTolerance               1e-12;      // default, in m; not negative
+  ```
+
+  The radii must be positive, with the epicardial ones larger than the
+  endocardial ones, and the two patches must differ. Points outside the wall
+  by no more than `ellipsoidBracketTolerance` (in units of the ellipsoid
+  equation) are clamped to the nearer surface; points further out are an
+  error. Within `axisTolerance` of the long axis, where the direction is
+  singular, the fibre is the sign-aligned average of its neighbours.
 
 - **Example of usage**
 
@@ -322,8 +365,9 @@ The mesh is overwritten!
   setFibreField
   ```
 
-  See the `LandEtAl2015/problem3` (`rossiLassila`) and
-  `ArosticaEtAl2025/benchmark1` (`ellipsoid`) tutorials.
+  See the `LandEtAl2015/problem3` (`rossiLassila`; `analyticLand2015` with
+  `./Allrun petscSnesPressure`) and `ArosticaEtAl2025/benchmark1`
+  (`ellipsoid`) tutorials.
 
 ---
 
@@ -375,6 +419,55 @@ The mesh is overwritten!
   Alternatively, the `-overwrite` option can be used to overwrite the original
   mesh.
   ```
+
+---
+
+## `stabilisationFourierCheck`
+
+- **Utility purpose** Verifies the runtime-selected pressure-stabilisation
+  models against independent analytical Fourier symbols, with and without
+  spectral normalisation (`spectralNormalisation`, `referenceNyquistDirections`).
+
+- **Utility description** On a uniform, axis-aligned periodic Cartesian mesh
+  (cyclic and empty patches only), each model in
+  `system/stabilisationFourierCheckDict` is applied, through the calls a solid
+  model makes, to discrete Fourier modes of the pressure. The measured
+  eigenvalues are compared with the analytical symbols of `fourierSymbols.H`;
+  equivalent model pairs, constant-gamma linearity and the rejection of
+  invalid configurations are also checked. Supported models: `laplacian`,
+  `JamesonSchmidtTurkel`, `generalisedEvenOrderLaplacian` with
+  m = `laplacianPower` = 0, 1 and 2 (counted from zero),
+  `diffStencilLaplacian` and `RhieChow`. Results are written as CSV files to
+  `postProcessing/stabilisationFourierCheck`, and the utility exits nonzero if
+  a check fails.
+
+- **Options** `-dict <name>` (default `stabilisationFourierCheckDict`),
+  `-symbolSweep` (write analytical cuts and 2-D maps), `-writeFields` (also
+  write the pressure mode and the stabilisation response of every checked
+  mode and model), `-constructOnly` (construct the models and exit, for
+  rejection tests) and `-gammaLinearityCheck <scalar>`.
+
+- **Field output** With `-writeFields` and a `fieldOutput` entry, the utility
+  writes only the named modes instead of running the checks: each pressure
+  mode, `fourierP_<mode>`, and the response S(p) of each model to it,
+  `fourierS_<model>_<mode>`, to inspect the spatial action of a model. It
+  exits nonzero if a mode is not an eigenmode of a model to `tolerance`:
+
+  ```text
+  fieldOutput
+  {
+      modes
+      {
+          nyquist         (1 1 0);    // theta/pi
+      }
+      pressurePrefix      fourierP;   // optional
+      stabilisationPrefix fourierS;   // optional
+  }
+  ```
+
+- **Tutorial** `tutorials/solids/linearElasticity/pressureStabilisationFourier`
+  runs the checks, an example of the field output and the parameter
+  validation, and is part of `Alltest-regression`.
 
 ---
 

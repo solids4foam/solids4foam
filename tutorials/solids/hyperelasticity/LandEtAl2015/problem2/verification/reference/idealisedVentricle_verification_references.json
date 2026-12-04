@@ -1,14 +1,35 @@
 {
-  "default_levels": [1, 2, 3],
-  "default_variants": ["petsc"],
-  "base_divisions": [15, 3, 1],
+  "default_levels": [
+    1,
+    2,
+    3
+  ],
+  "default_variants": [
+    "petsc"
+  ],
+  "base_divisions": [
+    15,
+    3,
+    1
+  ],
   "base_extrude_layers": 36,
   "variants": {
-    "petsc": {"approach": "petsc"}
+    "petsc": {
+      "approach": "petsc"
+    },
+    "petscPressure": {
+      "approach": "petscPressure"
+    }
   },
   "mid_line": {
-    "short_axis_radii_m": [0.007, 0.010],
-    "long_axis_radii_m": [0.017, 0.020],
+    "short_axis_radii_m": [
+      0.007,
+      0.01
+    ],
+    "long_axis_radii_m": [
+      0.017,
+      0.02
+    ],
     "truncation_ratio": 0.25,
     "samples": 100
   },

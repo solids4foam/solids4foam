@@ -1,5 +1,15 @@
 #!/bin/bash
-
+#
+# Problem 1 of Land et al. (2015): a cantilever beam bent by a pressure on its
+# bottom face.
+#
+#   ./Allrun                     coupled pressure-displacement (foam-extend)
+#   ./Allrun parallel            the same, in parallel
+#   ./Allrun petscSnesPressure   mixed displacement-pressure, PETSc SNES
+#                                (OpenFOAM.com/.org), one quasi-static step on
+#                                40 x 4 x 4 cells; CELLS_ACROSS=n gives
+#                                10n x n x n
+#
 . $WM_PROJECT_DIR/bin/tools/RunFunctions
 
 # Source solids4Foam scripts
@@ -8,20 +18,46 @@ source solids4FoamScripts.sh
 # Check case version is correct
 solids4Foam::convertCaseFormat .
 
-solids4Foam::caseOnlyRunsWithFoamExtend
+APPROACH=coupled
+if [[ "${1:-}" == "petscSnesPressure" ]]
+then
+    APPROACH=petscSnesPressure
+    solids4Foam::caseDoesNotRunWithFoamExtend
+    solids4Foam::requirePetscOrExitSilently
+else
+    solids4Foam::caseOnlyRunsWithFoamExtend
+fi
 
 set -e
 
+# Select the files of the approach
+for file in $(find ./constant ./system -name "*.$APPROACH")
+do
+    ln -vnsf "${file##*/}" "${file%.*}"
+done
+
 # reset
 rm -rf 0
-cp -rf 0.orig 0
+if [[ "$APPROACH" == "petscSnesPressure" ]]
+then
+    cp -rf 0.orig.petscSnesPressure 0
+else
+    cp -rf 0.orig 0
+fi
 
 # paraview file
 touch case.foam
 
-
 # mesh
-runApplication blockMesh
+if [[ "$APPROACH" == "petscSnesPressure" ]]
+then
+    n="${CELLS_ACROSS:-4}"
+    sed "s/(80 8 8)/($((10*n)) $n $n)/" system/blockMeshDict \
+        > system/blockMeshDict.petscSnesPressureMesh
+    runApplication blockMesh -dict system/blockMeshDict.petscSnesPressureMesh
+else
+    runApplication blockMesh
+fi
 
 # Run solver
 if [[ "$1" == "parallel" ]]
@@ -31,6 +67,33 @@ then
     runApplication reconstructPar
 else
     runApplication solids4Foam
+fi
+
+if [[ "$APPROACH" == "petscSnesPressure" ]]
+then
+    # Deformed z of the material point (10, 0.5, 1) mm, against the range of
+    # the 23 solutions reported by Land et al. (2015), from the final Dz of
+    # the solidPointDisplacement file. A missing file, a malformed or
+    # nonnumeric data line, or a file without data is an error (probeZ.awk)
+    probe=postProcessing/0/solidPointDisplacement_tipPointDisp-1.dat
+    if [[ ! -r "$probe" ]]
+    then
+        echo "$probe: missing" >&2
+        exit 1
+    fi
+    if ! tipZ=$(awk -v z0=1 -f probeZ.awk "$probe")
+    then
+        echo "Cannot read the tip displacement in $probe" >&2
+        exit 1
+    fi
+    echo "Deformed tip z = $tipZ mm (Land et al. (2015): 4.025 to 4.189 mm," \
+        "median 4.168 mm)"
+    if command -v gnuplot &> /dev/null
+    then
+        echo "Generating tipZ.png using gnuplot"
+        gnuplot -e "tipZ = $tipZ; n = ${n}" tipZ.gplt &> /dev/null
+    fi
+    exit 0
 fi
 
 # Plot tip displacement history
