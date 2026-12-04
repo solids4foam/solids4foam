@@ -26,11 +26,9 @@ linearGeometryTotalDisplacementCoeffs
 
     // Newton-Krylov solution with PETSc SNES: the residual is evaluated
     // matrix-free, including the plastic return mapping, and the compact
-    // approximate Jacobian only preconditions it (see system/petscOptions)
+    // approximate Jacobian only preconditions it. The PETSc options are in
+    // system/fvSolution.petscSnes
     solutionAlgorithm PETScSNES;
-
-    // The PETSc options
-    optionsFile    "$FOAM_CASE/system/petscOptions";
 }
 
 // ************************************************************************* //

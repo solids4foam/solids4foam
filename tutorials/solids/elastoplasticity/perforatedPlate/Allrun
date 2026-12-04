@@ -1,11 +1,13 @@
 #!/bin/bash
 
 # Usage: ./Allrun [segregated|petscSnes]
-#   segregated  the segregated solution algorithm (constant/solidProperties
-#               as it is, by default solidProperties.segregated)
-#   petscSnes   Newton-Krylov with PETSc SNES (solidProperties.petscSnes and
-#               system/petscOptions); skipped when PETSc is not installed
-# With no argument constant/solidProperties is used as it is
+#   segregated  links constant/solidProperties and system/fvSolution to their
+#               .segregated files: the segregated solution algorithm
+#   petscSnes   links them to their .petscSnes files: Newton-Krylov with PETSc
+#               SNES, with the PETSc options in system/fvSolution.petscSnes;
+#               skipped when PETSc is not installed
+# With no argument, constant/solidProperties and system/fvSolution are used as
+# they are: by default they link to the .segregated files
 
 # Source tutorial run functions
 . $WM_PROJECT_DIR/bin/tools/RunFunctions
@@ -24,6 +26,7 @@ case "${1:-}" in
         fi
         echo "Using the $1 approach"
         ln -nsf "solidProperties.$1" constant/solidProperties
+        ln -nsf "fvSolution.$1" system/fvSolution
         ;;
     *)
         echo "Unknown approach '$1': use segregated or petscSnes"

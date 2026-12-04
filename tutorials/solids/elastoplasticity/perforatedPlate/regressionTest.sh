@@ -99,11 +99,27 @@ prepare_case() {
     # history is measured against. This law happens not to need it, being
     # written in total strain, but an incremental one does, and a restart arm
     # that does not ask for it is testing a half restart. The main arm asks
-    # too, so that the restarts below are compared with a run set up the same
-    "${SOLIDS4FOAM_SED}" -i.bak \
-        's/^    predictor yes;/    restart yes;\n    predictor yes;/' \
-        "${CASE_DIR}/constant/solidProperties"
-    rm -f "${CASE_DIR}/constant/solidProperties.bak"
+    # too, so that the restarts below are compared with a run set up the same.
+    # constant/solidProperties links to one of the solidProperties.<approach>
+    # files, which ./Allrun <approach> selects, so each of those files is
+    # edited, and the link is kept; the petscSnes arm is then set up as the
+    # main arm is
+    local file
+    for file in "${CASE_DIR}"/constant/solidProperties*; do
+        if [[ -L "${file}" ]]; then
+            continue
+        fi
+
+        "${SOLIDS4FOAM_SED}" -i.bak \
+            's/^    predictor yes;/    restart yes;\n    predictor yes;/' \
+            "${file}"
+        rm -f "${file}.bak"
+
+        if ! grep -q 'restart yes' "${file}"; then
+            echo "FAIL: could not set restart in ${file##*/}"
+            exit 1
+        fi
+    done
 
     if ! grep -q 'restart yes' "${CASE_DIR}/constant/solidProperties"; then
         echo "FAIL: could not set restart in solidProperties"
@@ -278,22 +294,39 @@ PETSC_SNES_MAX_NEWTON=6
 PETSC_SNES_MAX_KRYLOV_PER_NEWTON=25
 
 run_petsc_snes_test() {
-    if [[ -z "${PETSC_DIR:-}" ]]; then
+    prepare_case "petscSnes"
+
+    local log="${CASE_DIR}/${SOLVER_LOGFILE}"
+    local arm_failures=0
+    local status=0
+    ( cd "${CASE_DIR}" && ./Allrun petscSnes > "${ALLRUN_LOGFILE}" 2>&1 ) \
+        || status=$?
+
+    # Allrun decides whether PETSc is installed, and says so when it skips
+    if solids4Foam::regressionCaseSkipped "${CASE_DIR}/${ALLRUN_LOGFILE}"
+    then
         echo "SKIP: petscSnes (PETSc is not installed)"
         return 0
     fi
 
-    prepare_case "petscSnes"
+    # PETSC_DIR is set, but solids4foam was built without PETSc: a skip in a
+    # local build, and a failure in CI, whose images all have PETSc
+    if grep -qs "To use PETSc with solids4foam" "${log}"; then
+        if [[ "${CI:-}" == "true" || "${GITHUB_ACTIONS:-}" == "true" ]]
+        then
+            echo "FAIL: petscSnes: solids4foam was built without PETSc"
+            return 1
+        fi
 
-    if ! ( cd "${CASE_DIR}" && ./Allrun petscSnes > "${ALLRUN_LOGFILE}" 2>&1 )
-    then
-        echo "FAIL: petscSnes: the run did not finish"
-        grep -m1 "FOAM FATAL" -A4 "${CASE_DIR}/${SOLVER_LOGFILE}" || true
-        return 1
+        echo "SKIP: petscSnes (solids4foam was built without PETSc)"
+        return 0
     fi
 
-    local log="${CASE_DIR}/${SOLVER_LOGFILE}"
-    local arm_failures=0
+    if (( status != 0 )); then
+        echo "FAIL: petscSnes: the run did not finish"
+        grep -m1 "FOAM FATAL" -A4 "${log}" || true
+        return 1
+    fi
 
     if grep -q "using PETSc SNES" "${log}"; then
         echo "PASS: petscSnes: solved with PETSc SNES"
@@ -310,16 +343,27 @@ run_petsc_snes_test() {
     # Newton iterations: the largest in a time step, and their total, from
     # "Nonlinear solve converged due to <reason> iterations <n>"; Krylov
     # iterations from "Linear solve converged due to <reason> iterations <n>"
-    local stats nSolves maxNewton totNewton totKrylov
+    # and "Linear solve did not converge due to <reason> iterations <n>", as
+    # an unconverged Krylov solve costs its iterations too. The inexact Newton
+    # step tolerates one only if Newton still converges, but none is expected
+    # here, so one is a failure
+    local stats nSolves maxNewton totNewton totKrylov nKrylovFailed
     stats=$(awk '
         /Nonlinear solve converged/ {
             n = $NF + 0; s++; t += n; if (n > m) m = n
         }
         /Linear solve converged/ { k += $NF }
-        END { printf "%d %d %d %d\n", s, m, t, k }
+        /Linear solve did not converge/ { k += $NF; f++ }
+        END { printf "%d %d %d %d %d\n", s, m, t, k, f }
     ' "${log}")
     # The script splits on newlines and tabs only (IFS above), so set it here
-    IFS=' ' read -r nSolves maxNewton totNewton totKrylov <<< "${stats}"
+    IFS=' ' read -r nSolves maxNewton totNewton totKrylov nKrylovFailed \
+        <<< "${stats}"
+
+    if (( nKrylovFailed > 0 )); then
+        echo "FAIL: petscSnes: ${nKrylovFailed} Krylov solves did not converge"
+        arm_failures=$((arm_failures + 1))
+    fi
 
     if [[ -z "${totKrylov}" ]] || (( nSolves == 0 || totNewton == 0 )); then
         echo "FAIL: petscSnes: no Newton iterations in the log"
