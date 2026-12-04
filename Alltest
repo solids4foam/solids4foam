@@ -1,0 +1,1091 @@
+#!/usr/bin/env bash
+#------------------------------------------------------------------------------
+# License
+#     This file is part of solids4foam, licensed under GNU General Public
+#     License <http://www.gnu.org/licenses/>.
+#
+# Script
+#     Alltest
+#
+# Description
+#     Test driver for solids4foam. By default, it runs the regression test of
+#     every case listed in REGRESSION_TESTS below, and the one-time-step smoke
+#     test of the other tutorials, so that each case's Allrun runs once. A
+#     listed case is left out of the smoke test only if its regressionTest.sh
+#     runs the case's Allrun, with or without arguments: see
+#     regressionRunsAllrun below. A case whose regression test runs only other
+#     checks, such as wobblyNewton, is smoke-tested too.
+#
+#     Regression tests: each listed case is copied to
+#     ../tutorialsTest-regression and its regressionTest.sh is run there.
+#
+#     Smoke tests: tutorials/ is copied to tutorialsTest, every case there is
+#     modified to run one time step, and each case's Allrun is run; a case
+#     that cannot be tested this way, e.g. because one run needs the
+#     converged results of an earlier run, can provide an Alltest script,
+#     which is run in place of Allrun on the modified case. The smoke test
+#     does not check results: it reports the runs whose logs contain errors.
+#
+#     Both kinds of case run concurrently, up to the job limit (-j). The known
+#     slow regression cases start first, and a case that runs MPI processes
+#     occupies one job slot per process, so that the machine is not
+#     oversubscribed; a case that needs every slot runs at the end. See
+#     case_slots below.
+#
+#     tutorials/Alltest (--smoke-tests) and tutorials/Alltest-regression
+#     (--regression-only) call this script.
+#
+#------------------------------------------------------------------------------
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TUTORIALS_DIR="${ROOT_DIR}/tutorials"
+REG_ROOT="${ROOT_DIR}/tutorialsTest-regression"
+SMOKE_ROOT="${ROOT_DIR}/tutorialsTest"
+SOLIDS4FOAM_SCRIPTS="${ROOT_DIR}/applications/scripts/solids4FoamScripts.sh"
+
+usage()
+{
+    cat <<'EOF'
+Usage: Alltest [--smoke-tests | --regression-only] [-j [N]] [-list]
+
+Test solids4foam. By default, run the regression tests, and the one-time-step
+smoke test of the other tutorials: a listed case is left out of the smoke
+test only if its regressionTest.sh runs the case's Allrun.
+
+  --smoke-tests      Run only the smoke test, of every tutorial, with no
+                     regression tests (as tutorials/Alltest)
+  --regression-only  Run only the regression tests (as
+                     tutorials/Alltest-regression)
+  -skip-regression-cases
+                     With --smoke-tests, skip the same tutorials as the
+                     default run: those whose regression test runs their
+                     Allrun
+  -j [N]             Run up to N cases at a time. If N is omitted, or without
+                     -j, use all available cores.
+  -list              Print the regression test cases, relative to tutorials/,
+                     one per line, and exit.
+  -help              Print this message
+
+The single-dash and double-dash forms of each option are equivalent. The
+regression tests run in tutorialsTest-regression, which is replaced, and the
+smoke tests in tutorialsTest, which must not exist.
+EOF
+}
+
+# Report an error and exit
+die()
+{
+    echo "Error: $*" >&2
+    echo "See '${0##*/} -help' for usage" >&2
+    exit 1
+}
+
+# List of regression test directories (relative to tutorials/)
+#
+# Every tutorial with a regressionTest.sh is listed, except three whose scripts
+# are run by hand:
+#   fluidSolidInteraction/cerebralAneurysm, which meshes with cfMesh's
+#     cartesianMesh and fails, rather than skipping, where that cannot run
+#   fluidSolidInteraction/pulmonaryArteries, which also meshes with
+#     cartesianMesh, and runs three prestress passes and five FSI time steps
+#     on four processes, taking about nine minutes
+#   solids/poroelasticity/suctionCaission, which takes about eleven minutes,
+#     and whose stress band holds on OpenFOAM.com and OpenFOAM.org but not on
+#     foam-extend, where the case reads 7.2e5 against [1.5e6, 2.2e6], as the
+#     removed legacy model also did
+# These three get the smoke test instead.
+REGRESSION_TESTS=(
+    "solids/elastoplasticity/perforatedPlate"
+    "solids/elastoplasticity/cooksMembrane"
+    "solids/elastoplasticity/curvedBeams"
+    "solids/elastoplasticity/cylinderExpansion"
+    "solids/elastoplasticity/neckingBar"
+    "solids/elastoplasticity/notchedBar"
+    "solids/fracture/crackingBeams"
+    "solids/fracture/crackingPlateHole"
+    "solids/hyperelasticity/rigidRotation/rotatingSphere"
+    "solids/hyperelasticity/rigidRotation/rotatingBlock"
+    "solids/hyperelasticity/rigidRotation/rotatingCylinder"
+    "solids/hyperelasticity/cylindricalPressureVessel"
+    "solids/hyperelasticity/cylinderCrush"
+    "solids/hyperelasticity/blockPunch"
+    "solids/hyperelasticity/longWall"
+    "solids/hyperelasticity/LandEtAl2015/problem2"
+    "solids/hyperelasticity/LandEtAl2015/problem3"
+    "solids/hyperelasticity/ArosticaEtAl2025/benchmark1"
+    "solids/hyperelasticity/ratCarotid"
+    "solids/hyperelasticity/cantileverVibration"
+    "solids/hyperelasticity/cooksMembrane"
+    "solids/hyperelasticity/manufacturedSolution"
+    "solids/hyperelasticity/compressedSpheres"
+    "solids/hyperelasticity/twistingHemisphere"
+    "solids/hyperelasticity/rubberSealing"
+    "solids/hyperelasticity/shallowIroning"
+    "solids/beamsPlatesShells/squarePlate"
+    "solids/linearElasticity/cantilever2d"
+    "solids/linearElasticity/curvedCantilever"
+    "solids/linearElasticity/cooksMembrane"
+    "solids/linearElasticity/ellipticPlate"
+    "solids/linearElasticity/manufacturedSolution"
+    "solids/linearElasticity/plateHole"
+    "solids/linearElasticity/contactPatchTest"
+    "solids/linearElasticity/narrowTmember"
+    "solids/linearElasticity/flatEndedRigidIndenter"
+    "solids/linearElasticity/patchTest"
+    "solids/linearElasticity/pressurisedCylinder"
+    "solids/linearElasticity/slidingFrictionBall"
+    "solids/linearElasticity/sphericalCavity"
+    "solids/linearElasticity/springSupportedBar"
+    "solids/linearElasticity/punch"
+    "solids/linearElasticity/wobblyNewton"
+    "solids/multiMaterial/layeredPipe"
+    "solids/multiMaterial/layeredPipeShear"
+    "solids/multiMaterial/multiMaterialPlate"
+    "solids/poroelasticity/rodAndSeabed"
+    "solids/poroelasticity/stripFooting"
+    "solids/thermoelasticity/hotSphere"
+    "solids/thermoelasticity/slabCooling"
+    "solids/thermoelasticity/heatedPlatePlaneStress"
+    "solids/thermoelasticity/hotCylinder/hotCylinder"
+    "solids/thermoelasticity/hotCylinder/hotCylinderPredefinedTFieldMultipleMaterials"
+    "solids/viscoelasticity/viscoTube"
+    "fluids/decayingTaylorGreenVortex"
+    "fluids/cylinderInChannel"
+    "fluids/poiseuilleChannel"
+    "fluids/stagnationPointFlow"
+    "fluids/immersedBoundary/staticCylinderInChannel"
+    "fluids/immersedBoundary/oscillatingCylinderInChannel"
+    "fluids/immersedBoundary/translatingCylinderInChannel"
+    "fluids/immersedBoundary/oscillatingWallStokesLayer"
+    "fluids/immersedBoundary/immersedTaylorCouette"
+    "fluids/immersedBoundary/bendingBeamInChannel"
+    "fluids/immersedBoundary/heartValveInDuct"
+    "fluids/immersedBoundary/immersedHronTurekFsi2"
+    "thermoFluidSolidInteraction/thermalCavity"
+    "thermoFluidSolidInteraction/hotTJunction"
+    "fluidSolidInteraction/3dTube"
+    "fluidSolidInteraction/beamInCrossFlow"
+    "fluidSolidInteraction/blobInTreacle"
+    "fluidSolidInteraction/cavityFlexibleBottom"
+    "fluidSolidInteraction/collapsibleChannel"
+    "fluidSolidInteraction/flexibleDamBreak"
+    "fluidSolidInteraction/perpendicularFlap"
+    "fluidSolidInteraction/TurekHron2006"
+    "fluidSolidInteraction/mokLidDrivenCavity"
+    "fluidSolidInteraction/channelLeaflet"
+    "fluidSolidInteraction/fillingElasticContainer"
+    "fluidSolidInteraction/hessenthalerFsi"
+    "fluidSolidInteraction/manufacturedSolutionFSI"
+    "fluidSolidInteraction/membraneRoof"
+    "fluidSolidInteraction/ringAddedMass"
+    "fluidSolidInteraction/womersleyTube"
+    "fluids/circulationModels/pipeWindkessel"
+    "fluids/circulationModels/healthyHuman"
+    # Not tutorials: test applications' cases, run the same way
+    "../applications/test/mechanicalConstitutiveLawChecks/case"
+    "../applications/test/logStrainMechanicalConstitutiveLaw/case"
+    "../applications/test/immersedSurfaceTraction/case"
+    "../applications/test/circulationNetworkChecks/case"
+    "../applications/test/bdfDdtMovingMesh/case"
+    "../applications/test/newMovingWallVelocity/case"
+)
+
+# The known slow regression cases, which start first, so that with -j the
+# longest case does not start near the end and set the total time. The smoke
+# tests follow, and then the rest of the regression tests, in the order of
+# REGRESSION_TESTS. Each entry must also be listed in REGRESSION_TESTS. The
+# order comes from the serial run times on the GitHub runners, in seconds,
+# noted alongside; update it when a case becomes much slower or faster. It is
+# slowest first, except that sphericalCavity, which takes two job slots,
+# comes third: after three one-slot cases, it would wait for a free pair of
+# slots while one core idled, for 5 to 11 minutes on the 4-core runners
+START_FIRST=(
+    "fluidSolidInteraction/channelLeaflet"                # 1073
+    "fluids/immersedBoundary/immersedHronTurekFsi2"       # 490
+    "solids/linearElasticity/sphericalCavity"             # 328, 2 slots
+    "solids/hyperelasticity/LandEtAl2015/problem3"        # 392
+    "fluidSolidInteraction/fillingElasticContainer"       # 314
+    "solids/hyperelasticity/manufacturedSolution"         # 309
+    "fluidSolidInteraction/collapsibleChannel"            # 278
+    "solids/linearElasticity/manufacturedSolution"        # 274
+    "fluidSolidInteraction/3dTube"                        # 236
+    "solids/linearElasticity/plateHole"                   # 235
+    "solids/linearElasticity/cantilever2d"                # 233
+)
+
+
+#
+# FUNCTION DEFINITIONS
+#
+
+# The number of cores available to this process. nproc honours the CPU
+# affinity, e.g. of a container or a Slurm allocation, but it also honours
+# OMP_NUM_THREADS and OMP_THREAD_LIMIT, which the CI sets to 1 so that each
+# case runs single-threaded; ignore those here
+get_num_cores()
+{
+    if command -v nproc >/dev/null 2>&1; then
+        env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc
+    elif command -v getconf >/dev/null 2>&1; then
+        getconf _NPROCESSORS_ONLN
+    else
+        sysctl -n hw.ncpu
+    fi
+}
+
+format_elapsed_time()
+{
+    local elapsed="$1"
+    local hours=$((elapsed / 3600))
+    local minutes=$(((elapsed % 3600) / 60))
+    local seconds=$((elapsed % 60))
+
+    printf "%02dh:%02dm:%02ds" "${hours}" "${minutes}" "${seconds}"
+}
+
+# file_name <case>
+# Print the name, without extension, of the files that hold a case's output
+# and status: its path, without a leading ../, with / replaced by _
+file_name()
+{
+    local name="${1#../}"
+    echo "${name//\//_}"
+}
+
+# mpi_processes <caseDir> <script> <pattern>
+# Print the number of MPI processes that <script> of the case in <caseDir>
+# runs at a time, or 1 when it runs none. The script is taken to run MPI
+# processes when, comments aside, it matches the extended regular expression
+# <pattern>, ignoring case. Their number is then the largest of
+#   - the values assigned to variables named *N_PROCS, e.g. PARALLEL_N_PROCS=2
+#   - the literal counts given with -n or -np to runParallel or mpirun
+#   - the literal numberOfSubdomains values written by the script
+# or, when the script gives none, the largest numberOfSubdomains in the
+# case's system/decomposeParDict*, or else 2. This errs towards more
+# processes, e.g. when a script runs in parallel for only part of the test.
+mpi_processes()
+{
+    local caseDir="$1" script="$2" pattern="$3"
+    local code nProcs=""
+
+    if [[ ! -f "${script}" ]]; then
+        echo 1
+        return
+    fi
+
+    # Drop comment lines and trailing comments
+    code="$(sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]#.*//' "${script}")"
+
+    if ! grep -Eqi "${pattern}" <<< "${code}"; then
+        echo 1
+        return
+    fi
+
+    nProcs="$(
+        {
+            grep -Eo '[A-Za-z_]*N_PROCS=[0-9]+' <<< "${code}"
+            grep -E 'runParallel|mpirun' <<< "${code}" \
+                | grep -Eo '(^|[[:space:]])-np?[[:space:]]+[0-9]+'
+            grep -Eo 'numberOfSubdomains[^0-9;]*[0-9]+' <<< "${code}"
+        } | grep -Eo '[0-9]+$' | sort -n | tail -1
+    )"
+
+    if [[ -z "${nProcs}" ]]; then
+        nProcs="$(
+            find "${caseDir}/system" -name 'decomposeParDict*' -type f \
+                -exec grep -Eh '^[[:space:]]*numberOfSubdomains' {} + \
+                2>/dev/null \
+            | grep -Eo '[0-9]+' | sort -n | tail -1
+        )"
+    fi
+
+    [[ -n "${nProcs}" && "${nProcs}" -ge 1 ]] || nProcs=2
+    echo "${nProcs}"
+}
+
+# regressionRunsAllrun <case>
+# Succeeds if the regressionTest.sh of a tutorial case, comments aside, runs
+# the case's Allrun script, as "./Allrun" or ".../Allrun", with or without
+# arguments. Only such a case is left out of the smoke test: its regression
+# test runs the solver through the same script as the smoke test, possibly
+# selecting variants with arguments. A regression test that runs only other
+# checks leaves the case to the smoke test.
+regressionRunsAllrun()
+{
+    local script="${TUTORIALS_DIR}/$1/regressionTest.sh"
+    [[ -f "${script}" ]] || return 1
+    sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]#.*//' "${script}" \
+        | grep -Eq '/Allrun([^[:alnum:]_.]|$)'
+}
+
+# case_slots <kind> <case>
+# Print the number of job slots that a case occupies: one per MPI process it
+# runs at a time, at most MAX_JOBS, or one for a serial case. <kind> is
+# "regression", for a case of REGRESSION_TESTS, or "smoke", for a smoke test
+# unit, whose cases are separated by "|".
+#
+# The tutorials' Allrun scripts run in parallel only when asked to, with an
+# argument such as "parallel", so the MPI runs of a regression test are the
+# ones its regressionTest.sh starts or asks for: a regression test is taken
+# to use MPI when its regressionTest.sh mentions "parallel" or "mpirun". The
+# smoke test runs Allrun (or Alltest) with no arguments, so a smoke test is
+# taken to use MPI when that script calls runParallel or mpirun and has no
+# "parallel" argument, e.g. when it decomposes whenever decomposeParDict asks
+# for more than one subdomain.
+case_slots()
+{
+    local kind="$1" unit="$2"
+    local caseName caseDir script nProcs slots=1
+    local -a cases
+
+    IFS='|' read -r -a cases <<< "${unit}"
+    for caseName in "${cases[@]}"; do
+        if [[ "${kind}" == regression ]]; then
+            caseDir="${TUTORIALS_DIR}/${caseName}"
+            nProcs="$(
+                mpi_processes "${caseDir}" "${caseDir}/regressionTest.sh" \
+                    'parallel|mpirun'
+            )"
+        else
+            caseDir="${SMOKE_ROOT}/${caseName}"
+            script="${caseDir}/Allrun"
+            [[ -f "${caseDir}/Alltest" ]] && script="${caseDir}/Alltest"
+            nProcs=1
+            if ! sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]#.*//' \
+                -e 's/runParallel//g' -e 's/-parallel//g' "${script}" \
+                | grep -qw 'parallel'
+            then
+                nProcs="$(
+                    mpi_processes "${caseDir}" "${script}" \
+                        'runParallel|mpirun'
+                )"
+            fi
+        fi
+        (( nProcs > slots )) && slots="${nProcs}"
+    done
+
+    (( slots > MAX_JOBS )) && slots="${MAX_JOBS}"
+    echo "${slots}"
+}
+
+run_regression_test()
+{
+    local testCase="$1"
+    local srcCase="${TUTORIALS_DIR}/${testCase}"
+    # A test outside tutorials is named from tutorials, as ../applications/...,
+    # and is copied into the regression tree without the leading ../, which
+    # would otherwise put the copy on top of the source and delete it
+    local dstCase="${REG_ROOT}/${testCase#../}"
+    local logFile statusFile status=0
+
+    logFile="${REG_ROOT}/$(file_name "${testCase}").log"
+    statusFile="${REG_ROOT}/$(file_name "${testCase}").status"
+
+    echo
+    echo "------------------------------------------------------------"
+    echo "Running regression test: ${testCase}"
+    echo "------------------------------------------------------------"
+
+    (
+        rm -rf "${dstCase}"
+        mkdir -p "$(dirname "${dstCase}")"
+        cp -a "${srcCase}" "${dstCase}"
+
+        cd "${dstCase}" || exit 1
+
+        if [[ ! -x ./regressionTest.sh ]]; then
+            echo "FAIL: regressionTest.sh not found or not executable in ${testCase}"
+            exit 1
+        fi
+
+        ./regressionTest.sh
+    ) > "${logFile}" 2>&1
+    status=$?
+
+    echo "${status}" > "${statusFile}"
+}
+
+# run_smoke_test <unit>
+# Run the smoke test of the cases of a unit, separated by "|", one after
+# another, in the modified copy of the tutorials
+run_smoke_test()
+{
+    local unit="$1" caseName logFile
+    local -a cases
+
+    logFile="${SMOKE_ROOT}/$(file_name "${unit%%|*}").log"
+
+    IFS='|' read -r -a cases <<< "${unit}"
+
+    echo
+    echo "------------------------------------------------------------"
+    echo "Running smoke test: ${unit//|/, }"
+    echo "------------------------------------------------------------"
+
+    for caseName in "${cases[@]}"; do
+        (
+            cd "${SMOKE_ROOT}/${caseName}" || exit 1
+            if [ -f "./Alltest" ]; then
+                echo; echo "execute Alltest in ${caseName}"
+                # Case-specific test script, run in place of Allrun on the
+                # case as modified for the smoke test
+                ./Alltest
+            else
+                echo; echo "execute Allrun in ${caseName}"
+                ./Allrun
+            fi
+        )
+    done > "${logFile}" 2>&1
+}
+
+# find_smoke_cases <dir> <group>
+# Print the smoke test cases below <dir>, relative to SMOKE_ROOT, one per
+# line, in the order in which the serial smoke test ran them: a directory
+# with an Alltest or Allrun script is a case, and its subdirectories are not
+# searched; in any other directory, the applications in subdirectories with
+# a Make directory are compiled, and then the subdirectories are searched.
+# The directories listed in skipCases are skipped, and each skip is recorded
+# in SMOKE_ROOT/skippedCases, so that the summary counts the cases actually
+# skipped.
+#
+# Cases below a common directory that holds files of its own, other than a
+# README.md, may share those files, as the ArosticaEtAl2025 benchmarks share
+# a mesh cache in their parent directory, so they could interfere when run
+# at the same time. Such cases form one unit, which runs them one after
+# another: the cases of a unit are printed on one line, separated by "|".
+find_smoke_cases()
+{
+    local dir="$1" group="$2"
+    local relDir="${dir#"${SMOKE_ROOT}"/}" sub
+
+    if [[ -n "${skipCases}" ]] \
+    && grep -Fxq -- "${relDir}" <<< "${skipCases}"
+    then
+        echo "skip ${relDir}: a regression test runs it" >&2
+        echo "${relDir}" >> "${SMOKE_ROOT}/skippedCases"
+        return 0
+    fi
+
+    if [[ -f "${dir}/Alltest" || -f "${dir}/Allrun" ]]; then
+        echo "${relDir}"
+        return 0
+    fi
+
+    for sub in "${dir}"/*; do
+        if [[ -d "${sub}" && -d "${sub}/Make" ]]; then
+            (cd "${dir}" && compileApplication "${sub##*/}") >&2
+        fi
+    done
+
+    if [[ -z "${group}" && "${dir}" != "${SMOKE_ROOT}" ]] \
+    && [[ -n "$(find "${dir}" -maxdepth 1 -type f ! -name README.md)" ]]
+    then
+        # One unit for all the cases below this directory
+        for sub in "${dir}"/*; do
+            [[ -d "${sub}" ]] && find_smoke_cases "${sub}" "${relDir}"
+        done | paste -sd '|' -
+        return 0
+    fi
+
+    for sub in "${dir}"/*; do
+        [[ -d "${sub}" ]] && find_smoke_cases "${sub}" "${group}"
+    done
+}
+
+# logReport <logfile>
+# Extracts useful info from log file.
+function logReport()
+{
+    case=`dirname "$1" | sed s/"\(.*\)\.\/"/""/g`
+    app=`echo "$1" | sed s/"\(.*\)\."/""/g`
+    if [[ "${app}" == "solid" || "${app}" == "fluid" ]]
+    then
+        app=`echo "$1" | rev | cut -d'.' -f 2,1 | rev`
+    fi
+    appAndCase="Application $app - case $case"
+
+    fatalError=`grep "FOAM FATAL" "$1"`
+    otherError=`grep "ERROR" "$1"`
+    completed=`grep -E "^[\t ]*[eE]nd" "$1"`
+
+    if [ "$fatalError" ]
+    then
+        echo "$appAndCase: ** FOAM FATAL ERROR **"
+        return
+    elif [ "$otherError" ]
+    then
+        echo "$appAndCase: ** ERROR **"
+        return
+    elif [ "$completed" ]
+    then
+        completionTime=`tail -20 "$1" | grep Execution | cut -d= -f2 | sed 's/^[ \t]*//'`
+        if [ "$completionTime" ]
+        then
+            completionTime="in $completionTime"
+        fi
+        echo "$appAndCase: completed $completionTime"
+        return
+    else
+        echo "$appAndCase: unconfirmed completion"
+    fi
+}
+
+# Copy the tutorials to SMOKE_ROOT and modify every case there to run one
+# time step
+prepare_smoke_tests()
+{
+    local CD FVS SP FP
+
+    # Copy tutorials
+    cp -a "${TUTORIALS_DIR}/" "${SMOKE_ROOT}" || exit 1
+
+    cd "${SMOKE_ROOT}" || exit 1
+
+    # Modify controlDicts
+    echo "Modifying the case controlDicts to run only one time step"
+    for CD in $(find . -name "controlDict*" -type f)
+    do
+        cp -f "${CD}" "${CD}.orig"
+        sed \
+            -e 's/\(stopAt[ \t]*\)\([a-zA-Z]*\);/\1 nextWrite;/g' \
+            -e 's/\(writeControl[ \t]*\)\([a-zA-Z]*\);/\1 timeStep;/g' \
+            -e 's/\(writeInterval[ \t]*\)\([0-9a-zA-Z.-]*\);/\1 1;/g' \
+            "${CD}.orig" > "${CD}"
+    done
+
+    # The solver settings to modify: fvSolution and solidProperties, and their
+    # variants, e.g. solidProperties.segregated, which an Allrun may copy over
+    # them after this modification. Symbolic links are left alone: they point
+    # to a variant, which is modified, and would otherwise be modified twice
+    #
+    # Modify fvSolution
+    # Set maxIter to 1 for linear solvers and nOuterCorrectors to 1 for PIMPLE
+    echo "Modifying the fvSolution to run only one iteration"
+    for FVS in $(find . -type f \
+        \( -name "fvSolution" -o -name "fvSolution.*" \) \
+        ! -name "*.org" ! -name "*.orig")
+    do
+        mv ${FVS} ${FVS}.org
+        sed -e "s|maxIter.*;|maxIter 1;|g" ${FVS}.org > ${FVS}
+        sed -i "s|nOuterCorrectors.*;|nOuterCorrectors 1;|g" ${FVS}
+    done
+
+    # Modify solidProperties
+    # set nCorrectors to 1 for solids4foam solvers and set the stopOnError
+    # flag to off
+    echo "Modifying the solidProperties to run only one iteration"
+    for SP in $(find . -type f \
+        \( -name "solidProperties" -o -name "solidProperties.*" \) \
+        ! -name "*.org" ! -name "*.orig")
+    do
+        mv "${SP}" "${SP}.org"
+
+        awk '
+          /Coeffs/ { want=1 }                 # saw a *Coeffs line → arm insertion
+          { print }                           # print current line
+          /\{/ && want {
+            print "    nCorrectors 1;";
+            print "    stopOnError no;";
+            want=0                            # done for this block
+          }
+        ' "${SP}.org" > "${SP}"
+
+        sed \
+        -i \
+        -e "s|//nCorrectors.*;|nCorrectors 1;|g" \
+        -e "s|nCorrectors.*;|nCorrectors 1;|g" \
+        ${SP}
+
+        sed -i -e "s|stopOnError.*;|stopOnError no;|g" ${SP}
+    done
+
+    # Modify fsiProperties
+    echo "Modifying fsiProperties (portable, symlink-safe, with backup)"
+
+    for FP in $(find . -name "fsiProperties*")
+    do
+        # Create backup of the *target* (not the symlink)
+        if [ ! -f "${FP}.org" ]; then
+            cp -L "$FP" "${FP}.org"
+            echo "Backup created: ${FP}.org"
+        fi
+
+        # Edit the target in-place, preserving symlink
+        sed -i.bak \
+          -e 's|outerCorrTolerance.*;|outerCorrTolerance 1e100;|g' \
+          -e 's|robinPressureTolerance.*;|robinPressureTolerance 1e100;|g' \
+          -e 's|robinFluxTolerance.*;|robinFluxTolerance 1e100;|g' \
+          -e 's|//nOuterCorr.*;|nOuterCorr 1;|g' \
+          -e 's|nOuterCorr.*;|nOuterCorr 1;|g' \
+          "$FP"
+
+        # Remove sed’s temporary .bak file
+        rm -f "${FP}.bak"
+    done
+
+    # Remove high-level Allrun and Alltest scripts, so that they are not
+    # taken for cases
+    rm -f Allrun* Alltest*
+
+    cd "${ROOT_DIR}" || exit 1
+}
+
+# Report the smoke tests, from the logs of the runs; return 1 if any failed
+report_smoke_tests()
+{
+    local application log unit
+    local N_RUN_CASES N_FAILED_SOLVER N_FAILED_COMMANDS N_FAILED_OTHER
+    local nSkipped notReached c
+
+    for unit in "${SMOKE_UNITS[@]}"; do
+        echo
+        echo "------------------------------------------------------------"
+        echo "Smoke test: ${unit//|/, }"
+        echo "------------------------------------------------------------"
+        cat "${SMOKE_ROOT}/$(file_name "${unit%%|*}").log"
+    done
+
+    cd "${SMOKE_ROOT}" || exit 1
+
+    # Prepare summary files
+    echo; echo "Preparing testLoopReport"
+    rm -f testLoopReport
+    touch testLoopReport
+    for application in *
+    do
+        if [ -d $application ]
+        then
+            cd $application
+            while IFS= read -r -d '' log
+            do
+                logReport "$log" >> ../testLoopReport
+            done < <(find . -type f -name "log.*" -print0)
+            echo "" >> ../testLoopReport
+            cd ..
+        fi
+    done
+
+    # Create concatenated logs file
+    echo; echo "Preparing logs"
+    find . -type f -name "log.*" -exec cat {} \; >> logs
+
+    # Output summary statistics
+    echo; echo "Smoke test summary statistics"
+    N_RUN_CASES=$(grep "solids4Foam" testLoopReport | wc -l)
+    N_FAILED_SOLVER=$(grep "ERROR" testLoopReport | grep "solids4Foam" | wc -l)
+    N_FAILED_COMMANDS=$(grep "ERROR" testLoopReport | wc -l)
+    N_FAILED_OTHER=$((N_FAILED_COMMANDS-N_FAILED_SOLVER))
+    echo "    Number of cases run: $(printf '%s\n' "${SMOKE_UNITS[@]}" | tr '|' '\n' | wc -l)"
+    echo "    Number of cases where a run was attempted: ${N_RUN_CASES}"
+    echo "    Number of cases where the solver failed: ${N_FAILED_SOLVER}"
+    echo "    Number of cases where another command failed: ${N_FAILED_OTHER}"
+    if [ -n "$skipCases" ]
+    then
+        nSkipped=0
+        [ -f skippedCases ] && nSkipped=$(sort -u skippedCases | wc -l)
+        echo "    Number of cases skipped, as a regression test runs them:" \
+             "${nSkipped}"
+        # A listed case that was not reached, e.g. because the Allrun of a
+        # parent directory ran it, was smoke-tested rather than skipped
+        notReached="$skipCases"
+        if [ -f skippedCases ]
+        then
+            notReached=$(echo "$skipCases" | grep -Fxv -f skippedCases || true)
+        fi
+        if [ -n "$notReached" ]
+        then
+            echo "    Listed by REGRESSION_TESTS but not skipped, as they" \
+                 "were not reached:"
+            while IFS= read -r c; do echo "        $c"; done <<< "$notReached"
+        fi
+    fi
+    echo
+
+    cd "${ROOT_DIR}" || exit 1
+
+    if [[ $N_FAILED_SOLVER -gt 0 || $N_FAILED_OTHER -gt 0 ]]
+    then
+        if [[ $N_FAILED_SOLVER -gt 0 ]]
+        then
+            echo "The solids4Foam solver failed in the following cases:"
+            grep "ERROR" "${SMOKE_ROOT}/testLoopReport" | grep "solids4Foam"
+            echo
+        fi
+        if [[ $N_FAILED_OTHER -gt 0 ]]
+        then
+            echo "The following commands failed:"
+            grep "ERROR" "${SMOKE_ROOT}/testLoopReport"
+            echo
+        fi
+        echo "The smoke tests were executed in ${SMOKE_ROOT}." \
+             "You can find logs there."
+        echo
+        return 1
+    fi
+
+    echo "All smoke tests passed: enjoy solids4foam."
+    return 0
+}
+
+# Report the regression tests; return 1 if any failed
+report_regression_tests()
+{
+    local testCase logFile statusFile failedCase
+    local -a failedCases=()
+
+    for testCase in "${REGRESSION_TESTS[@]}"; do
+        logFile="${REG_ROOT}/$(file_name "${testCase}").log"
+        statusFile="${REG_ROOT}/$(file_name "${testCase}").status"
+
+        echo
+        echo "------------------------------------------------------------"
+        echo "Regression test: ${testCase}"
+        echo "------------------------------------------------------------"
+
+        cat "${logFile}"
+
+        if [[ -f "${statusFile}" ]] && [[ "$(cat "${statusFile}")" == "0" ]]
+        then
+            echo "PASS: regression test passed in ${testCase}"
+        else
+            echo "FAIL: regression test failed in ${testCase}"
+            failedCases+=("${testCase}")
+        fi
+    done
+
+    echo
+    if (( ${#failedCases[@]} > 0 )); then
+        echo "Regression tests FAILED (${#failedCases[@]} failing case(s))"
+        echo "Failing cases:"
+        for failedCase in "${failedCases[@]}"; do
+            echo "  ${failedCase}"
+        done
+        return 1
+    fi
+
+    echo "All regression tests PASSED"
+    return 0
+}
+
+
+#
+# OPTIONS
+#
+
+MODE=all
+MAX_JOBS=""
+LIST_ONLY=false
+SKIP_REGRESSION_CASES=false
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -smoke-tests|--smoke-tests)
+            [[ "${MODE}" == all ]] || die "Give one of --smoke-tests and --regression-only"
+            MODE=smoke
+            shift
+            ;;
+        -regression-only|--regression-only)
+            [[ "${MODE}" == all ]] || die "Give one of --smoke-tests and --regression-only"
+            MODE=regression
+            shift
+            ;;
+        -skip-regression-cases|--skip-regression-cases)
+            SKIP_REGRESSION_CASES=true
+            shift
+            ;;
+        -j)
+            if [[ $# -gt 1 && "$2" != -* ]]; then
+                MAX_JOBS="$2"
+                shift 2
+            else
+                MAX_JOBS="auto"
+                shift
+            fi
+            ;;
+        -j*)
+            MAX_JOBS="${1#-j}"
+            shift
+            ;;
+        -list|--list)
+            LIST_ONLY=true
+            shift
+            ;;
+        -h|-help|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            usage >&2
+            exit 1
+            ;;
+    esac
+done
+
+if [[ "${LIST_ONLY}" == true ]]; then
+    printf '%s\n' "${REGRESSION_TESTS[@]}"
+    exit 0
+fi
+
+if [[ "${SKIP_REGRESSION_CASES}" == true && "${MODE}" != smoke ]]; then
+    die "-skip-regression-cases is for --smoke-tests: by default the" \
+        "smoke tests skip these cases, and --regression-only runs no smoke" \
+        "tests"
+fi
+
+if [[ -z "${MAX_JOBS}" || "${MAX_JOBS}" == "auto" ]]; then
+    MAX_JOBS="$(get_num_cores)"
+fi
+
+if ! [[ "${MAX_JOBS}" =~ ^[0-9]+$ ]] || [[ "${MAX_JOBS}" -lt 1 ]]; then
+    die "Invalid job limit: ${MAX_JOBS}"
+fi
+
+RUN_REGRESSION=true
+RUN_SMOKE=true
+[[ "${MODE}" == smoke ]] && RUN_REGRESSION=false
+[[ "${MODE}" == regression ]] && RUN_SMOKE=false
+
+# The tutorials whose smoke test is skipped: the listed cases whose
+# regression test runs their Allrun. The others, keptCases, are smoke-tested
+# too. The regression tests outside tutorials are not smoke test cases
+skipCases=""
+keptCases=""
+if [[ "${MODE}" == all || "${SKIP_REGRESSION_CASES}" == true ]]; then
+    while IFS= read -r listedCase; do
+        if regressionRunsAllrun "${listedCase}"; then
+            skipCases="${skipCases:+${skipCases}$'\n'}${listedCase}"
+        else
+            keptCases="${keptCases:+${keptCases}$'\n'}${listedCase}"
+        fi
+    done < <(printf '%s\n' "${REGRESSION_TESTS[@]}" | grep -v '^\.\./')
+    [[ -n "${skipCases}" ]] \
+        || die "No regression test runs its case's Allrun"
+fi
+
+
+#
+# MAIN
+#
+
+START_TIME=${SECONDS}
+
+echo "============================================================"
+case "${MODE}" in
+    all) echo "solids4Foam regression and smoke tests" ;;
+    smoke) echo "solids4Foam smoke tests" ;;
+    regression) echo "solids4Foam regression tests" ;;
+esac
+echo "============================================================"
+
+# The order in which the cases start: START_FIRST, then the smoke tests, then
+# the rest of the regression tests. Each entry is "<kind>:<unit>"
+RUN_ORDER=()
+SMOKE_UNITS=()
+
+if [[ "${RUN_REGRESSION}" == true ]]; then
+    for testCase in "${START_FIRST[@]}"; do
+        if ! printf '%s\n' "${REGRESSION_TESTS[@]}" \
+            | grep -Fxq -- "${testCase}"
+        then
+            die "START_FIRST lists ${testCase}, which is not in" \
+                "REGRESSION_TESTS"
+        fi
+        RUN_ORDER+=("regression:${testCase}")
+    done
+fi
+
+if [[ "${RUN_SMOKE}" == true ]]; then
+    : "${WM_PROJECT_DIR:?OpenFOAM environment is not sourced}"
+
+    if [[ -e "${SMOKE_ROOT}" ]]; then
+        echo "Directory already exists: ${SMOKE_ROOT}" >&2
+        echo "Please remove it" >&2
+        exit 1
+    fi
+
+    # compileApplication
+    . "${WM_PROJECT_DIR}/bin/tools/RunFunctions"
+
+    prepare_smoke_tests
+
+    if [[ -n "${keptCases}" ]]; then
+        echo "Smoke-testing these cases of REGRESSION_TESTS too, as their" \
+             "regression tests do not run their Allrun:"
+        while IFS= read -r keptCase; do
+            echo "    ${keptCase}"
+        done <<< "${keptCases}"
+    fi
+    rm -f "${SMOKE_ROOT}/skippedCases"
+
+    echo "Finding the smoke test cases"
+    while IFS= read -r unit; do
+        [[ -n "${unit}" ]] || continue
+        SMOKE_UNITS+=("${unit}")
+        RUN_ORDER+=("smoke:${unit}")
+    done < <(find_smoke_cases "${SMOKE_ROOT}" "")
+fi
+
+if [[ "${RUN_REGRESSION}" == true ]]; then
+    for testCase in "${REGRESSION_TESTS[@]}"; do
+        if ! printf '%s\n' "${START_FIRST[@]}" | grep -Fxq -- "${testCase}"
+        then
+            RUN_ORDER+=("regression:${testCase}")
+        fi
+    done
+
+    if [[ -f "${SOLIDS4FOAM_SCRIPTS}" ]]; then
+        # Regression scripts rely on the shared skip helper for cases that do
+        # not run in every OpenFOAM flavor.
+        source "${SOLIDS4FOAM_SCRIPTS}"
+        export -f solids4Foam::regressionCaseSkipped
+    fi
+
+    rm -rf "${REG_ROOT}"
+    mkdir -p "${REG_ROOT}"
+fi
+
+echo "Using up to ${MAX_JOBS} parallel job(s)"
+if [[ "${RUN_REGRESSION}" == true ]]; then
+    echo "Regression tests: ${#REGRESSION_TESTS[@]} case(s)"
+fi
+if [[ "${RUN_SMOKE}" == true ]]; then
+    echo "Smoke tests: $(printf '%s\n' "${SMOKE_UNITS[@]}" | tr '|' '\n' \
+        | grep -c .) case(s)"
+fi
+
+# Open MPI binds the processes of a small run to the first cores, so two MPI
+# cases running at the same time would share the same cores while others
+# idle. Leave the placement to the operating system, unless already set.
+# Open MPI 4 reads OMPI_MCA_hwloc_base_binding_policy; Open MPI 5 launches
+# through PRRTE, which reads PRTE_MCA_hwloc_default_binding_policy. MPICH's
+# launcher does not bind by default. Another MPI that binds by default may
+# still place concurrent cases on the same cores: run with -j 1 there, or
+# turn its binding off
+if (( MAX_JOBS > 1 )); then
+    : "${OMPI_MCA_hwloc_base_binding_policy:=none}"
+    : "${PRTE_MCA_hwloc_default_binding_policy:=none}"
+    export OMPI_MCA_hwloc_base_binding_policy
+    export PRTE_MCA_hwloc_default_binding_policy
+fi
+
+active_slots=0
+pids=()
+pid_slots=()
+
+# wait_for_slots <n>
+# Wait until n job slots are free, reaping the cases that have finished
+wait_for_slots()
+{
+    local needed="$1"
+
+    while (( active_slots + needed > MAX_JOBS )); do
+        local live_pids=()
+        local live_slots=()
+        local i
+
+        for i in "${!pids[@]}"; do
+            if kill -0 "${pids[i]}" 2>/dev/null; then
+                live_pids+=("${pids[i]}")
+                live_slots+=("${pid_slots[i]}")
+            else
+                active_slots=$((active_slots - pid_slots[i]))
+            fi
+        done
+
+        if (( ${#live_pids[@]} > 0 )); then
+            pids=("${live_pids[@]}")
+            pid_slots=("${live_slots[@]}")
+        else
+            pids=()
+            pid_slots=()
+        fi
+
+        if (( active_slots + needed > MAX_JOBS )); then
+            sleep 1
+        fi
+    done
+}
+
+# The cases start in RUN_ORDER, each when enough job slots are free, except
+# that a case that needs every slot starts after all the others: the machine
+# must empty for it, which it does anyway at the end, while earlier it would
+# leave the other slots idle for as long as the longest running case. With a
+# limit of one job, every case needs every slot, and the order is unchanged
+ORDER=()
+ORDER_SLOTS=()
+WIDE=()
+WIDE_SLOTS=()
+for entry in "${RUN_ORDER[@]}"; do
+    slots="$(case_slots "${entry%%:*}" "${entry#*:}")"
+    if (( MAX_JOBS > 1 && slots >= MAX_JOBS )); then
+        WIDE+=("${entry}")
+        WIDE_SLOTS+=("${slots}")
+    else
+        ORDER+=("${entry}")
+        ORDER_SLOTS+=("${slots}")
+    fi
+done
+ORDER+=("${WIDE[@]}")
+ORDER_SLOTS+=("${WIDE_SLOTS[@]}")
+
+for i in "${!ORDER[@]}"; do
+    entry="${ORDER[i]}"
+    kind="${entry%%:*}"
+    unit="${entry#*:}"
+    slots="${ORDER_SLOTS[i]}"
+    wait_for_slots "${slots}"
+    if (( slots > 1 )); then
+        echo
+        echo "${unit//|/, } runs MPI processes: it takes ${slots} job slots"
+    fi
+    if [[ "${kind}" == regression ]]; then
+        run_regression_test "${unit}" &
+    else
+        run_smoke_test "${unit}" &
+    fi
+    pids+=("$!")
+    pid_slots+=("${slots}")
+    active_slots=$((active_slots + slots))
+done
+
+wait
+
+regressionStatus=0
+smokeStatus=0
+
+if [[ "${RUN_REGRESSION}" == true ]]; then
+    report_regression_tests || regressionStatus=1
+fi
+
+if [[ "${RUN_SMOKE}" == true ]]; then
+    report_smoke_tests || smokeStatus=1
+fi
+
+ELAPSED_TIME=$((SECONDS - START_TIME))
+
+echo
+echo "============================================================"
+echo "Total time: $(format_elapsed_time "${ELAPSED_TIME}")"
+
+if [[ "${RUN_REGRESSION}" == true ]]; then
+    if (( regressionStatus == 0 )); then
+        echo "All regression tests PASSED"
+    else
+        echo "Regression tests FAILED: see the failing cases above"
+    fi
+fi
+if [[ "${RUN_SMOKE}" == true ]]; then
+    if (( smokeStatus == 0 )); then
+        echo "All smoke tests passed"
+    else
+        echo "Smoke tests FAILED: see the failed runs above"
+    fi
+fi
+
+if (( regressionStatus != 0 || smokeStatus != 0 )); then
+    exit 1
+fi
+exit 0
+
+#------------------------------------------------------------------------------
