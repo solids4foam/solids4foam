@@ -93,11 +93,43 @@ This is a special case and is only supported when `solutionAlgorithm` is
 - the model uses the pressure stabilisation sub-model;
 - the code enforces the `PETScSNES` path at construction time.
 
+The mechanical law is asked for its stress without its volumetric response
+(`K tr(epsilon)` for `linearElastic`), which the solved pressure replaces:
+`sigma = sigma_law - p I`.
+
+Parallel runs are supported across `processor` patches. The assembled mixed
+Jacobian blocks recognise only that patch type: a mesh with any other coupled
+patch (`cyclic`, `cyclicAMI`, `cyclicACMI`, or the `processorCyclic` patches
+that decomposing a cyclic mesh creates) stops in the first Jacobian assembly,
+in serial or parallel.
+
 If `solvePressure` is `false`, the `stabilisation/pressure` sub-dictionary is
 ignored.
 
 In other words, `solvePressure true` is not a general option for the
 segregated or explicit paths.
+
+### Mixed system scaling
+
+The displacement and pressure unknowns, and the momentum and pressure
+equations, can differ by many orders of magnitude, which degrades the
+matrix-free (MFFD) differencing step and the linear solves; without scaling,
+the linear solves of the `manufacturedSolution` mixed case fail to converge on
+refined meshes. With `solvePressure true` the mixed PETSc system is therefore
+always scaled by s, the volume average of the implicit stiffness `impK`, the
+laws' deviatoric scalar tangent ((4/3) mu for `linearElastic`), set once at
+construction: the PETSc pressure unknown is pHat = p/s and the pressure rows
+of the residual are multiplied by s.
+
+The scaled system has the same roots, so the converged D and p are
+unchanged; only the conditioning, and the norm used by the nonlinear stopping
+test, change. The assembled matrix, which is an approximate preconditioning
+matrix (the Newton operator is matrix-free with `snes_mf_operator`), is
+transformed consistently: A_Dp and A_pD are multiplied by s and A_pp by s², in
+every cell, boundary and processor coefficient. The OpenFOAM `p` field is
+always the physical pressure. Because the pressure rows are multiplied by s,
+`snes_atol`, and `snes_rtol` when the initial pressure residual dominates,
+are measured in the scaled norm.
 
 ### Explicit-solve time-step control
 

@@ -1343,6 +1343,7 @@ Foam::solidModel::solidModel
     momentumStabilisationPtr_(),
     pressureStabilisationPtr_(),
     rAUfPtr_(),
+    mixedPressureScale_(1.0),
     solutionTol_
     (
         solidModelDict().lookupOrAddDefault<scalar>("solutionTolerance", 1e-06)
@@ -2877,6 +2878,44 @@ Foam::tmp<Foam::volScalarField> Foam::solidModel::lawImpK
     );
 
     return tImpK;
+}
+
+
+void Foam::solidModel::setMixedPressureScale(const volScalarField& impK)
+{
+    // With the PETSc pressure unknown pHat = p/s and the pressure rows of the
+    // residual multiplied by s, F(D, p) = (F_D, F_p) = 0 becomes
+    // (F_D(D, s*pHat), s*F_p(D, s*pHat)) = 0, which has the same roots: the
+    // converged D and p are unchanged, while the conditioning and the norm
+    // of the nonlinear stopping test change. The assembled blocks become
+    // A_DD, s*A_Dp, s*A_pD and s*s*A_pp. impK has the dimensions of a
+    // stress, so pHat is a strain-like unknown, as the displacement gradient
+    // is: the scaling balances magnitudes, it does not nondimensionalise
+    const scalarField& impKI = impK;
+    const scalarField& V = mesh().V();
+
+    scalar impKV = 0;
+    scalar Vtot = 0;
+    forAll(impKI, cellI)
+    {
+        impKV += impKI[cellI]*V[cellI];
+        Vtot += V[cellI];
+    }
+    reduce(impKV, sumOp<scalar>());
+    reduce(Vtot, sumOp<scalar>());
+
+    mixedPressureScale_ = impKV/max(Vtot, VSMALL);
+
+    if (!(mixedPressureScale_ > VSMALL) || mixedPressureScale_ > VGREAT)
+    {
+        FatalErrorInFunction
+            << "The volume average of the implicit stiffness impK, "
+            << mixedPressureScale_ << ", is not a finite positive scale for "
+            << "the mixed displacement-pressure system" << abort(FatalError);
+    }
+
+    Info<< "Mixed system pressure scale (volume average of impK): "
+        << mixedPressureScale_ << endl;
 }
 
 

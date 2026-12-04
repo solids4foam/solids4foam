@@ -619,10 +619,15 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveSnes()
 
         if (solvePressure())
         {
-            // Map the p field to the SNES solution vector
+            // Map the p field to the SNES solution vector, as the scaled
+            // unknown pHat = p/mixedPressureScale
+            const scalarField pHat
+            (
+                Foam::primitiveField(p())/mixedPressureScale()
+            );
             foamPetscSnesHelper::InsertFieldComponents<scalar>
             (
-                p(),
+                pHat,
                 foamPetscSnesHelper::solution(),
                 blockSize_ -1 // Location of first component
             );
@@ -658,6 +663,10 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveSnes()
             pI,
             blockSize_ - 1 // Location of p component
         );
+
+        // The PETSc vector holds the scaled unknown
+        // pHat = p/mixedPressureScale
+        pI *= mixedPressureScale();
 
         p().correctBoundaryConditions();
 
@@ -1015,6 +1024,9 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
         // Ensure p is created and the oldTime is stored
         p().oldTime();
 
+        // Scale of the mixed PETSc system, from the implicit stiffness
+        setMixedPressureScale(impK_);
+
         // A p that is zero everywhere, as it is at the start of a run, starts
         // from the law's volumetric response at the initial kinematics, which
         // correctStress() above has evaluated: p = -dU/dJ, as the pressure
@@ -1354,6 +1366,9 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
             x, pI, blockSize_ - 1
         );
 
+        // x holds the scaled unknown pHat = p/mixedPressureScale
+        pI *= mixedPressureScale();
+
         // Enforce the boundary conditions
         p.correctBoundaryConditions();
 
@@ -1397,8 +1412,8 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
           + pressureStabilisation().cellScalar(&rAUf(), true)*one
         );
 
-        // Make residual extensive
-        pressureResidual *= mesh.V();
+        // Make residual extensive, and scale the pressure equation rows
+        pressureResidual *= mixedPressureScale()*mesh.V();
 
         // Copy the pressureResidual into the f field as the final equation
         foamPetscSnesHelper::InsertFieldComponents<scalar>
@@ -1556,6 +1571,9 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
             x, pI, blockSize_ - 1
         );
 
+        // x holds the scaled unknown pHat = p/mixedPressureScale
+        pI *= mixedPressureScale();
+
         // Enforce the boundary conditions
         p.correctBoundaryConditions();
 
@@ -1585,6 +1603,15 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
               + one*pressureStabilisation().scalarJacobian(p, &rAUf())
             );
 
+            // The pressure rows and the pressure columns (d/dpHat) are
+            // both scaled by mixedPressureScale
+            approxPressureJ *= dimensionedScalar
+            (
+                "pressureScale",
+                dimless,
+                mixedPressureScale()*mixedPressureScale()
+            );
+
             // Insert the pressure equation
             foamPetscSnesHelper::InsertFvMatrixIntoPETScMatrix<scalar>
             (
@@ -1599,7 +1626,9 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
                 jac,
                 blockSize_ - 1,            // row offset
                 0,                         // column offset
-                solidModel::twoD() ? 2 : 3 // number of scalar components of D
+                solidModel::twoD() ? 2 : 3, // number of scalar components of D
+                false,                      // flipSign
+                mixedPressureScale()        // scale of the pressure rows
             );
 
             // Insert p-in-D term
@@ -1610,8 +1639,9 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
                 jac,
                 0,                         // row offset
                 blockSize_ - 1,            // column offset
-                solidModel::twoD() ? 2 : 3 // number of scalar equations to
-                                           // insert
+                solidModel::twoD() ? 2 : 3, // scalar equations to insert
+                true,                       // flipSign
+                mixedPressureScale()        // d/dpHat of the pressure columns
             );
         }
     }

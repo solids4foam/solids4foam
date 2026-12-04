@@ -100,6 +100,51 @@ This is a special case and is only supported when `solutionAlgorithm` is
 - the pressure stabilisation sub-model is used;
 - the code enforces the `PETScSNES` path at construction time.
 
+The mechanical law is asked for its stress without its volumetric response,
+which the solved pressure replaces (`sigma = sigma_law - p I`, with no
+deviatoric projection of the total stress). The stress is therefore whatever
+the law defines apart from that response. For the cardiac laws:
+
+- `GuccioneElastic` evaluates its energy on the isochoric deformation
+  `Fbar = J^(-1/3) F`, so its stress is the isochoric (deviatoric) Cauchy stress
+  `dev(Fbar S Fbar^T)/J`, and its volumetric response `0.5 K (J^2 - 1)/J` is
+  the one the pressure equation uses;
+- `electroMechanicalLaw` adds the active stress `F (Ta f0 f0) F^T / J` in
+  full, with the physical `F`, including its spherical part. The active
+  stress is not the volumetric penalty response that the pressure replaces,
+  so its spherical part is kept.
+
+The pressure variable `p` is therefore not the mean stress where an active
+stress acts: the mean Cauchy stress is `-p + tr(sigma_active)/3`.
+
+Parallel runs are supported across `processor` patches. The assembled mixed
+Jacobian blocks recognise only that patch type: a mesh with any other coupled
+patch (`cyclic`, `cyclicAMI`, `cyclicACMI`, or the `processorCyclic` patches
+that decomposing a cyclic mesh creates) stops in the first Jacobian assembly,
+in serial or parallel.
+
+### Mixed system scaling
+
+The displacement and pressure unknowns, and the momentum and pressure
+equations, can differ by many orders of magnitude, which degrades the
+matrix-free (MFFD) differencing step and the linear solves; without scaling,
+the linear solves of the `manufacturedSolution` mixed case fail to converge on
+refined meshes. With `solvePressure true` the mixed PETSc system is therefore
+always scaled by s, the volume average of the implicit stiffness `impK`, the
+laws' deviatoric scalar tangent ((4/3) mu for `linearElastic`), set once at
+construction: the PETSc pressure unknown is pHat = p/s and the pressure rows
+of the residual are multiplied by s.
+
+The scaled system has the same roots, so the converged D and p are
+unchanged; only the conditioning, and the norm used by the nonlinear stopping
+test, change. The assembled matrix, which is an approximate preconditioning
+matrix (the Newton operator is matrix-free with `snes_mf_operator`), is
+transformed consistently: A_Dp and A_pD are multiplied by s and A_pp by s², in
+every cell, boundary and processor coefficient. The OpenFOAM `p` field is
+always the physical pressure. Because the pressure rows are multiplied by s,
+`snes_atol`, and `snes_rtol` when the initial pressure residual dominates,
+are measured in the scaled norm.
+
 ### Recommended dictionary setup
 
 Minimal example for `constant/solidProperties`:
