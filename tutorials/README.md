@@ -76,8 +76,10 @@ its `regressionTests/` and runs its `verification/Allclean`, if it has one.
 
 The repository's top-level `Alltest`, next to `Allwmake`, runs the tests. By
 default, it runs the regression test of every case that has one listed, and
-the smoke test of every tutorial that no regression test covers, so each case
-runs once:
+the smoke test of the other tutorials, so each case's `Allrun` runs once. A
+listed case is left out of the smoke test only if its `regressionTest.sh` runs
+the case's `Allrun`; a case whose regression test runs only other checks,
+such as `wobblyNewton`, is smoke-tested too:
 
 - `./Alltest` runs the regression tests and the remaining smoke tests
 - `./Alltest --smoke-tests` runs only the smoke test, of every tutorial
@@ -94,8 +96,7 @@ replaced, and the smoke tests in `tutorialsTest`, which must not exist.
 `tutorials/Alltest` and `tutorials/Alltest-regression` remain, and call the
 top-level script with `--smoke-tests` and `--regression-only`. Each passes
 its options on, e.g. `-j`, `-list` or, for `tutorials/Alltest`,
-`-skip-regression-cases`, which skips the cases that the regression tests
-cover.
+`-skip-regression-cases`, which skips the same cases as the default run.
 
 #### Smoke tests
 

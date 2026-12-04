@@ -10,8 +10,11 @@
 # Description
 #     Test driver for solids4foam. By default, it runs the regression test of
 #     every case listed in REGRESSION_TESTS below, and the one-time-step smoke
-#     test of every tutorial that no regression test covers, so that each case
-#     runs once.
+#     test of the other tutorials, so that each case's Allrun runs once. A
+#     listed case is left out of the smoke test only if its regressionTest.sh
+#     runs the case's Allrun, with or without arguments: see
+#     regressionRunsAllrun below. A case whose regression test runs only other
+#     checks, such as wobblyNewton, is smoke-tested too.
 #
 #     Regression tests: each listed case is copied to
 #     ../tutorialsTest-regression and its regressionTest.sh is run there.
@@ -46,15 +49,17 @@ usage()
 Usage: Alltest [--smoke-tests | --regression-only] [-j [N]] [-list]
 
 Test solids4foam. By default, run the regression tests, and the one-time-step
-smoke test of every tutorial that no regression test covers.
+smoke test of the other tutorials: a listed case is left out of the smoke
+test only if its regressionTest.sh runs the case's Allrun.
 
   --smoke-tests      Run only the smoke test, of every tutorial, with no
                      regression tests (as tutorials/Alltest)
   --regression-only  Run only the regression tests (as
                      tutorials/Alltest-regression)
   -skip-regression-cases
-                     With --smoke-tests, skip the tutorials that the
-                     regression tests cover
+                     With --smoke-tests, skip the same tutorials as the
+                     default run: those whose regression test runs their
+                     Allrun
   -j [N]             Run up to N cases at a time. If N is omitted, or without
                      -j, use all available cores.
   -list              Print the regression test cases, relative to tutorials/,
@@ -134,6 +139,7 @@ REGRESSION_TESTS=(
     "solids/linearElasticity/punch"
     "solids/linearElasticity/wobblyNewton"
     "solids/multiMaterial/layeredPipe"
+    "solids/multiMaterial/layeredPipeShear"
     "solids/multiMaterial/multiMaterialPlate"
     "solids/poroelasticity/rodAndSeabed"
     "solids/poroelasticity/stripFooting"
@@ -181,20 +187,23 @@ REGRESSION_TESTS=(
     "../applications/test/immersedSurfaceTraction/case"
     "../applications/test/circulationNetworkChecks/case"
     "../applications/test/bdfDdtMovingMesh/case"
+    "../applications/test/newMovingWallVelocity/case"
 )
 
-# The known slow regression cases, which start first, slowest first, so that
-# with -j the longest case does not start near the end and set the total time.
-# The smoke tests follow, and then the rest of the regression tests, in the
-# order of REGRESSION_TESTS. Each entry must also be listed in
-# REGRESSION_TESTS. The order comes from the serial run times on the GitHub
-# runners, in seconds, noted alongside; update it when a case becomes much
-# slower or faster.
+# The known slow regression cases, which start first, so that with -j the
+# longest case does not start near the end and set the total time. The smoke
+# tests follow, and then the rest of the regression tests, in the order of
+# REGRESSION_TESTS. Each entry must also be listed in REGRESSION_TESTS. The
+# order comes from the serial run times on the GitHub runners, in seconds,
+# noted alongside; update it when a case becomes much slower or faster. It is
+# slowest first, except that sphericalCavity, which takes two job slots,
+# comes third: after three one-slot cases, it would wait for a free pair of
+# slots while one core idled, for 5 to 11 minutes on the 4-core runners
 START_FIRST=(
     "fluidSolidInteraction/channelLeaflet"                # 1073
     "fluids/immersedBoundary/immersedHronTurekFsi2"       # 490
+    "solids/linearElasticity/sphericalCavity"             # 328, 2 slots
     "solids/hyperelasticity/LandEtAl2015/problem3"        # 392
-    "solids/linearElasticity/sphericalCavity"             # 328
     "fluidSolidInteraction/fillingElasticContainer"       # 314
     "solids/hyperelasticity/manufacturedSolution"         # 309
     "fluidSolidInteraction/collapsibleChannel"            # 278
@@ -292,6 +301,21 @@ mpi_processes()
 
     [[ -n "${nProcs}" && "${nProcs}" -ge 1 ]] || nProcs=2
     echo "${nProcs}"
+}
+
+# regressionRunsAllrun <case>
+# Succeeds if the regressionTest.sh of a tutorial case, comments aside, runs
+# the case's Allrun script, as "./Allrun" or ".../Allrun", with or without
+# arguments. Only such a case is left out of the smoke test: its regression
+# test runs the solver through the same script as the smoke test, possibly
+# selecting variants with arguments. A regression test that runs only other
+# checks leaves the case to the smoke test.
+regressionRunsAllrun()
+{
+    local script="${TUTORIALS_DIR}/$1/regressionTest.sh"
+    [[ -f "${script}" ]] || return 1
+    sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]#.*//' "${script}" \
+        | grep -Eq '/Allrun([^[:alnum:]_.]|$)'
 }
 
 # case_slots <kind> <case>
@@ -420,7 +444,9 @@ run_smoke_test()
 # with an Alltest or Allrun script is a case, and its subdirectories are not
 # searched; in any other directory, the applications in subdirectories with
 # a Make directory are compiled, and then the subdirectories are searched.
-# The directories listed in skipCases are skipped.
+# The directories listed in skipCases are skipped, and each skip is recorded
+# in SMOKE_ROOT/skippedCases, so that the summary counts the cases actually
+# skipped.
 #
 # Cases below a common directory that holds files of its own, other than a
 # README.md, may share those files, as the ArosticaEtAl2025 benchmarks share
@@ -436,6 +462,7 @@ find_smoke_cases()
     && grep -Fxq -- "${relDir}" <<< "${skipCases}"
     then
         echo "skip ${relDir}: a regression test runs it" >&2
+        echo "${relDir}" >> "${SMOKE_ROOT}/skippedCases"
         return 0
     fi
 
@@ -608,6 +635,7 @@ report_smoke_tests()
 {
     local application log unit
     local N_RUN_CASES N_FAILED_SOLVER N_FAILED_COMMANDS N_FAILED_OTHER
+    local nSkipped notReached c
 
     for unit in "${SMOKE_UNITS[@]}"; do
         echo
@@ -653,8 +681,23 @@ report_smoke_tests()
     echo "    Number of cases where another command failed: ${N_FAILED_OTHER}"
     if [ -n "$skipCases" ]
     then
+        nSkipped=0
+        [ -f skippedCases ] && nSkipped=$(sort -u skippedCases | wc -l)
         echo "    Number of cases skipped, as a regression test runs them:" \
-             "$(echo "$skipCases" | wc -l)"
+             "${nSkipped}"
+        # A listed case that was not reached, e.g. because the Allrun of a
+        # parent directory ran it, was smoke-tested rather than skipped
+        notReached="$skipCases"
+        if [ -f skippedCases ]
+        then
+            notReached=$(echo "$skipCases" | grep -Fxv -f skippedCases || true)
+        fi
+        if [ -n "$notReached" ]
+        then
+            echo "    Listed by REGRESSION_TESTS but not skipped, as they" \
+                 "were not reached:"
+            while IFS= read -r c; do echo "        $c"; done <<< "$notReached"
+        fi
     fi
     echo
 
@@ -803,11 +846,21 @@ RUN_SMOKE=true
 [[ "${MODE}" == smoke ]] && RUN_REGRESSION=false
 [[ "${MODE}" == regression ]] && RUN_SMOKE=false
 
-# The tutorials whose smoke test is skipped: those that a regression test
-# runs. The regression tests outside tutorials are not smoke test cases
+# The tutorials whose smoke test is skipped: the listed cases whose
+# regression test runs their Allrun. The others, keptCases, are smoke-tested
+# too. The regression tests outside tutorials are not smoke test cases
 skipCases=""
+keptCases=""
 if [[ "${MODE}" == all || "${SKIP_REGRESSION_CASES}" == true ]]; then
-    skipCases="$(printf '%s\n' "${REGRESSION_TESTS[@]}" | grep -v '^\.\./')"
+    while IFS= read -r listedCase; do
+        if regressionRunsAllrun "${listedCase}"; then
+            skipCases="${skipCases:+${skipCases}$'\n'}${listedCase}"
+        else
+            keptCases="${keptCases:+${keptCases}$'\n'}${listedCase}"
+        fi
+    done < <(printf '%s\n' "${REGRESSION_TESTS[@]}" | grep -v '^\.\./')
+    [[ -n "${skipCases}" ]] \
+        || die "No regression test runs its case's Allrun"
 fi
 
 
@@ -856,6 +909,15 @@ if [[ "${RUN_SMOKE}" == true ]]; then
 
     prepare_smoke_tests
 
+    if [[ -n "${keptCases}" ]]; then
+        echo "Smoke-testing these cases of REGRESSION_TESTS too, as their" \
+             "regression tests do not run their Allrun:"
+        while IFS= read -r keptCase; do
+            echo "    ${keptCase}"
+        done <<< "${keptCases}"
+    fi
+    rm -f "${SMOKE_ROOT}/skippedCases"
+
     echo "Finding the smoke test cases"
     while IFS= read -r unit; do
         [[ -n "${unit}" ]] || continue
@@ -894,10 +956,17 @@ fi
 
 # Open MPI binds the processes of a small run to the first cores, so two MPI
 # cases running at the same time would share the same cores while others
-# idle. Leave the placement to the operating system, unless already set
+# idle. Leave the placement to the operating system, unless already set.
+# Open MPI 4 reads OMPI_MCA_hwloc_base_binding_policy; Open MPI 5 launches
+# through PRRTE, which reads PRTE_MCA_hwloc_default_binding_policy. MPICH's
+# launcher does not bind by default. Another MPI that binds by default may
+# still place concurrent cases on the same cores: run with -j 1 there, or
+# turn its binding off
 if (( MAX_JOBS > 1 )); then
     : "${OMPI_MCA_hwloc_base_binding_policy:=none}"
+    : "${PRTE_MCA_hwloc_default_binding_policy:=none}"
     export OMPI_MCA_hwloc_base_binding_policy
+    export PRTE_MCA_hwloc_default_binding_policy
 fi
 
 active_slots=0
