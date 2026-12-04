@@ -51,7 +51,6 @@ TUTORIAL = VERIFICATION.parent
 WORK = VERIFICATION / "work"
 OUTPUT_ROOT = VERIFICATION / "postProcessing"
 
-NU = 0.1
 STEADY_TIME = 0.1
 UNSTEADY_END_TIME = 0.04
 UNSTEADY_DT_COEFF = 0.2
@@ -68,7 +67,7 @@ EXPECTED = {
         "secondOrder": (2, 2),
         "k1": (2, 2),
         "k2": (2, 2),
-        "k3": (4, 3),
+        "k3": (4, 4),
     },
     "unsteady": {
         "secondOrder": (2, None),
@@ -276,6 +275,15 @@ def time_name(case: Path, time: float) -> Path:
     raise RuntimeError(f"No time directory {time} in {case}")
 
 
+def read_nu(case: Path) -> float:
+    """Kinematic viscosity in constant/transportProperties."""
+    path = case / "constant" / "transportProperties"
+    match = re.search(r"^\s*nu\s[^;]*?(\S+)\s*;", path.read_text(), re.M)
+    if match is None:
+        raise RuntimeError(f"No nu entry in {path}")
+    return float(match.group(1))
+
+
 def errors(
     case: Path, study: str, end_time: float, convection: bool
 ) -> tuple[float, float]:
@@ -286,7 +294,7 @@ def errors(
     u = read_internal(result / "U")
     p = read_internal(result / "p")
 
-    scale = math.exp(-2*math.pi**2*NU*end_time)
+    scale = math.exp(-2*math.pi**2*read_nu(case)*end_time)
     u_error = math.sqrt(
         sum(
             sum((a - scale*b)**2 for a, b in zip(ui, ue))

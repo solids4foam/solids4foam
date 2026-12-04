@@ -65,13 +65,10 @@ namespace
 
 const scalar pi = constant::mathematical::pi;
 
-// Reynolds number, as in the decayingTaylorGreenVortexVelocity condition
-const scalar Re = 10;
-
 // Pressure offset, as in initialiseTaylorGreenVortex
 const scalar pOffset = 0.5;
 
-vector exactU(const point& c, const scalar t)
+vector exactU(const point& c, const scalar Re, const scalar t)
 {
     const scalar A = Foam::exp(-2.0*sqr(pi)*t/Re);
 
@@ -83,8 +80,9 @@ vector exactU(const point& c, const scalar t)
     );
 }
 
+
 // Velocity gradient, with (grad U)_ij = d U_j/d x_i as in OpenFOAM
-tensor exactGradU(const point& c, const scalar t)
+tensor exactGradU(const point& c, const scalar Re, const scalar t)
 {
     const scalar A = Foam::exp(-2.0*sqr(pi)*t/Re);
     const scalar sx = Foam::sin(pi*c.x());
@@ -100,7 +98,8 @@ tensor exactGradU(const point& c, const scalar t)
     );
 }
 
-scalar exactP(const point& c, const scalar t)
+
+scalar exactP(const point& c, const scalar Re, const scalar t)
 {
     const scalar A = Foam::exp(-4.0*sqr(pi)*t/Re);
 
@@ -109,7 +108,8 @@ scalar exactP(const point& c, const scalar t)
       + pOffset;
 }
 
-vector exactGradP(const point& c, const scalar t)
+
+vector exactGradP(const point& c, const scalar Re, const scalar t)
 {
     const scalar A = Foam::exp(-4.0*sqr(pi)*t/Re);
 
@@ -323,6 +323,22 @@ int main(int argc, char *argv[])
 
     const scalar t = runTime.value();
 
+    const IOdictionary transportProperties
+    (
+        IOobject
+        (
+            "transportProperties",
+            runTime.constant(),
+            mesh,
+            IOobject::MUST_READ,
+            IOobject::NO_WRITE
+        )
+    );
+
+    // Reynolds number, with unit velocity and length scales
+    const scalar Re =
+        1/dimensionedScalar("nu", dimViscosity, transportProperties).value();
+
     IOdictionary checkDict
     (
         IOobject
@@ -382,8 +398,8 @@ int main(int argc, char *argv[])
                 const point& q = cellQuadPoints[cellI][qI];
                 const scalar w = cellQuadWeights[cellI][qI];
 
-                UIntegral += w*exactU(q, t);
-                pIntegral += w*exactP(q, t);
+                UIntegral += w*exactU(q, Re, t);
+                pIntegral += w*exactP(q, Re, t);
             }
 
             U.primitiveFieldRef()[cellI] = UIntegral/V[cellI];
@@ -429,8 +445,14 @@ int main(int argc, char *argv[])
             "U",
             UScheme(),
             U,
-            [t](const point& c){ return exactU(c, t); },
-            [t](const point& c){ return exactGradU(c, t); }
+            [Re, t](const point& c)
+            {
+                return exactU(c, Re, t);
+            },
+            [Re, t](const point& c)
+            {
+                return exactGradU(c, Re, t);
+            }
         );
 
         checkField
@@ -438,8 +460,14 @@ int main(int argc, char *argv[])
             "p",
             pScheme(),
             p,
-            [t](const point& c){ return exactP(c, t); },
-            [t](const point& c){ return exactGradP(c, t); }
+            [Re, t](const point& c)
+            {
+                return exactP(c, Re, t);
+            },
+            [Re, t](const point& c)
+            {
+                return exactGradP(c, Re, t);
+            }
         );
     }
 

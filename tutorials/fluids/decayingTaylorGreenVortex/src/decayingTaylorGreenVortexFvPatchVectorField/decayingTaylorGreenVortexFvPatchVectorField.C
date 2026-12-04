@@ -33,12 +33,43 @@ namespace Foam
 
 // * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
 
+scalar decayingTaylorGreenVortexFvPatchVectorField::reynoldsNumber() const
+{
+    // The fluid model registers transportProperties, but a utility may not
+    if (db().foundObject<IOdictionary>("transportProperties"))
+    {
+        return 1/dimensionedScalar
+        (
+            "nu",
+            dimViscosity,
+            db().lookupObject<IOdictionary>("transportProperties")
+        ).value();
+    }
+
+    const IOdictionary transportProperties
+    (
+        IOobject
+        (
+            "transportProperties",
+            db().time().constant(),
+            db(),
+            IOobject::MUST_READ,
+            IOobject::NO_WRITE,
+            false
+        )
+    );
+
+    return
+        1/dimensionedScalar("nu", dimViscosity, transportProperties).value();
+}
+
+
 tmp<vectorField> decayingTaylorGreenVortexFvPatchVectorField::exactVelocity
 (
-    const vectorField& points
+    const vectorField& points,
+    const scalar Re
 ) const
 {
-    const scalar Re = 10;
     const scalar t = db().time().value();
     const scalar pi = constant::mathematical::pi;
     const scalar A = Foam::exp(-2.0*sqr(pi)*t/Re);
@@ -157,7 +188,7 @@ void decayingTaylorGreenVortexFvPatchVectorField::updateCoeffs()
         return;
     }
 
-    operator==(exactVelocity(patch().Cf()));
+    operator==(exactVelocity(patch().Cf(), reynoldsNumber()));
 
     fixedValueFvPatchVectorField::updateCoeffs();
 }
@@ -255,11 +286,13 @@ decayingTaylorGreenVortexFvPatchVectorField::quadratureValues
     );
     CompactListList<vector>& quadPointsValue = autoPtrRef(tQuadPointsValue);
 
+    const scalar Re = reynoldsNumber();
+
     forAll(nQpPerFace, faceI)
     {
         const vectorField velocity
         (
-            exactVelocity(vectorField(faceQuadPoints[faceI + start]))
+            exactVelocity(vectorField(faceQuadPoints[faceI + start]), Re)
         );
 
         forAll(velocity, pointI)

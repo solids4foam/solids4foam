@@ -65,8 +65,16 @@ class decayingTaylorGreenVortexFvPatchVectorField
 
     // Private Member Functions
 
+        //- Return the Reynolds number 1/nu, with nu from transportProperties
+        //  and unit velocity and length scales
+        scalar reynoldsNumber() const;
+
         //- Return the exact velocity at the given points at the current time
-        tmp<vectorField> exactVelocity(const vectorField& points) const;
+        tmp<vectorField> exactVelocity
+        (
+            const vectorField& points,
+            const scalar Re
+        ) const;
 
 public:
 

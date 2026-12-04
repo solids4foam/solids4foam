@@ -466,8 +466,19 @@ newtonIcoFluid::newtonIcoFluid
 
         // Construct the schemes now, so that their settings are checked
         // before the first time step
-        velocityLeastSquares();
-        pressureLeastSquares();
+        const leastSquaresScheme& ULs = velocityLeastSquares();
+        const leastSquaresScheme& pLs = pressureLeastSquares();
+
+        // The boundary fluxes take the pressure quadrature values at the
+        // velocity quadrature points
+        if (ULs.quadrature().faceOrder() != pLs.quadrature().faceOrder())
+        {
+            FatalErrorInFunction
+                << "The velocity and pressure schemes must use the same face "
+                << "quadrature, i.e. the same polynomialOrder, but have "
+                << "polynomialOrder " << ULs.polynomialOrder() << " and "
+                << pLs.polynomialOrder() << exit(FatalError);
+        }
 
         Info<< "    Using the high-order residual" << endl;
     }
