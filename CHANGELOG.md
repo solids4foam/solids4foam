@@ -31,8 +31,10 @@ release. For complete commit-level details and contributor information, see the
   `checkTaylorGreenVortexReconstruction` utility measures the errors of the
   `kExactLeastSquares` reconstruction of U and p from the exact averages.
   The opt-in `verification/Allverify` study checks the observed orders on the
-  uniform and graded meshes. The condition and the check utility take the
-  viscosity from `constant/transportProperties` instead of a fixed Re = 10.
+  uniform and graded meshes, and that the condition's values at the wall
+  quadrature points are exact to round-off. The condition and the check
+  utility take the viscosity from `constant/transportProperties` instead of a
+  fixed Re = 10.
   The solver results are unchanged.
 - Added the `pointLeastSquares` high-order reconstruction scheme: the stored
   cell values are point values at the cell centres, one polynomial per cell
