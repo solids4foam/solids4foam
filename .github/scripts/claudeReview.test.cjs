@@ -5,7 +5,7 @@ const {prepare, publish, validate, classifyRisk, componentRisk, reportRisk, form
   pathRisk, referenceRisk, riskFloor, buildPrompt, schema, changedLines, triggeredChecks, keptCheck,
   limits, maxReportBytes, commentLimit, promptBudget, setRiskLabels, secondReviewRisks, isDisputed,
   secondMarker, fullFileCandidates, fileText, fetchFullFiles, buildReviewPrompt, formatCoverage,
-  maxFullFiles, maxFullFileBytes, fitComment} = require('./claudeReview.cjs');
+  maxFullFiles, maxFullFileBytes, fitComment, checkRoute, domainChecks} = require('./claudeReview.cjs');
 
 // prepare() hands the prompt to analyse() in a file under RUNNER_TEMP.
 process.env.RUNNER_TEMP = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 's4f-review-'));
@@ -58,14 +58,17 @@ const components = {
   HIGH: {blast_radius: {level: 'default_many', evidence: [{file: 'src/example.C', line: 12,
     note: 'Default value changed.'}]}, likelihood: {level: 'med', reason: 'Shared operator.'}}
 };
-const check = (extra = {}) => ({kind: 'inspect', file: 'src/example.C', line: 12,
-  action: 'Check the method.', pass_criterion: 'The sign matches the paper.',
-  why_ci_cannot: 'Needs judgement.', ...extra});
+const check = (extra = {}) => ({decision: 'Decide whether the new keyword belongs in fvSolution.',
+  file: 'src/example.C', line: 12, consequence: 'Users must edit existing cases.',
+  options: 'fvSolution; or solidProperties.', ...extra});
+const automated = (extra = {}) => ({check: 'Run hotSphere on 4 ranks and compare with serial.',
+  file: 'src/example.C', line: 12, ...extra});
 const response = (risk = 'LOW') => JSON.stringify({summary: 'Clear summary',
   reason: 'Risk explanation', ...(components[risk] || {blast_radius: {level: risk, evidence: []},
     likelihood: {level: 'low', reason: 'x'}}),
   coverage: {existing_regression_exercises_change: 'unknown', new_test: false},
-  findings: [], verification: 'Reported evidence only.', human_checks: [check()]});
+  findings: [], verification: 'Reported evidence only.', human_checks: [check()],
+  automated_checks: [automated()]});
 const env = (extra = {}) => ({REVIEW_RESULT: 'success', CLAUDE_CONCLUSION: 'success',
   REVIEW_JSON: response(), RISK_FLOOR: 'LOW',
   REVIEW_COVERAGE: JSON.stringify({status: 'complete', omitted: []}),
@@ -279,9 +282,14 @@ test('no risk level sets a merge rule or requires a second review', async () => 
     await publish(f, env(extra));
     const body = f.comments[0].body;
     assert.match(body, /### Review process/);
-    assert.match(body, /The risk label is advisory and sets no merge rule/);
-    assert.match(body, /One core-maintainer approval is the default/);
-    assert.match(body, /`review: two-approvals`/);
+    // The approval policy, with plain names (no @-mention pings anyone).
+    assert.ok(body.includes('A medium- or high-risk PR needs a review by Ivan Batistić, or by ' +
+      'Philip Cardiff if Ivan authored it; a low-risk PR may be merged after a review by any core ' +
+      'maintainer.'));
+    assert.match(body, /The risk label is advisory input to this policy: maintainers can override it/);
+    assert.match(body, /`ai-risk: disputed` or no report assessed the risk/);
+    assert.match(body, /adds the `review: two-approvals` label to require both core maintainers/);
+    assert.ok(!/@iBatistic|@philipcardiff|One core-maintainer approval is the default/.test(body));
     assert.match(body, /optional second AI review/);
     assert.match(body, /`node \.github\/scripts\/secondReview\.cjs 42 --post`/);
     assert.match(body, /`node \.github\/scripts\/secondReview\.cjs 42 --model fable --post`/);
@@ -468,45 +476,85 @@ test('changed regression references in two or more tutorials force HIGH', () => 
   assert.equal(riskFloor([reference('solids/a', value)]), 'LOW');
 });
 
-test('checklist: items without a file or pass criterion, process and CI text are left out', () => {
+test('decisions: mechanical items move to the agent checks, process and CI text is left out', () => {
   const data = JSON.parse(response('MEDIUM'));
-  const keep = [check({kind: 'run', action: 'Run hotSphere on OpenFOAM.org.',
-    pass_criterion: 'max(D) moves by less than 1e-4 relative.'}),
-  check({kind: 'decide', action: 'Decide whether the new keyword belongs in fvSolution.',
-    pass_criterion: null})];
-  const drop = [check({file: null}),
-    check({kind: 'run', pass_criterion: null}), check({kind: 'inspect', pass_criterion: null}),
-    check({action: 'Contributing reviewers are welcome to assess the sign.'}),
-    check({action: 'Independent technical assessments from contributing reviewers are welcome.'}),
-    check({action: 'Confirm the second independent AI review is posted.'}),
-    check({action: 'Final approval and merging remain with core maintainers.'}),
-    check({action: 'Confirm the CHANGELOG entry sits under ## [Unreleased].'}),
-    check({action: 'Confirm that CI builds pass on all three variants.'}),
-    check({action: 'Check that it builds on OpenFOAM.org and foam-extend.'}),
-    check({action: 'Run markdownlint on the README.'})];
-  for (const item of keep) assert.ok(keptCheck(item), item.action);
-  for (const item of drop) assert.ok(!keptCheck(item), item.action);
-  // A technical item that merely mentions merging points is kept.
-  assert.ok(keptCheck(check({action: 'Check mergePoints keeps the patch order.'})));
-  data.human_checks = [...keep, drop[0], drop[3]];
+  const keep = [check(),
+    check({decision: 'Decide whether tutorial variants link a shared constant/solidProperties ' +
+      'or copy it, as the pattern for other tutorials.', options: null}),
+    check({decision: 'Decide whether a tolerance of 1e-4 is acceptable for this regression arm.'}),
+    check({decision: 'Decide whether foam-extend support is required for this feature.'}),
+    check({decision: 'Decide whether the tutorial-local src/ utility should move to applications/.'})];
+  const move = [
+    check({decision: 'Run the case on 4 ranks with an empty processor.'}),
+    check({decision: 'Check that max(D) equals the analytical value.'}),
+    check({decision: 'Verify the Newton iterations stay below 6.'}),
+    check({decision: 'Compare the restarted run with the continuous run.'}),
+    check({decision: 'Please confirm the reference values.'}),
+    check({decision: 'Decide whether the results on 8 processors are acceptable.'}),
+    check({decision: 'Decide whether it compiles against PETSc 3.19.'}),
+    check({decision: 'Whether the new extrema match the serial run to 1e-6.'})];
+  const drop = [
+    check({decision: 'Contributing reviewers are welcome to assess the sign.'}),
+    check({decision: 'Decide whether a second independent AI review is needed.'}),
+    check({decision: 'Final approval and merging remain with core maintainers.'}),
+    check({decision: 'Decide whether the CHANGELOG entry sits under ## [Unreleased].'}),
+    check({decision: 'Decide whether markdownlint warnings matter.'})];
+  for (const item of keep) assert.equal(checkRoute(item), 'keep', item.decision);
+  for (const item of move) assert.equal(checkRoute(item), 'move', item.decision);
+  for (const item of drop) assert.equal(checkRoute(item), 'drop', item.decision);
+  assert.ok(keptCheck(keep[0]) && !keptCheck(move[0]) && !keptCheck(drop[0]));
+  // A decision that merely names mergePoints is kept.
+  assert.ok(keptCheck(check({decision: 'Decide whether mergePoints should be public.'})));
+  data.human_checks = [keep[0], keep[1], move[0], drop[0]];
   assert.doesNotThrow(() => validate(JSON.stringify(data)));
-  const rendered = formatAssessment(data, 'MEDIUM').split('### Human review checklist')[1];
-  assert.ok(rendered.includes('- [ ] **run** src/example\\.C:12: Run hotSphere on OpenFOAM\\.org\\. ' +
-    '**Pass if:** max\\(D\\) moves'));
-  assert.ok(rendered.includes('- [ ] **decide** src/example\\.C:12: Decide whether'));
-  assert.doesNotMatch(rendered, /welcome to/);
-  assert.match(rendered, /2 reviewer items left out/);
+  const rendered = formatAssessment(data, 'MEDIUM');
+  const [humans, agents] = rendered.split('### Decisions for human reviewers')[1]
+    .split('### Checks for CI or an agent (not for human reviewers)');
+  assert.ok(humans.includes('- [ ] src/example\\.C:12: Decide whether the new keyword belongs in ' +
+    'fvSolution\\. **Why it matters:** Users must edit existing cases\\. **Options:** fvSolution; ' +
+    'or solidProperties\\.'));
+  assert.match(humans, /Decide whether tutorial variants link/);
+  assert.doesNotMatch(humans, /4 ranks|welcome to/);
+  assert.match(humans, /1 reviewer item moved to the checks for CI or an agent/);
+  assert.match(humans, /1 reviewer item left out: covered by CI or the review process/);
+  // The agent section is collapsed and holds the model's and the moved items.
+  assert.match(agents, /^\n\n<details><summary>Mechanical checks .*: 2 items<\/summary>\n\n/);
+  assert.ok(agents.includes('- src/example\\.C:12: Run hotSphere on 4 ranks and compare with serial\\.'));
+  assert.ok(agents.includes("- src/example\\.C:12 (moved from the reviewer's decisions): Run the case on " +
+    '4 ranks with an empty processor\\.'));
+  assert.match(agents, /<\/details>/);
+  // Escaped model text cannot close the collapsed section.
+  data.automated_checks = [automated({check: '</details><b>x</b>', file: null, line: null})];
+  const escaped = formatAssessment(data, 'MEDIUM');
+  assert.equal(escaped.match(/<\/details>/g).length, 1);
+  assert.match(escaped, /- PR-wide: &lt;\/details&gt;/);
   data.human_checks = [];
+  data.automated_checks = [];
   assert.doesNotThrow(() => validate(JSON.stringify(data)));
-  assert.match(formatAssessment(data, 'MEDIUM'), /No item from the reviewer/);
-  // At most four items, each with every field.
+  const empty = formatAssessment(data, 'MEDIUM');
+  assert.match(empty, /No design decision identified/);
+  assert.match(empty, /0 items<\/summary>\n\n_None\._/);
+  // At most four decisions and three agent checks, each with every field.
   data.human_checks = Array.from({length: 5}, () => check());
   assert.throws(() => validate(JSON.stringify(data)), /at most 4/);
-  for (const bad of [{kind: 'approve'}, {line: 0}, {action: ''}, {why_ci_cannot: ''},
-    {pass_criterion: ''}, {extra: 1}]) {
+  data.human_checks = [];
+  data.automated_checks = Array.from({length: 4}, () => automated());
+  assert.throws(() => validate(JSON.stringify(data)), /automated_checks: at most 3/);
+  data.automated_checks = [];
+  for (const bad of [{file: null}, {file: ''}, {line: 0}, {decision: ''}, {consequence: ''},
+    {options: ''}, {kind: 'decide'}, {action: 'Run it.'}, {pass_criterion: null}]) {
     data.human_checks = [check(bad)];
-    assert.throws(() => validate(JSON.stringify(data)), /human_checks\[0\]/);
+    assert.throws(() => validate(JSON.stringify(data)), /human_checks\[0\]/, JSON.stringify(bad));
   }
+  data.human_checks = [];
+  for (const bad of [{check: ''}, {file: ''}, {line: -1}, {extra: 1}]) {
+    data.automated_checks = [automated(bad)];
+    assert.throws(() => validate(JSON.stringify(data)), /automated_checks\[0\]/, JSON.stringify(bad));
+  }
+  // A report from before this change (no automated_checks, old item fields) is invalid.
+  const old = JSON.parse(response());
+  delete old.automated_checks;
+  assert.throws(() => validate(JSON.stringify(old)), /fields/);
 });
 
 test('structured findings validate and render evidence separately', () => {
@@ -578,9 +626,11 @@ function maxReport(c) {
       category: 'architecture', file: fill(limits.file), line: Number.MAX_SAFE_INTEGER,
       claim: fill(limits.claim), evidence: fill(limits.evidence),
       suggested_check: fill(limits.suggested_check)})),
-    human_checks: Array.from({length: limits.checks}, () => ({kind: 'run', file: fill(limits.file),
-      line: Number.MAX_SAFE_INTEGER, action: fill(limits.action),
-      pass_criterion: fill(limits.pass_criterion), why_ci_cannot: fill(limits.why_ci_cannot)}))};
+    human_checks: Array.from({length: limits.checks}, () => ({decision: fill(limits.decision),
+      file: fill(limits.checkFile), line: Number.MAX_SAFE_INTEGER,
+      consequence: fill(limits.consequence), options: fill(limits.options)})),
+    automated_checks: Array.from({length: limits.automated}, () => ({check: fill(limits.check),
+      file: fill(limits.checkFile), line: Number.MAX_SAFE_INTEGER}))};
 }
 
 test('schema and validator limits agree: any schema-valid report validates', () => {
@@ -590,7 +640,10 @@ test('schema and validator limits agree: any schema-valid report validates', () 
   assert.equal(finding.evidence.maxLength, limits.evidence);
   assert.equal(props.findings.maxItems, limits.findings);
   assert.equal(props.human_checks.maxItems, limits.checks);
-  assert.equal(props.human_checks.items.properties.action.maxLength, limits.action);
+  assert.equal(props.human_checks.items.properties.decision.maxLength, limits.decision);
+  assert.equal(props.human_checks.items.properties.file.maxLength, limits.checkFile);
+  assert.equal(props.automated_checks.maxItems, limits.automated);
+  assert.equal(props.automated_checks.items.properties.check.maxLength, limits.check);
   assert.equal(props.blast_radius.properties.evidence.maxItems, limits.blastEvidence);
   // Worst realistic encoding: 3-byte characters, pretty-printed JSON.
   const raw = JSON.stringify(maxReport('\u2207'), null, 2);
@@ -989,7 +1042,7 @@ test('full files: patches keep priority and full files only fill the remaining b
   assert.deepEqual(data.full_files, [{path: 'src/small.C', ref: f.current.head.sha,
     content: contents['src/small.C']}]);
   // With the budget used by patches, the prompt is the patch-only prompt.
-  const full = {filename: 'src/full.C', status: 'modified', patch: '+'.repeat(promptBudget - 25000)};
+  const full = {filename: 'src/full.C', status: 'modified', patch: '+'.repeat(promptBudget - 35000)};
   const patchOnly = buildPrompt(f.current, [full]);
   const none = await buildReviewPrompt(f.current, [full], async () => contentsResponse('c'.repeat(30000)));
   assert.equal(none.prompt, patchOnly.prompt);
@@ -1068,7 +1121,15 @@ test('label table: the publisher computes the risk from the components', () => {
     [parts('default_many', 'high', 'yes', true, 0), 'MEDIUM'],
     [{...parts('default_many', 'high'), blast_radius: {level: 'default_many',
       evidence: [{file: 'src/a.C', line: null, note: 'Somewhere.'}]}}, 'MEDIUM'],
-    [parts('default_some', 'high'), 'MEDIUM'], [parts('default_some', 'low', 'yes', true), 'MEDIUM'],
+    // Default change for some cases: LOW when unlikely to be wrong and covered (an
+    // existing regression case or a new test), as for opt-in; otherwise MEDIUM.
+    [parts('default_some', 'low', 'yes'), 'LOW'], [parts('default_some', 'low', 'no', true), 'LOW'],
+    [parts('default_some', 'low', 'yes', true), 'LOW'],
+    [parts('default_some', 'low', 'no'), 'MEDIUM'], [parts('default_some', 'low', 'unknown'), 'MEDIUM'],
+    [parts('default_some', 'med', 'yes', true), 'MEDIUM'], [parts('default_some', 'high'), 'MEDIUM'],
+    // default_many without a line citation is never LOW, even low and covered:
+    // missing evidence must not give a lower label than cited evidence.
+    [parts('default_many', 'low', 'yes', true, 0), 'MEDIUM'], [parts('default_many', 'low', 'yes', true), 'MEDIUM'],
     // No behaviour change, or one case: LOW whatever the likelihood.
     [parts('none', 'high'), 'LOW'], [parts('one_case', 'high', 'no'), 'LOW'],
     // Opt-in: LOW only when unlikely to be wrong and exercised by a test.
@@ -1189,10 +1250,19 @@ test('fixed checks are deduplicated, ordered, located and capped', () => {
   assert.deepEqual(checks[0].locations, [{file: 'src/f0.C', line: 22}, {file: 'src/f1.C', line: 22},
     {file: 'src/f2.C', line: 22}]);
   const rendered = formatAssessment(JSON.parse(response()), 'LOW', checks);
-  assert.match(rendered, /Required by the diff \(fixed checks, not chosen by the model\):/);
-  assert.match(rendered, /- \[ \] \*\*run\*\* \(parallel; src\/f0\\\.C:22, src\/f1\\\.C:22, src\/f2\\\.C:22 and 2 more\): Run the changed code in parallel.*\*\*Pass if:\*\* it neither hangs/);
-  assert.equal(rendered.match(/\(parallel;/g).length, 1);
-  assert.match(rendered, /\*\*inspect\*\* \(fork_portability; src\/g\\\.H:21\)/);
+  const [humans, agents] = rendered.split('### Checks for CI or an agent (not for human reviewers)');
+  // Mechanical fixed checks go to the collapsed agent section, never to the humans.
+  assert.match(agents, /- Fixed check \*\*parallel\*\* \(src\/f0\\\.C:22, src\/f1\\\.C:22, src\/f2\\\.C:22 and 2 more\): Run the changed code in parallel.*\*\*Pass if:\*\* it neither hangs/);
+  assert.equal(rendered.match(/parallel\*\* \(/g).length, 1);
+  assert.doesNotMatch(humans, /parallel/);
+  // fork_portability is also a decision, phrased as one.
+  assert.match(humans, /- \[ \] Fixed check \*\*fork_portability\*\* \(src\/g\\\.H:21\): Decide whether this change must behave the same on OpenFOAM\.com, OpenFOAM\.org and foam-extend.*\*\*Why it matters:\*\*.*\*\*Options:\*\*/);
+  assert.match(agents, /- Fixed check \*\*fork_portability\*\* \(src\/g\\\.H:21\): Compare the OpenFOAM\.com/);
+  // Only fork_portability carries a decision.
+  for (const c of checks) assert.equal(Boolean(c.decision), c.id === 'fork_portability', c.id);
+  for (const c of domainChecks) {
+    assert.ok(!/^Decide/.test(c.check) && /^Decide whether/.test(c.decision || 'Decide whether'), c.id);
+  }
 });
 
 test('fixed checks: ids are trusted text, locations stay in the untrusted data', () => {
@@ -1212,7 +1282,8 @@ test('fixed checks: ids are trusted text, locations stay in the untrusted data',
 test('the publisher appends the fixed checks from the reviewed head file list', async () => {
   const f = fixture('src/a.C', '@@ -1 +1,2 @@\n x\n+    reduce(x, sumOp<scalar>());');
   await publish(f, env());
-  assert.match(f.comments[0].body, /\*\*run\*\* \(parallel; src\/a\\\.C:2\)/);
+  assert.match(f.comments[0].body.split('### Checks for CI or an agent')[1],
+    /- Fixed check \*\*parallel\*\* \(src\/a\\\.C:2\)/);
   // A file-list failure keeps the report and says the checks are missing.
   const g = fixture('src/a.C');
   const paginate = g.github.paginate;
@@ -1241,6 +1312,8 @@ test('fixed checks: wrapped declarations are joined; long lines are skipped in l
 test('nullable model text is non-empty in the schema too', () => {
   const props = schema.properties.human_checks.items.properties;
   assert.equal(props.file.minLength, 1);
-  assert.equal(props.pass_criterion.minLength, 1);
+  assert.equal(props.file.type, 'string');
+  assert.equal(props.options.minLength, 1);
+  assert.equal(schema.properties.automated_checks.items.properties.file.minLength, 1);
   assert.equal(schema.properties.findings.items.properties.file.minLength, 1);
 });

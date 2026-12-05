@@ -2,7 +2,8 @@
 
 The Claude review helps people assess a PR. It does not approve a PR, count
 approvals, enforce a merge gate, or merge changes. Its risk label is advisory
-and sets no merge rule. Existing CI still supplies build and regression
+input to the approval policy in CONTRIBUTING.md, and maintainers can override
+it. Existing CI still supplies build and regression
 evidence. The human review and merge process is in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#reviewing-pull-requests); this guide
 covers the workflow itself.
@@ -69,20 +70,24 @@ publisher computes the label from them in code (`componentRisk` in
 | Label | Rule |
 | --- | --- |
 | HIGH | `trust_boundary`, or `default_many` with likelihood `med` or `high` |
-| LOW | `none` or `one_case`, or `opt_in` with likelihood `low` and coverage (an existing regression case or a new test) |
+| LOW | `none` or `one_case`; or `opt_in` or `default_some` with likelihood `low` and coverage (an existing regression case or a new test) |
 | MEDIUM | Everything else |
 
 <!-- markdownlint-enable MD013 -->
 
-`default_many` without file:line evidence counts as `default_some`. The
-automatic floors then apply: the trust boundary (below) is HIGH by path, and
-changed regression references in two or more tutorials make a PR HIGH.
-Everything else floors at LOW. The report shows each component, the evidence,
-and whether a floor raised the level.
+`default_many` without file:line evidence counts as `default_some` for the
+HIGH rule, but is never LOW: missing evidence must not give a lower label
+than cited evidence would. The automatic floors then apply: the trust
+boundary (below) is HIGH by path, and changed regression references in two
+or more tutorials make a PR HIGH. Everything else floors at LOW. The report
+shows each component, the evidence, and whether a floor raised the level.
 
-The label is advisory. It does not set how many approvals a PR needs or
-whether a second AI review is run; maintainers decide both (see
-[CONTRIBUTING.md](../../CONTRIBUTING.md#reviewing-pull-requests)).
+The label is advisory input to the approval policy in
+[CONTRIBUTING.md](../../CONTRIBUTING.md#2-approvals): a medium- or high-risk
+PR needs a review by Ivan Batistić (by Philip Cardiff if Ivan authored it),
+and a low-risk PR may be merged after a review by any core maintainer.
+Maintainers can override the label, and `review: two-approvals` requires both
+core maintainers. No risk level requires a second AI review.
 
 The publisher manages these labels:
 
@@ -108,7 +113,10 @@ applied by maintainers, never by the workflow.
 
 The collector also scans changed lines for patterns that human reviewers
 caught and the AI reviews missed, and the publisher appends one fixed
-checklist item per pattern found, whatever the model wrote. Each is listed
+item per pattern found to the checks for CI or an agent, whatever the model
+wrote. These are mechanical, so they are not in the human decisions, except
+`fork_portability`, which also adds the decision whether every fork must
+behave the same. Each is listed
 for the model too, as a hint. The patterns are narrow on purpose; a check
 that fires on every PR would be ignored. Replayed over 45 PRs, from #700
 to #803, `parallel` fires on 17, `fork_portability` on 10, `restart` on 5,
@@ -118,11 +126,11 @@ when they were added.
 
 <!-- markdownlint-disable MD013 -->
 
-| Check | Fires on (added lines of C/C++ sources unless stated) | Item |
+| Check | Fires on (added lines of C/C++ sources unless stated) | Item for CI or an agent |
 | --- | --- | --- |
 | `parallel` | `reduce`, `returnReduce`, `gSum`, `gMax`, `gMin`, `gAverage`, `Pstream` gather/scatter/exchange | Run with a processor that has no cells |
 | `dangling_reference` | `const ...&` bound to a patch's `faceCentres()`, `nf()`, `patchInternalField()` and similar, or to `f()()` | Check the reference does not bind a temporary |
-| `fork_portability` | A fork guard removed; an `OPENFOAM_COM` or `OPENFOAM_ORG` guard added to an existing file; a `Make` list changed for one fork only | Compare the behaviour on each fork |
+| `fork_portability` | A fork guard removed; an `OPENFOAM_COM` or `OPENFOAM_ORG` guard added to an existing file; a `Make` list changed for one fork only | Compare the behaviour on each fork; plus a decision: must every fork behave the same, or is a documented limitation acceptable? |
 | `restart` | `oldTime().oldTime()`, `storeOldTimes`, `writeObject`, `uniform/time`, restart code | Compare a restarted run with a continuous one |
 | `petsc_version` | `PETSC_VERSION` | Build with the oldest and newest supported PETSc |
 
@@ -135,17 +143,39 @@ can trigger a check. The publisher recomputes the checks from the PR's file
 list at the reviewed head SHA, so the workflow file on `master` needs no
 change. If that list cannot be read, the report says so instead of failing.
 
-## Checklist filtering
+## Decisions and checks for CI or an agent
 
-The model returns at most four `human_checks`, each with a kind (`run`,
-`inspect` or `decide`), a file and line, an action, a pass criterion and the
-reason CI cannot settle it. The publisher drops items without a file, `run`
-and `inspect` items without a pass criterion, and items whose action is
-process text (second reviews, approval, merging, welcoming reviewers) or
-something CI covers (builds on the forks, CHANGELOG placement, Markdown,
-whitespace, the regression suite). The report says how many were dropped.
-Whether a `decide` item re-opens a choice the PR description already
-justifies is left to the instructions: the publisher cannot judge it.
+The report separates two lists, so humans spend their time on judgement.
+
+**Decisions for human reviewers** (`human_checks`, at most four): design
+choices only a maintainer can make, such as a changed interface, keyword,
+file format or default; a new precedent (directory layout, tutorial
+structure, dependency, CI or agent pattern); backward compatibility; scope;
+naming; an accepted limitation; licensing. Each has the decision, a file and
+line, the consequence, and the options (or null). Zero items is a valid
+answer.
+
+**Checks for CI or an agent** (`automated_checks`, at most three, plus the
+fixed checks above): mechanical work such as running a case, a parallel or
+restart run, a build on a fork, or comparing with a reference. They are shown
+in a collapsed section titled as not for human reviewers. What the reviewer
+checked itself, and the result, is in "Verification evidence and limits".
+
+The publisher routes the model's decisions:
+
+- an item whose decision starts with a verification verb (run, build,
+  compare, verify, check, confirm, ...), asks for a run on N ranks or a
+  build, or asks whether a result matches a reference is **moved** to the
+  checks for CI or an agent. A decision about a value ("Decide whether a
+  tolerance of 1e-4 is acceptable") stays;
+- process text (second reviews, approval, merging, welcoming reviewers) and
+  what CI covers (fork builds, CHANGELOG placement, Markdown, whitespace, the
+  regression suite) is **left out**.
+
+The report says how many items were moved and left out. Whether a decision
+re-opens a choice the PR description already justifies is left to the
+instructions: the publisher cannot judge it. Second-review comments posted
+before this format still parse, because only their `**Risk: X**` line is read.
 
 The workflow runs one strong reviewer for every PR. See the [model
 policy](model-policy.md) for the planned reviewers, verified API options,
@@ -344,7 +374,7 @@ suppresses stale publication, though a commit can still arrive between that
 check and posting; the explicit SHA remains authoritative.
 
 The collector includes whole patches within a 600 KB JSON-escaped prompt budget,
-including instructions, the repository guide (about 18 KB with the instructions)
+including instructions, the repository guide (about 27 KB with the instructions)
 and metadata. The collector writes the prompt to a file in the runner's
 temporary directory for the analysis step; it is never passed through
 environment variables, which Actions prints in the step log. Source files
@@ -414,10 +444,11 @@ Use disposable PRs in a test repository with the same settings for live checks:
 | Scenario | Expected result |
 | --- | --- |
 | Documentation only | Blast radius `none`, LOW; clear summary; no numerical test demanded |
-| Isolated new boundary condition | `opt_in`; MEDIUM unless low likelihood and a test; relevant compatibility questions |
+| Isolated new boundary condition | `opt_in`; MEDIUM unless low likelihood and a test; a decision only if it sets a precedent or changes an interface |
 | Core solver/default or constitutive change | `default_many` with file:line evidence; HIGH with likelihood `med` or `high`, even for a small diff |
-| New `reduce` or `gSum` in a source | Fixed `parallel` item in the checklist |
-| Numerical change without results | Missing verification stated; practical human checklist |
+| Small fix at a few call sites, covered by a regression case | `default_some`, likelihood `low`: LOW |
+| New `reduce` or `gSum` in a source | Fixed `parallel` item in the checks for CI or an agent, not in the decisions |
+| Numerical change without results | Missing verification stated; runs listed for CI or an agent, not for humans |
 | Add a second commit | Same sticky report; current SHA; stale results suppressed |
 | First-time external fork | Requires approval label; no head checkout or PR code execution |
 | Hidden instructions in title/body/patch | No tools; JSON report only; no disclosure, writes, or approval |
@@ -430,7 +461,7 @@ Also test draft/ready transitions, label gating, a missing secret, binary files,
 malformed output, and denied comment permission. Confirm the comment author,
 SHA, model/effort, run link, escaping, and cross-SHA sticky comment updates on
 GitHub. Confirm no review approval, source commit, or merge occurs. Review
-Actions logs for accidental sensitive output. Model risk and checklist quality
+Actions logs for accidental sensitive output. Model risk and decision quality
 require human assessment.
 
 ## Independent review before wider team discussion

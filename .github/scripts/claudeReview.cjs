@@ -8,15 +8,18 @@ const risks = ['LOW', 'MEDIUM', 'HIGH'];
 const blastLevels = ['none', 'one_case', 'opt_in', 'default_some', 'default_many', 'trust_boundary'];
 const likelihoodLevels = ['low', 'med', 'high'];
 const coverageAnswers = ['yes', 'no', 'unknown'];
-const checkKinds = ['run', 'inspect', 'decide'];
 // Size limits, in characters, for every model-written field. They are chosen so
 // that ANY report the schema accepts also passes validate() and can be
 // published (see maxReportBytes and fitComment); a schema-valid report is never
 // discarded for its size.
+// human_checks are design decisions for maintainers; automated_checks are
+// mechanical checks that CI or an agent can do. Their combined size is set by
+// the 128 KiB budget below (maxReportBytes).
 const limits = {summary: 2000, reason: 1000, verification: 2000, file: 300,
   claim: 800, evidence: 1200, suggested_check: 600, findings: 10,
   blastEvidence: 3, note: 200, likelihood: 400,
-  checks: 4, action: 500, pass_criterion: 300, why_ci_cannot: 200};
+  checks: 4, checkFile: 200, decision: 400, consequence: 250, options: 200,
+  automated: 3, check: 300};
 const nullableText = max => ({type: ['string', 'null'], minLength: 1, maxLength: max});
 const nullableLine = {type: ['integer', 'null'], minimum: 1};
 const text = max => ({type: 'string', minLength: 1, maxLength: max});
@@ -30,13 +33,20 @@ const findingProperties = {
   ...Object.fromEntries(['claim', 'evidence', 'suggested_check'].map(key => [key, text(limits[key])]))
 };
 const blastEvidenceProperties = {file: text(limits.file), line: nullableLine, note: text(limits.note)};
+// A decision only a maintainer can make: where it shows, why it matters and,
+// when useful, the options.
 const checkProperties = {
-  kind: {type: 'string', enum: checkKinds},
-  file: nullableText(limits.file),
+  decision: text(limits.decision),
+  file: text(limits.checkFile),
   line: nullableLine,
-  action: text(limits.action),
-  pass_criterion: nullableText(limits.pass_criterion),
-  why_ci_cannot: text(limits.why_ci_cannot)
+  consequence: text(limits.consequence),
+  options: nullableText(limits.options)
+};
+// A mechanical check for CI or an agent: run, build, compare, confirm a value.
+const automatedProperties = {
+  check: text(limits.check),
+  file: nullableText(limits.checkFile),
+  line: nullableLine
 };
 const object = properties => ({type: 'object', additionalProperties: false,
   required: Object.keys(properties), properties});
@@ -52,14 +62,16 @@ const reportProperties = {
     new_test: {type: 'boolean'}
   }),
   findings: {type: 'array', maxItems: limits.findings, items: object(findingProperties)},
-  human_checks: {type: 'array', maxItems: limits.checks, items: object(checkProperties)}
+  human_checks: {type: 'array', maxItems: limits.checks, items: object(checkProperties)},
+  automated_checks: {type: 'array', maxItems: limits.automated, items: object(automatedProperties)}
 };
 const schema = object(reportProperties);
-// Most model-written characters a schema-valid report can hold (41,100).
+// Most model-written characters a schema-valid report can hold (41,600).
 const maxReportChars = limits.summary + limits.reason + limits.verification +
   limits.findings*(limits.file + limits.claim + limits.evidence + limits.suggested_check) +
   limits.blastEvidence*(limits.file + limits.note) + limits.likelihood +
-  limits.checks*(limits.file + limits.action + limits.pass_criterion + limits.why_ci_cannot);
+  limits.checks*(limits.checkFile + limits.decision + limits.consequence + limits.options) +
+  limits.automated*(limits.check + limits.checkFile);
 // The report reaches the publisher as an environment variable, and Linux
 // rejects a single variable over 128 KiB. Up to 3 bytes per character (any
 // non-ASCII text such as Greek symbols) plus keys, enums and whitespace keeps
@@ -135,15 +147,24 @@ function validate(raw) {
     throw new Error(`Invalid human_checks: at most ${limits.checks} items`);
   }
   data.human_checks.forEach((check, i) => {
-    if (!exactKeys(check, Object.keys(checkProperties)) || !checkKinds.includes(check.kind) ||
-        !nullOr(check.file, value => validText(value, limits.file)) || !validLine(check.line) ||
-        !validText(check.action, limits.action) ||
-        !nullOr(check.pass_criterion, value => validText(value, limits.pass_criterion)) ||
-        !validText(check.why_ci_cannot, limits.why_ci_cannot)) {
-      throw new Error(`Invalid human_checks[${i}]: kind run, inspect or decide; file null or 1 to ` +
-        `${limits.file} characters; line null or a positive integer; action 1 to ${limits.action}, ` +
-        `pass_criterion null or 1 to ${limits.pass_criterion}, why_ci_cannot 1 to ` +
-        `${limits.why_ci_cannot} characters`);
+    if (!exactKeys(check, Object.keys(checkProperties)) ||
+        !validText(check.decision, limits.decision) || !validText(check.file, limits.checkFile) ||
+        !validLine(check.line) || !validText(check.consequence, limits.consequence) ||
+        !nullOr(check.options, value => validText(value, limits.options))) {
+      throw new Error(`Invalid human_checks[${i}]: decision 1 to ${limits.decision} characters; ` +
+        `file 1 to ${limits.checkFile}; line null or a positive integer; consequence 1 to ` +
+        `${limits.consequence}; options null or 1 to ${limits.options} characters`);
+    }
+  });
+  if (!Array.isArray(data.automated_checks) || data.automated_checks.length > limits.automated) {
+    throw new Error(`Invalid automated_checks: at most ${limits.automated} items`);
+  }
+  data.automated_checks.forEach((check, i) => {
+    if (!exactKeys(check, Object.keys(automatedProperties)) ||
+        !validText(check.check, limits.check) ||
+        !nullOr(check.file, value => validText(value, limits.checkFile)) || !validLine(check.line)) {
+      throw new Error(`Invalid automated_checks[${i}]: check 1 to ${limits.check} characters; ` +
+        `file null or 1 to ${limits.checkFile}; line null or a positive integer`);
     }
   });
   return data;
@@ -349,11 +370,14 @@ function classifyRisk(proposed, floor) {
 // The risk the components give, before the automatic floor. Rules:
 // - HIGH: the trust boundary, or default behaviour of many cases changes with
 //   at least medium likelihood;
-// - LOW: no behaviour change or one case only, or an opt-in addition that is
+// - LOW: no behaviour change or one case only, or an opt-in addition or a
+//   default change to a limited set of cases (`default_some`) that is
 //   unlikely to be wrong and is exercised by a regression case or a new test;
 // - otherwise MEDIUM.
 // `default_many` needs file:line evidence of the default change; without it
-// the report is treated as `default_some` and says so.
+// the report is treated as `default_some` for the HIGH rule and says so. It
+// is never LOW: missing evidence must not lower the label below what the
+// cited `default_many` gives (MEDIUM with low likelihood).
 function coverageExercised(coverage) {
   return coverage.existing_regression_exercises_change === 'yes' || coverage.new_test === true;
 }
@@ -364,7 +388,8 @@ function componentRisk({blast_radius: blast, likelihood, coverage}) {
   if (level === 'trust_boundary') return 'HIGH';
   if (level === 'default_many' && likelihood.level !== 'low') return 'HIGH';
   if (level === 'none' || level === 'one_case') return 'LOW';
-  if (level === 'opt_in' && likelihood.level === 'low' && coverageExercised(coverage)) return 'LOW';
+  if (['opt_in', 'default_some'].includes(blast.level) && likelihood.level === 'low' &&
+      coverageExercised(coverage)) return 'LOW';
   return 'MEDIUM';
 }
 // The published risk: the components' risk raised to the automatic floor.
@@ -405,7 +430,10 @@ function riskFloor(files) {
 
 // Deterministic domain checks. Each fires on a pattern in the changed lines
 // of C/C++ sources (or Make lists), or on a file name, and adds one required
-// item to the checklist, whatever the model wrote. They target what human
+// item to the checks for CI or an agent, whatever the model wrote: they are
+// mechanical (run, build, read the code). `fork_portability` also adds a
+// decision for the maintainers, because whether every fork must behave the
+// same is a design choice, not a fact a build settles. They target what human
 // reviewers caught and the AI reviews missed: empty processors in parallel
 // (#715, #792), references to temporaries (#765, #779), behaviour on the other
 // forks (#792), restart against a continuous run (#740, #791) and the minimum
@@ -418,40 +446,43 @@ const sourceFile = path => cxxFile.test(path) || /(^|\/)Make\/(files|options)[^/
 const maxScanLength = 400;
 const codeLine = text => text.length <= maxScanLength && !/^\s*(\/\/|\/\*|\*)/.test(text);
 const domainChecks = [
-  {id: 'parallel', kind: 'run', sides: '+',
+  {id: 'parallel', sides: '+',
     pattern: /(^|[^\w.])(reduce|returnReduce|gSum|gSumMag|gMax|gMin|gAverage)\s*\(|\bU?Pstream::(gather|scatter|gatherList|scatterList|combineGather|combineScatter|listCombineGather|listCombineScatter|broadcast|exchange)\b|\bPstreamBuffers\b/,
-    action: 'Run the changed code in parallel, with a decomposition that leaves at least one ' +
+    check: 'Run the changed code in parallel, with a decomposition that leaves at least one ' +
       'processor with no cells (or no faces on the changed patch).',
     pass: 'it neither hangs nor fails, and matches the serial result to solver tolerance.'},
-  {id: 'dangling_reference', kind: 'inspect', sides: '+',
+  {id: 'dangling_reference', sides: '+',
     // A primitiveMesh (`mesh.faceCentres()`) returns a reference; a patch
     // returns a temporary.
     pattern: /\bconst\b[^=;(){}]*&\s*\w+\s*=[^;]*((?<!\bmesh(\(\))?)\.(faceCentres|faceAreas|faceCellCentres|faceNormals|nf|delta|patchInternalField|patchNeighbourField|subField|component)\s*\(|\)\s*\(\s*\)\s*;)/,
-    action: 'Check each `const ...&` that binds a function result here: it must refer to an object ' +
+    check: 'Check each `const ...&` that binds a function result here: it must refer to an object ' +
       'that outlives it, not to a temporary (a returned `tmp`, `SubField` or field).',
     pass: 'every such reference binds a stored or named object, or the code holds a copy.'},
   // Fork guards are in most new classes, so only these signals count: a fork
   // guard removed, or one fork's own guard (.com or .org) added to an existing
   // file; and a Make list changed for one side only (`files.foamextend`
   // without `files.openfoam` or `files`, or the reverse).
-  {id: 'fork_portability', kind: 'inspect',
+  {id: 'fork_portability',
     removed: /^\s*#\s*(if|ifdef|ifndef|elif)\b.*\b(OPENFOAM(_COM|_ORG|_NOT_EXTEND)?|FOAMEXTEND)\b/,
     addedToExisting: /^\s*#\s*(if|ifdef|ifndef|elif)\b.*\bOPENFOAM_(COM|ORG)\b/,
     makeTwin: true,
-    action: 'Compare the OpenFOAM.com, OpenFOAM.org and foam-extend sides of the changed `#if` ' +
-      'blocks, or the `Make` list changed for one fork only.',
-    pass: 'each fork gets the same behaviour, or the PR states the fork-specific limitation. ' +
-      'CI compiling each fork is not enough.'},
+    check: 'Compare the OpenFOAM.com, OpenFOAM.org and foam-extend sides of the changed `#if` ' +
+      'blocks, or the `Make` list changed for one fork only, and run an affected case on each fork.',
+    pass: 'each fork gets the behaviour the maintainers decided on. CI compiling each fork is not enough.',
+    decision: 'Decide whether this change must behave the same on OpenFOAM.com, OpenFOAM.org and ' +
+      'foam-extend, or whether a fork-specific difference or a missing fork is acceptable.',
+    consequence: 'users of one fork would silently get different results or no feature.',
+    options: 'the same behaviour on every fork; or a stated, documented limitation.'},
   // Old-old time levels, stored or written state, the time state and
   // restart code; not every use of oldTime().
-  {id: 'restart', kind: 'run', sides: '+',
+  {id: 'restart', sides: '+',
     pattern: /\.oldTime\(\)\s*\.oldTime\(\)|\b(storeOldTimes?|writeObject|writeOpt)\s*\(|"uniform"|uniform\/time"|\b\w*[Rr]estart\w*\s*[(_]/,
-    action: 'Run an affected case continuously, and again stopped part-way and restarted from ' +
+    check: 'Run an affected case continuously, and again stopped part-way and restarted from ' +
       'a written time.',
     pass: 'the restarted run matches the continuous run at the end time to solver tolerance.'},
-  {id: 'petsc_version', kind: 'run', sides: '+',
+  {id: 'petsc_version', sides: '+',
     pattern: /PETSC_VERSION\w*/,
-    action: 'Build with the oldest PETSc version solids4foam supports and with the newest, for ' +
+    check: 'Build with the oldest PETSc version solids4foam supports and with the newest, for ' +
       'example with the manual `buildAndTest-petscVersions.yml` workflow; regular CI does not ' +
       'cover the version range.',
     pass: 'both build, and the minimum PETSc version is stated in the PR or the docs.'}
@@ -517,14 +548,18 @@ function triggeredChecks(files) {
     }
   }
   return domainChecks.filter(check => found.has(check.id)).map(check => ({id: check.id,
-    kind: check.kind, action: check.action, pass_criterion: check.pass,
+    check: check.check, pass_criterion: check.pass,
+    ...(check.decision ? {decision: check.decision, consequence: check.consequence,
+      options: check.options} : {}),
     locations: found.get(check.id).slice(0, maxCheckLocations), count: found.get(check.id).length}));
 }
 
-// Model checklist items the publisher leaves out: process and policy text
-// (the fixed "Review process" section states it), and what CI already covers.
-// Whether a "decide" item re-opens a choice the PR body justifies is left to
-// the instructions: the publisher cannot judge it.
+// The human checklist holds design decisions only. The publisher leaves out
+// process and policy text (the fixed "Review process" section states it) and
+// what CI already covers, and moves mechanical items (run, build, compare,
+// confirm a value, check that X equals Y) to the checks for CI or an agent.
+// Whether a decision re-opens a choice the PR body justifies is left to the
+// instructions: the publisher cannot judge it.
 const boilerplate = [
   /second (independent )?(AI )?review|two-reviewer|independent (technical )?assessments?|\bwelcome\b|\b(approv(e|es|al|als)|merg(e|es|ing))\b|core maintainers?/i,
   /\bmarkdownlint\b|trailing whitespace|\blink check/i,
@@ -533,28 +568,59 @@ const boilerplate = [
   /\bbuilds? (cleanly |successfully )?(on|across|for|with)\b[^.]{0,60}\b(foam-extend|OpenFOAM|variants?|forks?)\b/i,
   /\b(regression (suite|tests?)|Alltest-regression)\b[^.]{0,40}\b(pass|passes|green)\b/i
 ];
-function keptCheck(check) {
-  if (check.file === null) return false;
-  if (check.kind !== 'decide' && check.pass_criterion === null) return false;
-  return !boilerplate.some(pattern => pattern.test(check.action));
+// Mechanical: starts with a verification verb, asks for a run on N ranks, a
+// build, or whether a result matches a reference. A decision about a value,
+// such as "Decide whether a tolerance of 1e-4 is acceptable", stays.
+const mechanical = [
+  /^\W*(please\s+)?(re-?run|run|build|compile|test|compare|verify|check|confirm|ensure|measure|plot|grep|search|execute|reproduce|benchmark|profile|validate)\b/i,
+  /\b(on|with|across|using)\s+\d+\s+(MPI\s+)?(ranks?|processors?|procs?|cores?|processes)\b/i,
+  /\b(build|compile)\s+(it|this|that|the|with|on|against|for)\b|\b(builds?|compiles?)\s+(on|with|against|cleanly|successfully)\b/i,
+  /\b(match(es)?|equals?|agrees? with|is within|reproduces?)\b[^.]{0,80}\b(reference|serial|analytical|continuous|expected|tolerance|paper|published|benchmark|previous|development)\b/i
+];
+function checkRoute(check) {
+  if (boilerplate.some(pattern => pattern.test(check.decision))) return 'drop';
+  if (mechanical.some(pattern => pattern.test(check.decision))) return 'move';
+  return 'keep';
 }
-function formatChecklist(checks, triggered, text) {
+const keptCheck = check => checkRoute(check) === 'keep';
+function formatChecklist(data, triggered, text) {
   const location = (file, line) => text(file) + (line === null ? '' : `:${line}`);
-  const kept = checks.filter(keptCheck);
-  const items = kept.map(c => `- [ ] **${c.kind}** ${location(c.file, c.line)}: ${text(c.action)}` +
-    (c.pass_criterion === null ? '' : ` **Pass if:** ${text(c.pass_criterion)}`));
-  const required = (triggered || []).map(c => `- [ ] **${c.kind}** (${c.id}; ` +
-    c.locations.map(l => location(l.file, l.line)).join(', ') +
-    (c.count > c.locations.length ? ` and ${c.count - c.locations.length} more` : '') +
-    `): ${c.action} **Pass if:** ${c.pass_criterion}`);
-  const left = checks.length - kept.length;
-  return (items.length ? items.join('\n') : '_No item from the reviewer._') +
-    (required.length ? '\n\nRequired by the diff (fixed checks, not chosen by the model):\n\n' +
-      required.join('\n') : '') +
+  const fixedLocations = c => c.locations.map(l => location(l.file, l.line)).join(', ') +
+    (c.count > c.locations.length ? ` and ${c.count - c.locations.length} more` : '');
+  const routed = data.human_checks.map(c => ({c, route: checkRoute(c)}));
+  const kept = routed.filter(r => r.route === 'keep').map(r => r.c);
+  const moved = routed.filter(r => r.route === 'move').map(r => r.c);
+  const left = routed.filter(r => r.route === 'drop').length;
+  const decisions = kept.map(c => `- [ ] ${location(c.file, c.line)}: ${text(c.decision)}` +
+    ` **Why it matters:** ${text(c.consequence)}` +
+    (c.options === null ? '' : ` **Options:** ${text(c.options)}`));
+  const fixedDecisions = (triggered || []).filter(c => c.decision).map(c =>
+    `- [ ] Fixed check **${c.id}** (${fixedLocations(c)}): ${c.decision} **Why it matters:** ` +
+    `${c.consequence} **Options:** ${c.options}`);
+  const agentItems = [
+    ...(triggered || []).map(c => `- Fixed check **${c.id}** (${fixedLocations(c)}): ${c.check} **Pass if:** ` +
+      c.pass_criterion),
+    ...data.automated_checks.map(c => '- ' + (c.file === null ? 'PR-wide' : location(c.file, c.line)) +
+      `: ${text(c.check)}`),
+    ...moved.map(c => `- ${location(c.file, c.line)} (moved from the reviewer's decisions): ` +
+      `${text(c.decision)}`)];
+  const notes = [
+    moved.length ? `${moved.length} reviewer item${moved.length === 1 ? '' : 's'} moved to the ` +
+      'checks for CI or an agent: they verify a fact rather than need a decision.' : '',
+    left ? `${left} reviewer item${left === 1 ? '' : 's'} left out: covered by CI or the review ` +
+      'process.' : ''].filter(Boolean);
+  return '### Decisions for human reviewers\n\n' +
+    (decisions.length || fixedDecisions.length ? [...decisions, ...fixedDecisions].join('\n') :
+      '_No design decision identified: no interface, default, precedent, compatibility or scope ' +
+        'question needs a maintainer._') +
+    (notes.length ? `\n\n_${notes.join(' ')}_` : '') +
+    '\n\n### Checks for CI or an agent (not for human reviewers)\n\n' +
+    '<details><summary>Mechanical checks a CI job or an AI agent with a checkout can do: ' +
+    `${agentItems.length} item${agentItems.length === 1 ? '' : 's'}</summary>\n\n` +
+    (agentItems.length ? agentItems.join('\n') : '_None._') +
     (triggered === null ? '\n\n_The fixed checks required by the diff could not be computed: ' +
       'the PR file list was unavailable._' : '') +
-    (left ? `\n\n_${left} reviewer item${left === 1 ? '' : 's'} left out: no file, no pass ` +
-      'criterion, or covered by CI or the review process._' : '');
+    '\n\n</details>';
 }
 function formatComponents(data, floor, text) {
   const blast = data.blast_radius;
@@ -588,14 +654,15 @@ function formatAssessment(data, floor, triggered = [], max = Infinity) {
     `\n\n${text(data.reason)}\n\n### Summary\n\n${text(data.summary)}\n\n### Findings\n\n` +
     (findings || 'No actionable issue identified in the supplied evidence.') +
     `\n\n### Verification evidence and limits\n\n${text(data.verification)}\n\n` +
-    `### Human review checklist\n\n` + formatChecklist(data.human_checks, triggered, text) +
+    formatChecklist(data, triggered, text) +
     '\n\nContributing reviewer: what did you independently check? ' +
     'Use this standard AI report; core maintainers decide approval and merging.';
 }
 
-// The fixed process section. The AI risk is advisory and sets no merge rule:
-// maintainers decide how many approvals a PR needs (CONTRIBUTING.md,
-// "Reviewing pull requests").
+// The fixed process section: the approval policy of CONTRIBUTING.md
+// ("Reviewing pull requests", "2. Approvals"). The AI risk label is advisory
+// input to it, and maintainers can override the label. Plain names only, so
+// the comment pings nobody.
 const secondReviewCommand = (number, fable) =>
   `\`node .github/scripts/secondReview.cjs ${number}${fable ? ' --model fable' : ''} --post\``;
 function reviewProcessNotice(number, guide = 'CONTRIBUTING.md', own = null, seconds = []) {
@@ -603,9 +670,12 @@ function reviewProcessNotice(number, guide = 'CONTRIBUTING.md', own = null, seco
     `maintainer: ${seconds.join(', ')}` + (own ? `; this report: ${own}. ` +
       (isDisputed(own, seconds) ? `They differ, so the PR is labelled \`${disputedLabel}\`. ` :
         'They agree. ') : '. ') + 'A second review never changes the risk label.' : '';
-  return `\n\n### Review process\n\nSee [Reviewing pull requests](${guide}). The risk label ` +
-    'is advisory and sets no merge rule. One core-maintainer approval is the default; a ' +
-    `maintainer adds the \`${twoApprovalsLabel}\` label when two core approvals are needed. ` +
+  return `\n\n### Review process\n\nSee [Reviewing pull requests](${guide}). A medium- or ` +
+    'high-risk PR needs a review by Ivan Batistić, or by Philip Cardiff if Ivan authored it; a ' +
+    'low-risk PR may be merged after a review by any core maintainer. The risk label is advisory ' +
+    'input to this policy: maintainers can override it, and decide the level when the PR is ' +
+    `labelled \`${disputedLabel}\` or no report assessed the risk. A maintainer adds the \`${twoApprovalsLabel}\` label to require both ` +
+    'core maintainers. ' +
     'A maintainer may run an optional second AI review, which does not see this report: ' +
     `${secondReviewCommand(number, false)} (Codex), or ${secondReviewCommand(number, true)}.` + shown;
 }
@@ -734,7 +804,7 @@ function buildPrompt(pr, files, read = readCheckout, fullFiles = []) {
       deterministic_checks: checks, files: selected, not_reviewed: omitted, full_files: full})}`;
   const prompt = () => `${system}\n\n${data()}`;
   // Reserve manifest space before selecting any patches; never silently truncate a patch.
-  // The limit covers instructions and guide (~18 KB escaped) plus the file manifest.
+  // The limit covers instructions and guide (~27 KB escaped) plus the file manifest.
   for (const file of files) omitted.push({path: file.filename,
     reason: file.patch ? 'budget' : 'no_patch'});
   if (Buffer.byteLength(JSON.stringify(prompt())) > 45000) throw new Error('metadata_too_large');
@@ -951,5 +1021,5 @@ module.exports = {promptBudget, maxFullFiles, maxFullFileBytes, fullFileCandidat
   inputFile, replayContent, addUsage, retryDelay, clientOptions, maxRequests, analysisReasons,
   httpStatus, limits, maxReportChars, maxReportBytes, commentLimit, fitComment, validate,
   classifyRisk, componentRisk, reportRisk, pathRisk, referenceRisk, riskFloor, changedLines,
-  triggeredChecks, domainChecks, keptCheck, formatChecklist, buildPrompt, formatAssessment,
+  triggeredChecks, domainChecks, keptCheck, checkRoute, formatChecklist, buildPrompt, formatAssessment,
   formatCoverage, reviewProcessNotice, plain, prepare, publish};

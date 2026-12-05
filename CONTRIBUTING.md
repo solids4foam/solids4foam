@@ -126,14 +126,20 @@ is, and whether a regression case or new test covers it. The workflow
 computes the label from those, and CI, agent configuration and this file are
 HIGH by path, as is a PR that changes regression references in two or more
 tutorials. The [review guide](.github/review/README.md#risk-label) gives the
-rules. The label is advisory: it helps you decide where to look, and sets no
-merge rule.
+rules. The label is advisory input to the approval policy below, and
+maintainers can override it.
 
-The report's checklist holds at most four checks from the reviewer, each
-with a file, and with a pass criterion unless it is a decision, plus fixed
-checks the workflow adds when
-the diff matches known pitfalls: collectives in parallel, references to
-temporaries, fork-specific code, restart, and PETSc versions.
+The report lists at most four **decisions for human reviewers**: design
+choices only a maintainer can make, such as a changed interface, keyword or
+default, a new precedent or pattern for the codebase, backward compatibility,
+scope, naming, an accepted limitation, or licensing. Each names the file and
+line, why it matters and the options. Mechanical checks (run a case, build on
+a fork, compare with a reference, confirm a value) are listed separately, in
+a collapsed section **for CI or an agent**, not for human reviewers. That
+section includes fixed checks the workflow adds when the diff matches known
+pitfalls: collectives in parallel, references to temporaries, fork-specific
+code, restart, and PETSc versions. Fork-specific code also adds a decision:
+whether every fork must behave the same.
 
 The reviews see every patch and, as far as the prompt budget allows, the full
 post-change text of modified files, with C/C++ sources first. The report lists
@@ -143,14 +149,18 @@ reviewers and private agents with a full checkout cover that.
 
 ### 2. Approvals
 
-Core maintainers decide how many approvals a PR needs; the AI label does not.
+- **Medium or high risk:** the PR needs a review by Ivan Batistić. If Ivan
+  authored the PR, Philip Cardiff reviews it instead.
+- **Low risk:** the PR may be merged after a review by any core maintainer.
+- **`review: two-approvals`:** a maintainer may add this label to require
+  both core maintainers, for example for a change to default results of many
+  cases or to the review process itself. Anyone may suggest it in a comment.
 
-- **Default:** one core-maintainer approval. That maintainer works through the
-  report's checklist, and the author addresses findings before merge.
-- **`review: two-approvals`:** a maintainer adds this label when a PR needs
-  both core maintainers to approve, for example a change to default results
-  of many cases or to the review process itself. Anyone may suggest it in a
-  comment.
+The AI risk label is advisory input to this policy. Maintainers can override
+it, for example by treating a low-labelled PR as medium risk, and they decide
+the level when the PR is labelled `ai-risk: disputed` or no report assessed
+the risk. The reviewing maintainer makes the report's decisions, and the
+author addresses findings before merge.
 
 At every level you may check things privately with your own AI assistant. Do
 not post another full AI review unless it adds something specific.
@@ -185,8 +195,8 @@ historical only.
 
 You can check a numerical method, reproduce results, or explain a
 compatibility concern. State what you inspected and what remains uncertain.
-You may do the checklist pass on any PR; a core maintainer still approves and
-merges.
+You may give your view on the report's decisions on any PR; a core maintainer
+still approves and merges.
 
 Contributors develop into contributing reviewers through sustained work and
 paired reviews. Progression to core maintainer depends on review quality,

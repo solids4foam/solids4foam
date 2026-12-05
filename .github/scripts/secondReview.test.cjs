@@ -89,7 +89,7 @@ const lowReport = (extra = {}) => JSON.stringify({summary: 'S', reason: 'R', fin
   verification: 'V', blast_radius: {level: 'one_case', evidence: []},
   likelihood: {level: 'low', reason: 'One tutorial.'},
   coverage: {existing_regression_exercises_change: 'yes', new_test: false}, human_checks: [],
-  ...extra});
+  automated_checks: [], ...extra});
 
 test('second review report is validated, escaped and applies the path floor', () => {
   const raw = lowReport({summary: 'Ping @someone <b>x</b>'});
@@ -103,12 +103,12 @@ test('second review report is validated, escaped and applies the path floor', ()
   assert.throws(() => formatSecond({pr, coverage: {status: 'complete', omitted: []}, floor: 'LOW'},
     '{"risk":"LOW"}'));
   // The fixed checks triggered by the diff are listed in the second review too.
-  const triggered = [{id: 'parallel', kind: 'run', action: 'Run in parallel.', pass_criterion: 'Same.',
+  const triggered = [{id: 'parallel', check: 'Run in parallel.', pass_criterion: 'Same.',
     locations: [{file: 'src/a.C', line: 3}], count: 1}];
   const withChecks = formatSecond({pr, coverage: {status: 'complete', omitted: []}, floor: 'LOW',
     triggered}, raw);
   assert.match(withChecks, /\*\*Risk: LOW\*\*/);
-  assert.match(withChecks, /- \[ \] \*\*run\*\* \(parallel; src\/a\\\.C:3\): Run in parallel\./);
+  assert.match(withChecks, /- Fixed check \*\*parallel\*\* \(src\/a\\\.C:3\): Run in parallel\./);
 });
 
 const report = lowReport();

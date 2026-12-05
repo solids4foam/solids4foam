@@ -121,7 +121,8 @@ test('finalisation writes a record after a job lookup failure', async () => {
 test('publisher confirms completed only after successful API write', async () => {
   const data = {summary: 'Summary', reason: 'Reason', findings: [], verification: 'Evidence',
     blast_radius: {level: 'none', evidence: []}, likelihood: {level: 'low', reason: 'Docs.'},
-    coverage: {existing_regression_exercises_change: 'no', new_test: false}, human_checks: []};
+    coverage: {existing_regression_exercises_change: 'no', new_test: false}, human_checks: [],
+    automated_checks: []};
   const github = {rest: {pulls: {get: async () => ({data: {...context.payload.pull_request,
     state: 'open', draft: false}}), listFiles: {}}, issues: {listComments: {},
     createComment: async () => {throw new Error('Denied');}}}, paginate: async () => []};
