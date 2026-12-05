@@ -163,14 +163,16 @@ checked itself, and the result, is in "Verification evidence and limits".
 
 The publisher routes the model's decisions:
 
-- an item whose decision starts with a verification verb (run, build,
-  compare, verify, check, confirm, ...), asks for a run on N ranks or a
-  build, or asks whether a result matches a reference is **moved** to the
-  checks for CI or an agent. A decision about a value ("Decide whether a
-  tolerance of 1e-4 is acceptable") stays;
-- process text (second reviews, approval, merging, welcoming reviewers) and
-  what CI covers (fork builds, CHANGELOG placement, Markdown, whitespace, the
-  regression suite) is **left out**.
+- an item that starts with a verification verb (run, build, compare,
+  verify, check, confirm, inspect, ...), asks whether the code builds or
+  runs, or asks whether a result matches a reference is **moved**, with its
+  consequence and options, to the checks for CI or an agent. A run on N
+  ranks or a build is moved only when the item is not phrased as a decision.
+  Judgements stay, such as "Decide whether a tolerance of 1e-4 is
+  acceptable" or "Decide whether requiring PETSc is acceptable";
+- process text (second reviews, approving or merging the PR, welcoming
+  reviewers) and what CI covers (fork builds, CHANGELOG placement, Markdown,
+  whitespace, the regression suite) is **left out**.
 
 The report says how many items were moved and left out. Whether a decision
 re-opens a choice the PR description already justifies is left to the

@@ -561,25 +561,36 @@ function triggeredChecks(files) {
 // Whether a decision re-opens a choice the PR body justifies is left to the
 // instructions: the publisher cannot judge it.
 const boilerplate = [
-  /second (independent )?(AI )?review|two-reviewer|independent (technical )?assessments?|\bwelcome\b|\b(approv(e|es|al|als)|merg(e|es|ing))\b|core maintainers?/i,
+  /second (independent )?(AI )?review|two-reviewer|independent (technical )?assessments?|\bwelcome\b|\bcore maintainers?\b|\bwho (approves|merges)\b|\b(approv(e|es|al|als|ing)|merg(e|es|ing))\b[^.]{0,40}\b(PR|pull request|this change|maintainers?|reviewers?)\b/i,
   /\bmarkdownlint\b|trailing whitespace|\blink check/i,
   /\bCHANGELOG\b[^.]*\b(Unreleased|section|placement|placed|sits|heading)\b/i,
   /\b(CI|builds?|compiles?|compilation)\b[^.]{0,80}\b(pass|passes|passing|green|succeeds?|cleanly)\b/i,
   /\bbuilds? (cleanly |successfully )?(on|across|for|with)\b[^.]{0,60}\b(foam-extend|OpenFOAM|variants?|forks?)\b/i,
   /\b(regression (suite|tests?)|Alltest-regression)\b[^.]{0,40}\b(pass|passes|green)\b/i
 ];
-// Mechanical: starts with a verification verb, asks for a run on N ranks, a
-// build, or whether a result matches a reference. A decision about a value,
-// such as "Decide whether a tolerance of 1e-4 is acceptable", stays.
-const mechanical = [
-  /^\W*(please\s+)?(re-?run|run|build|compile|test|compare|verify|check|confirm|ensure|measure|plot|grep|search|execute|reproduce|benchmark|profile|validate)\b/i,
-  /\b(on|with|across|using)\s+\d+\s+(MPI\s+)?(ranks?|processors?|procs?|cores?|processes)\b/i,
-  /\b(build|compile)\s+(it|this|that|the|with|on|against|for)\b|\b(builds?|compiles?)\s+(on|with|against|cleanly|successfully)\b/i,
-  /\b(match(es)?|equals?|agrees? with|is within|reproduces?)\b[^.]{0,80}\b(reference|serial|analytical|continuous|expected|tolerance|paper|published|benchmark|previous|development)\b/i
+// Mechanical: starts with a verification verb, or asks whether the code
+// builds or runs, or whether a result matches a reference. Only unambiguous
+// requests move: a decision phrased as one ("Decide whether support on 4
+// ranks only is an acceptable limitation", "Decide whether requiring PETSc
+// is acceptable", "Decide whether a tolerance of 1e-4 is acceptable") stays;
+// runs on N ranks and builds move only when not phrased as a decision.
+const mechanicalVerb = /^\W*(please\s+)?(re-?run|run|build|compile|test|compare|verify|check|confirm|ensure|measure|plot|grep|search|execute|reproduce|benchmark|profile|validate|inspect|examine|audit)\b/i;
+const asksFact = [
+  /\bwhether\s+(it|this|that|they|the\s+[\w-]+(\s+[\w-]+)?)\s+(still\s+)?(builds?|compiles?|runs?|passes|hangs?|converges?)\b/i,
+  /\b(match(es)?|equals?|agrees? with|is within|reproduces?)\b[^.]{0,80}\b(reference|serial|analytical|continuous|expected|paper|published|benchmark|previous|development)\b/i
 ];
+const mechanicalUnlessDecision = [
+  /\b(on|with|across|using)\s+\d+\s+(MPI\s+)?(ranks?|processors?|procs?|cores?|processes)\b/i,
+  /\b(build|compile)\s+(it|this|that|the|on|against)\b|\b(builds?|compiles?)\s+(on|with|against|cleanly|successfully)\b/i
+];
+const phrasedAsDecision = /^\W*(decide|choose|agree)\b/i;
 function checkRoute(check) {
-  if (boilerplate.some(pattern => pattern.test(check.decision))) return 'drop';
-  if (mechanical.some(pattern => pattern.test(check.decision))) return 'move';
+  const text = check.decision;
+  if (boilerplate.some(pattern => pattern.test(text))) return 'drop';
+  if (mechanicalVerb.test(text) || asksFact.some(pattern => pattern.test(text)) ||
+      (!phrasedAsDecision.test(text) && mechanicalUnlessDecision.some(pattern => pattern.test(text)))) {
+    return 'move';
+  }
   return 'keep';
 }
 const keptCheck = check => checkRoute(check) === 'keep';
@@ -603,7 +614,8 @@ function formatChecklist(data, triggered, text) {
     ...data.automated_checks.map(c => '- ' + (c.file === null ? 'PR-wide' : location(c.file, c.line)) +
       `: ${text(c.check)}`),
     ...moved.map(c => `- ${location(c.file, c.line)} (moved from the reviewer's decisions): ` +
-      `${text(c.decision)}`)];
+      `${text(c.decision)} **Why it matters:** ${text(c.consequence)}` +
+      (c.options === null ? '' : ` **Options:** ${text(c.options)}`))];
   const notes = [
     moved.length ? `${moved.length} reviewer item${moved.length === 1 ? '' : 's'} moved to the ` +
       'checks for CI or an agent: they verify a fact rather than need a decision.' : '',

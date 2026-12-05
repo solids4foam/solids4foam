@@ -483,20 +483,28 @@ test('decisions: mechanical items move to the agent checks, process and CI text 
       'or copy it, as the pattern for other tutorials.', options: null}),
     check({decision: 'Decide whether a tolerance of 1e-4 is acceptable for this regression arm.'}),
     check({decision: 'Decide whether foam-extend support is required for this feature.'}),
-    check({decision: 'Decide whether the tutorial-local src/ utility should move to applications/.'})];
+    check({decision: 'Decide whether the tutorial-local src/ utility should move to applications/.'}),
+    // Judgements that mention ranks, builds or merging are still decisions.
+    check({decision: 'Decide whether support only on 4 ranks is an acceptable limitation.'}),
+    check({decision: 'Decide whether requiring users to build with PETSc is acceptable.'}),
+    check({decision: 'Decide whether the results on 8 processors are acceptable.'}),
+    check({decision: 'Decide whether to merge the two material state classes into one.'})];
   const move = [
     check({decision: 'Run the case on 4 ranks with an empty processor.'}),
     check({decision: 'Check that max(D) equals the analytical value.'}),
     check({decision: 'Verify the Newton iterations stay below 6.'}),
     check({decision: 'Compare the restarted run with the continuous run.'}),
     check({decision: 'Please confirm the reference values.'}),
-    check({decision: 'Decide whether the results on 8 processors are acceptable.'}),
+    check({decision: 'The results on 8 processors should be looked at.'}),
     check({decision: 'Decide whether it compiles against PETSc 3.19.'}),
+    check({decision: 'Inspect all callers for references bound to temporaries.'}),
+    check({decision: 'Decide whether the restarted run matches the continuous run.'}),
     check({decision: 'Whether the new extrema match the serial run to 1e-6.'})];
   const drop = [
     check({decision: 'Contributing reviewers are welcome to assess the sign.'}),
     check({decision: 'Decide whether a second independent AI review is needed.'}),
     check({decision: 'Final approval and merging remain with core maintainers.'}),
+    check({decision: 'Decide whether to approve this PR.'}),
     check({decision: 'Decide whether the CHANGELOG entry sits under ## [Unreleased].'}),
     check({decision: 'Decide whether markdownlint warnings matter.'})];
   for (const item of keep) assert.equal(checkRoute(item), 'keep', item.decision);
@@ -521,7 +529,8 @@ test('decisions: mechanical items move to the agent checks, process and CI text 
   assert.match(agents, /^\n\n<details><summary>Mechanical checks .*: 2 items<\/summary>\n\n/);
   assert.ok(agents.includes('- src/example\\.C:12: Run hotSphere on 4 ranks and compare with serial\\.'));
   assert.ok(agents.includes("- src/example\\.C:12 (moved from the reviewer's decisions): Run the case on " +
-    '4 ranks with an empty processor\\.'));
+    '4 ranks with an empty processor\\. **Why it matters:** Users must edit existing cases\\. ' +
+    '**Options:** fvSolution; or solidProperties\\.'));
   assert.match(agents, /<\/details>/);
   // Escaped model text cannot close the collapsed section.
   data.automated_checks = [automated({check: '</details><b>x</b>', file: null, line: null})];
