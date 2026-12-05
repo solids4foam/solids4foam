@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// Interim, manual second AI review for MEDIUM/HIGH PRs (see
-// .github/review/model-policy.md). A core maintainer runs it from an
-// up-to-date development checkout:
+// Optional, manual second AI review (see .github/review/model-policy.md). A
+// core developer runs it from an up-to-date development checkout, when they
+// want a second opinion; no risk level requires it:
 //
 //   node .github/scripts/secondReview.cjs <PR number> [--model fable] [--post]
 //
-// With --post it also raises the PR's ai-risk label if this review rates the
-// risk higher than the label shows; it never lowers it.
+// With --post it posts its report as a separate comment. It never changes the
+// PR's ai-risk label; it adds `ai-risk: disputed` when a maintainer's second
+// review of this commit rates the risk differently from the label, and
+// removes it when they all agree.
 //
 // The default reviewer is Codex (gpt-6-astra, xhigh), a different model family
 // from the CI report. --model fable uses Claude Fable 5.2 (high) through the
@@ -79,11 +81,12 @@ async function collect(number, api = githubApi, trustedRef = null) {
   const encodePath = file => file.split('/').map(encodeURIComponent).join('/');
   const getFile = file =>
     api.file(`repos/${repo}/contents/${encodePath(file)}?ref=${encodeURIComponent(pr.head.sha)}`);
-  const {prompt, system, data, coverage} = await review.buildReviewPrompt(pr, files, getFile, read);
+  const {prompt, system, data, coverage, triggered} =
+    await review.buildReviewPrompt(pr, files, getFile, read);
   if (changed(pr, api.json(`repos/${repo}/pulls/${number}`))) {
     throw new Error('PR changed during collection; rerun');
   }
-  return {pr, prompt, system, data, coverage, floor: review.riskFloor(files)};
+  return {pr, prompt, system, data, coverage, triggered, floor: review.riskFloor(files)};
 }
 
 // Like CI, a report only applies to the PR as collected: same head and base
@@ -134,24 +137,24 @@ async function runFable({system, data}, dir, env = process.env, analyse = review
 }
 
 // Validated and escaped exactly like the CI report.
-function formatSecond({pr, coverage, floor}, raw, reviewer = null) {
+function formatSecond({pr, coverage, floor, triggered = []}, raw, reviewer = null) {
   const data = review.validate(raw.trim());
-  const risk = review.classifyRisk(data.risk, floor);
   return review.fitComment((max, listed) =>
-    `${marker}\n## Second independent AI review (manual, interim)\n\n` +
+    `${marker}\n## Second independent AI review (manual, optional)\n\n` +
     `Reviewed commit: \`${pr.head.sha}\`\n\n` +
     '**Applies only if this SHA matches the current PR head.**\n\n' +
     (reviewer ?
       `Model: ${reviewer.model} (Anthropic Messages API); effort: ${reviewer.effort}.` +
-      ' Run locally by a core maintainer with the same instructions, repository guide, ' +
+      ' Run locally by a core developer with the same instructions, repository guide, ' +
       'patches and full files as the Claude report. It did not see that report or any PR comment, but it ' +
       'shares its model family, so overlapping findings are weaker evidence than agreement ' +
       'across families.\n\n' :
       `Model: ${model} (Codex CLI); reasoning effort: ${effort}. Run locally by a core ` +
-      'maintainer with the same instructions, repository guide, patches and full files as ' +
+      'developer with the same instructions, repository guide, patches and full files as ' +
       'the Claude report. It did not see that report or any PR comment, so overlapping findings are ' +
       'independent agreement.\n\n') +
-    review.formatCoverage(coverage, max, listed) + review.formatAssessment(data, risk, floor, max));
+    review.formatCoverage(coverage, max, listed) +
+    review.formatAssessment(data, floor, triggered, max));
 }
 
 // One comment per maintainer: rerunning updates it instead of adding another.
@@ -168,25 +171,30 @@ function post(number, body, dir) {
   return JSON.parse(run('gh', ['api', '-X', method, endpoint, '--input', file])).html_url;
 }
 
-// The label change that raises the PR's ai-risk label to `risk`, or null if
-// the label already shows that risk or higher. Other labels are untouched.
-function labelRaise(names, risk) {
-  const present = review.risks.filter(r => names.includes(review.riskLabels[r]));
-  const shown = present.length ? present[present.length - 1] : null;
-  if (shown && review.classifyRisk(shown, risk) === shown) return null;
-  return {remove: present.map(r => review.riskLabels[r]), add: review.riskLabels[risk]};
+// The disputed-label change after posting, from all maintainers' second
+// reviews of this commit (`risks`), or null. A second review never changes
+// the ai-risk label itself: with no risk label yet (no CI report) or an
+// ambiguous one, nothing changes.
+function disputeChange(names, risks) {
+  const shown = review.risks.filter(r => names.includes(review.riskLabels[r]));
+  if (shown.length !== 1) return null;
+  const disputed = review.isDisputed(shown[0], risks);
+  const present = names.includes(review.disputedLabel);
+  return disputed === present ? null : disputed ? 'add' : 'remove';
 }
-function raiseLabel(number, risk, dir) {
+function reconcileDisputed(number, sha, dir) {
   const names = githubApi.list(`repos/${repo}/issues/${number}/labels?per_page=100`).map(l => l.name);
-  const change = labelRaise(names, risk);
-  if (!change) return null;
-  for (const name of change.remove) {
-    run('gh', ['api', '-X', 'DELETE', `repos/${repo}/issues/${number}/labels/${encodeURIComponent(name)}`]);
+  const comments = githubApi.list(`repos/${repo}/issues/${number}/comments?per_page=100`);
+  const change = disputeChange(names, review.secondReviewRisks(comments, sha));
+  const label = encodeURIComponent(review.disputedLabel);
+  if (change === 'remove') {
+    run('gh', ['api', '-X', 'DELETE', `repos/${repo}/issues/${number}/labels/${label}`]);
+  } else if (change === 'add') {
+    const file = path.join(dir, 'labels.json');
+    fs.writeFileSync(file, JSON.stringify({labels: [review.disputedLabel]}));
+    run('gh', ['api', '-X', 'POST', `repos/${repo}/issues/${number}/labels`, '--input', file]);
   }
-  const file = path.join(dir, 'labels.json');
-  fs.writeFileSync(file, JSON.stringify({labels: [change.add]}));
-  run('gh', ['api', '-X', 'POST', `repos/${repo}/issues/${number}/labels`, '--input', file]);
-  return change.add;
+  return change;
 }
 
 // Options: --post, --model <astra|fable> or --model=<...>, --trusted-ref=<branch>.
@@ -238,9 +246,8 @@ async function main(argv) {
   }
   if (options.post) {
     console.log(`Posted: ${post(number, body, dir)}`);
-    const risk = review.classifyRisk(review.validate(raw.trim()).risk, collected.floor);
-    const raised = raiseLabel(number, risk, dir);
-    if (raised) console.log(`Raised the PR label to "${raised}".`);
+    const change = reconcileDisputed(number, collected.pr.head.sha, dir);
+    if (change) console.log(`${change === 'add' ? 'Added' : 'Removed'} "${review.disputedLabel}".`);
   } else {
     console.log(`Report: ${dir}/comment.md\nTo publish it: gh pr comment ${number} ` +
       `-R ${repo} --body-file ${dir}/comment.md`);
@@ -250,5 +257,5 @@ async function main(argv) {
 if (require.main === module) {
   main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exit(1); });
 }
-module.exports = {collect, changed, formatSecond, runFable, labelRaise, parseArgs, marker, model,
+module.exports = {collect, changed, formatSecond, runFable, disputeChange, parseArgs, marker, model,
   effort, fable};
