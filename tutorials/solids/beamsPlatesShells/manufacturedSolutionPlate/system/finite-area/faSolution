@@ -19,7 +19,7 @@ FoamFile
 
 solvers
 {
-    // Coupled solver
+    // Linear solver of the M and w equations of the segregated algorithm
     "w|M"
     {
         tolerance       1e-12;

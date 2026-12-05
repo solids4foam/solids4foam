@@ -16,6 +16,8 @@ evaluates it at the cell centres and at the boundary edges; the study checks
 that the two implementations agree.
 """
 
+from __future__ import annotations
+
 import math
 
 # Plate dimensions and material, as in constant/ and system/blockMeshDict

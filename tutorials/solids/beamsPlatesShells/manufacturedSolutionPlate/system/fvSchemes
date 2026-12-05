@@ -17,6 +17,9 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
+// The plate equations are solved on the finite area mesh, see
+// system/finite-area: no finite volume schemes are needed
+
 d2dt2Schemes
 {
     default                 steadyState;
@@ -29,20 +32,17 @@ ddtSchemes
 
 gradSchemes
 {
-     default                none;
-     grad(D)                pointCellsLeastSquares;
+    default                 none;
 }
 
 divSchemes
 {
     default                 none;
-    div(sigma)              Gauss linear;
 }
 
 laplacianSchemes
 {
     default                 none;
-    laplacian(DD,D)         Gauss linear corrected;
 }
 
 snGradSchemes
@@ -53,8 +53,6 @@ snGradSchemes
 interpolationSchemes
 {
     default                 none;
-    interpolate(impK)       linear;
-    interpolate(grad(D))    linear;
 }
 
 // ************************************************************************* //

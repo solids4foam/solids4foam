@@ -82,12 +82,6 @@ def parse_args() -> argparse.Namespace:
         help="coupled solver with the experimental strong free edge moment "
         "condition; results go under work/strong",
     )
-    parser.add_argument(
-        "--offset",
-        action="store_true",
-        help="as --strong, with the free edge offset correction; results go "
-        "under work/strongOffset",
-    )
     return parser.parse_args()
 
 
@@ -521,7 +515,6 @@ def run_level(
     reuse: bool,
     coupled: bool,
     strong: bool = False,
-    offset: bool = False,
 ) -> dict:
     run_dir = WORK_DIR / variant_name / f"mesh{level}"
     solver_log = run_dir / "log.solids4Foam"
@@ -547,8 +540,6 @@ def run_level(
             set_coupled(run_dir)
         if strong:
             set_switch(run_dir, "strongFreeEdgeMoment")
-        if offset:
-            set_switch(run_dir, "freeEdgeOffsetCorrection")
         print(
             f"Running {variant_name} mesh{level} ({cells_side} cells per side) in {run_dir}",
             flush=True,
@@ -754,12 +745,7 @@ def create_plot(variant_names: list[str]) -> None:
 def main() -> int:
     global WORK_DIR, POST_DIR
     args = parse_args()
-    if args.offset:
-        args.coupled = True
-        args.strong = True
-        WORK_DIR = WORK_DIR / "strongOffset"
-        POST_DIR = POST_DIR / "strongOffset"
-    elif args.strong:
+    if args.strong:
         args.coupled = True
         WORK_DIR = WORK_DIR / "strong"
         POST_DIR = POST_DIR / "strong"
@@ -817,7 +803,6 @@ def main() -> int:
                         args.reuse,
                         args.coupled,
                         args.strong,
-                        args.offset,
                     )
                 )
             except RuntimeError as error:

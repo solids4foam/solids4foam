@@ -35,13 +35,10 @@ kirchhoffPlateCoeffs
     coupled           no;
 
     // Experimental, coupled solver only: impose the vanishing bending
-    // moment on free edges through the edge value of M
+    // moment on free edges through the edge value of M, and correct the
+    // fluxes through free edges for the offset between the edge centre and
+    // the foot of the normal from the cell centre on non-orthogonal meshes
     strongFreeEdgeMoment no;
-
-    // Experimental, with strongFreeEdgeMoment: correct the fluxes through
-    // free edges for the offset between the edge centre and the foot of
-    // the normal from the cell centre on non-orthogonal meshes
-    freeEdgeOffsetCorrection no;
 
     // Solution tolerance for displacement
     solutionTolerance 1e-8;

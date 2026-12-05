@@ -8,21 +8,21 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
-- `kirchhoffPlate` solid model: free plate edges. The new finite area
-  conditions `freeEdgeDisplacement` (for `w`) and `freeEdgeMoment` (for `M`)
-  impose the vanishing bending moment and Kirchhoff shear force on straight
-  and curved edges, including the corners with clamped, supported and other
-  free edges. They run in serial only and stop with an error in parallel.
+- `kirchhoffPlate` solid model: free plate edges. The finite area conditions
+  `freeEdgeDisplacement` (for `w`, rewritten, see Changed) and the new
+  `freeEdgeMoment` (for `M`) impose the vanishing bending moment and
+  Kirchhoff shear force on straight and curved edges, including the corners
+  with clamped, supported and other free edges. They run in serial only and
+  stop with an error in parallel.
 - `kirchhoffPlate` solid model: `coupled yes;` solves the `M` and `w`
   equations with their edge conditions as one block-coupled linear system
   with PETSc (a direct solve by default) instead of the segregated corrector
   loop, which takes seconds where the segregated loop takes thousands of
   correctors. It needs OpenFOAM.com and solids4foam compiled with PETSc, runs
   in serial, and supports the `Euler` and `steadyState` schemes for `ddt(w)`.
-  Two experimental options of the coupled solver, off by default,
-  `strongFreeEdgeMoment` and `freeEdgeOffsetCorrection`, raise the accuracy
-  of free edges from first to second order on uniform meshes and let skewed
-  and triangular meshes converge.
+  An experimental option of the coupled solver, `strongFreeEdgeMoment`, off
+  by default, raises the accuracy of free edges from first to second order on
+  uniform meshes and lets skewed and triangular meshes converge.
 - Kirchhoff plate tutorials in `tutorials/solids/beamsPlatesShells`:
   `cantileverPlate`, `doublyClampedPlate`, `annularPlate` (curved free
   edges, closed-form solutions) and `manufacturedSolutionPlate` (method of
@@ -551,6 +551,20 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- The finite area condition `freeEdgeDisplacement` of the `kirchhoffPlate`
+  solid model is rewritten. It was unfinished and no tutorial used it: it
+  incremented the edge slope from the edge value of `M`. It now sets the
+  slope from the rotation of the adjacent cell and the normal curvature
+  `nu/(1 - nu) M/D` of that cell, with a non-orthogonal correction and a
+  corner treatment, and it must be paired with `freeEdgeMoment` for `M`.
+  It stops with an error in parallel runs, where it used to run. Cases that
+  use it give different results.
+- `clampedMoment` and `freeEdgeDisplacement` take the solid model from the
+  mesh that the finite area mesh is built on, instead of looking for a mesh
+  named `solid` or `region0`, so they also work for other region names.
+- The moment sum `MVf` written by the `kirchhoffPlate` solid model for
+  visualisation has the dimensions of a moment per unit length,
+  `[1 1 -2 0 0 0 0]`; it was written with `[1 -3 -2 0 0 0 0]`.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,

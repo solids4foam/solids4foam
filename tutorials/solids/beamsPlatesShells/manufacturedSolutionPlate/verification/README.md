@@ -35,7 +35,6 @@ Useful options:
 ./Allverify --reuse                 # resume a sweep without re-running cases
 ./Allverify --coupled               # block-coupled solver, results under work/coupled
 ./Allverify --strong                # coupled, strong free edge moment condition
-./Allverify --offset                # as --strong, with the offset correction
 ```
 
 Each level is a complete copy of the tutorial under the ignored
@@ -107,11 +106,10 @@ Quick runs (`--quick`) check completion and finite errors only.
 ## Reference results
 
 Recorded with OpenFOAM.com v2606 on an Apple M1 Ultra with the coupled
-solver. Three treatments of the free edge are compared:
-the default one (`--coupled`), the strong free edge moment condition
-(`--strong`) and the strong condition with the offset correction (`--offset`).
-The tables give the relative $$L_2$$ errors of `w` and `M`; the other norms
-are in the summary files.
+solver. Two treatments of the free edge are compared: the default one
+(`--coupled`) and the strong free edge moment condition (`--strong`). The
+tables give the relative $$L_2$$ errors of `w` and `M`; the other norms are in
+the summary files.
 
 The `clampedMoment` and the default `freeEdgeDisplacement` conditions correct
 the normal slope of a boundary cell whose centre is offset along the edge from
@@ -134,33 +132,33 @@ of every variant).
 | 4 | 40000 | 0.14% | 0.16% | 0.005% | 0.005% |
 
 Net orders: 1.06 and 0.91 with the default conditions, 2.00 and 2.00 with the
-strong condition. The offset correction vanishes on this mesh.
+strong condition.
 
 ### skewHex
 
-| Level | Cells | Default w | Strong w | Strong M | Offset w | Offset M |
-|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 625 | 10.4% | 3.80% | 1.44% | 0.702% | 0.533% |
-| 2 | 2500 | 11.8% | 1.80% | 0.65% | 0.192% | 0.191% |
-| 3 | 10000 | 12.3% | 0.87% | 0.31% | 0.056% | 0.080% |
-| 4 | 40000 | 12.6% | 0.43% | 0.15% | 0.019% | 0.037% |
+| Level | Cells | Default w | Default M | Strong w | Strong M |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 625 | 10.4% | 4.81% | 0.702% | 0.533% |
+| 2 | 2500 | 11.8% | 5.20% | 0.192% | 0.191% |
+| 3 | 10000 | 12.3% | 5.37% | 0.056% | 0.080% |
+| 4 | 40000 | 12.6% | 5.44% | 0.019% | 0.037% |
 
 The default conditions do not converge. The strong condition converges at
-first order (1.05 and 1.09) and with the offset correction at 1.75 and 1.28.
+orders 1.75 and 1.28.
 
 ### tri
 
-| Level | Cells | Default w | Strong w | Strong M | Offset w | Offset M |
-|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 1472 | 41.8% | 0.785% | 1.88% | 0.805% | 1.87% |
-| 2 | 5828 | 44.3% | 0.397% | 1.06% | 0.387% | 1.06% |
-| 3 | 23266 | 45.0% | 0.179% | 0.48% | 0.213% | 0.48% |
-| 4 | 92578 | 38.9% | 0.083% | 0.34% | 0.114% | 0.34% |
+| Level | Cells | Default w | Default M | Strong w | Strong M |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 1472 | 41.8% | 51.0% | 0.805% | 1.87% |
+| 2 | 5828 | 44.3% | 51.8% | 0.387% | 1.06% |
+| 3 | 23266 | 45.0% | 52.1% | 0.213% | 0.48% |
+| 4 | 92578 | 38.9% | 48.2% | 0.114% | 0.34% |
 
 The default conditions do not converge. The strong condition converges at
-about first order (1.08 and 0.83), and the offset correction does not change
-that. The largest error of `M` stays at several percent in single cells on the
-clamped edge, where the edge moment is taken from the least-squares gradient.
+about first order (0.94 and 0.83). The largest error of `M` stays at several
+percent in single cells on the clamped edge, where the edge moment is taken
+from the least-squares gradient.
 
 ## What limits the accuracy on skewed meshes
 
@@ -191,14 +189,17 @@ refinement.
 
 The strong condition removes this weakness by imposing the vanishing bending
 moment directly on the edge value of `M`, from the second difference of the
-edge displacements along the edge. What remains on a skewed mesh is a
-first-order error proportional to the offset: the finite area discretisation
-evaluates the normal slope on a boundary edge at the foot of the normal from
-the cell centre, while the flux belongs to the edge centre, and sets the
-boundary non-orthogonal correction to zero. The offset correction adds the
-change of the slope over that offset to the fluxes through the free edges.
+edge displacements along the edge. That alone leaves a first-order error
+proportional to the offset on a skewed mesh (3.8% to 0.43% on the `skewHex`
+levels): the finite area discretisation evaluates the normal slope on a
+boundary edge at the foot of the normal from the cell centre, while the flux
+belongs to the edge centre, and sets the boundary non-orthogonal correction to
+zero. The strong condition therefore also adds the change of the slope over
+that offset to the fluxes through the free edges, which gives the results
+above. On the triangular mesh this correction does not help: the error of `w`
+is 0.083% instead of 0.114% on the finest level without it.
 
-Both options are experimental and exist in the block-coupled solver only. A
+The option is experimental and exists in the block-coupled solver only. A
 randomly perturbed mesh was also tried: with all edges clamped it is second
 order, with a free edge the error stays bounded at a few tenths of a percent
 but shows no clear order, since every level has a different random mesh.

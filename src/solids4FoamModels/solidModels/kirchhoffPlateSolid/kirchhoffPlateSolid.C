@@ -389,8 +389,14 @@ void kirchhoffPlateSolid::solveCoupled()
     }
     const label nUnknowns = 2*nCells + 2*nBoundaryEdges;
 
-    auto mCell = [](const label i) { return 2*i; };
-    auto wCell = [](const label i) { return 2*i + 1; };
+    auto mCell = [](const label i)
+    {
+        return 2*i;
+    };
+    auto wCell = [](const label i)
+    {
+        return 2*i + 1;
+    };
     auto mEdge = [&bStart](const label patchI, const label e)
     {
         return bStart[patchI] + 2*e;
@@ -474,7 +480,10 @@ void kirchhoffPlateSolid::solveCoupled()
     // Add coeff*(n & grad(W))_cellI to the given row
     auto addNormalGrad = [&]
     (
-        const label row, const label cellI, const vector& n, const scalar coeff
+        const label row,
+        const label cellI,
+        const vector& n,
+        const scalar coeff
     )
     {
         forAll(gradIdx[cellI], k)
@@ -487,7 +496,10 @@ void kirchhoffPlateSolid::solveCoupled()
     // same stencil as W, with the index of M one before that of W
     auto addNormalGradM = [&]
     (
-        const label row, const label cellI, const vector& n, const scalar coeff
+        const label row,
+        const label cellI,
+        const vector& n,
+        const scalar coeff
     )
     {
         forAll(gradIdx[cellI], k)
@@ -513,14 +525,6 @@ void kirchhoffPlateSolid::solveCoupled()
     const edgeScalarField& weights = mesh.weights();
     const scalarField& magLe = mesh.magLe().primitiveField();
 
-    // Experimental stabilisation factor (0.1 is the usual value in the
-    // displacement solvers)
-    const scalar stabFactor
-    (
-        solidModelDict().lookupOrDefault<scalar>("stabilisationFactor", 0.0)
-    );
-    const vectorField& areaC = mesh.areaCentres().primitiveField();
-
     // M equation: -laplacian(M) + rho*h*d2dt2(w) = p
     // w equation: laplacian(D, w) + M = 0, written for W = D*w
     forAll(own, e)
@@ -537,36 +541,6 @@ void kirchhoffPlateSolid::solveCoupled()
         add(wCell(o), wCell(n), upperW[e]/D);
         add(wCell(n), wCell(n), -upperW[e]/D);
         add(wCell(n), wCell(o), upperW[e]/D);
-
-        if (stabFactor > SMALL)
-        {
-            // Stabilisation: the compact difference along the line of the
-            // cell centres minus the same derivative from the interpolated
-            // cell gradients, which vanishes for smooth fields and damps
-            // cell-to-cell oscillations
-            const vector d = areaC[n] - areaC[o];
-            const scalar a = stabFactor*upperW[e]/D;
-            const scalar lo = a*weights[e];
-            const scalar ln = a*(1.0 - weights[e]);
-
-            add(wCell(o), wCell(n), a);
-            add(wCell(o), wCell(o), -a);
-            add(wCell(n), wCell(o), a);
-            add(wCell(n), wCell(n), -a);
-            addNormalGrad(wCell(o), o, d, -lo);
-            addNormalGrad(wCell(o), n, d, -ln);
-            addNormalGrad(wCell(n), o, d, lo);
-            addNormalGrad(wCell(n), n, d, ln);
-
-            add(mCell(o), mCell(n), -a);
-            add(mCell(o), mCell(o), a);
-            add(mCell(n), mCell(o), -a);
-            add(mCell(n), mCell(n), a);
-            addNormalGradM(mCell(o), o, d, lo);
-            addNormalGradM(mCell(o), n, d, ln);
-            addNormalGradM(mCell(n), o, d, -lo);
-            addNormalGradM(mCell(n), n, d, -ln);
-        }
 
         if (magSqr(corrVecs[e]) > SMALL)
         {
@@ -705,7 +679,9 @@ void kirchhoffPlateSolid::solveCoupled()
         // deferred correction of the row
         auto addSlopeCorrection = [&]
         (
-            const label row, const label j, const scalar coeff
+            const label row,
+            const label j,
+            const scalar coeff
         )
         {
             if (magSqr(kb[j])*sqr(dc[j]) > SMALL)
@@ -730,15 +706,7 @@ void kirchhoffPlateSolid::solveCoupled()
         // along the edge from the edge centre by ks, so the flux through the
         // edge is corrected with the change of the slope along the edge,
         // Lb*ks*d(slope)/ds
-        if
-        (
-            strongMn
-         && wp.type() == "freeEdgeDisplacement"
-         && solidModelDict().lookupOrDefault<Switch>
-            (
-                "freeEdgeOffsetCorrection", false
-            )
-        )
+        if (strongMn && wp.type() == "freeEdgeDisplacement")
         {
             forAll(ef, e)
             {
@@ -784,7 +752,9 @@ void kirchhoffPlateSolid::solveCoupled()
         // edge values of W
         auto addCurvatureSlope = [&]
         (
-            const label row, const label j, const scalar coeff
+            const label row,
+            const label j,
+            const scalar coeff
         )
         {
             const labelList& nbr = nbrs[j];
@@ -1228,7 +1198,9 @@ void kirchhoffPlateSolid::solveCoupled()
     w_.storeOldTimes();
     M_.storeOldTimes();
 
-    for (int iter = 0; iter < nCorr(); ++iter)
+    bool converged = false;
+
+    for (label iter = 0; iter < nCorr(); ++iter)
     {
         scalarField rhs(rhsBoundary);
         forAll(S, i)
@@ -1373,8 +1345,16 @@ void kirchhoffPlateSolid::solveCoupled()
 
         if (relDeltaM < solutionTol() && relDeltaW < solutionTol())
         {
+            converged = true;
             break;
         }
+    }
+
+    if (!converged)
+    {
+        WarningInFunction
+            << "The coupled solver did not reach the solution tolerance in "
+            << nCorr() << " outer iterations" << endl;
     }
 
 #else
@@ -1760,6 +1740,6 @@ void kirchhoffPlateSolid::writeFields(const Time& runTime)
 
 } // End namespace Foam
 
-#endif
+#endif // OPENFOAM_ORG
 
 // ************************************************************************* //

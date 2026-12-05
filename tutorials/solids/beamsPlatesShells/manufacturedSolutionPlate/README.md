@@ -84,9 +84,8 @@ Figure 1: The unstructured triangular finite area mesh of the `tri` variant
 
 ## Running the Case
 
-The tutorial case is located at
-`solids4foam/tutorials/solids/beamsPlatesShells/manufacturedSolutionPlate`.
-It is run with the included `Allrun` script, which takes the mesh type as an
+The case is run with the included `Allrun` script, which takes the mesh type
+as an
 optional argument:
 
 ```bash
@@ -136,35 +135,33 @@ cd verification
 ./Allverify              # segregated solver
 ./Allverify --coupled    # block-coupled solver, seconds per sweep
 ./Allverify --strong     # coupled, strong free edge moment condition
-./Allverify --offset     # as --strong, with the free edge offset correction
 ```
 
-Three treatments of the free edge are compared. The default one imposes the
+Two treatments of the free edge are compared. The default one imposes the
 vanishing bending moment through the extrapolated edge displacement
 (`freeEdgeDisplacement`). The experimental `strongFreeEdgeMoment` option of
 the coupled solver imposes it through the edge value of the moment sum,
 $$M_b = -D (1 - \nu) (\partial^2 w_b / \partial s^2 + \kappa\,
-\partial w / \partial n)$$, and `freeEdgeOffsetCorrection` adds to the
-fluxes through free edges the correction for the offset between the edge
-centre and the foot of the normal from the cell centre, where the finite area
-discretisation evaluates the normal slope. Relative $$L_2$$ error of $$w$$ on
-the coarsest and finest levels, and the net order:
+\partial w / \partial n)$$, and adds to the fluxes through free edges the
+correction for the offset between the edge centre and the foot of the normal
+from the cell centre, where the finite area discretisation evaluates the
+normal slope. Relative $$L_2$$ error of $$w$$ on the coarsest and finest
+levels, and the net order:
 
-| Mesh | Default | Strong | Strong with offset |
-|:---|:---:|:---:|:---:|
-| `hex` | 1.22% to 0.14%, 1.06 | 0.33% to 0.005%, 2.00 | the same |
-| `skewHex` | 10% to 13%, none | 3.8% to 0.43%, 1.05 | 0.70% to 0.019%, 1.75 |
-| `tri` | 42% to 39%, none | 0.79% to 0.08%, 1.08 | 0.80% to 0.11%, 0.94 |
+| Mesh | Default | Strong |
+|:---|:---:|:---:|
+| `hex` | 1.22% to 0.14%, 1.06 | 0.33% to 0.005%, 2.00 |
+| `skewHex` | 10% to 13%, none | 0.70% to 0.019%, 1.75 |
+| `tri` | 42% to 39%, none | 0.80% to 0.11%, 0.94 |
 
 The default conditions are first order on the uniform mesh and do not converge
 on meshes whose boundary cells are skewed: the extrapolation imposes the
 vanishing bending moment only through a term of the order of the mesh
 spacing, which leaves the discrete system weakly constrained against a
 smooth bending mode that the skewness excites. The strong form is second
-order on the uniform mesh and converges on both irregular meshes, and the
-offset correction recovers most of the second order on the smoothly skewed
-mesh. Figures 2 to 4 show the errors of the strong form with the offset
-correction.
+order on the uniform mesh, keeps most of the second order on the smoothly
+skewed mesh and is first order on the triangular mesh. Figures 2 to 4 show
+the errors of the strong form.
 
 ![Figure 2: Convergence of the relative L2 errors of w and M on the uniform
 mesh](./images/manufacturedSolutionPlate-convergence-hex.png)

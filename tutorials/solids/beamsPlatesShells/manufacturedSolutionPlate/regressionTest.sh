@@ -33,7 +33,7 @@ REF_REL_TOL=1e-4
 ALLRUN_LOGFILE="log.Allrun"
 
 echo "============================================================"
-echo "cantileverPlate regression test"
+echo "manufacturedSolutionPlate regression test"
 echo "Max |w| over the cells in [${W_MIN}, ${W_MAX}]"
 echo "============================================================"
 echo
@@ -136,6 +136,109 @@ fi
 
 if [ "$CHECK_ONLY" = false ]; then
     ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+fi
+
+# ============================================================
+# Block-coupled solver
+# Two coarse 25 x 25 cases with "coupled yes;" on the skewHex mesh: one with
+# the default edge conditions, which exercises the deferred non-orthogonal
+# correction of the clamped and free edges, and one with
+# "strongFreeEdgeMoment yes;". The references are recorded from the coupled
+# solver on OpenFOAM.com v2606.
+# The coupled solver requires solids4foam compiled with PETSc.
+# ============================================================
+
+COUPLED_REL_TOL=1e-4
+REF_COUPLED=0.054285169
+REF_COUPLED_STRONG=0.049024
+
+# Largest magnitude in the nonuniform internalField list of a field file
+field_max() {
+    awk '
+        BEGIN {infield=0; inlist=0; max=""}
+        /^internalField/ {infield=1; next}
+        infield && /^\($/ {inlist=1; next}
+        infield && inlist && /^\)$/ {exit}
+        infield && inlist && $1 ~ /^-?[0-9.]+([eE][-+]?[0-9]+)?$/ {
+            v = ($1 < 0) ? -$1 : $1
+            if (max == "" || v > max) {
+                max = v
+            }
+        }
+        END {print max}
+    ' "$1"
+}
+
+# Apply a sed expression to a file, portably
+edit_file() {
+    sed -e "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+}
+
+# Set a switch of the solver dictionary to yes
+set_switch() {
+    edit_file "$1/constant/solidProperties" \
+        "s/^\([[:space:]]*$2[[:space:]]*\)no;/\1yes;/"
+}
+
+# Copy of the tutorial on the coarse mesh with the coupled solver
+prepare_coupled_case() {
+    local d="$1"
+
+    prepare_case "${d}"
+    ( cd "${d}" && ./Allclean > /dev/null 2>&1 ) || true
+    set_switch "${d}" coupled
+    edit_file "${d}/system/blockMeshDict" 's/(50 50 1)/(25 25 1)/'
+}
+
+# Compare the largest deflection with a reference
+check_coupled_value() {
+    local label="$1"
+    local field_file="$2"
+    local ref="$3"
+    local value=""
+
+    if [[ -f "${field_file}" ]]; then
+        value=$(field_max "${field_file}")
+    fi
+
+    if [[ -n "${value}" ]] && awk "BEGIN {d = ${value} - ${ref};
+        if (d < 0) d = -d; exit !(d <= ${COUPLED_REL_TOL} * ${ref})}"
+    then
+        printf "PASS: %s: max |w| matches the reference (%.8g vs %.8g)\n" \
+            "${label}" "${value}" "${ref}"
+    else
+        printf "FAIL: %s: max |w| differs from the reference (%s vs %.8g)\n" \
+            "${label}" "${value:-none}" "${ref}"
+        failures=$((failures + 1))
+    fi
+}
+
+echo
+if [[ -z "${PETSC_DIR:-}" ]]; then
+    echo "Skipping the coupled solver checks as PETSc is not installed"
+else
+    COUPLED_DIR="${REGRESSION_ROOT}/coupled"
+    STRONG_DIR="${REGRESSION_ROOT}/coupledStrong"
+
+    if [ "$CHECK_ONLY" = false ]; then
+        prepare_coupled_case "${COUPLED_DIR}"
+        ( cd "${COUPLED_DIR}" \
+            && ./Allrun skewHex > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+        prepare_coupled_case "${STRONG_DIR}"
+        set_switch "${STRONG_DIR}" strongFreeEdgeMoment
+        ( cd "${STRONG_DIR}" \
+            && ./Allrun skewHex > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+    fi
+
+    check_coupled_value "coupled, skewHex" \
+        "${COUPLED_DIR}/1/finite-area/w" "${REF_COUPLED}"
+    check_coupled_value "coupled, skewHex, strong free edge moment" \
+        "${STRONG_DIR}/1/finite-area/w" "${REF_COUPLED_STRONG}"
+
+    if [ "$CHECK_ONLY" = false ]; then
+        ( cd "${COUPLED_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+        ( cd "${STRONG_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+    fi
 fi
 
 echo

@@ -100,9 +100,8 @@ Figure 1: Transverse deflection of the cantilever plate (50 x 50 cells).
 
 ## Running the Case
 
-The tutorial case is located at
-`solids4foam/tutorials/solids/beamsPlatesShells/cantileverPlate`. The case can
-be run using the included `Allrun` script, i.e. `> ./Allrun`, which creates
+The case can be run using the included `Allrun` script, i.e. `> ./Allrun`,
+which creates
 the mesh using `blockMesh` (`> blockMesh`), creates the finite area mesh using
 `makeFaMesh` (`> makeFaMesh`), and runs the case with the `solids4foam` solver
 (`> solids4Foam`). The case runs with OpenFOAM.com v2412 or newer and takes

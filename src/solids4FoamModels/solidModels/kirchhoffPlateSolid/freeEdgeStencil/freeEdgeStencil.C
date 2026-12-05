@@ -118,6 +118,23 @@ bool Foam::freeEdgeStencil::fixesValueAtPoint
         {
             if (pointLabels[pI] == pointI)
             {
+                // The free edge conditions take the field to vanish along
+                // the fixed-value edge: warn once if it does not
+                static bool warned = false;
+
+                if (!warned && max(mag(fld.boundaryField()[patchI])) > SMALL)
+                {
+                    warned = true;
+
+                    WarningInFunction
+                        << "The free edge conditions take " << fld.name()
+                        << " to vanish on the fixed-value patch "
+                        << boundary[patchI].name() << " at its corner with "
+                        << "the free edge patch " << p.name() << ", but the "
+                        << "patch holds non-zero values: the corner "
+                        << "treatment is inaccurate" << endl;
+                }
+
                 return true;
             }
         }

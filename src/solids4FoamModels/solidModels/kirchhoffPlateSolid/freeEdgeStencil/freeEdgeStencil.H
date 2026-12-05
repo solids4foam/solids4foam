@@ -68,7 +68,8 @@ namespace freeEdgeStencil
     //- True if the point lies on another patch where the field fixes its
     //  value, i.e. the corner joins a clamped or supported edge. Any
     //  fixed-value condition counts, whatever its value: the free edge
-    //  conditions take the displacement to vanish along that edge
+    //  conditions take the displacement to vanish along that edge, and a
+    //  warning is issued once if that patch holds non-zero values
     bool fixesValueAtPoint
     (
         const areaScalarField& fld,

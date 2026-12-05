@@ -137,6 +137,107 @@ if [ "$CHECK_ONLY" = false ]; then
     ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
 fi
 
+# ============================================================
+# Block-coupled solver
+# Two coarse 8 x 76 cases with "coupled yes;" and the load p = p0 cos(phi)
+# of the clampedInnerCosineLoad configuration: one with the default edge
+# conditions and one with "strongFreeEdgeMoment yes;". They exercise the
+# curvature terms of the free edge and the utility that writes the load.
+# The references are recorded from the coupled solver on OpenFOAM.com v2606.
+# The coupled solver requires solids4foam compiled with PETSc.
+# ============================================================
+
+COUPLED_REL_TOL=1e-4
+REF_COUPLED=7.5010385e-06
+REF_COUPLED_STRONG=7.4474033e-06
+
+# Largest value in the nonuniform value list of the patch in a field file
+patch_max() {
+    awk -v patch="${PATCH}" '
+        BEGIN {inpatch=0; inlist=0; max=""}
+        $1 == patch {inpatch=1; next}
+        inpatch && /^\s*}/ {inpatch=0; inlist=0; next}
+        inpatch && /^\($/ {inlist=1; next}
+        inpatch && /^\)$/ {inlist=0; next}
+        inpatch && inlist && $1 ~ /^-?[0-9.]+([eE][-+]?[0-9]+)?$/ {
+            if (max == "" || $1 > max) {
+                max = $1
+            }
+        }
+        END {print max}
+    ' "$1"
+}
+
+# Apply a sed expression to a file, portably
+edit_file() {
+    sed -e "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+}
+
+# Copy of the tutorial on the coarse mesh with the coupled solver
+prepare_coupled_case() {
+    local d="$1"
+
+    prepare_case "${d}"
+    ( cd "${d}" && ./Allclean > /dev/null 2>&1 ) || true
+    edit_file "${d}/constant/solidProperties" \
+        's/^\([[:space:]]*coupled[[:space:]]*\)no;/\1yes;/'
+    edit_file "${d}/system/blockMeshDict" 's/(16 38 1)/(8 19 1)/'
+}
+
+# Compare the largest deflection on the patch with a reference
+check_coupled_value() {
+    local label="$1"
+    local field_file="$2"
+    local ref="$3"
+    local value=""
+
+    if [[ -f "${field_file}" ]]; then
+        value=$(patch_max "${field_file}")
+    fi
+
+    if [[ -n "${value}" ]] && awk "BEGIN {d = ${value} - ${ref};
+        if (d < 0) d = -d; exit !(d <= ${COUPLED_REL_TOL} * ${ref})}"
+    then
+        printf "PASS: %s: max w matches the reference (%.8g vs %.8g)\n" \
+            "${label}" "${value}" "${ref}"
+    else
+        printf "FAIL: %s: max w differs from the reference (%s vs %.8g)\n" \
+            "${label}" "${value:-none}" "${ref}"
+        failures=$((failures + 1))
+    fi
+}
+
+echo
+if [[ -z "${PETSC_DIR:-}" ]]; then
+    echo "Skipping the coupled solver checks as PETSc is not installed"
+else
+    COUPLED_DIR="${REGRESSION_ROOT}/coupled"
+    STRONG_DIR="${REGRESSION_ROOT}/coupledStrong"
+
+    if [ "$CHECK_ONLY" = false ]; then
+        prepare_coupled_case "${COUPLED_DIR}"
+        ( cd "${COUPLED_DIR}" \
+            && ./Allrun clampedInnerCosineLoad > "${ALLRUN_LOGFILE}" 2>&1 ) \
+            || true
+        prepare_coupled_case "${STRONG_DIR}"
+        edit_file "${STRONG_DIR}/constant/solidProperties" \
+            's/^\([[:space:]]*strongFreeEdgeMoment[[:space:]]*\)no;/\1yes;/'
+        ( cd "${STRONG_DIR}" \
+            && ./Allrun clampedInnerCosineLoad > "${ALLRUN_LOGFILE}" 2>&1 ) \
+            || true
+    fi
+
+    check_coupled_value "coupled, cosine load" \
+        "${COUPLED_DIR}/1/finite-area/w" "${REF_COUPLED}"
+    check_coupled_value "coupled, cosine load, strong free edge moment" \
+        "${STRONG_DIR}/1/finite-area/w" "${REF_COUPLED_STRONG}"
+
+    if [ "$CHECK_ONLY" = false ]; then
+        ( cd "${COUPLED_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+        ( cd "${STRONG_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+    fi
+fi
+
 echo
 if (( failures == 0 )); then
     echo "============================================================"

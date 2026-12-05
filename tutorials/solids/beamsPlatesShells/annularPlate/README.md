@@ -103,9 +103,8 @@ term determines, is within 0.5% of the exact value.
 
 ## Running the Case
 
-The tutorial case is located at
-`solids4foam/tutorials/solids/beamsPlatesShells/annularPlate`. The case can be
-run using the included `Allrun` script, i.e. `> ./Allrun` for the default
+The case can be run using the included `Allrun` script, i.e. `> ./Allrun` for
+the default
 configuration or `> ./Allrun clampedInnerCosineLoad` and `> ./Allrun
 clampedOuter` for the other two. The script links the boundary condition
 files, creates the mesh using `blockMesh` (`> blockMesh`), creates the finite

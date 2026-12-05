@@ -139,16 +139,19 @@ fi
 
 # ============================================================
 # Block-coupled solver
-# Two coarse 25 x 25 cases with "coupled yes;": the static case, and three
+# Three coarse 25 x 25 cases with "coupled yes;": the static case, three
 # time steps from rest with a density of 1e6 kg/m3, which exercises the
-# inertia term and the old-time fields. The references are the values of the
-# segregated solver on the same mesh, which the coupled solver reproduces.
+# inertia term and the old-time fields, and the static case with
+# "strongFreeEdgeMoment yes;". The references of the first two are the values
+# of the segregated solver on the same mesh, which the coupled solver
+# reproduces; that of the third is recorded from the coupled solver.
 # The coupled solver requires solids4foam compiled with PETSc.
 # ============================================================
 
 COUPLED_REL_TOL=1e-4
 REF_COUPLED_STATIC=0.070734392
 REF_COUPLED_TRANSIENT=(0.012020714 0.033023455 0.057265691)
+REF_COUPLED_STRONG=0.070580376
 
 # Largest value in the nonuniform value list of the patch in a field file
 patch_max() {
@@ -223,12 +226,17 @@ if [[ -z "${PETSC_DIR:-}" ]]; then
 else
     COUPLED_DIR="${REGRESSION_ROOT}/coupled"
     TRANSIENT_DIR="${REGRESSION_ROOT}/coupledTransient"
+    STRONG_DIR="${REGRESSION_ROOT}/coupledStrong"
 
     if [ "$CHECK_ONLY" = false ]; then
         prepare_coupled_case "${COUPLED_DIR}"
         ( cd "${COUPLED_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
         prepare_coupled_case "${TRANSIENT_DIR}" 1e6 3
         ( cd "${TRANSIENT_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+        prepare_coupled_case "${STRONG_DIR}"
+        edit_file "${STRONG_DIR}/constant/solidProperties" \
+            's/^\([[:space:]]*strongFreeEdgeMoment[[:space:]]*\)no;/\1yes;/'
+        ( cd "${STRONG_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
     fi
 
     check_coupled_value "coupled, static" \
@@ -240,9 +248,13 @@ else
             "${REF_COUPLED_TRANSIENT[$((step - 1))]}"
     done
 
+    check_coupled_value "coupled, strong free edge moment" \
+        "${STRONG_DIR}/1/finite-area/w" "${REF_COUPLED_STRONG}"
+
     if [ "$CHECK_ONLY" = false ]; then
         ( cd "${COUPLED_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
         ( cd "${TRANSIENT_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+        ( cd "${STRONG_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
     fi
 fi
 

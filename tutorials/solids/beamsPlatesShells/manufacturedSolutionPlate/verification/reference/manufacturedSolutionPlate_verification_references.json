@@ -1,5 +1,5 @@
 {
-  "comment": "The manufactured solution and the plate data are defined in writeManufacturedSolution.py in the case directory, which the driver imports",
+  "comment": "The manufactured solution and the plate data are defined in scripts/manufactured_solution.py, which the driver imports and checks against the fields written by the tutorial utility setManufacturedPlateSolution",
   "default_levels": [
     1,
     2,

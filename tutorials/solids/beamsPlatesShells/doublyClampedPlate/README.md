@@ -61,9 +61,8 @@ three with every mesh refinement (see the verification study below).
 
 ## Running the Case
 
-The tutorial case is located at
-`solids4foam/tutorials/solids/beamsPlatesShells/doublyClampedPlate`. The case
-can be run using the included `Allrun` script, i.e. `> ./Allrun`, which
+The case can be run using the included `Allrun` script, i.e. `> ./Allrun`,
+which
 creates the mesh using `blockMesh` (`> blockMesh`), creates the finite area
 mesh using `makeFaMesh` (`> makeFaMesh`), and runs the case with the
 `solids4foam` solver (`> solids4Foam`). The case runs with OpenFOAM.com v2412
