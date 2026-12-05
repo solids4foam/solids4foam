@@ -2,8 +2,9 @@
 """Run the manufacturedSolutionPlate mesh-convergence verification study.
 
 The plate is loaded so that the exact deflection is the manufactured solution
-defined in writeManufacturedSolution.py of the case, which satisfies the
-clamped, free and symmetry edge conditions of the tutorial. This study refines
+of manufactured_solution.py, which the tutorial sets with its utility
+setManufacturedPlateSolution and which satisfies the clamped, free and
+symmetry edge conditions of the tutorial. This study refines
 the mesh for each mesh variant (uniform quadrilaterals, smoothly skewed
 quadrilaterals and unstructured triangles), measures the errors of the
 deflection, the moment sum and the rotation against the exact solution, and
@@ -120,8 +121,8 @@ def ignored(directory: str, names: list[str]) -> set[str]:
 # ---------------------------------------------------------------------------
 
 def load_manufactured():
-    """Import writeManufacturedSolution.py of the case as a module."""
-    path = CASE_DIR / "writeManufacturedSolution.py"
+    """Import the manufactured solution of the study as a module."""
+    path = SCRIPT_DIR / "manufactured_solution.py"
     spec = importlib.util.spec_from_file_location("manufactured_plate", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"could not import {path}")
@@ -438,6 +439,23 @@ def evaluate_errors(run_dir: Path, time: str, manufactured) -> dict:
     m_exact = [exact.M(x, y, D) for x, y in mesh.centres]
     grad_exact = [exact.grad_w(x, y) for x, y in mesh.centres]
 
+    # The tutorial writes the exact fields with its own implementation of the
+    # manufactured solution, the utility setManufacturedPlateSolution: the
+    # two implementations must agree
+    for name, values in (("wExact", w_exact), ("MExact", m_exact)):
+        written = read_scalar_values(
+            strip_header(run_dir / "0" / "finite-area" / name), "internalField"
+        )
+        if len(written) != len(values):
+            raise RuntimeError(f"{name} has {len(written)} values")
+        scale = max(abs(v) for v in values)
+        difference = max(abs(a - b) for a, b in zip(written, values)) / scale
+        if difference > 1e-6:
+            raise RuntimeError(
+                f"{name} of setManufacturedPlateSolution differs from "
+                f"manufactured_solution.py by {difference:.3g} (relative)"
+            )
+
     w_l2, w_linf = relative_norms(w, w_exact, mesh.areas)
     m_l2, m_linf = relative_norms(M, m_exact, mesh.areas)
 
@@ -644,7 +662,7 @@ def write_results(
         "",
         f"- Mode: {'quick smoke test' if quick else 'full verification'}",
         f"- Variants: {', '.join(variant_names)}",
-        "- Reference: the manufactured solution of writeManufacturedSolution.py",
+        "- Reference: the manufactured solution of manufactured_solution.py",
         "- Errors: relative L2 (area weighted) and L-infinity norms over the cells;"
         " edge errors are the largest error of the boundary values relative to"
         " the largest exact value",

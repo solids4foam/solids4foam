@@ -17,9 +17,9 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// Template for the manufactured load: Allrun runs writeManufacturedSolution.py,
-// which writes the load p = D laplacian(laplacian(w)) of the manufactured
-// deflection into 0/finite-area/p in the order of the finite area faces
+// Template for the manufactured load: Allrun copies it to 0/finite-area/p and
+// runs setManufacturedPlateSolution, which sets the load
+// p = D laplacian(laplacian(w)) of the manufactured deflection
 
 dimensions      [1 -1 -2 0 0 0 0];
 

@@ -33,6 +33,7 @@ Useful options:
 ./Allverify --levels 1,2,3                     # skip the finest level
 ./Allverify --reuse                            # resume without re-running
 ./Allverify --coupled                          # block-coupled solver
+./Allverify --strong                           # coupled, strong free edge
 ```
 
 Each level of each configuration is a complete copy of the tutorial under the
@@ -154,6 +155,22 @@ free-edge normal gradient of $$M$$, which the curvature term of
 `freeEdgeMoment` sets, converges with a net order of 1.63. The number of
 correctors grows with refinement because the `clampedMoment` relaxation factor
 has to be reduced.
+
+With `--strong` the coupled solver imposes the vanishing bending moment on
+the free edge through the edge value of `M` (`strongFreeEdgeMoment yes;`).
+Relative errors of the free-edge deflection and relative $$L_2$$ errors of
+$$w$$ and $$M$$ on the four levels:
+
+| Configuration | w_f | L2 w | L2 M |
+|:---|:---:|:---:|:---:|
+| `clampedInner` | 3.2% to 0.05% | 4.2% to 0.06% | 0.79% to 0.01% |
+| `clampedInnerCosineLoad` | 3.3% to 0.05% | 4.3% to 0.07% | 1.3% to 0.02% |
+| `clampedOuter` | 0.66% to 0.01% | 0.63% to 0.01% | 1.1% to 0.02% |
+
+The net orders of all nine errors are between 1.99 and 2.01. For the cosine
+load the free-edge normal gradient of $$M$$ stays within 0.25% of the exact
+value on every level but does not show a clear order (+0.23%, -0.20%, -0.18%
+and -0.11%).
 
 ## References
 

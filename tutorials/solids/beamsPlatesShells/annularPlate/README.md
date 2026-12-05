@@ -40,8 +40,9 @@ the tutorial mesh has 16 radial and 152 circumferential cells. The fields `M`
 and `w` in `0/finite-area` are symbolic links to the `*.clampedInner` or
 `*.clampedOuter` versions, which `Allrun` sets. The cosine load varies over the
 finite area faces, and since there is no field-expression utility for finite
-area fields, `Allrun` writes it with the small Python script
-`writeCosineLoad.py` after the finite area mesh is created.
+area fields, `Allrun` compiles the small utility `setAnnularPlateCosineLoad`
+from the `src` directory of the case and runs it after the finite area mesh is
+created.
 
 On a curved free edge with curvature $$\kappa$$ (positive on the convex outer
 edge, negative on the concave inner edge) the Kirchhoff shear force condition
@@ -155,6 +156,26 @@ sweep takes about 35 minutes in serial on an Apple M1 Ultra with the segregated
 solver, almost all of it on the finest meshes, and under a minute with
 `./Allverify --coupled`.
 
+The coupled solver has a more accurate free edge condition,
+`strongFreeEdgeMoment yes;` in `constant/solidProperties`, which imposes the
+vanishing bending moment through the edge value of `M` instead of through the
+extrapolated edge displacement (see the `manufacturedSolutionPlate` tutorial).
+`./Allverify --strong` repeats the sweep with it:
+
+| Mesh | Inner clamped | Inner clamped, cosine | Outer clamped |
+|:---:|---:|---:|---:|
+| 8 x 76 | 3.2% | 3.3% | 0.66% |
+| 16 x 152 | 0.80% | 0.83% | 0.17% |
+| 32 x 304 | 0.20% | 0.21% | 0.04% |
+| 64 x 608 | 0.05% | 0.05% | 0.01% |
+| Net order | 2.00 | 2.00 | 1.99 |
+
+All three configurations then converge at second order, also in the $$L_2$$
+errors of $$w$$ and $$M$$. The gain is largest where the default condition is
+first order: the error of `clampedOuter` on the finest mesh falls from 0.24%
+to 0.01%. For `clampedInner` the default condition is already second order
+and slightly more accurate.
+
 The study is separate from `regressionTest.sh` and is not run by the normal
 tutorial tests. See the verification README for the mesh levels, options and
 acceptance criteria.
@@ -163,7 +184,13 @@ acceptance criteria.
 spacing](./images/annularPlate-convergence.png)
 
 Figure 1: Relative errors of the free-edge deflection and of $$w$$ against the
-radial mesh spacing for the three configurations.
+radial mesh spacing for the three configurations with the default free edge
+condition.
+
+![Figure 2: Relative errors against the radial mesh spacing with the strong
+free edge condition](./images/annularPlate-convergence-strong.png)
+
+Figure 2: The same errors with `strongFreeEdgeMoment yes;`.
 
 ---
 

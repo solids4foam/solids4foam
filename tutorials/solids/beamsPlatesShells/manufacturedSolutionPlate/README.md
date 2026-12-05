@@ -53,18 +53,20 @@ $$
 p = D \nabla^4 w,
 $$
 
-is written into `0/finite-area/p` by `writeManufacturedSolution.py` from the
-face centres of the finite area mesh, together with the exact deflection and
-moment sum as the fields `wExact` and `MExact` for comparison in ParaView.
-The script holds the plate data and the coefficients, and the verification
-study imports it, so the manufactured solution is defined in one place.
+is set in `0/finite-area/p` at the face centres of the finite area mesh by
+the small utility `setManufacturedPlateSolution`, which `Allrun` compiles from
+the `src` directory of the case. It also writes the exact deflection and
+moment sum as the fields `wExact` and `MExact` for comparison in ParaView. The
+utility takes the plate lengths from the mesh and the thickness and material
+from the case dictionaries.
 
 Three meshes with the same nominal spacing are available:
 
 - `hex`: a uniform $$50 \times 50$$ quadrilateral mesh from `blockMesh`
   (default);
-- `skewHex`: the same mesh skewed by `skewPlateMesh.py` with a fixed smooth
-  mapping that leaves the plate edges in place, so that all cells, including
+- `skewHex`: the same mesh skewed by `smoothlyDistortMeshPoints` with the
+  fixed smooth mapping of `system/smoothlyDistortMeshPointsDict`, which
+  leaves the plate edges in place, so that all cells, including
   those along the edges, are non-orthogonal by up to about 18 degrees. The
   mapping does not depend on the mesh, so the refinement levels form a
   consistent family for measuring the order;
@@ -94,8 +96,8 @@ optional argument:
 ```
 
 The script creates the mesh, creates the finite area mesh with `makeFaMesh`,
-writes the manufactured load with `writeManufacturedSolution.py` (python3)
-and runs `solids4Foam`. The case runs with OpenFOAM.com v2412 or newer and
+sets the manufactured load with `setManufacturedPlateSolution` and runs
+`solids4Foam`. The case runs with OpenFOAM.com v2412 or newer and
 takes about 10 s on the quadrilateral meshes and 90 s on the triangles with
 the segregated algorithm.
 

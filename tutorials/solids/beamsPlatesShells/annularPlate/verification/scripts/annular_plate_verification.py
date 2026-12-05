@@ -60,6 +60,12 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="use the block-coupled solver; results go under work/coupled",
     )
+    parser.add_argument(
+        "--strong",
+        action="store_true",
+        help="block-coupled solver with the strong free edge moment "
+        "condition; results go under work/strong",
+    )
     return parser.parse_args()
 
 
@@ -307,18 +313,18 @@ def set_clamped_relaxation(run_dir: Path, field_file: str, patch: str, value: fl
     field.write_text(text)
 
 
-def set_coupled(run_dir: Path) -> None:
-    """Select the block-coupled solver in constant/solidProperties."""
+def set_switch(run_dir: Path, name: str) -> None:
+    """Switch on an entry of kirchhoffPlateCoeffs in constant/solidProperties."""
     path = run_dir / "constant" / "solidProperties"
     new_text, count = re.subn(
-        r"^([ \t]*coupled\s+)\w+;",
+        r"^([ \t]*" + name + r"\s+)\w+;",
         r"\1yes;",
         path.read_text(),
         count=1,
         flags=re.MULTILINE,
     )
     if count != 1:
-        raise RuntimeError(f"could not find the coupled entry in {path}")
+        raise RuntimeError(f"could not find the {name} entry in {path}")
     path.write_text(new_text)
 
 
@@ -541,6 +547,7 @@ def run_level(
     reference: dict,
     reuse: bool,
     coupled: bool,
+    strong: bool = False,
 ) -> dict:
     run_dir = WORK_DIR / variant_name / f"mesh{level}"
     solver_log = run_dir / "log.solids4Foam"
@@ -570,7 +577,9 @@ def run_level(
             float(relaxation),
         )
         if coupled:
-            set_coupled(run_dir)
+            set_switch(run_dir, "coupled")
+        if strong:
+            set_switch(run_dir, "strongFreeEdgeMoment")
         print(
             f"Running {variant_name} mesh{level} ({radial} x {4 * circumferential}) in {run_dir}",
             flush=True,
@@ -775,7 +784,11 @@ def create_plot(variant_names: list[str]) -> None:
 def main() -> int:
     global WORK_DIR, POST_DIR
     args = parse_args()
-    if args.coupled:
+    if args.strong:
+        args.coupled = True
+        WORK_DIR = WORK_DIR / "strong"
+        POST_DIR = POST_DIR / "strong"
+    elif args.coupled:
         WORK_DIR = WORK_DIR / "coupled"
         POST_DIR = POST_DIR / "coupled"
     reference = json.loads(REFERENCE_FILE.read_text())
@@ -817,7 +830,13 @@ def main() -> int:
             try:
                 results.append(
                     run_level(
-                        name, all_variants[name], level, reference, args.reuse, args.coupled
+                        name,
+                        all_variants[name],
+                        level,
+                        reference,
+                        args.reuse,
+                        args.coupled,
+                        args.strong,
                     )
                 )
             except RuntimeError as error:

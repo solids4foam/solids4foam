@@ -35,6 +35,7 @@ Useful options:
 ./Allverify --levels 1,2,3   # skip the finest level
 ./Allverify --reuse          # resume a sweep without re-running cases
 ./Allverify --coupled        # block-coupled solver, results under work/coupled
+./Allverify --strong         # coupled, strong free edge moment condition
 ```
 
 Each level is a complete copy of the tutorial under the ignored
@@ -122,6 +123,20 @@ an observed order of 1.39 and an extrapolated free-edge deflection of
 0.00158885 m, 0.04% above the finite element reference, which confirms that
 the scheme converges to the reference solution. The same values are obtained
 with `--coupled`, in two outer iterations per level.
+
+With `--strong` the coupled solver imposes the vanishing bending moment on
+the free edges through the edge value of `M` (`strongFreeEdgeMoment yes;`):
+
+| Level | Cells | w_e (m) | Error | w_c (m) | Error |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 625 | 0.00161191 | +1.49% | 0.00141966 | +1.58% |
+| 2 | 2500 | 0.00159268 | +0.28% | 0.00140220 | +0.33% |
+| 3 | 10000 | 0.00158940 | +0.08% | 0.00139883 | +0.09% |
+| 4 | 40000 | 0.00158856 | +0.02% | 0.00139795 | +0.03% |
+
+The successive orders of the free-edge midpoint error are 2.40, 1.90 and 1.75
+(net order 2.02), and Richardson extrapolation of the three finest meshes
+gives 0.00158826 m, 0.004% above the finite element reference.
 
 ## References
 

@@ -73,13 +73,15 @@ solids4Foam::runApplication makeFaMesh
 # Write the cosine load, which varies over the finite area faces
 if [[ "$CONFIGURATION" == "clampedInnerCosineLoad" ]]
 then
-    if ! command -v python3 > /dev/null 2>&1
-    then
-        echo "python3 is required for the ${CONFIGURATION} configuration"
-        exit 1
-    fi
-    echo "Running writeCosineLoad.py"
-    python3 -I writeCosineLoad.py > log.writeCosineLoad 2>&1 || exit 1
+    echo
+    echo "Compiling setAnnularPlateCosineLoad..."
+    (cd src && bash ./Allwmake -s) || exit 1
+
+    # Copied rather than linked, as setAnnularPlateCosineLoad writes the load
+    \rm -f 0/finite-area/p
+    \cp 0/finite-area/p.uniform 0/finite-area/p
+
+    solids4Foam::runApplication setAnnularPlateCosineLoad
 fi
 
 # Run solver

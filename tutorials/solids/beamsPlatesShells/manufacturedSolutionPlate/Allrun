@@ -50,12 +50,6 @@ then
     exit 0
 fi
 
-if ! command -v python3 > /dev/null 2>&1
-then
-    echo "python3 is required to write the manufactured load"
-    exit 1
-fi
-
 # Create volume mesh
 echo "Using the ${MESH} mesh"
 case "$MESH" in
@@ -63,8 +57,11 @@ case "$MESH" in
         solids4Foam::runApplication blockMesh
         if [[ "$MESH" == "skewHex" ]]
         then
-            echo "Running skewPlateMesh.py"
-            python3 -I skewPlateMesh.py > log.skewPlateMesh 2>&1 || exit 1
+            # Smooth skew given in system/smoothlyDistortMeshPointsDict; the
+            # moved points are written to the start time
+            solids4Foam::runApplication smoothlyDistortMeshPoints
+            \mv 0/polyMesh/* constant/polyMesh/
+            \rm -rf 0/polyMesh 0/meshPhi
         fi
         ;;
     tri)
@@ -83,9 +80,12 @@ esac
 solids4Foam::runApplication makeFaMesh
 
 # Write the manufactured load and the exact fields on the finite area faces
-echo "Running writeManufacturedSolution.py"
-python3 -I writeManufacturedSolution.py > log.writeManufacturedSolution 2>&1 \
-    || exit 1
+echo
+echo "Compiling setManufacturedPlateSolution..."
+(cd src && bash ./Allwmake -s) || exit 1
+
+\cp 0/finite-area/p.orig 0/finite-area/p
+solids4Foam::runApplication setManufacturedPlateSolution
 
 # Run solver
 solids4Foam::runApplication solids4Foam

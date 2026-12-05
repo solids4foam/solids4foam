@@ -14,7 +14,8 @@ set grid
 set logscale xy
 set format x "%g"
 set format y "%g"
-set ytics (0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5)
+set ytics (0.00002, 0.00005, 0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.005, \
+           0.01, 0.02, 0.05, 0.1, 0.2, 0.5)
 set xlabel "Mesh spacing (m)"
 set ylabel "Relative error of the deflection"
 set key inside right bottom opaque box
@@ -26,8 +27,12 @@ coarse_h = STATS_max_x
 coarse_e = STATS_max_y
 fine_h = STATS_min_x
 
-# Keep the axes on the data, so the guide slopes do not stretch the plot.
+# Keep the axes on the data of both curves, so the guide slopes do not
+# stretch the plot.
 fine_e = STATS_min_y
+stats data using 3 nooutput
+fine_e = (STATS_min < fine_e) ? STATS_min : fine_e
+coarse_e = (STATS_max > coarse_e) ? STATS_max : coarse_e
 set xrange [fine_h/1.6:coarse_h*1.6]
 set yrange [fine_e/3:coarse_e*2]
 set xtics (coarse_h, coarse_h/2, coarse_h/4, coarse_h/8)

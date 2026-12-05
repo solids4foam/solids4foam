@@ -110,6 +110,23 @@ sweep takes about an hour in serial on an Apple M1 Ultra with the segregated
 solver, almost all of it on the finest mesh, and a few seconds with
 `./Allverify --coupled`.
 
+The coupled solver has a more accurate free edge condition,
+`strongFreeEdgeMoment yes;` in `constant/solidProperties`, which imposes the
+vanishing bending moment through the edge value of `M` instead of through the
+extrapolated edge displacement (see the `manufacturedSolutionPlate` tutorial).
+`./Allverify --strong` repeats the sweep with it:
+
+| Cells | Free-edge midpoint | Error | Centre | Error |
+|:---:|---:|---:|---:|---:|
+| 25 x 25 | 0.0016119 m | +1.5% | 0.0014197 m | +1.6% |
+| 50 x 50 | 0.0015927 m | +0.28% | 0.0014022 m | +0.33% |
+| 100 x 100 | 0.0015894 m | +0.08% | 0.0013988 m | +0.09% |
+| 200 x 200 | 0.0015886 m | +0.02% | 0.0013980 m | +0.03% |
+
+The free-edge deflection now converges at second order (net order 2.02) and
+its error is two to nine times smaller; the centre deflection, which the free
+edges influence less, changes little (0.03% against 0.01% on the finest mesh).
+
 The study is separate from `regressionTest.sh` and is not run by the normal
 tutorial tests. See the verification README for the mesh levels, options and
 acceptance criteria.
@@ -117,7 +134,13 @@ acceptance criteria.
 ![Figure 1: Relative error of the deflection against the mesh
 spacing](./images/doublyClampedPlate-convergence.png)
 
-Figure 1: Relative error of the deflection against the mesh spacing.
+Figure 1: Relative error of the deflection against the mesh spacing with the
+default free edge condition.
+
+![Figure 2: Relative error of the deflection with the strong free edge
+condition](./images/doublyClampedPlate-convergence-strong.png)
+
+Figure 2: The same errors with `strongFreeEdgeMoment yes;`.
 
 ---
 

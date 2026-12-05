@@ -6,7 +6,7 @@ sort: 2
 
 ---
 
-Prepared by Ivan Batistić
+Prepared by Ivan Batistić, Seevani Bali
 
 ---
 
@@ -152,6 +152,23 @@ answer. The whole sweep takes about an hour in
 serial on an Apple M1 Ultra with the segregated solver, most of it on the
 finest mesh, and under a minute with `./Allverify --coupled`.
 
+The coupled solver has a more accurate free edge condition,
+`strongFreeEdgeMoment yes;` in `constant/solidProperties`, which imposes the
+vanishing bending moment through the edge value of `M` instead of through the
+extrapolated edge displacement (see the `manufacturedSolutionPlate` tutorial).
+`./Allverify --strong` repeats the sweep with it:
+
+| Cells | Tip midpoint | Error | Tip mean | Error |
+|:---:|---:|---:|---:|---:|
+| 25 x 25 | 0.070580 m | +0.15% | 0.070228 m | +0.15% |
+| 50 x 50 | 0.070510 m | +0.05% | 0.070157 m | +0.05% |
+| 100 x 100 | 0.070486 m | +0.016% | 0.070133 m | +0.016% |
+| 200 x 200 | 0.070478 m | +0.005% | 0.070125 m | +0.005% |
+
+The error is two to four times smaller on every mesh, and the observed order
+rises with refinement instead of falling (successive orders 1.57, 1.66 and
+1.76; net order 1.66).
+
 The study is separate from `regressionTest.sh` and is not run by the normal
 tutorial tests. See the verification README for the mesh levels, options and
 acceptance criteria.
@@ -159,7 +176,13 @@ acceptance criteria.
 ![Figure 2: Relative error of the tip deflection against the mesh
 spacing](./images/cantileverPlate-convergence.png)
 
-Figure 2: Relative error of the tip deflection against the mesh spacing.
+Figure 2: Relative error of the tip deflection against the mesh spacing with
+the default free edge condition.
+
+![Figure 3: Relative error of the tip deflection with the strong free edge
+condition](./images/cantileverPlate-convergence-strong.png)
+
+Figure 3: The same errors with `strongFreeEdgeMoment yes;`.
 
 ---
 

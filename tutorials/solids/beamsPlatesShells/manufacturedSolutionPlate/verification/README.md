@@ -1,9 +1,12 @@
 # manufacturedSolutionPlate verification study
 
 This opt-in study adds the mesh-convergence sweep that the tutorial README
-describes. The reference is the manufactured solution defined in
-`writeManufacturedSolution.py` in the case directory, which the driver imports,
-so the plate data and the polynomial are kept in one place. The study refines
+describes. The reference is the manufactured solution of
+`scripts/manufactured_solution.py`. The tutorial sets the load with its own
+implementation, the utility `setManufacturedPlateSolution`, and the study
+stops if the exact fields that the utility writes differ from the Python ones
+by more than $$10^{-6}$$ relative, so the two cannot drift apart. The study
+refines
 the mesh for each mesh type, reads the written finite area fields `w`, `M` and
 `theta`, measures their errors against the exact solution and checks the
 observed order of accuracy where the discretisation is expected to converge.
