@@ -30,6 +30,7 @@ fi
 
 if [ "${1:-}" = "navierStokes" ]
 then
+    solids4Foam::requirePetscOrExitSilently
     shift
     exec python3 -u "${SCRIPT_DIR}/scripts/stokes_order_check.py" \
         --convection "$@"
