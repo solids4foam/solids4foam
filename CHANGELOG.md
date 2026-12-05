@@ -8,6 +8,26 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- `kirchhoffPlate` solid model: free plate edges. The new finite area
+  conditions `freeEdgeDisplacement` (for `w`) and `freeEdgeMoment` (for `M`)
+  impose the vanishing bending moment and Kirchhoff shear force on straight
+  and curved edges, including the corners with clamped, supported and other
+  free edges. They run in serial only and stop with an error in parallel.
+- `kirchhoffPlate` solid model: `coupled yes;` solves the `M` and `w`
+  equations with their edge conditions as one block-coupled linear system
+  with PETSc (a direct solve by default) instead of the segregated corrector
+  loop, which takes seconds where the segregated loop takes thousands of
+  correctors. It needs OpenFOAM.com and solids4foam compiled with PETSc, runs
+  in serial, and supports the `Euler` and `steadyState` schemes for `ddt(w)`.
+  Two experimental options of the coupled solver, off by default,
+  `strongFreeEdgeMoment` and `freeEdgeOffsetCorrection`, raise the accuracy
+  of free edges from first to second order on uniform meshes and let skewed
+  and triangular meshes converge.
+- Kirchhoff plate tutorials in `tutorials/solids/beamsPlatesShells`:
+  `cantileverPlate`, `doublyClampedPlate`, `annularPlate` (curved free
+  edges, closed-form solutions) and `manufacturedSolutionPlate` (method of
+  manufactured solutions on uniform, skewed and triangular meshes). Each has
+  a regression test and an opt-in `verification/` mesh-convergence study.
 - The `perforatedPlate` elastoplastic tutorial can be solved with PETSc SNES,
   `./Allrun petscSnes`, which uses the matrix-free Jacobian action
   (`-snes_mf_operator`) with the compact approximate Jacobian as the

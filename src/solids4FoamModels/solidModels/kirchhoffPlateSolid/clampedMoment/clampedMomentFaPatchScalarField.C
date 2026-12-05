@@ -118,9 +118,8 @@ void Foam::clampedMomentFaPatchScalarField::updateCoeffs()
         patch().lookupPatchField<areaTensorField, tensor>("grad(theta)");
 
     // Calculate correction vectors
-    // Note: in OpenFOAM.com delta() is the projection on the edge normal of
-    // the vector from the cell centre to the edge centre, so k vanishes and
-    // the non-orthogonal correction below is active in foam-extend only
+    // (the real edge-face vector: on OpenFOAM.com, faPatch::delta() is its
+    // normal part only, which would make k zero)
     const vectorField n(patch().edgeNormals());
     const vectorField delta(patch().edgeCentres() - patch().edgeFaceCentres());
     const vectorField k((I - sqr(n)) & delta);

@@ -103,7 +103,9 @@ Setting `coupled yes;` in `constant/solidProperties` assembles the `M` and
 `w` equations with their edge conditions into one linear system that is
 solved with PETSc (a direct solve with MUMPS by default). The non-orthogonal
 correction of the Laplacians is part of the matrix, so one solve gives the
-solution on any mesh, in a fraction of a second; this requires solids4foam to
+solution in a fraction of a second; on the `skewHex` and `tri` meshes the
+clamped and free edge conditions add a deferred correction, which takes five
+to thirteen solves with the same factorisation. This requires solids4foam to
 be compiled with PETSc.
 
 ---
@@ -149,8 +151,8 @@ the coarsest and finest levels, and the net order:
 | Mesh | Default | Strong | Strong with offset |
 |:---|:---:|:---:|:---:|
 | `hex` | 1.22% to 0.14%, 1.06 | 0.33% to 0.005%, 2.00 | the same |
-| `skewHex` | 35% to 37%, none | 3.6% to 0.42%, 1.03 | 0.50% to 0.013%, 1.75 |
-| `tri` | 43% to 39%, none | 0.79% to 0.08%, 1.09 | 0.81% to 0.11%, 0.94 |
+| `skewHex` | 10% to 13%, none | 3.8% to 0.43%, 1.05 | 0.70% to 0.019%, 1.75 |
+| `tri` | 42% to 39%, none | 0.79% to 0.08%, 1.08 | 0.80% to 0.11%, 0.94 |
 
 The default conditions are first order on the uniform mesh and do not converge
 on meshes whose boundary cells are skewed: the extrapolation imposes the

@@ -42,8 +42,13 @@ Description
     correction of the Laplacians, whatever gradSchemes and laplacianSchemes
     select, so the two agree for the "leastSquares" gradient and "corrected"
     Laplacian schemes; and it supports the "Euler" and "steadyState"
-    schemes for ddt(w) only. The matrix and its factorisation are kept
-    between time steps and reused as long as the coefficients do not change.
+    schemes for ddt(w) only. The non-orthogonal correction of the
+    clampedMoment and freeEdgeDisplacement conditions, for boundary cell
+    centres that are offset along the plate edge, is a second gradient of w
+    and is added as a deferred correction, so the coupled solver needs a
+    few outer iterations on such meshes and two otherwise. The matrix and its
+    factorisation are kept between outer iterations and time steps and
+    reused as long as the coefficients do not change.
 
     The coupled solver has three experimental options, all off by default.
     "strongFreeEdgeMoment yes;" imposes the vanishing bending moment on a

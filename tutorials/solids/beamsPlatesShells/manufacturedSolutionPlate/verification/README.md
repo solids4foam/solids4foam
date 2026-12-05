@@ -103,12 +103,23 @@ Quick runs (`--quick`) check completion and finite errors only.
 
 ## Reference results
 
-Recorded with OpenFOAM.com v2606 on an Apple M1 Ultra with the coupled solver,
-which converges in one solve. Three treatments of the free edge are compared:
+Recorded with OpenFOAM.com v2606 on an Apple M1 Ultra with the coupled
+solver. Three treatments of the free edge are compared:
 the default one (`--coupled`), the strong free edge moment condition
 (`--strong`) and the strong condition with the offset correction (`--offset`).
 The tables give the relative $$L_2$$ errors of `w` and `M`; the other norms
 are in the summary files.
+
+The `clampedMoment` and the default `freeEdgeDisplacement` conditions correct
+the normal slope of a boundary cell whose centre is offset along the edge from
+the edge centre. The correction is a second gradient of `w`, which the coupled
+solver adds as a deferred correction with the same factorisation: on the
+`skewHex` and `tri` meshes it takes 9 to 13 solves with the default conditions
+and 5 or 6 with the strong condition, which keeps the correction on the
+clamped edge only, and two, the second confirming the first, on the `hex`
+mesh, where the offset vanishes. The segregated solver gives the same default
+values to better than $$10^{-4}$$ relative (checked on the two coarsest levels
+of every variant).
 
 ### hex
 
@@ -126,25 +137,25 @@ strong condition. The offset correction vanishes on this mesh.
 
 | Level | Cells | Default w | Strong w | Strong M | Offset w | Offset M |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 625 | 34.5% | 3.57% | 1.44% | 0.499% | 0.524% |
-| 2 | 2500 | 35.8% | 1.73% | 0.65% | 0.135% | 0.170% |
-| 3 | 10000 | 36.3% | 0.85% | 0.31% | 0.040% | 0.064% |
-| 4 | 40000 | 36.6% | 0.42% | 0.15% | 0.013% | 0.028% |
+| 1 | 625 | 10.4% | 3.80% | 1.44% | 0.702% | 0.533% |
+| 2 | 2500 | 11.8% | 1.80% | 0.65% | 0.192% | 0.191% |
+| 3 | 10000 | 12.3% | 0.87% | 0.31% | 0.056% | 0.080% |
+| 4 | 40000 | 12.6% | 0.43% | 0.15% | 0.019% | 0.037% |
 
 The default conditions do not converge. The strong condition converges at
-first order (1.03 and 1.09) and with the offset correction at 1.75 and 1.41.
+first order (1.05 and 1.09) and with the offset correction at 1.75 and 1.28.
 
 ### tri
 
 | Level | Cells | Default w | Strong w | Strong M | Offset w | Offset M |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 1472 | 42.7% | 0.785% | 1.88% | 0.805% | 1.88% |
-| 2 | 5828 | 44.4% | 0.399% | 1.07% | 0.387% | 1.07% |
-| 3 | 23266 | 42.4% | 0.179% | 0.48% | 0.213% | 0.48% |
-| 4 | 92578 | 38.7% | 0.083% | 0.34% | 0.114% | 0.34% |
+| 1 | 1472 | 41.8% | 0.785% | 1.88% | 0.805% | 1.87% |
+| 2 | 5828 | 44.3% | 0.397% | 1.06% | 0.387% | 1.06% |
+| 3 | 23266 | 45.0% | 0.179% | 0.48% | 0.213% | 0.48% |
+| 4 | 92578 | 38.9% | 0.083% | 0.34% | 0.114% | 0.34% |
 
 The default conditions do not converge. The strong condition converges at
-about first order (1.09 and 0.82), and the offset correction does not change
+about first order (1.08 and 0.83), and the offset correction does not change
 that. The largest error of `M` stays at several percent in single cells on the
 clamped edge, where the edge moment is taken from the least-squares gradient.
 
@@ -170,7 +181,10 @@ extrapolates the edge value of `w` from the cell gradient, which imposes the
 vanishing bending moment only through a term of the order of the mesh spacing,
 so the discrete system is weakly constrained against this mode. On a uniform
 mesh the truncation errors of the condition are symmetric and do not excite it;
-on a skewed boundary they do.
+on a skewed boundary they do. The correction of the slope for the offset
+removes about two thirds of the error on the `skewHex` mesh (it is 35% without
+it) but not the weak constraint, so the error still does not decrease with
+refinement.
 
 The strong condition removes this weakness by imposing the vanishing bending
 moment directly on the edge value of `M`, from the second difference of the

@@ -130,16 +130,18 @@ void Foam::freeEdgeDisplacementFaPatchScalarField::updateCoeffs()
     const faPatchField<tensor>& gradTheta =
         patch().lookupPatchField<areaTensorField, tensor>("grad(theta)");
 
-    // Calculate correction vectors
-    // Note: in OpenFOAM.com delta() is the projection on the edge normal of
-    // the vector from the cell centre to the edge centre, so k vanishes and
-    // the non-orthogonal correction below is active in foam-extend only
+    // Calculate correction vectors: the part along the edge of the vector
+    // from the cell centre to the edge centre. The vector is formed from the
+    // centres, as faPatch::delta() is its projection on the edge normal in
+    // OpenFOAM.com, which would give k = 0. The gradient set here gives the
+    // flux through the edge, which belongs to the edge centre
     const vectorField n(patch().edgeNormals());
-    const vectorField delta(patch().delta());
+    const vectorField delta(patch().edgeCentres() - patch().edgeFaceCentres());
     const vectorField k((I - sqr(n)) & delta);
 
-    // Normal slope at the foot of the normal from the cell centre, including
-    // the non-orthogonal correction, which matters on curved edges
+    // Normal slope of the cell on the normal through the edge centre, i.e.
+    // with the non-orthogonal correction for a cell centre that is offset
+    // along the edge
     const scalarField nDotThetaPif
     (
         n & (theta.patchInternalField() + (k & gradTheta.patchInternalField()))

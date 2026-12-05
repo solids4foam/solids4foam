@@ -40,8 +40,6 @@ License
 #include "fixedGradientFaPatchFields.H"
 #include "freeEdgeStencil.H"
 
-//#include "BlockLduSystem.H"
-
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 namespace Foam
@@ -417,6 +415,18 @@ void kirchhoffPlateSolid::solveCoupled()
     // outer iterations
     scalarField rhsBoundary(nUnknowns, 0.0);
 
+    // Deferred non-orthogonal correction of the clamped and free edge rows,
+    // as in the clampedMoment and freeEdgeDisplacement conditions: where a
+    // boundary cell centre is offset along the edge from the edge centre,
+    // the normal slope of the cell is corrected with k & grad(theta). This
+    // is a second gradient of w, so it is taken from the previous outer
+    // iteration: corrN & (corrK & grad(theta)) of cell corrCell is added to
+    // the right-hand side of row corrRow
+    DynamicList<label> corrRow;
+    DynamicList<label> corrCell;
+    DynamicList<vector> corrN;
+    DynamicList<vector> corrK;
+
     // Least-squares gradient stencil of w in each cell, as the segregated
     // algorithm uses the leastSquares gradient for theta = -grad(w)
     const leastSquaresFaVectors& lsv = leastSquaresFaVectors::New(mesh);
@@ -687,6 +697,26 @@ void kirchhoffPlateSolid::solveCoupled()
             return false;
         };
 
+        // Part along the edge of the vector from the cell centre to the edge
+        // centre
+        const vectorField kb((I - sqr(n)) & (Ce - fap.edgeFaceCentres()));
+
+        // Add coeff*(n_j & (k_j & grad(theta))) of the cell of edge j to the
+        // deferred correction of the row
+        auto addSlopeCorrection = [&]
+        (
+            const label row, const label j, const scalar coeff
+        )
+        {
+            if (magSqr(kb[j])*sqr(dc[j]) > SMALL)
+            {
+                corrRow.append(row);
+                corrCell.append(ef[j]);
+                corrN.append(coeff*n[j]);
+                corrK.append(kb[j]);
+            }
+        };
+
         // Add coeff*g_j to the row, where g_j = (W_b - W_P)*deltaCoeffs is
         // D times the normal slope on edge j
         auto addSlope = [&](const label row, const label j, const scalar coeff)
@@ -695,7 +725,7 @@ void kirchhoffPlateSolid::solveCoupled()
             add(row, wCell(ef[j]), -coeff*dc[j]);
         };
 
-        // Experimental boundary non-orthogonal correction: the one-sided
+        // Boundary non-orthogonal correction: the one-sided
         // normal slope holds at the foot of the normal, which is offset
         // along the edge from the edge centre by ks, so the flux through the
         // edge is corrected with the change of the slope along the edge,
@@ -798,6 +828,7 @@ void kirchhoffPlateSolid::solveCoupled()
                 // vanishes at the edge
                 add(row, row, 1.0);
                 addNormalGrad(row, c, n[e], -dc[e]);
+                addSlopeCorrection(row, e, -D*dc[e]);
             }
             else if (Mp.type() == "freeEdgeMoment")
             {
@@ -1048,6 +1079,7 @@ void kirchhoffPlateSolid::solveCoupled()
 
                 addNormalGrad(row, ef[j], n[j], -1.0);
                 add(row, mCell(ef[j]), -nu/((1.0 - nu)*dc[j]));
+                addSlopeCorrection(row, j, -D);
             }
             else if (wp.fixesValue())
             {
@@ -1183,7 +1215,8 @@ void kirchhoffPlateSolid::solveCoupled()
         << rows.size() << " coefficients"
         << (reuse ? ", factorisation reused" : "") << endl;
 
-    // The system is linear and fully implicit, so the second iteration only
+    // The system is linear and implicit apart from the deferred correction
+    // of the edge rows: where that vanishes the second iteration only
     // confirms the solution of the first
     const areaScalarField& w0 = w_.oldTime();
     const areaScalarField& w00 = w0.oldTime();
@@ -1207,6 +1240,14 @@ void kirchhoffPlateSolid::solveCoupled()
             {
                 rhs[mCell(i)] += S[i]*inertiaCoeff*(2.0*w0[i] - w00[i]);
             }
+        }
+
+        // Deferred non-orthogonal correction of the edge rows
+        const tensorField& gradThetaI = gradTheta_.primitiveField();
+        forAll(corrRow, i)
+        {
+            rhs[corrRow[i]] +=
+                corrN[i] & (corrK[i] & gradThetaI[corrCell[i]]);
         }
 
         {
@@ -1504,6 +1545,17 @@ kirchhoffPlateSolid::kirchhoffPlateSolid
     E_ = mech.E();
     nu_ = mech.nu();
     bendingStiffness_ = E_*pow(h_, 3)/(12*(1 - pow(nu_, 2)));
+
+    if
+    (
+        !coupled_
+     && solidModelDict().lookupOrDefault<Switch>("strongFreeEdgeMoment", false)
+    )
+    {
+        WarningInFunction
+            << "strongFreeEdgeMoment is available in the coupled solver only "
+            << "and is ignored, as coupled is not active" << endl;
+    }
 }
 
 
@@ -1564,7 +1616,6 @@ bool kirchhoffPlateSolid::evolve()
                 // h is the plate thickness
                 // p is the net transverse pressure
                 // D is the bending stiffness
-                // THESE ARE BOTH SCALARS: IDEA: USE BLOCK COUPLED!
 
                 // Store fields for under-relaxation and residual calculation
                 M_.storePrevIter();
@@ -1614,41 +1665,6 @@ bool kirchhoffPlateSolid::evolve()
                 // Update the gradient of rotation field, used for the
                 // non-orthogonal correction in clamped boundary conditions
                 gradTheta_ = fac::grad(theta_);
-
-                // Work in progress
-                // Use block-coupled framework to implicitly couple the
-                // equations
-                //if (coupled_)
-                // {
-                //     // Prepare block system
-                //     BlockLduSystem<vector2, vector2> blockM(aMesh_);
-
-                //     // Grab block diagonal and set it to zero
-                //     Field<tensor2>& d = blockM.diag().asSquare();
-                //     d = tensor2::zero;
-
-                //     // Grab linear off-diagonal and set it to zero
-                //     Field<vector2>& l = blockM.lower().asLinear();
-                //     Field<vector2>& u = blockM.upper().asLinear();
-                //     u = vector2::zero;
-                //     l = vector2::zero;
-
-                //     // Insert MEqn and wEqn (without coupling terms)
-                //     to-do
-
-                //     // Insert coupling terms implicitly
-                //     to-do
-
-                //     // Solve the linear system
-                //     to-do
-
-                //     // Retrieve solution
-                //     to-do
-
-                //     // Correct the boundary conditions for M and w
-                //     M.correctBoundaryConditions();
-                //     w.correctBoundaryConditions();
-                // }
             }
             while
             (
@@ -1744,6 +1760,6 @@ void kirchhoffPlateSolid::writeFields(const Time& runTime)
 
 } // End namespace Foam
 
-#endif // OPENFOAM_ORG
+#endif
 
 // ************************************************************************* //
