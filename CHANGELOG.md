@@ -13,7 +13,9 @@ release. For complete commit-level details and contributor information, see the
   `freeEdgeMoment` (for `M`) impose the vanishing bending moment and
   Kirchhoff shear force on straight and curved edges, including the corners
   with clamped, supported and other free edges. They run in serial only and
-  stop with an error in parallel.
+  stop with an error in parallel. A smooth free edge has to be one patch: the
+  conditions stop with an error where two free edge patches join without a
+  corner of the plate.
 - `kirchhoffPlate` solid model: `coupled yes;` solves the `M` and `w`
   equations with their edge conditions as one block-coupled linear system
   with PETSc (a direct solve by default) instead of the segregated corrector
@@ -22,7 +24,8 @@ release. For complete commit-level details and contributor information, see the
   in serial, and supports the `Euler` and `steadyState` schemes for `ddt(w)`.
   An experimental option of the coupled solver, `strongFreeEdgeMoment`, off
   by default, raises the accuracy of free edges from first to second order on
-  uniform meshes and lets skewed and triangular meshes converge.
+  uniform meshes and lets skewed and triangular meshes converge. It requires
+  `w` to vanish where a free edge meets a fixed-value edge.
 - Kirchhoff plate tutorials in `tutorials/solids/beamsPlatesShells`:
   `cantileverPlate`, `doublyClampedPlate`, `annularPlate` (curved free
   edges, closed-form solutions) and `manufacturedSolutionPlate` (method of
@@ -565,6 +568,10 @@ release. For complete commit-level details and contributor information, see the
 - The moment sum `MVf` written by the `kirchhoffPlate` solid model for
   visualisation has the dimensions of a moment per unit length,
   `[1 1 -2 0 0 0 0]`; it was written with `[1 -3 -2 0 0 0 0]`.
+- The inertia term of the `kirchhoffPlate` solid model takes the old velocity
+  over the previous time step, also in the first time step after a restart.
+  It used the current time step, which gave a wrong acceleration after the
+  time step changed. Runs with a constant time step are unchanged.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,

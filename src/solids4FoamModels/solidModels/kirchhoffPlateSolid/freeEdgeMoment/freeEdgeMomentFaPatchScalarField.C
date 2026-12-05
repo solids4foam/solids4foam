@@ -144,6 +144,7 @@ void Foam::freeEdgeMomentFaPatchScalarField::updateCoeffs()
     const scalar nu = plateSolid.nu().value();
 
     // Edge connectivity along the patch
+    freeEdgeStencil::checkPatchEnds(w, patch());
     const labelListList nbrs(freeEdgeStencil::edgeNeighbours(patch()));
     const labelListList ends(freeEdgeStencil::edgeEndPoints(patch()));
     const vectorField t(freeEdgeStencil::edgeTangents(patch(), nbrs));

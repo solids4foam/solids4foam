@@ -58,7 +58,9 @@ Description
     uniform meshes from one to two and lets skewed and triangular meshes
     converge. It also corrects the fluxes through free edges for the offset
     between the edge centre and the foot of the normal from the cell centre
-    on non-orthogonal meshes.
+    on non-orthogonal meshes. It takes w to vanish where a free edge meets a
+    fixed-value edge and stops with an error if w is prescribed a non-zero
+    value there.
 
 Author
     Philip Cardiff, UCD.
@@ -169,6 +171,10 @@ class kirchhoffPlateSolid
         struct coupledSystem;
         autoPtr<coupledSystem> coupledSystemPtr_;
 
+        //- Last time step of the run this run continues, read from its time
+        //  dictionary; the current time step if there is none
+        scalar restartDeltaT0_;
+
 
     // Private Member Functions
 
@@ -190,6 +196,11 @@ class kirchhoffPlateSolid
         //- Solve the M and w equations, with their edge conditions, as one
         //  block-coupled linear system using PETSc
         void solveCoupled();
+
+        //- Previous time step, over which the old velocity is taken. In the
+        //  first time step of a run it is the last time step of the run
+        //  this run continues, as Time::deltaT0 is then the current one
+        scalar deltaT0() const;
 
         //- Return a reference to the areaPatch
         const fvPatch& areaPatch() const;

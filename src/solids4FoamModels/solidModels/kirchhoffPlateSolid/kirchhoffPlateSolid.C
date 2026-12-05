@@ -26,6 +26,7 @@ License
 #if defined(USE_PETSC) && defined(OPENFOAM_COM)
 #include <petscksp.h>
 #include <vector>
+#include "petscErrorHandling.H"
 #endif
 
 #include "fvm.H"
@@ -561,8 +562,10 @@ void kirchhoffPlateSolid::solveCoupled()
     }
 
     // Inertia, consistent with the segregated algorithm, which takes the
-    // time derivatives from ddtSchemes: rho*h*(w - 2*w0 + w00)/deltaT^2 with
-    // the Euler scheme and no inertia with the steadyState scheme
+    // time derivatives from ddtSchemes:
+    // rho*h*((w - w0)/deltaT - (w0 - w00)/deltaT0)/deltaT with the Euler
+    // scheme, where deltaT0 is the previous time step, and no inertia with
+    // the steadyState scheme
     const word ddtSchemeName(mesh.ddtScheme("ddt(" + w_.name() + ')'));
     const bool inertia =
         rho_.value() > SMALL && ddtSchemeName != "steadyState";
@@ -577,6 +580,7 @@ void kirchhoffPlateSolid::solveCoupled()
 
     const scalar inertiaCoeff =
         rho_.value()*h_.value()/sqr(runTime().deltaTValue());
+    const scalar deltaTRatio = runTime().deltaTValue()/deltaT0();
 
     forAll(S, i)
     {
@@ -620,6 +624,10 @@ void kirchhoffPlateSolid::solveCoupled()
         }
 
         // Edge connectivity for the free edge conditions
+        if (wp.type() == "freeEdgeDisplacement")
+        {
+            freeEdgeStencil::checkPatchEnds(w_, fap);
+        }
         const labelListList nbrs(freeEdgeStencil::edgeNeighbours(fap));
         const labelListList ends(freeEdgeStencil::edgeEndPoints(fap));
         const vectorField t(freeEdgeStencil::edgeTangents(fap, nbrs));
@@ -992,6 +1000,26 @@ void kirchhoffPlateSolid::solveCoupled()
 
                     if (freeEdgeStencil::fixesValueAtPoint(w_, fap, pointI))
                     {
+                        if
+                        (
+                            freeEdgeStencil::maxMagFixedValueAtPoint
+                            (
+                                w_, fap, pointI
+                            ) > SMALL
+                        )
+                        {
+                            FatalErrorInFunction
+                                << "strongFreeEdgeMoment takes " << w_.name()
+                                << " to vanish where a free edge meets a "
+                                << "fixed-value edge, but it is prescribed "
+                                << "a non-zero value at the corner "
+                                << points[pointI] << " of the patch "
+                                << fap.name() << "." << nl
+                                << "Use the default free edge conditions "
+                                << "(strongFreeEdgeMoment no) for such a "
+                                << "case" << abort(FatalError);
+                        }
+
                         // W vanishes at the corner
                         const scalar denom = h0*h1*(h0 + h1);
                         add(row, wEdge(patchI, j1), 2.0*K*h0/denom);
@@ -1081,10 +1109,10 @@ void kirchhoffPlateSolid::solveCoupled()
 
     // PETSc matrix
     PetscBool petscInitialised;
-    PetscInitialized(&petscInitialised);
+    AssertPETSc(PetscInitialized(&petscInitialised));
     if (!petscInitialised)
     {
-        PetscInitialize(NULL, NULL, NULL, NULL);
+        AssertPETSc(PetscInitialize(NULL, NULL, NULL, NULL));
     }
 
     // Optional options file in the case directory
@@ -1101,9 +1129,12 @@ void kirchhoffPlateSolid::solveCoupled()
         if (isFile(optionsFile))
         {
             Info<< "    Reading PETSc options from " << optionsFile << endl;
-            PetscOptionsInsertFile
+            AssertPETSc
             (
-                PETSC_COMM_SELF, NULL, optionsFile.c_str(), PETSC_TRUE
+                PetscOptionsInsertFile
+                (
+                    PETSC_COMM_SELF, NULL, optionsFile.c_str(), PETSC_TRUE
+                )
             );
         }
     }
@@ -1130,39 +1161,45 @@ void kirchhoffPlateSolid::solveCoupled()
             ++nnz[rows[k]];
         }
 
-        MatCreate(PETSC_COMM_SELF, &sys.A);
-        MatSetSizes(sys.A, nUnknowns, nUnknowns, nUnknowns, nUnknowns);
-        MatSetType(sys.A, MATSEQAIJ);
-        MatSeqAIJSetPreallocation(sys.A, 0, nnz.data());
+        AssertPETSc(MatCreate(PETSC_COMM_SELF, &sys.A));
+        AssertPETSc
+        (
+            MatSetSizes(sys.A, nUnknowns, nUnknowns, nUnknowns, nUnknowns)
+        );
+        AssertPETSc(MatSetType(sys.A, MATSEQAIJ));
+        AssertPETSc(MatSeqAIJSetPreallocation(sys.A, 0, nnz.data()));
 
         forAll(rows, k)
         {
-            MatSetValue(sys.A, rows[k], cols[k], vals[k], ADD_VALUES);
+            AssertPETSc
+            (
+                MatSetValue(sys.A, rows[k], cols[k], vals[k], ADD_VALUES)
+            );
         }
 
-        MatAssemblyBegin(sys.A, MAT_FINAL_ASSEMBLY);
-        MatAssemblyEnd(sys.A, MAT_FINAL_ASSEMBLY);
+        AssertPETSc(MatAssemblyBegin(sys.A, MAT_FINAL_ASSEMBLY));
+        AssertPETSc(MatAssemblyEnd(sys.A, MAT_FINAL_ASSEMBLY));
 
-        VecCreateSeq(PETSC_COMM_SELF, nUnknowns, &sys.b);
-        VecDuplicate(sys.b, &sys.x);
-        VecDuplicate(sys.b, &sys.r);
+        AssertPETSc(VecCreateSeq(PETSC_COMM_SELF, nUnknowns, &sys.b));
+        AssertPETSc(VecDuplicate(sys.b, &sys.x));
+        AssertPETSc(VecDuplicate(sys.b, &sys.r));
 
         // Direct solver by default, with MUMPS when PETSc has it: the PETSc
         // LU factorisation does not pivot and can be inaccurate for this
         // system. The options file can select another solver or package
-        KSPCreate(PETSC_COMM_SELF, &sys.ksp);
-        KSPSetOperators(sys.ksp, sys.A, sys.A);
-        KSPSetType(sys.ksp, KSPPREONLY);
+        AssertPETSc(KSPCreate(PETSC_COMM_SELF, &sys.ksp));
+        AssertPETSc(KSPSetOperators(sys.ksp, sys.A, sys.A));
+        AssertPETSc(KSPSetType(sys.ksp, KSPPREONLY));
         {
             PC pc;
-            KSPGetPC(sys.ksp, &pc);
-            PCSetType(pc, PCLU);
+            AssertPETSc(KSPGetPC(sys.ksp, &pc));
+            AssertPETSc(PCSetType(pc, PCLU));
 
             PetscBool hasMumps;
-            PetscHasExternalPackage("mumps", &hasMumps);
+            AssertPETSc(PetscHasExternalPackage("mumps", &hasMumps));
             if (hasMumps)
             {
-                PCFactorSetMatSolverType(pc, MATSOLVERMUMPS);
+                AssertPETSc(PCFactorSetMatSolverType(pc, MATSOLVERMUMPS));
             }
             else
             {
@@ -1172,7 +1209,7 @@ void kirchhoffPlateSolid::solveCoupled()
                     << "check the reported true residual" << endl;
             }
         }
-        KSPSetFromOptions(sys.ksp);
+        AssertPETSc(KSPSetFromOptions(sys.ksp));
     }
 
     const Mat A = coupledSystemPtr_->A;
@@ -1210,7 +1247,9 @@ void kirchhoffPlateSolid::solveCoupled()
 
             if (inertia)
             {
-                rhs[mCell(i)] += S[i]*inertiaCoeff*(2.0*w0[i] - w00[i]);
+                rhs[mCell(i)] +=
+                    S[i]*inertiaCoeff
+                   *(w0[i] + deltaTRatio*(w0[i] - w00[i]));
             }
         }
 
@@ -1224,25 +1263,25 @@ void kirchhoffPlateSolid::solveCoupled()
 
         {
             PetscScalar* bArray;
-            VecGetArray(b, &bArray);
+            AssertPETSc(VecGetArray(b, &bArray));
             forAll(rhs, k)
             {
                 bArray[k] = rhs[k];
             }
-            VecRestoreArray(b, &bArray);
+            AssertPETSc(VecRestoreArray(b, &bArray));
         }
 
         // The factorisation packages can raise harmless floating point
         // exceptions, so the OpenFOAM trap is suspended during the solve
         {
             sigFpe::ignore ignoreFpe;
-            KSPSolve(ksp, b, x);
+            AssertPETSc(KSPSolve(ksp, b, x));
         }
 
         KSPConvergedReason reason;
-        KSPGetConvergedReason(ksp, &reason);
+        AssertPETSc(KSPGetConvergedReason(ksp, &reason));
         PetscInt nIters;
-        KSPGetIterationNumber(ksp, &nIters);
+        AssertPETSc(KSPGetIterationNumber(ksp, &nIters));
 
         if (reason < 0)
         {
@@ -1254,10 +1293,10 @@ void kirchhoffPlateSolid::solveCoupled()
         // True residual of the linear solve
         PetscReal normR;
         PetscReal normB;
-        MatMult(A, x, r);
-        VecAXPY(r, -1.0, b);
-        VecNorm(r, NORM_2, &normR);
-        VecNorm(b, NORM_2, &normB);
+        AssertPETSc(MatMult(A, x, r));
+        AssertPETSc(VecAXPY(r, -1.0, b));
+        AssertPETSc(VecNorm(r, NORM_2, &normR));
+        AssertPETSc(VecNorm(b, NORM_2, &normB));
         const scalar relResidual = normR/(normB + VSMALL);
 
         if (relResidual > 1e-4)
@@ -1270,7 +1309,7 @@ void kirchhoffPlateSolid::solveCoupled()
 
         // Retrieve the solution and measure the change
         const PetscScalar* xArray;
-        VecGetArrayRead(x, &xArray);
+        AssertPETSc(VecGetArrayRead(x, &xArray));
 
         scalar maxDeltaM = 0.0;
         scalar maxDeltaW = 0.0;
@@ -1328,7 +1367,7 @@ void kirchhoffPlateSolid::solveCoupled()
             }
         }
 
-        VecRestoreArrayRead(x, &xArray);
+        AssertPETSc(VecRestoreArrayRead(x, &xArray));
 
         // Update the angle of rotation and its gradient
         theta_ = -fac::grad(w_);
@@ -1352,6 +1391,7 @@ void kirchhoffPlateSolid::solveCoupled()
 
     if (!converged)
     {
+        maxIterReached()++;
         WarningInFunction
             << "The coupled solver did not reach the solution tolerance in "
             << nCorr() << " outer iterations" << endl;
@@ -1365,6 +1405,17 @@ void kirchhoffPlateSolid::solveCoupled()
         << abort(FatalError);
 
 #endif
+}
+
+
+scalar kirchhoffPlateSolid::deltaT0() const
+{
+    if (runTime().timeIndex() == runTime().startTimeIndex() + 1)
+    {
+        return restartDeltaT0_;
+    }
+
+    return runTime().deltaT0().value();
 }
 
 
@@ -1504,7 +1555,23 @@ kirchhoffPlateSolid::kirchhoffPlateSolid
     areaPatchID_(-1),
     areaShadowPatchID_(-1),
     coupled_(solidModelDict().lookupOrDefault<Switch>("coupled", false)),
-    coupledSystemPtr_()
+    coupledSystemPtr_(),
+    restartDeltaT0_
+    (
+        IOdictionary
+        (
+            IOobject
+            (
+                "time",
+                runTime.timeName(),
+                "uniform",
+                runTime,
+                IOobject::READ_IF_PRESENT,
+                IOobject::NO_WRITE,
+                false
+            )
+        ).lookupOrDefault<scalar>("deltaT", runTime.deltaT().value())
+    )
 {
     // A Kirchhoff plate has one thickness and one bending stiffness, so one
     // isotropic linear elastic material is what its formulation is written
@@ -1601,13 +1668,17 @@ bool kirchhoffPlateSolid::evolve()
                 M_.storePrevIter();
 
                 // Solve M equation
-                // d2dt2 not implemented so calculate it manually using ddt
+                // d2dt2 not implemented so calculate it manually using ddt,
+                // with the old velocity over the previous time step, which
+                // may differ from the current one
                 // Also, "==" complains so we will move all terms to left
                 faScalarMatrix MEqn
                 (
                     rho_*h_
                    *(
-                       fac::ddt(w_) - fac::ddt(w_.oldTime())
+                       fac::ddt(w_)
+                     - (w_.oldTime() - w_.oldTime().oldTime())
+                      /dimensionedScalar("deltaT0", dimTime, deltaT0())
                     )/runTime().deltaT()
                   - fam::laplacian(M_) - p_
                 );

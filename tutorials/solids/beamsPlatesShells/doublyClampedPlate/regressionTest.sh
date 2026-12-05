@@ -87,7 +87,7 @@ fi
 max_w=$(awk -v patch="${PATCH}" '
     BEGIN {inpatch=0; inlist=0; max=""}
     $1 == patch {inpatch=1; next}
-    inpatch && /^\s*}/ {inpatch=0; inlist=0; next}
+    inpatch && /^[[:space:]]*}/ {inpatch=0; inlist=0; next}
     inpatch && /^\($/ {inlist=1; next}
     inpatch && /^\)$/ {inlist=0; next}
     inpatch && inlist && $1 ~ /^-?[0-9.]+([eE][-+]?[0-9]+)?$/ {

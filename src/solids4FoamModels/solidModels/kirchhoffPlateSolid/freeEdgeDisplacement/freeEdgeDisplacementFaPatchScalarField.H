@@ -23,7 +23,9 @@ Description
 
     The condition uses the neighbouring edges along the plate edge at the
     corners of the plate, so it does not run in parallel, as a processor
-    boundary would be treated as a corner of the plate.
+    boundary would be treated as a corner of the plate. For the same reason
+    a smooth plate edge has to be one patch: the condition stops with an
+    error where two patches with it join without a corner of the plate.
 
 Author
     Philip Cardiff, UCD.

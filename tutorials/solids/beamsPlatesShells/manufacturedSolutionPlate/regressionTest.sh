@@ -213,6 +213,21 @@ check_coupled_value() {
     fi
 }
 
+# The coupled solver must have reached the solution tolerance in all time steps
+check_coupled_converged() {
+    local label="$1"
+    local solver_log="$2/log.solids4Foam"
+
+    if [[ -f "${solver_log}" ]] \
+        && grep -q "converged in all time-steps" "${solver_log}"
+    then
+        echo "PASS: ${label}: the coupled iterations converged"
+    else
+        echo "FAIL: ${label}: the coupled iterations did not converge"
+        failures=$((failures + 1))
+    fi
+}
+
 echo
 if [[ -z "${PETSC_DIR:-}" ]]; then
     echo "Skipping the coupled solver checks as PETSc is not installed"
@@ -234,6 +249,10 @@ else
         "${COUPLED_DIR}/1/finite-area/w" "${REF_COUPLED}"
     check_coupled_value "coupled, skewHex, strong free edge moment" \
         "${STRONG_DIR}/1/finite-area/w" "${REF_COUPLED_STRONG}"
+
+    check_coupled_converged "coupled, skewHex" "${COUPLED_DIR}"
+    check_coupled_converged "coupled, skewHex, strong free edge moment" \
+        "${STRONG_DIR}"
 
     if [ "$CHECK_ONLY" = false ]; then
         ( cd "${COUPLED_DIR}" && ./Allclean > /dev/null 2>&1 ) || true

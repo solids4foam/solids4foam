@@ -344,6 +344,11 @@ def check_solver_log(solver_log: Path, label: str) -> tuple[int, float]:
         raise RuntimeError(
             f"{label} ran out of correctors before converging; see {solver_log}"
         )
+    if coupled and "converged in all time-steps" not in text:
+        raise RuntimeError(
+            f"{label} ran out of coupled iterations before converging; "
+            f"see {solver_log}"
+        )
     correctors = re.findall(r"^\s*(\d+), [-+0-9.eE]+, ", text, re.MULTILINE)
     if coupled:
         correctors = coupled

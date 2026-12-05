@@ -184,6 +184,8 @@ void Foam::freeEdgeDisplacementFaPatchScalarField::updateCoeffs()
     const labelListList ends(freeEdgeStencil::edgeEndPoints(patch()));
     const areaScalarField& w = db().lookupObject<areaScalarField>("w");
 
+    freeEdgeStencil::checkPatchEnds(w, patch());
+
     forAll(newGradient, edgeI)
     {
         if

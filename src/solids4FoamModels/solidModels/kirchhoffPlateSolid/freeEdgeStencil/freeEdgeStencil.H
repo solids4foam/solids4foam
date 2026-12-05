@@ -65,12 +65,27 @@ namespace freeEdgeStencil
     //  the patch, i.e. the corners of the plate on the edge
     labelListList edgeEndPoints(const faPatch& p);
 
+    //- Stop with an error if an end of the patch joins another patch with
+    //  the same condition for the field without a corner of the plate
+    //  between them: the neighbours of an edge are searched for within its
+    //  patch, so a smooth plate edge has to be one patch
+    void checkPatchEnds(const areaScalarField& fld, const faPatch& p);
+
     //- True if the point lies on another patch where the field fixes its
     //  value, i.e. the corner joins a clamped or supported edge. Any
     //  fixed-value condition counts, whatever its value: the free edge
-    //  conditions take the displacement to vanish along that edge, and a
-    //  warning is issued once if that patch holds non-zero values
+    //  conditions take the displacement not to vary along that edge, and a
+    //  warning is issued once if that patch holds non-uniform values
     bool fixesValueAtPoint
+    (
+        const areaScalarField& fld,
+        const faPatch& p,
+        const label pointI
+    );
+
+    //- Largest magnitude of the field at the point on the edges of the
+    //  other patches that fix its value; zero if there is no such patch
+    scalar maxMagFixedValueAtPoint
     (
         const areaScalarField& fld,
         const faPatch& p,

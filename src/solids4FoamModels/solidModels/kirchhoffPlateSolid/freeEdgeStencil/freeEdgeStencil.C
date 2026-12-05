@@ -96,6 +96,70 @@ Foam::labelListList Foam::freeEdgeStencil::edgeEndPoints(const faPatch& p)
 }
 
 
+void Foam::freeEdgeStencil::checkPatchEnds
+(
+    const areaScalarField& fld,
+    const faPatch& p
+)
+{
+    const faBoundaryMesh& boundary = p.boundaryMesh();
+    const word type(fld.boundaryField()[p.index()].type());
+    const labelList& pointLabels = p.pointLabels();
+    const labelListList& pointEdges = p.pointEdges();
+    const vectorField n(p.edgeNormals());
+
+    forAll(pointEdges, pointI)
+    {
+        if (pointEdges[pointI].size() != 1)
+        {
+            continue;
+        }
+
+        forAll(boundary, patchI)
+        {
+            if
+            (
+                patchI == p.index()
+             || fld.boundaryField()[patchI].type() != type
+            )
+            {
+                continue;
+            }
+
+            const faPatch& q = boundary[patchI];
+            const labelList& qPointLabels = q.pointLabels();
+
+            forAll(qPointLabels, qPointI)
+            {
+                if (qPointLabels[qPointI] != pointLabels[pointI])
+                {
+                    continue;
+                }
+
+                const vectorField nq(q.edgeNormals());
+                const labelList& qe = q.pointEdges()[qPointI];
+
+                forAll(qe, i)
+                {
+                    if ((n[pointEdges[pointI][0]] & nq[qe[i]]) > cornerCos)
+                    {
+                        FatalErrorInFunction
+                            << "The patches " << p.name() << " and "
+                            << q.name() << " both have the " << type
+                            << " condition for " << fld.name()
+                            << " and join without a corner of the plate "
+                            << "between them." << nl
+                            << "The condition would treat their common "
+                            << "point as a corner: put a smooth plate edge "
+                            << "in one patch" << abort(FatalError);
+                    }
+                }
+            }
+        }
+    }
+}
+
+
 bool Foam::freeEdgeStencil::fixesValueAtPoint
 (
     const areaScalarField& fld,
@@ -118,20 +182,21 @@ bool Foam::freeEdgeStencil::fixesValueAtPoint
         {
             if (pointLabels[pI] == pointI)
             {
-                // The free edge conditions take the field to vanish along
-                // the fixed-value edge: warn once if it does not
+                // The free edge conditions take the field not to vary
+                // along the fixed-value edge: warn once if it does
                 static bool warned = false;
+                const scalarField& pf = fld.boundaryField()[patchI];
 
-                if (!warned && max(mag(fld.boundaryField()[patchI])) > SMALL)
+                if (!warned && pf.size() && max(pf) - min(pf) > SMALL)
                 {
                     warned = true;
 
                     WarningInFunction
                         << "The free edge conditions take " << fld.name()
-                        << " to vanish on the fixed-value patch "
+                        << " not to vary along the fixed-value patch "
                         << boundary[patchI].name() << " at its corner with "
                         << "the free edge patch " << p.name() << ", but the "
-                        << "patch holds non-zero values: the corner "
+                        << "patch holds non-uniform values: the corner "
                         << "treatment is inaccurate" << endl;
                 }
 
@@ -141,6 +206,45 @@ bool Foam::freeEdgeStencil::fixesValueAtPoint
     }
 
     return false;
+}
+
+
+Foam::scalar Foam::freeEdgeStencil::maxMagFixedValueAtPoint
+(
+    const areaScalarField& fld,
+    const faPatch& p,
+    const label pointI
+)
+{
+    const faBoundaryMesh& boundary = p.boundaryMesh();
+
+    scalar maxMag = 0;
+
+    forAll(boundary, patchI)
+    {
+        if (patchI == p.index() || !fld.boundaryField()[patchI].fixesValue())
+        {
+            continue;
+        }
+
+        const labelList& pointLabels = boundary[patchI].pointLabels();
+        const scalarField& pf = fld.boundaryField()[patchI];
+
+        forAll(pointLabels, pI)
+        {
+            if (pointLabels[pI] == pointI)
+            {
+                const labelList& pe = boundary[patchI].pointEdges()[pI];
+
+                forAll(pe, i)
+                {
+                    maxMag = max(maxMag, mag(pf[pe[i]]));
+                }
+            }
+        }
+    }
+
+    return maxMag;
 }
 
 
