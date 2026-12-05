@@ -33,8 +33,11 @@ Description
         // displacement. The stress and the volume flux are integrated over
         // the face quadrature points of the reconstructions of U and p, and
         // the second-order Jacobian is kept as the preconditioner. It needs
-        // convection off, a static mesh, a serial run and a pressure
-        // stabilisation that supports it, e.g. alpha
+        // convection off, a static mesh, a serial run, a pressure
+        // stabilisation that supports it, e.g. alpha, the same
+        // polynomialOrder for velocity and pressure, and no symmetry, wedge
+        // or slip velocity conditions. The written phi is the second-order
+        // flux, not the high-order volume flux that the residual uses
         highOrderCoeffs
         {
             highOrderResidual yes;

@@ -12,8 +12,10 @@ initial fields or error norms would hide any gain in accuracy. The boundary
 data must also be exact at the face quadrature points, not only at the face
 centres.
 
-It is separate from `regressionTest.sh`, and nothing here is run by
-`tutorials/Alltest` or `tutorials/Alltest-regression`.
+The studies are not run by `tutorials/Alltest` or
+`tutorials/Alltest-regression`, except a coarse part of the steady Stokes
+study (k = 3 on 20 and 40 cells per side), which `regressionTest.sh` runs and
+compares with reference errors.
 
 ## Reconstruction check
 
@@ -32,15 +34,20 @@ for polynomials of degree 6. It reconstructs both fields with the
 
 The velocity walls are in the U stencils, and the
 `decayingTaylorGreenVortexVelocity` condition gives the exact velocity at their
-quadrature points. The pressure walls have a fixed gradient, so the pressure
-reconstruction is one-sided there.
+quadrature points. The utility checks these values directly, through the same
+call the high-order schemes use, and the driver requires their maximum error
+to be below $$10^{-12}$$ on every mesh and for every k. The pressure walls
+have a fixed gradient, so the pressure reconstruction is one-sided there.
 
 The driver runs the utility on the uniform and graded meshes of the tutorial
-(levels 2 to 6, from 100 to 25,600 cells) and computes the observed order of
-each L2 error, with the cell size taken as $$h \propto N^{-1/2}$$. On the two
-finest meshes, the orders of the cell and internal-face errors must be at
-least $$k + 1 - 0.2$$ for the values and $$k - 0.2$$ for the gradients. The
-boundary-face errors are reported but not checked.
+(levels 2 to 6, from 100 to 25,600 cells) at $$t = 0$$, where the decay
+factors of the exact solution are one. The decayed family runs the uniform
+meshes again at $$t = 0.1$$ with $$\nu = 0.05$$ instead of 0.1, so that the
+decay of the exact solution and of the wall velocity with $$\nu$$ is checked
+too. The driver computes the observed order of each L2 error, with the cell
+size taken as $$h \propto N^{-1/2}$$. On the two finest meshes, the orders
+must be at least $$k + 1 - 0.2$$ for the values and $$k - 0.2$$ for the
+gradients, at the cell centres and at the internal and boundary faces.
 
 ### Running the check
 
@@ -75,6 +82,22 @@ the face gradients. For k = 2, the cell-centre values converge at 3.5 to 4.4.
 This is most likely because the stencils on these smooth meshes are nearly
 symmetric, so part of the leading error cancels. For k = 2 and 3, the face
 values and gradients are close to the plain k-exact orders.
+
+At the boundary-face quadrature points the orders are
+
+| k | Field | Boundary value | Boundary gradient |
+| - | ----- | -------------- | ----------------- |
+| 1 | U | 2.00 / 2.02 | 1.00 / 1.00 |
+| 1 | p | 2.00 / 2.00 | 1.00 / 1.01 |
+| 2 | U | 3.15 / 2.85 | 2.15 / 2.05 |
+| 2 | p | 4.04 / 3.92 | 2.06 / 2.00 |
+| 3 | U | 4.02 / 3.97 | 3.00 / 3.12 |
+| 3 | p | 4.02 / 4.28 | 3.02 / 3.14 |
+
+They reach the k-exact orders too, for the pressure as well, although its
+reconstruction is one-sided there. The graded k = 2 velocity values are the
+closest to the limit, at 2.85 against 2.8. The decayed family gives the same
+orders as the uniform one.
 
 ### Stencil size
 

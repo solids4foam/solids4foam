@@ -5,6 +5,12 @@
 #                                 the high-order newtonIcoFluid residual
 #   ./Allverify navierStokes [options]
 #                                 the same studies with convection
+
+# The tutorial, and so its verification, runs on OpenFOAM.com only
+source solids4FoamScripts.sh
+solids4Foam::caseDoesNotRunWithFoamExtend
+solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+
 set -euo pipefail
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -16,6 +22,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [ "${1:-}" = "stokes" ]
 then
+    # newtonIcoFluid needs PETSc
+    solids4Foam::requirePetscOrExitSilently
     shift
     exec python3 -u "${SCRIPT_DIR}/scripts/stokes_order_check.py" "$@"
 fi

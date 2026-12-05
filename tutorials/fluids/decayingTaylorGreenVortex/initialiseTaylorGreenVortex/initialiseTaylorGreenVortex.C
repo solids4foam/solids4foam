@@ -213,6 +213,13 @@ int main(int argc, char *argv[])
     {
         Info<< "Setting the cell values to the exact cell averages" << endl;
 
+        // The averages are the initial fields and the error reference of a
+        // high-order scheme, so they are written with at least 15 digits
+        if (IOstream::defaultPrecision() < 15)
+        {
+            IOstream::defaultPrecision(15);
+        }
+
         // The cell quadrature is exact for polynomials of degree 6, so its
         // error is far below the discretisation errors of interest
         const fvMeshQuadrature quad(mesh, 6, 6);
