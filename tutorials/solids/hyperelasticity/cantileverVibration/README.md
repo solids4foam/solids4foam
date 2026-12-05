@@ -104,7 +104,19 @@ solution algorithm; its optional second argument selects the time scheme:
 ./Allrun petscSnes bossak       # Damped Bossak-Newmark
 ./Allrun petscSnes bdf3         # Third-order BDF (fails)
 ./Allrun petscSnes all          # All three schemes and a comparison plot
+./Allrun velocity               # Velocity-based solid model with BDF2
 ```
+
+`velocity` uses the velocity-based total Lagrangian solid model,
+`nonLinearGeometryTotalLagrangianVelocity` (`*.velocity` files). It solves
+for the velocity `U` with PETSc SNES (the `U` entry of
+`system/fvSolution.velocity`), obtains the displacement from it with the
+`ddt(U)` scheme (here `backward`), and evaluates the stress at the new time.
+The displacement conditions in `0/D` still apply the tractions; the clamped
+end also fixes the velocity (`0/U.velocity`). Its peak tip displacement
+(2.721 m with OpenFOAM-v2512) lies in the regression band of the
+displacement formulation, and the regression test checks it against the
+`bdf2` run.
 
 The time-scheme selector is available with either algorithm. The results and
 regression checks below use `petscSnes`. With the current segregated settings

@@ -44,6 +44,30 @@ release. For complete commit-level details and contributor information, see the
   can be used as sub-laws, through a new `evaluateElasticPredictor` interface.
   `Test-logStrainMechanicalConstitutiveLaw` checks it at a material point,
   including simple shear against `neoHookeanElasticMisesPlastic`.
+- The velocity-based solid models `nonLinearGeometryTotalLagrangianVelocity`
+  and `linearGeometryVelocity`, solved with PETSc SNES. The unknown is the
+  velocity; the displacement follows from it with the `ddt(U)` scheme
+  (backward, BDF2), and the stress is evaluated at the new time, which is
+  second order in time and damps high-frequency modes. They work on
+  axisymmetric (wedge) meshes, and are the solid models of the
+  quasi-monolithic fluid-solid coupling of #233.
+  `nonLinearGeometryTotalLagrangianVelocity` also works with
+  `highOrderResidual`; `linearGeometryVelocity` does not, and stops if it is
+  set. They need the `backward` scheme for `ddt(U)`, and `restart yes` to be
+  restarted; the run stops otherwise. With `restart yes` they write the
+  implicit stiffness (`impK`, `interpolate(impK)`) and read it back on a
+  restart, as `nonLinearGeometryTotalLagrangianTotalDisplacement` does, so
+  that a restarted run solves the same equations as an uninterrupted one.
+  The `cantileverVibration` tutorial runs one with `./Allrun velocity`, and
+  its regression test checks it against the displacement formulation, with
+  a halved time-step, in parallel and across a restart.
+- `nonLinearGeometryTotalLagrangianTotalDisplacement`: the optional
+  `tractionPatchSurfaceGradient yes;` takes the tangential rows of the
+  displacement gradient on traction patches from the surface gradient over
+  the face (`solidModel::correctTractionPatchGradient`), so that the deformed
+  area and normal with which the traction is applied are second-order
+  accurate (#755). The default is unchanged. On foam-extend it does not
+  support processor or cyclic patches (the run stops).
 - Cardiac elastodynamics benchmark tutorials of Aróstica et al. (2025),
   `tutorials/solids/hyperelasticity/ArosticaEtAl2025`: `benchmark1`, an
   idealised left ventricle (steps 0A, 0B, 1 and the blinded 2A to 2C) on an
@@ -558,6 +582,17 @@ release. For complete commit-level details and contributor information, see the
   `kExactLeastSquaresCellConditionNumber` or
   `pointLeastSquaresCellConditionNumber`, in place of
   `kExactCellConditionNumber`.
+- `nonLinearGeometryTotalLagrangianTotalDisplacement` with `restart yes`
+  writes the implicit stiffness and its interpolation (`impK`,
+  `interpolate(impK)`) and reads them on a restart, if they were written,
+  instead of recomputing them from the mesh read, which for a solid that
+  moves a fluid mesh is the deformed mesh. They are read as written, so a
+  change of the material between the runs is not taken into account.
+- `solidModel` creates its momentum and pressure stabilisation through
+  `resetMomentumStabilisation` and `resetPressureStabilisation`, so models
+  that solve for another field (e.g. velocity) can set the stabilisation
+  dimensions; `interpolatePointDisplacement` is public, and `shearModulus()`
+  returns the initial shear modulus from the constitutive law framework.
 - `mokLidDrivenCavity`: the non-final PIMPLE outer correctors are now
   under-relaxed (p 0.3, U 0.7) and repeated, up to 30 times, until the
   residualControl tolerances are met (p 1e-4, U 1e-6); the final corrector is
