@@ -20,6 +20,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [ "${1:-}" = "stokes" ]
 then
+    # newtonIcoFluid needs PETSc
+    solids4Foam::requirePetscOrExitSilently
     shift
     exec python3 -u "${SCRIPT_DIR}/scripts/stokes_order_check.py" "$@"
 fi

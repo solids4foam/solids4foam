@@ -11,8 +11,10 @@ initial fields or error norms would hide any gain in accuracy. The boundary
 data must also be exact at the face quadrature points, not only at the face
 centres.
 
-It is separate from `regressionTest.sh`, and nothing here is run by
-`tutorials/Alltest` or `tutorials/Alltest-regression`.
+The studies are not run by `tutorials/Alltest` or
+`tutorials/Alltest-regression`, except a coarse part of the steady Stokes
+study (k = 3 on 20 and 40 cells per side), which `regressionTest.sh` runs and
+compares with reference errors.
 
 ## Reconstruction check
 

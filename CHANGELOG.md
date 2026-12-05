@@ -16,12 +16,14 @@ release. For complete commit-level details and contributor information, see the
   high-order form, and the second-order Jacobian is kept as the
   preconditioner. It needs `convection no`, a new switch that drops the
   convection term on static meshes (the default keeps it), a static mesh, a
-  serial run and the same `polynomialOrder` for U and p.
+  serial run, the same `polynomialOrder` for U and p, and no symmetry, wedge
+  or slip velocity conditions.
   `newtonIcoFluid` also reads an optional `momentumSource` field, and the
   `leastSquaresReconstruction` registry gains a `velocity` role. The
   `decayingTaylorGreenVortex` verification has steady (forced) and unsteady
-  Stokes studies, run with `verification/Allverify stokes`. The results of
-  existing cases are unchanged.
+  Stokes studies, run with `verification/Allverify stokes`, and the
+  tutorial's regression test runs the steady k = 3 study on two coarse
+  meshes. The results of existing cases are unchanged.
 - A high-order test bench for the `decayingTaylorGreenVortex` tutorial, to
   verify the boundary data and initial fields that a k-exact fluid scheme
   needs. `initialiseTaylorGreenVortex -cellAverage` writes the exact cell

@@ -24,6 +24,7 @@ License
 #include "findRefCell.H"
 #include "compatibilityFunctions.H"
 #include "hofvc.H"
+#include "transformFvPatchFields.H"
 
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -478,6 +479,22 @@ newtonIcoFluid::newtonIcoFluid
                 << "quadrature, i.e. the same polynomialOrder, but have "
                 << "polynomialOrder " << ULs.polynomialOrder() << " and "
                 << pLs.polynomialOrder() << exit(FatalError);
+        }
+
+        // The boundary fluxes take the owner reconstruction on patches that
+        // do not fix the velocity, which would ignore the normal constraint
+        // of a symmetry, wedge or slip condition
+        forAll(U().boundaryField(), patchI)
+        {
+            const fvPatchVectorField& pU = U().boundaryField()[patchI];
+
+            if (isA<transformFvPatchVectorField>(pU))
+            {
+                FatalErrorInFunction
+                    << "The high-order residual does not support the "
+                    << pU.type() << " velocity condition on patch "
+                    << pU.patch().name() << exit(FatalError);
+            }
         }
 
         Info<< "    Using the high-order residual" << endl;

@@ -539,6 +539,12 @@ The regression test also runs `Test-fvcDdt` on the mesh of the case. It checks
  so the solver results are unaffected, and it must be built and available on
  `PATH`.
 
+Last, the regression test runs the steady forced Stokes study of the
+verification with the high-order residual, k = 3 on 20 and 40 cells per side,
+and compares the L2 errors of U and p with reference values to within 1%.
+This covers `convection no`, `momentumSource` and `highOrderCoeffs`, and is
+skipped when `python3` is not available.
+
 ## Verification and Convergence Study
 
 The case also provides the data that a high-order (k-exact) finite volume
