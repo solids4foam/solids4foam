@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Optional, manual second AI review (see .github/review/model-policy.md). A
-// core maintainer runs it from an up-to-date development checkout, when they
+// core developer runs it from an up-to-date development checkout, when they
 // want a second opinion; no risk level requires it:
 //
 //   node .github/scripts/secondReview.cjs <PR number> [--model fable] [--post]
@@ -145,12 +145,12 @@ function formatSecond({pr, coverage, floor, triggered = []}, raw, reviewer = nul
     '**Applies only if this SHA matches the current PR head.**\n\n' +
     (reviewer ?
       `Model: ${reviewer.model} (Anthropic Messages API); effort: ${reviewer.effort}.` +
-      ' Run locally by a core maintainer with the same instructions, repository guide, ' +
+      ' Run locally by a core developer with the same instructions, repository guide, ' +
       'patches and full files as the Claude report. It did not see that report or any PR comment, but it ' +
       'shares its model family, so overlapping findings are weaker evidence than agreement ' +
       'across families.\n\n' :
       `Model: ${model} (Codex CLI); reasoning effort: ${effort}. Run locally by a core ` +
-      'maintainer with the same instructions, repository guide, patches and full files as ' +
+      'developer with the same instructions, repository guide, patches and full files as ' +
       'the Claude report. It did not see that report or any PR comment, so overlapping findings are ' +
       'independent agreement.\n\n') +
     review.formatCoverage(coverage, max, listed) +

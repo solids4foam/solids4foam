@@ -8,14 +8,13 @@ requested API model and effort. This meets the intended single-reviewer model
 selection; numerical review quality still needs evaluation on real PRs.
 
 The AI risk label is advisory input to the approval policy in
-CONTRIBUTING.md, and maintainers can override it: a medium- or high-risk PR
-needs an approving review by Ivan Batistić (by Philip Cardiff if Ivan
-authored it), a low-risk PR may be merged after a review by any core
-maintainer, and the `review: two-approvals` label requires both core
-maintainers. The report takes these names from
-[`maintainers.json`](maintainers.json), read from the trusted base branch;
-change them there. No risk level
-requires a second AI review. A core maintainer may run
+CONTRIBUTING.md, and core developers can override it: a medium- or high-risk
+PR needs approving reviews from two core developers who are not its author
+(from all of them if fewer than two exist), and a low-risk PR needs an
+approving review from one core developer who is not its author. The core
+developers are listed by login in [`core-developers.json`](core-developers.json),
+read from the trusted base branch; the report names nobody. No risk level
+requires a second AI review. A core developer may run
 `.github/scripts/secondReview.cjs` when they want a second opinion. It sends
 the same prompt to Codex (`gpt-6-astra`, `xhigh`) without the first report and
 posts a separate, validated comment. When Codex is unavailable,
@@ -47,7 +46,7 @@ Classification, execution, presentation, and merge decisions are separate:
    report per PR, including on failure. Each update identifies its SHA.
 5. Human reviewers assess the evidence and make the listed design
    decisions; mechanical checks are listed separately for CI or an agent.
-   Core maintainers decide integration and merging. AI risk or completion
+   Core developers decide integration and merging. AI risk or completion
    never supplies merge authority.
 
 Keeping a fixed strong reviewer avoids a failed classifier selecting a weaker
@@ -58,7 +57,7 @@ path. A lower model assessment must not override the floor.
 ## Target policy (planned)
 
 This is a plan for which reviewers run, not a merge rule; approvals follow
-CONTRIBUTING.md, with the label as advisory input that maintainers can
+CONTRIBUTING.md, with the label as advisory input that core developers can
 override.
 
 | Risk | Independent reviewers |

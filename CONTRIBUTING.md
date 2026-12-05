@@ -99,7 +99,8 @@ Go to the original solids4foam repository on GitHub and open a pull request
 ## Reviewing Pull Requests
 
 Every ready PR into `development` goes through the steps below. Core
-maintainers (currently Philip Cardiff and Ivan Batistić) approve and merge.
+developers approve and merge; they are listed by GitHub login in
+[`.github/review/core-developers.json`](.github/review/core-developers.json).
 Contributing reviewers are welcome on any PR.
 
 ### 1. Automated review and risk label
@@ -113,7 +114,7 @@ before relying on it. Iterate in draft to avoid a review on every push.
 
 **First-time contributors:** the review runs automatically only for authors
 who are owners, members, collaborators or previous contributors. For anyone
-else nothing runs, and no comment appears, until a core maintainer adds the
+else nothing runs, and no comment appears, until a core developer adds the
 `ai-review-approved` label. First check that the PR is relevant and contains
 nothing suspicious, because the review sends its content to the API at our
 cost. The label starts the review, and later pushes to that PR are reviewed
@@ -126,11 +127,11 @@ is, and whether a regression case or new test covers it. The workflow
 computes the label from those, and CI, agent configuration and this file are
 HIGH by path, as is a PR that changes regression references in two or more
 tutorials. The [review guide](.github/review/README.md#risk-label) gives the
-rules. The label is advisory input to the approval policy below, and
-maintainers can override it.
+rules. The label is advisory input to the approval policy below, and core
+developers can override it.
 
 The report lists at most four **decisions for human reviewers**: design
-choices only a maintainer can make, such as a changed interface, keyword or
+choices only a core developer can make, such as a changed interface, keyword or
 default, a new precedent or pattern for the codebase, backward compatibility,
 scope, naming, an accepted limitation, or licensing. Each names the file and
 line, why it matters and the options. Mechanical checks (run a case, build on
@@ -149,26 +150,25 @@ reviewers and private agents with a full checkout cover that.
 
 ### 2. Approvals
 
-- **Medium or high risk:** the PR needs an approving review by Ivan
-  Batistić. If Ivan authored the PR, it needs an approving review by Philip
-  Cardiff instead.
-- **Low risk:** the PR may be merged after a review by any core maintainer.
-- **`review: two-approvals`:** a maintainer may add this label to require
-  both core maintainers, for example for a change to default results of many
-  cases or to the review process itself. Anyone may suggest it in a comment.
+- **Medium or high risk:** the PR needs approving reviews from two core
+  developers who are not its author. If fewer than two core developers other
+  than the author exist, it needs approving reviews from all of the other
+  core developers.
+- **Low risk:** the PR needs an approving review from one core developer who
+  is not its author.
 
-The AI risk label is advisory input to this policy. Maintainers can override
-it, for example by treating a low-labelled PR as medium risk, and they decide
-the level when the PR is labelled `ai-risk: disputed` or no report assessed
-the risk. The reviewing maintainer makes the report's decisions, and the
-author addresses findings before merge.
+The AI risk label is advisory input to this policy. Core developers can
+override it, for example by treating a low-labelled PR as medium risk, and
+they decide the level when the PR is labelled `ai-risk: disputed` or no
+report assessed the risk. The reviewing core developers make the report's
+decisions, and the author addresses findings before merge.
 
 At every level you may check things privately with your own AI assistant. Do
 not post another full AI review unless it adds something specific.
 
 ### 3. Optional second AI review
 
-A core maintainer may run a second, independent AI review when they want
+A core developer may run a second, independent AI review when they want
 another opinion. No risk level requires it. The reviewer gets the same
 instructions, patches and full files as the Claude report, but not the report
 or any PR comment, so the two are independent. From an up-to-date
@@ -196,12 +196,12 @@ historical only.
 
 You can check a numerical method, reproduce results, or explain a
 compatibility concern. State what you inspected and what remains uncertain.
-You may give your view on the report's decisions on any PR; a core maintainer
-still approves and merges.
+You may give your view on the report's decisions on any PR; core developers
+still approve and merge.
 
 Contributors develop into contributing reviewers through sustained work and
-paired reviews. Progression to core maintainer depends on review quality,
-architectural understanding, and sound technical judgement. Core maintainers
+paired reviews. Progression to core developer depends on review quality,
+architectural understanding, and sound technical judgement. Core developers
 discuss that responsibility with the contributor; review counts do not grant
 it.
 

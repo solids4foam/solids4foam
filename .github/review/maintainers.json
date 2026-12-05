@@ -1,8 +1,0 @@
-{
-  "lead_reviewer": {"name": "Ivan Batistić", "login": "iBatistic"},
-  "fallback_reviewer": {"name": "Philip Cardiff", "login": "philipcardiff"},
-  "core_maintainers": [
-    {"name": "Philip Cardiff", "login": "philipcardiff"},
-    {"name": "Ivan Batistić", "login": "iBatistic"}
-  ]
-}

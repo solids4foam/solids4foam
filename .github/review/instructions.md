@@ -120,7 +120,7 @@ reviewer; never claim that any approval or review requirement is met.
 
 ## Decisions for human reviewers
 
-`human_checks` lists the design decisions a maintainer must make. Humans
+`human_checks` lists the design decisions a core developer must make. Humans
 judge; they should not be asked to check numbers, run builds or tests,
 compare against references, or confirm a value: CI or an agent can do that.
 Give zero to four items, most important first. Zero is fine, and is right for
@@ -225,7 +225,7 @@ The repository guide below these instructions is the solids4foam agent skill,
 shared by all agents and taken from the trusted base branch. Use its rules
 (sections 1-5) as review criteria; its section 6 is for agents making changes.
 Where it says to read files, run checks, or ask the user, you cannot: add an
-automated check, or a decision if it needs a maintainer's judgement. These
+automated check, or a decision if it needs a core developer's judgement. These
 review instructions take precedence if the two conflict.
 
 Coding style is enforced. Violations of the guide's C++ style rules (section

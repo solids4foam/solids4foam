@@ -2,16 +2,17 @@
 
 The Claude review helps people assess a PR. It does not approve a PR, count
 approvals, enforce a merge gate, or merge changes. Its risk label is advisory
-input to the approval policy in CONTRIBUTING.md, and maintainers can override
-it. Existing CI still supplies build and regression
+input to the approval policy in CONTRIBUTING.md, and core developers can
+override it. Existing CI still supplies build and regression
 evidence. The human review and merge process is in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#reviewing-pull-requests); this guide
 covers the workflow itself.
 
 ## Human roles
 
-- **Core maintainers:** currently Philip Cardiff and Ivan Batistić. They own
-  architectural decisions, final integration, approval, and merging.
+- **Core developers:** listed by GitHub login in
+  [`core-developers.json`](core-developers.json). They own architectural
+  decisions, final integration, approval, and merging.
 - **Contributing reviewers:** experienced contributors who volunteer to review.
   Their substantive reviews are valued and should be recognised in discussions.
   They assess methods, reproduce results, and explain concerns. Their reviews
@@ -30,10 +31,10 @@ Progression is lightweight and based on demonstrated work:
 1. **Contributor:** build experience through sustained fixes, features,
    examples, and reproducible numerical verification.
 2. **Contributing reviewer:** volunteer for reviews in familiar areas. Pair with
-   a core maintainer; compare assessments and discuss missed issues. Recognise
+   a core developer; compare assessments and discuss missed issues. Recognise
    review quality, clear reasoning, and constructive follow-through.
-3. **Core maintainer:** after sustained contributions and strong reviews, the
-   core maintainers discuss progression with the contributor. Consider broad
+3. **Core developer:** after sustained contributions and strong reviews, the
+   core developers discuss progression with the contributor. Consider broad
    architectural understanding, sound numerical and technical judgement, and
    responsible integration decisions. Promotion is a human decision, not an
    automatic result of review counts. No new administrative system is needed.
@@ -50,7 +51,7 @@ For another AI assessment, ask a maintainer to re-run the structured workflow,
 or agree a specific unresolved concern to investigate. State its scope and
 report only new evidence or unresolved findings. No new comment-command system
 is introduced. The only other AI review is the optional second review a
-maintainer can run, described below.
+core developer can run, described below.
 
 ## Risk label
 
@@ -84,22 +85,25 @@ shows each component, the evidence, and whether a floor raised the level.
 
 The label is advisory input to the approval policy in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#2-approvals): a medium- or high-risk
-PR needs an approving review by Ivan Batistić (by Philip Cardiff if Ivan
-authored it), and a low-risk PR may be merged after a review by any core
-maintainer. Maintainers can override the label, and `review: two-approvals`
-requires both core maintainers. No risk level requires a second AI review.
+PR needs approving reviews from two core developers who are not its author
+(from all of them if fewer than two exist), and a low-risk
+PR needs an approving review from one core developer who is not its author.
+Core developers can override the label. No risk level requires a second AI
+review.
 
-The names in the report's "Review process" section come from
-[`maintainers.json`](maintainers.json): the lead reviewer for medium- and
-high-risk PRs, the fallback reviewer when the lead authored the PR, and the
-core maintainers, each with a display name and GitHub login. It is the single
-place to change who the report names; update the prose here and in
-CONTRIBUTING.md to match. Like the instructions and the skill, the publisher
-reads it from the trusted base-branch checkout, never from the PR, so a PR
-cannot change who its own report names; a change takes effect once merged
-into `development`. The names are shown as plain text, so nobody is
-mentioned. If the file is missing or invalid, the report says "a core
-maintainer" instead and the run logs a warning.
+[`core-developers.json`](core-developers.json) is the single record of who
+the core developers are: a list of GitHub logins, at most 20, each listed
+once. To add or remove a core developer, change only this file; the docs and
+the report name nobody. The report's "Review process" section always states
+the general policy above. From this file and the PR author's login it adds how
+many approving reviews this PR needs, for example "from 2 core developers if
+its risk is medium or high, and from 1 core developer if it is low (the author
+is not a core developer)", still without naming anyone. Like the instructions
+and the skill, the publisher reads the file from the trusted base-branch
+checkout, never from the PR, so a PR cannot change its own requirement; a
+change takes effect once merged into `development`. If the file is missing or
+invalid, the report states only the general policy and the run logs a
+warning.
 
 The publisher manages these labels:
 
@@ -118,8 +122,7 @@ The publisher manages these labels:
 The publisher reads the labels just before updating them and touches only
 these. A suppressed (stale) run leaves them unchanged. A label failure is a
 warning, not a failed run: the comment is authoritative. Labels added with
-the workflow token do not trigger new runs. `review: two-approvals` is
-applied by maintainers, never by the workflow.
+the workflow token do not trigger new runs.
 
 ## Fixed checks from the diff
 
@@ -160,7 +163,7 @@ change. If that list cannot be read, the report says so instead of failing.
 The report separates two lists, so humans spend their time on judgement.
 
 **Decisions for human reviewers** (`human_checks`, at most four): design
-choices only a maintainer can make, such as a changed interface, keyword,
+choices only a core developer can make, such as a changed interface, keyword,
 file format or default; a new precedent (directory layout, tutorial
 structure, dependency, CI or agent pattern); backward compatibility; scope;
 naming; an accepted limitation; licensing. Each has the decision, a file and
@@ -197,7 +200,7 @@ independence rules, and consolidation safeguards.
 
 ## Second independent AI review (optional, manual)
 
-A maintainer may want a second opinion, for example on a PR with wide
+A core developer may want a second opinion, for example on a PR with wide
 consequences or one where the label looks wrong. No risk level requires it.
 From an up-to-date `development` checkout:
 
@@ -212,11 +215,11 @@ the local tree, and the PR is untrusted data. Codex (`gpt-6-astra`, `xhigh`
 effort) reviews it without seeing the Claude report or any PR comment, so
 agreement between the two is independent. The result is validated and escaped
 like the CI report, with the same computed risk and fixed checks, and posted
-as one separate comment per maintainer; a rerun updates it. Without `--post`,
-it only writes the report locally. With `--post`, it then adds
-`ai-risk: disputed` if a maintainer's second review of this commit rates the
-risk differently from the PR's `ai-risk` label, and removes it if they all
-agree; it never changes the `ai-risk` label.
+as one separate comment per person who runs it; a rerun updates it. Without
+`--post`, it only writes the report locally. With `--post`, it then adds
+`ai-risk: disputed` if a second review of this commit by an owner, member or
+collaborator rates the risk differently from the PR's `ai-risk` label, and
+removes it if they all agree; it never changes the `ai-risk` label.
 
 Because the PR text is untrusted, Codex runs without tools: shell, code
 execution, apps, plugins, browser, image, agent and web tools are disabled,
@@ -272,8 +275,7 @@ retention on the API account; confirm that is acceptable before first use.
    This PR does not change the policy or repository settings.
 4. Create the `ai-risk: low`, `ai-risk: medium`, `ai-risk: high`,
    `ai-risk: disputed` and `ai-review: incomplete` labels (the publisher would
-   otherwise create them uncoloured), and the maintainer-applied
-   `review: two-approvals` label. Create the `ai-review-approved` label
+   otherwise create them uncoloured). Create the `ai-review-approved` label
    before using the first-time-author path. A maintainer or triager applies
    it after checking the PR's relevance and cost. It authorises reviews on
    subsequent commits to that PR, not merge approval.
@@ -487,5 +489,5 @@ labels, comment update ownership checks, and fork/cancellation behaviour in a
 test repo. Evaluate sample numerical PRs for risk and finding quality. Confirm
 Opus API access, costs, and data handling with the organisation account owner.
 Review the human progression language and the planned reviewer coverage with
-the core maintainers before enabling the pilot or asking the wider team to rely
+the core developers before enabling the pilot or asking the wider team to rely
 on it.

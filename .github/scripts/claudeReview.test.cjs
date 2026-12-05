@@ -5,8 +5,9 @@ const {prepare, publish, validate, classifyRisk, componentRisk, reportRisk, form
   pathRisk, referenceRisk, riskFloor, buildPrompt, schema, changedLines, triggeredChecks, keptCheck,
   limits, maxReportBytes, commentLimit, promptBudget, setRiskLabels, secondReviewRisks, isDisputed,
   secondMarker, fullFileCandidates, fileText, fetchFullFiles, buildReviewPrompt, formatCoverage,
-  maxFullFiles, maxFullFileBytes, fitComment, checkRoute, domainChecks, maintainersPath,
-  parseMaintainers, readMaintainers} = require('./claudeReview.cjs');
+  maxFullFiles, maxFullFileBytes, fitComment, checkRoute, domainChecks, coreDevelopersPath,
+  parseCoreDevelopers, readCoreDevelopers, approvalPolicy, approvalRequirement,
+  formatRequirement} = require('./claudeReview.cjs');
 
 // prepare() hands the prompt to analyse() in a file under RUNNER_TEMP.
 process.env.RUNNER_TEMP = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 's4f-review-'));
@@ -283,14 +284,15 @@ test('no risk level sets a merge rule or requires a second review', async () => 
     await publish(f, env(extra));
     const body = f.comments[0].body;
     assert.match(body, /### Review process/);
-    // The approval policy, with plain names (no @-mention pings anyone).
-    assert.ok(body.includes('A medium- or high-risk PR needs an approving review by Ivan Batistić, ' +
-      'or by Philip Cardiff if Ivan Batistić authored it; a low-risk PR may be merged after a review ' +
-      'by any core maintainer.'));
-    assert.match(body, /The risk label is advisory input to this policy: maintainers can override it/);
+    // The general approval policy, naming nobody (no @-mention pings anyone).
+    assert.ok(body.includes('A medium- or high-risk PR needs approving reviews from two core ' +
+      'developers who are not its author, or from all of them if fewer than two exist; a low-risk PR needs an approving review from one core developer who is not its ' +
+      'author.'));
+    assert.match(body, /The risk label is advisory input to this policy: core developers can override it/);
     assert.match(body, /`ai-risk: disputed` or no report assessed the risk/);
-    assert.match(body, /adds the `review: two-approvals` label to require both core maintainers/);
-    assert.ok(!/@iBatistic|@philipcardiff|One core-maintainer approval is the default/.test(body));
+    assert.match(body, /A core developer may run an optional second AI review/);
+    assert.ok(!/two-approvals|Ivan|Philip|iBatistic|philipcardiff|maintainer\b/.test(
+      body.split('### Review process')[1].split('Second AI review')[0]));
     assert.match(body, /optional second AI review/);
     assert.match(body, /`node \.github\/scripts\/secondReview\.cjs 42 --post`/);
     assert.match(body, /`node \.github\/scripts\/secondReview\.cjs 42 --model fable --post`/);
@@ -301,95 +303,113 @@ test('no risk level sets a merge rule or requires a second review', async () => 
   }
 });
 
-// The maintainer config, as committed and as variants of it.
-const maintainersFile = () => fs.readFileSync(maintainersPath, 'utf8');
-const maintainers = (edit = data => data) =>
-  JSON.stringify(edit(JSON.parse(maintainersFile())));
-const policyWith = (lead, fallback) => `A medium- or high-risk PR needs an approving review by ${lead}, ` +
-  `or by ${fallback} if ${lead} authored it; a low-risk PR may be merged after a review by any core ` +
-  'maintainer.';
-const genericPolicy = 'A medium- or high-risk PR needs an approving review by a core maintainer; ' +
-  'a low-risk PR may be merged after a review by any core maintainer.';
+// The core-developer record, as committed and as variants of it.
+const coreFile = () => fs.readFileSync(coreDevelopersPath, 'utf8');
+const team = (...logins) => JSON.stringify({core_developers: logins.map(login => ({login}))});
+const withAuthor = (f, login) => {
+  f.context.payload.pull_request.user = {login};
+  f.current.user = {login};
+  return f;
+};
+const readWith = (raw, reads = []) => path => {
+  reads.push(path);
+  if (path !== coreDevelopersPath) return fs.readFileSync(path, 'utf8');
+  if (raw === null) throw Object.assign(new Error('ENOENT'), {code: 'ENOENT'});
+  return raw;
+};
 
-test('the committed maintainer config is valid and names the documented reviewers', () => {
-  const data = parseMaintainers(maintainersFile());
-  assert.equal(data.lead_reviewer.name, 'Ivan Batistić');
-  assert.equal(data.lead_reviewer.login, 'iBatistic');
-  assert.equal(data.fallback_reviewer.name, 'Philip Cardiff');
-  assert.equal(data.fallback_reviewer.login, 'philipcardiff');
-  assert.deepEqual(data.core_maintainers.map(person => person.login).sort(),
+test('the committed core-developer record is valid', () => {
+  const data = parseCoreDevelopers(coreFile());
+  assert.ok(data);
+  assert.deepEqual(data.core_developers.map(person => person.login).sort(),
     ['iBatistic', 'philipcardiff']);
+  assert.deepEqual(readCoreDevelopers(), data);
 });
 
-test('the publisher names the maintainers from the trusted checkout, never from the PR', async () => {
+test('the approval requirement follows the team size and whether the author is a core developer', () => {
+  const need = (logins, author) => approvalRequirement(JSON.parse(team(...logins)), author);
+  for (const [logins, author, authorIsCore, others, mediumOrHigh, low, text] of [
+    [['a'], 'a', true, 0, 0, 1, ' For this PR, the author is a core developer and no other core ' +
+      'developer exists, so no core developer can approve it.'],
+    [['a'], 'x', false, 1, 1, 1, ' This PR needs approving reviews from 1 core developer if its ' +
+      'risk is medium or high, and from 1 core developer if it is low (the author is not a core ' +
+      'developer, and only 1 exists).'],
+    [['a', 'B'], 'b', true, 1, 1, 1, ' This PR needs approving reviews from 1 core developer if its ' +
+      'risk is medium or high, and from 1 core developer if it is low (the author is a core ' +
+      'developer, and only 1 other exists).'],
+    [['a', 'b'], 'x', false, 2, 2, 1, ' This PR needs approving reviews from 2 core developers if ' +
+      'its risk is medium or high, and from 1 core developer if it is low (the author is not a ' +
+      'core developer).'],
+    [['a', 'b', 'c'], 'C', true, 2, 2, 1, ' This PR needs approving reviews from 2 core developers ' +
+      'if its risk is medium or high, and from 1 core developer if it is low (the author is a core ' +
+      'developer).'],
+    [['a', 'b', 'c', 'd'], 'D', true, 3, 2, 1, ' This PR needs approving reviews from 2 core ' +
+      'developers if its risk is medium or high, and from 1 core developer if it is low (the author ' +
+      'is a core developer).'],
+    [['a', 'b', 'c'], 'x', false, 3, 2, 1, ' This PR needs approving reviews from 2 core developers ' +
+      'if its risk is medium or high, and from 1 core developer if it is low (the author is not a ' +
+      'core developer).']]) {
+    const got = need(logins, author);
+    assert.deepEqual(got, {authorIsCore, others, mediumOrHigh, low}, `${logins} ${author}`);
+    assert.equal(formatRequirement(got), text);
+  }
+  assert.equal(approvalRequirement(null, 'a'), null);
+  for (const author of [undefined, null, '', 42]) {
+    assert.equal(approvalRequirement(JSON.parse(team('a')), author), null);
+  }
+  assert.equal(formatRequirement(null), '');
+});
+
+test('the publisher reads the core developers from the trusted checkout, never from the PR', async () => {
   for (const extra of [{}, {REVIEW_RESULT: 'failure'}]) {
-    const f = fixture();
-    // A PR-head copy of the config, which a PR could change: it must be ignored.
-    f.contents[maintainersPath] = maintainers(data => ({...data,
-      lead_reviewer: {name: 'Mallory Attacker', login: 'mallory'}}));
+    // The trusted record has three core developers, including the author.
+    const f = withAuthor(fixture(), 'carol');
+    // A PR-head copy of the record, which a PR could change: it must be ignored.
+    f.contents[coreDevelopersPath] = team('mallory');
     const reads = [];
-    const read = path => {
-      reads.push(path);
-      return path === maintainersPath ? maintainers(data => ({...data,
-        lead_reviewer: {name: 'Ada Lovelace', login: 'ada'},
-        core_maintainers: [...data.core_maintainers, {name: 'Ada Lovelace', login: 'ada'}]})) :
-        fs.readFileSync(path, 'utf8');
-    };
-    await publish(f, env(extra), read);
+    await publish(f, env(extra), readWith(team('alice', 'bob', 'carol'), reads));
     const body = f.comments[0].body;
-    assert.deepEqual(reads, [maintainersPath]);
-    assert.ok(body.includes(policyWith('Ada Lovelace', 'Philip Cardiff')));
-    assert.ok(!/Mallory|Ivan/.test(body));
-    assert.ok(!f.fetched.some(args => args.path === maintainersPath));
+    assert.deepEqual(reads, [coreDevelopersPath]);
+    assert.ok(body.includes(approvalPolicy + ' This PR needs approving reviews from 2 core ' +
+      'developers if its risk is medium or high, and from 1 core developer if it is low (the ' +
+      'author is a core developer).'));
+    assert.ok(!/alice|bob|carol|mallory|@/i.test(body.split('### Review process')[1]));
+    assert.ok(!f.fetched.some(args => args.path === coreDevelopersPath));
     assert.equal(f.warnings.length, 0);
   }
+  // The committed record: a core developer's PR needs the other one.
+  const f = withAuthor(fixture(), 'philipcardiff');
+  await publish(f, env());
+  assert.ok(f.comments[0].body.includes('(the author is a core developer, and only 1 other exists).'));
+  assert.ok(!/philipcardiff|iBatistic|Philip|Ivan/.test(f.comments[0].body));
 });
 
-test('a missing or invalid maintainer config gives the generic wording, not a failure', async () => {
+test('a missing or invalid core-developer record gives the general policy, not a failure', async () => {
+  const many = Array.from({length: 21}, (_, i) => `p${i}`);
   const invalid = [
-    null, '', '{', '[]', 'null', maintainers(data => ({...data, extra: 1})),
-    maintainers(({lead_reviewer, ...data}) => data),
-    maintainers(data => ({...data, lead_reviewer: {name: 'Ivan Batistić'}})),
-    maintainers(data => ({...data, lead_reviewer: {...data.lead_reviewer, team: 'x'}})),
-    maintainers(data => ({...data, lead_reviewer: {name: 42, login: 'iBatistic'}})),
-    maintainers(data => ({...data, lead_reviewer: {name: ['Ivan'], login: 'iBatistic'}})),
-    maintainers(data => ({...data, lead_reviewer: {name: '', login: 'iBatistic'}})),
-    maintainers(data => ({...data, lead_reviewer: {name: 'I'.repeat(101), login: 'iBatistic'}})),
-    maintainers(data => ({...data, lead_reviewer: {name: '@here', login: 'iBatistic'}})),
-    maintainers(data => ({...data, lead_reviewer: {name: 'Ivan [link](x)', login: 'iBatistic'}})),
-    maintainers(data => ({...data, lead_reviewer: {name: 'Ivan <b>', login: 'iBatistic'}})),
-    maintainers(data => ({...data, lead_reviewer: {name: 'Ivan\nBatistić', login: 'iBatistic'}})),
-    maintainers(data => ({...data, lead_reviewer: {name: ' Ivan', login: 'iBatistic'}})),
-    maintainers(data => ({...data, lead_reviewer: {name: 'Ivan', login: '-iBatistic'}})),
-    maintainers(data => ({...data, lead_reviewer: {name: 'Ivan', login: 'i'.repeat(40)}})),
-    maintainers(data => ({...data, lead_reviewer: {name: 'Ivan', login: 'i/../x'}})),
-    maintainers(data => ({...data, fallback_reviewer: data.lead_reviewer})),
-    maintainers(data => ({...data, lead_reviewer: {name: 'Ada Lovelace', login: 'ada'}})),
-    maintainers(data => ({...data, core_maintainers: []})),
-    maintainers(data => ({...data, core_maintainers: 'Philip Cardiff'})),
-    maintainers(data => ({...data, core_maintainers: [...data.core_maintainers,
-      data.core_maintainers[0]]})),
-    maintainers(data => ({...data, core_maintainers: Array.from({length: 11},
-      (_, i) => ({name: 'Person', login: `p${i}`}))})),
-    ' '.repeat(4001)
+    null, '', '{', '[]', 'null', '{}', JSON.stringify({core_developers: []}),
+    JSON.stringify({core_developers: 'philipcardiff'}),
+    JSON.stringify({core_developers: ['philipcardiff']}),
+    JSON.stringify({core_developers: [{login: 'a'}], extra: 1}),
+    JSON.stringify({core_developers: [{login: 'a', name: 'Ada'}]}),
+    JSON.stringify({core_developers: [{name: 'Ada'}]}),
+    JSON.stringify({core_developers: [{login: 42}]}),
+    team('a', 'A'), team('-a'), team('a-'), team('a--b'), team('i'.repeat(40)), team('i/../x'),
+    team('@here'), team('a b'), team(''), team(...many), ' '.repeat(4001)
   ];
   for (const raw of invalid) {
-    assert.equal(parseMaintainers(raw), null, String(raw));
-    const f = fixture();
-    const read = path => {
-      if (path !== maintainersPath) return fs.readFileSync(path, 'utf8');
-      if (raw === null) throw Object.assign(new Error('ENOENT'), {code: 'ENOENT'});
-      return raw;
-    };
-    assert.deepEqual(await publish(f, env(), read), {status: 'completed', coverage: 'complete'});
+    assert.equal(parseCoreDevelopers(raw), null, String(raw));
+    const f = withAuthor(fixture(), 'a');
+    assert.deepEqual(await publish(f, env(), readWith(raw)), {status: 'completed', coverage: 'complete'});
     const body = f.comments[0].body;
-    assert.ok(body.includes(genericPolicy));
-    assert.ok(!/Ivan|Philip|Ada/.test(body));
-    assert.deepEqual(f.warnings, [`${maintainersPath} is missing or invalid; the report names no ` +
-      'maintainer.']);
+    assert.ok(body.includes(approvalPolicy + ' The risk label is advisory'));
+    assert.ok(!/This PR needs approving|For this PR/.test(body));
+    assert.deepEqual(f.warnings, [`${coreDevelopersPath} is missing or invalid; the report ` +
+      'states only the general approval policy.']);
     assert.deepEqual(f.labels, [['add', 'ai-risk: low']]);
   }
-  assert.equal(readMaintainers(() => { throw new Error('ENOENT'); }), null);
+  assert.ok(parseCoreDevelopers(team(...many.slice(0, 20))));
+  assert.equal(readCoreDevelopers(() => { throw new Error('ENOENT'); }), null);
 });
 
 test('risk labels follow the published classification and replace stale ones', async () => {
@@ -1044,7 +1064,7 @@ test('a second review never changes the label; a different rating marks it dispu
     await publish(f, env({REVIEW_JSON: response('MEDIUM'), ...extra}));
     const body = f.comments[0].body;
     assert.match(body, /\*\*Risk: MEDIUM\*\*/);
-    assert.match(body, new RegExp(`of this commit posted by a maintainer: ${second}; this report: MEDIUM\\. ` +
+    assert.match(body, new RegExp(`of this commit posted by an owner, member or collaborator: ${second}; this report: MEDIUM\\. ` +
       'They differ, so the PR is labelled `ai-risk: disputed`'));
     assert.deepEqual(f.labels, [['add', 'ai-risk: medium', 'ai-risk: disputed']]);
   }

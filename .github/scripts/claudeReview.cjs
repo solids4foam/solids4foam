@@ -561,7 +561,7 @@ function triggeredChecks(files) {
 // Whether a decision re-opens a choice the PR body justifies is left to the
 // instructions: the publisher cannot judge it.
 const boilerplate = [
-  /second (independent )?(AI )?review|two-reviewer|independent (technical )?assessments?|\bwelcome\b|\bcore maintainers?\b|\bwho (approves|merges)\b|\b(approv(e|es|al|als|ing)|merg(e|es|ing))\b[^.]{0,40}\b(PR|pull request|this change|maintainers?|reviewers?)\b/i,
+  /second (independent )?(AI )?review|two-reviewer|independent (technical )?assessments?|\bwelcome\b|\bcore (maintainers?|developers?)\b|\bwho (approves|merges)\b|\b(approv(e|es|al|als|ing)|merg(e|es|ing))\b[^.]{0,40}\b(PR|pull request|this change|maintainers?|developers?|reviewers?)\b/i,
   /\bmarkdownlint\b|trailing whitespace|\blink check/i,
   /\bCHANGELOG\b[^.]*\b(Unreleased|section|placement|placed|sits|heading)\b/i,
   /\b(CI|builds?|compiles?|compilation)\b[^.]{0,80}\b(pass|passes|passing|green|succeeds?|cleanly)\b/i,
@@ -624,7 +624,7 @@ function formatChecklist(data, triggered, text) {
   return '### Decisions for human reviewers\n\n' +
     (decisions.length || fixedDecisions.length ? [...decisions, ...fixedDecisions].join('\n') :
       '_No design decision identified: no interface, default, precedent, compatibility or scope ' +
-        'question needs a maintainer._') +
+        'question needs a core developer._') +
     (notes.length ? `\n\n_${notes.join(' ')}_` : '') +
     '\n\n### Checks for CI or an agent (not for human reviewers)\n\n' +
     '<details><summary>Mechanical checks a CI job or an AI agent with a checkout can do: ' +
@@ -668,68 +668,77 @@ function formatAssessment(data, floor, triggered = [], max = Infinity) {
     `\n\n### Verification evidence and limits\n\n${text(data.verification)}\n\n` +
     formatChecklist(data, triggered, text) +
     '\n\nContributing reviewer: what did you independently check? ' +
-    'Use this standard AI report; core maintainers decide approval and merging.';
+    'Use this standard AI report; core developers decide approval and merging.';
 }
 
-// The maintainers named in the approval policy, from
-// .github/review/maintainers.json. Like the instructions and the skill, the
-// file is read from the trusted base-branch checkout (see the workflow), never
-// from the PR, so a PR cannot change whom its own report names. A missing or
-// invalid file gives the generic wording rather than failing the report.
-const maintainersPath = '.github/review/maintainers.json';
-// Display names are rendered as plain text: letters, spaces and . ' - only, so
-// no Markdown, HTML or @-mention can come from the file.
-const validName = value => typeof value === 'string' && value.length <= 100 &&
-  /^\p{L}[\p{L}\p{M} .'-]*$/u.test(value) && value.trim() === value;
+// The core developers, from .github/review/core-developers.json: the single
+// record of who they are. Like the instructions and the skill, the file is
+// read from the trusted base-branch checkout (see the workflow), never from
+// the PR, so a PR cannot change its own requirement. The report states the
+// general policy in any case and never names anyone; the file only lets it
+// add how many approving reviews this PR needs. A missing or invalid file
+// leaves the general policy alone rather than failing the report.
+const coreDevelopersPath = '.github/review/core-developers.json';
+const maxCoreDevelopers = 20;
 // GitHub logins: 1-39 alphanumerics or single hyphens, not at either end.
 const validLogin = value => typeof value === 'string' &&
   /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(value);
-const validPerson = person => exactKeys(person, ['name', 'login']) && validName(person.name) &&
-  validLogin(person.login);
-function parseMaintainers(raw) {
+function parseCoreDevelopers(raw) {
   if (typeof raw !== 'string' || raw.length > 4000) return null;
   let data;
   try { data = JSON.parse(raw); } catch { return null; }
-  if (!exactKeys(data, ['lead_reviewer', 'fallback_reviewer', 'core_maintainers']) ||
-      !validPerson(data.lead_reviewer) || !validPerson(data.fallback_reviewer) ||
-      !Array.isArray(data.core_maintainers) || !data.core_maintainers.length ||
-      data.core_maintainers.length > 10 || !data.core_maintainers.every(validPerson)) return null;
-  const logins = data.core_maintainers.map(person => person.login.toLowerCase());
-  const lead = data.lead_reviewer.login.toLowerCase();
-  const fallback = data.fallback_reviewer.login.toLowerCase();
-  if (new Set(logins).size !== logins.length || lead === fallback ||
-      !logins.includes(lead) || !logins.includes(fallback)) return null;
-  return data;
+  if (!exactKeys(data, ['core_developers']) || !Array.isArray(data.core_developers) ||
+      !data.core_developers.length || data.core_developers.length > maxCoreDevelopers ||
+      !data.core_developers.every(person => exactKeys(person, ['login']) &&
+        validLogin(person.login))) return null;
+  const logins = data.core_developers.map(person => person.login.toLowerCase());
+  return new Set(logins).size === logins.length ? data : null;
 }
-function readMaintainers(read = readCheckout) {
-  try { return parseMaintainers(read(maintainersPath)); } catch { return null; }
+function readCoreDevelopers(read = readCheckout) {
+  try { return parseCoreDevelopers(read(coreDevelopersPath)); } catch { return null; }
 }
-function approvalPolicy(maintainers) {
-  const who = maintainers ? `${maintainers.lead_reviewer.name}, or by ` +
-    `${maintainers.fallback_reviewer.name} if ${maintainers.lead_reviewer.name} authored it` :
-    'a core maintainer';
-  return `A medium- or high-risk PR needs an approving review by ${who}; a low-risk PR may be ` +
-    'merged after a review by any core maintainer.';
+const approvalPolicy = 'A medium- or high-risk PR needs approving reviews from two core ' +
+  'developers who are not its author, or from all of them if fewer than two exist; a low-risk PR needs an approving review from one core developer who is not its author.';
+// How many approving reviews this PR needs under that policy, from the number
+// of core developers and whether the author is one. Null without a valid
+// config or author login.
+function approvalRequirement(coreDevelopers, author) {
+  if (!coreDevelopers || typeof author !== 'string' || !author) return null;
+  const logins = coreDevelopers.core_developers.map(person => person.login.toLowerCase());
+  const authorIsCore = logins.includes(author.toLowerCase());
+  const others = logins.length - (authorIsCore ? 1 : 0);
+  // Low risk always needs one; with no other core developer it cannot be met.
+  return {authorIsCore, others, mediumOrHigh: Math.min(2, others), low: 1};
+}
+const coreCount = n => `${n} core developer${n === 1 ? '' : 's'}`;
+function formatRequirement(need) {
+  if (!need) return '';
+  const who = `the author is ${need.authorIsCore ? '' : 'not '}a core developer`;
+  if (!need.others) return ` For this PR, ${who} and no other core developer exists, so no ` +
+    'core developer can approve it.';
+  const few = need.others < 2 ?
+    `, and only ${need.others} ${need.authorIsCore ? 'other ' : ''}exists` : '';
+  return ` This PR needs approving reviews from ${coreCount(need.mediumOrHigh)} if its risk is ` +
+    `medium or high, and from ${coreCount(need.low)} if it is low (${who}${few}).`;
 }
 
 // The fixed process section: the approval policy of CONTRIBUTING.md
 // ("Reviewing pull requests", "2. Approvals"). The AI risk label is advisory
-// input to it, and maintainers can override the label. Plain names only, so
-// the comment pings nobody.
+// input to it, and core developers can override the label. It names nobody,
+// so the comment pings nobody.
 const secondReviewCommand = (number, fable) =>
   `\`node .github/scripts/secondReview.cjs ${number}${fable ? ' --model fable' : ''} --post\``;
 function reviewProcessNotice(number, guide = 'CONTRIBUTING.md', own = null, seconds = [],
-  maintainers = null) {
-  const shown = seconds.length ? `\n\nSecond AI review${seconds.length === 1 ? '' : 's'} of this commit posted by a ` +
-    `maintainer: ${seconds.join(', ')}` + (own ? `; this report: ${own}. ` +
+  requirement = null) {
+  const shown = seconds.length ? `\n\nSecond AI review${seconds.length === 1 ? '' : 's'} of this commit posted by an ` +
+    `owner, member or collaborator: ${seconds.join(', ')}` + (own ? `; this report: ${own}. ` +
       (isDisputed(own, seconds) ? `They differ, so the PR is labelled \`${disputedLabel}\`. ` :
         'They agree. ') : '. ') + 'A second review never changes the risk label.' : '';
   return `\n\n### Review process\n\nSee [Reviewing pull requests](${guide}). ` +
-    approvalPolicy(maintainers) + ' The risk label is advisory ' +
-    'input to this policy: maintainers can override it, and decide the level when the PR is ' +
-    `labelled \`${disputedLabel}\` or no report assessed the risk. A maintainer adds the \`${twoApprovalsLabel}\` label to require both ` +
-    'core maintainers. ' +
-    'A maintainer may run an optional second AI review, which does not see this report: ' +
+    approvalPolicy + formatRequirement(requirement) + ' The risk label is advisory ' +
+    'input to this policy: core developers can override it, and decide the level when the PR is ' +
+    `labelled \`${disputedLabel}\` or no report assessed the risk. ` +
+    'A core developer may run an optional second AI review, which does not see this report: ' +
     `${secondReviewCommand(number, false)} (Codex), or ${secondReviewCommand(number, true)}.` + shown;
 }
 
@@ -737,13 +746,11 @@ function reviewProcessNotice(number, guide = 'CONTRIBUTING.md', own = null, seco
 // it; when a maintainer's second review rates the risk differently, the PR
 // also gets `ai-risk: disputed`. A failed run only adds `ai-review: incomplete`
 // and leaves any existing risk label, which belongs to an earlier commit. The
-// workflow replaces only the labels it manages and never sets
-// `review: two-approvals`, which maintainers apply. Labels are read just
+// workflow replaces only the labels it manages. Labels are read just
 // before the update, so a change made during the run is not overwritten blindly.
 const riskLabels = {LOW: 'ai-risk: low', MEDIUM: 'ai-risk: medium', HIGH: 'ai-risk: high'};
 const incompleteLabel = 'ai-review: incomplete';
 const disputedLabel = 'ai-risk: disputed';
-const twoApprovalsLabel = 'review: two-approvals';
 async function setRiskLabels(github, context, number, risk, {failed = false, disputed = false} = {}) {
   const managed = failed ? [] : [...Object.values(riskLabels), incompleteLabel, disputedLabel];
   const wanted = failed ? [incompleteLabel] :
@@ -1019,8 +1026,10 @@ async function publish({github, context, core}, env = process.env, read = readCh
   const comments = await github.paginate(github.rest.issues.listComments,
     {...context.repo, issue_number: pr.number, per_page: 100});
   const seconds = secondReviewRisks(comments, pr.head.sha);
-  const maintainers = readMaintainers(read);
-  if (!maintainers) core.warning(`${maintainersPath} is missing or invalid; the report names no maintainer.`);
+  const coreDevelopers = readCoreDevelopers(read);
+  if (!coreDevelopers) core.warning(`${coreDevelopersPath} is missing or invalid; the report ` +
+    'states only the general approval policy.');
+  const requirement = approvalRequirement(coreDevelopers, pr.user?.login);
   let body, coverage, risk = null;
   let failed = false;
   try {
@@ -1042,7 +1051,7 @@ async function publish({github, context, core}, env = process.env, read = readCh
     risk = reportRisk(data, env.RISK_FLOOR);
     body = fitComment((max, listed) => heading + formatCoverage(coverage, max, listed) +
       formatAssessment(data, env.RISK_FLOOR, triggered, max) +
-      reviewProcessNotice(pr.number, guide, risk, seconds, maintainers));
+      reviewProcessNotice(pr.number, guide, risk, seconds, requirement));
   } catch {
     failed = true;
     const known = ['metadata_too_large', 'nothing_reviewable', 'file_list_incomplete',
@@ -1054,7 +1063,7 @@ async function publish({github, context, core}, env = process.env, read = readCh
     body = heading + '**Status: INCOMPLETE — no successful AI review.**\n\n' +
       '**Risk: not assessed.** Any `ai-risk` label on this PR is from an earlier commit.\n\n' +
       `Reason: ${reason}. Human review is required. See the workflow run for details.` +
-      reviewProcessNotice(pr.number, guide, null, seconds, maintainers);
+      reviewProcessNotice(pr.number, guide, null, seconds, requirement);
   }
   const previous = comments.find(comment => comment.user?.login === 'github-actions[bot]' &&
     comment.body?.startsWith(marker));
@@ -1072,11 +1081,12 @@ async function publish({github, context, core}, env = process.env, read = readCh
   return {status: failed ? 'failed' : 'completed', coverage: failed ? 'incomplete' : coverage.status};
 }
 module.exports = {promptBudget, maxFullFiles, maxFullFileBytes, fullFileCandidates, fileText,
-  fetchFullFiles, buildReviewPrompt, riskLabels, incompleteLabel, disputedLabel, twoApprovalsLabel,
+  fetchFullFiles, buildReviewPrompt, riskLabels, incompleteLabel, disputedLabel,
   setRiskLabels, secondMarker, secondReviewRisks, isDisputed, risks, schema, apiSchema, analyse,
   inputFile, replayContent, addUsage, retryDelay, clientOptions, maxRequests, analysisReasons,
   httpStatus, limits, maxReportChars, maxReportBytes, commentLimit, fitComment, validate,
   classifyRisk, componentRisk, reportRisk, pathRisk, referenceRisk, riskFloor, changedLines,
   triggeredChecks, domainChecks, keptCheck, checkRoute, formatChecklist, buildPrompt, formatAssessment,
-  formatCoverage, reviewProcessNotice, plain, prepare, publish, maintainersPath, parseMaintainers,
-  readMaintainers, approvalPolicy};
+  formatCoverage, reviewProcessNotice, plain, prepare, publish, coreDevelopersPath,
+  maxCoreDevelopers, parseCoreDevelopers, readCoreDevelopers, approvalPolicy, approvalRequirement,
+  formatRequirement};
