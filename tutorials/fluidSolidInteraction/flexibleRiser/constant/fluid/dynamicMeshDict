@@ -1,0 +1,33 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      dynamicMeshDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dynamicFvMesh dynamicMotionSolverFvMesh;
+
+// The mesh is found from the displacement of the riser relative to the
+// undeformed mesh, so it does not depend on how the riser got there. With
+// velocityLaplacian, which adds up the mesh velocities, an error in one mesh
+// motion solution stays in the mesh for the rest of the run
+"solver|motionSolver" displacementLaplacian;
+
+// inverseFaceDistance rather than inverseDistance: with OpenFOAM v2412 and
+// earlier, inverseDistance gives an unbounded diffusivity on the riser, and the
+// linear solver for the mesh motion then stops after one iteration whatever
+// its tolerance
+diffusivity quadratic inverseFaceDistance (riser-fluid);
+
+// ************************************************************************* //
