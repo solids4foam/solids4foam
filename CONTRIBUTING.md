@@ -149,8 +149,9 @@ reviewers and private agents with a full checkout cover that.
 
 ### 2. Approvals
 
-- **Medium or high risk:** the PR needs a review by Ivan Batistić. If Ivan
-  authored the PR, Philip Cardiff reviews it instead.
+- **Medium or high risk:** the PR needs an approving review by Ivan
+  Batistić. If Ivan authored the PR, it needs an approving review by Philip
+  Cardiff instead.
 - **Low risk:** the PR may be merged after a review by any core maintainer.
 - **`review: two-approvals`:** a maintainer may add this label to require
   both core maintainers, for example for a change to default results of many

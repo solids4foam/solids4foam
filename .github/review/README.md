@@ -84,10 +84,22 @@ shows each component, the evidence, and whether a floor raised the level.
 
 The label is advisory input to the approval policy in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#2-approvals): a medium- or high-risk
-PR needs a review by Ivan Batistić (by Philip Cardiff if Ivan authored it),
-and a low-risk PR may be merged after a review by any core maintainer.
-Maintainers can override the label, and `review: two-approvals` requires both
-core maintainers. No risk level requires a second AI review.
+PR needs an approving review by Ivan Batistić (by Philip Cardiff if Ivan
+authored it), and a low-risk PR may be merged after a review by any core
+maintainer. Maintainers can override the label, and `review: two-approvals`
+requires both core maintainers. No risk level requires a second AI review.
+
+The names in the report's "Review process" section come from
+[`maintainers.json`](maintainers.json): the lead reviewer for medium- and
+high-risk PRs, the fallback reviewer when the lead authored the PR, and the
+core maintainers, each with a display name and GitHub login. It is the single
+place to change who the report names; update the prose here and in
+CONTRIBUTING.md to match. Like the instructions and the skill, the publisher
+reads it from the trusted base-branch checkout, never from the PR, so a PR
+cannot change who its own report names; a change takes effect once merged
+into `development`. The names are shown as plain text, so nobody is
+mentioned. If the file is missing or invalid, the report says "a core
+maintainer" instead and the run logs a warning.
 
 The publisher manages these labels:
 

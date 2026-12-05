@@ -671,20 +671,61 @@ function formatAssessment(data, floor, triggered = [], max = Infinity) {
     'Use this standard AI report; core maintainers decide approval and merging.';
 }
 
+// The maintainers named in the approval policy, from
+// .github/review/maintainers.json. Like the instructions and the skill, the
+// file is read from the trusted base-branch checkout (see the workflow), never
+// from the PR, so a PR cannot change whom its own report names. A missing or
+// invalid file gives the generic wording rather than failing the report.
+const maintainersPath = '.github/review/maintainers.json';
+// Display names are rendered as plain text: letters, spaces and . ' - only, so
+// no Markdown, HTML or @-mention can come from the file.
+const validName = value => typeof value === 'string' && value.length <= 100 &&
+  /^\p{L}[\p{L}\p{M} .'-]*$/u.test(value) && value.trim() === value;
+// GitHub logins: 1-39 alphanumerics or single hyphens, not at either end.
+const validLogin = value => typeof value === 'string' &&
+  /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(value);
+const validPerson = person => exactKeys(person, ['name', 'login']) && validName(person.name) &&
+  validLogin(person.login);
+function parseMaintainers(raw) {
+  if (typeof raw !== 'string' || raw.length > 4000) return null;
+  let data;
+  try { data = JSON.parse(raw); } catch { return null; }
+  if (!exactKeys(data, ['lead_reviewer', 'fallback_reviewer', 'core_maintainers']) ||
+      !validPerson(data.lead_reviewer) || !validPerson(data.fallback_reviewer) ||
+      !Array.isArray(data.core_maintainers) || !data.core_maintainers.length ||
+      data.core_maintainers.length > 10 || !data.core_maintainers.every(validPerson)) return null;
+  const logins = data.core_maintainers.map(person => person.login.toLowerCase());
+  const lead = data.lead_reviewer.login.toLowerCase();
+  const fallback = data.fallback_reviewer.login.toLowerCase();
+  if (new Set(logins).size !== logins.length || lead === fallback ||
+      !logins.includes(lead) || !logins.includes(fallback)) return null;
+  return data;
+}
+function readMaintainers(read = readCheckout) {
+  try { return parseMaintainers(read(maintainersPath)); } catch { return null; }
+}
+function approvalPolicy(maintainers) {
+  const who = maintainers ? `${maintainers.lead_reviewer.name}, or by ` +
+    `${maintainers.fallback_reviewer.name} if ${maintainers.lead_reviewer.name} authored it` :
+    'a core maintainer';
+  return `A medium- or high-risk PR needs an approving review by ${who}; a low-risk PR may be ` +
+    'merged after a review by any core maintainer.';
+}
+
 // The fixed process section: the approval policy of CONTRIBUTING.md
 // ("Reviewing pull requests", "2. Approvals"). The AI risk label is advisory
 // input to it, and maintainers can override the label. Plain names only, so
 // the comment pings nobody.
 const secondReviewCommand = (number, fable) =>
   `\`node .github/scripts/secondReview.cjs ${number}${fable ? ' --model fable' : ''} --post\``;
-function reviewProcessNotice(number, guide = 'CONTRIBUTING.md', own = null, seconds = []) {
+function reviewProcessNotice(number, guide = 'CONTRIBUTING.md', own = null, seconds = [],
+  maintainers = null) {
   const shown = seconds.length ? `\n\nSecond AI review${seconds.length === 1 ? '' : 's'} of this commit posted by a ` +
     `maintainer: ${seconds.join(', ')}` + (own ? `; this report: ${own}. ` +
       (isDisputed(own, seconds) ? `They differ, so the PR is labelled \`${disputedLabel}\`. ` :
         'They agree. ') : '. ') + 'A second review never changes the risk label.' : '';
-  return `\n\n### Review process\n\nSee [Reviewing pull requests](${guide}). A medium- or ` +
-    'high-risk PR needs a review by Ivan Batistić, or by Philip Cardiff if Ivan authored it; a ' +
-    'low-risk PR may be merged after a review by any core maintainer. The risk label is advisory ' +
+  return `\n\n### Review process\n\nSee [Reviewing pull requests](${guide}). ` +
+    approvalPolicy(maintainers) + ' The risk label is advisory ' +
     'input to this policy: maintainers can override it, and decide the level when the PR is ' +
     `labelled \`${disputedLabel}\` or no report assessed the risk. A maintainer adds the \`${twoApprovalsLabel}\` label to require both ` +
     'core maintainers. ' +
@@ -949,7 +990,8 @@ async function prepare({github, context, core}, env = process.env) {
     throw new Error('PR evidence collection failed; see the machine-readable collection reason.');
   }
 }
-async function publish({github, context, core}, env = process.env) {
+// `read` defaults to the trusted base-branch checkout of the publish job.
+async function publish({github, context, core}, env = process.env, read = readCheckout) {
   const pr = context.payload.pull_request;
   const args = {...context.repo, pull_number: pr.number};
   const {data: current} = await github.rest.pulls.get(args);
@@ -977,6 +1019,8 @@ async function publish({github, context, core}, env = process.env) {
   const comments = await github.paginate(github.rest.issues.listComments,
     {...context.repo, issue_number: pr.number, per_page: 100});
   const seconds = secondReviewRisks(comments, pr.head.sha);
+  const maintainers = readMaintainers(read);
+  if (!maintainers) core.warning(`${maintainersPath} is missing or invalid; the report names no maintainer.`);
   let body, coverage, risk = null;
   let failed = false;
   try {
@@ -998,7 +1042,7 @@ async function publish({github, context, core}, env = process.env) {
     risk = reportRisk(data, env.RISK_FLOOR);
     body = fitComment((max, listed) => heading + formatCoverage(coverage, max, listed) +
       formatAssessment(data, env.RISK_FLOOR, triggered, max) +
-      reviewProcessNotice(pr.number, guide, risk, seconds));
+      reviewProcessNotice(pr.number, guide, risk, seconds, maintainers));
   } catch {
     failed = true;
     const known = ['metadata_too_large', 'nothing_reviewable', 'file_list_incomplete',
@@ -1010,7 +1054,7 @@ async function publish({github, context, core}, env = process.env) {
     body = heading + '**Status: INCOMPLETE — no successful AI review.**\n\n' +
       '**Risk: not assessed.** Any `ai-risk` label on this PR is from an earlier commit.\n\n' +
       `Reason: ${reason}. Human review is required. See the workflow run for details.` +
-      reviewProcessNotice(pr.number, guide, null, seconds);
+      reviewProcessNotice(pr.number, guide, null, seconds, maintainers);
   }
   const previous = comments.find(comment => comment.user?.login === 'github-actions[bot]' &&
     comment.body?.startsWith(marker));
@@ -1034,4 +1078,5 @@ module.exports = {promptBudget, maxFullFiles, maxFullFileBytes, fullFileCandidat
   httpStatus, limits, maxReportChars, maxReportBytes, commentLimit, fitComment, validate,
   classifyRisk, componentRisk, reportRisk, pathRisk, referenceRisk, riskFloor, changedLines,
   triggeredChecks, domainChecks, keptCheck, checkRoute, formatChecklist, buildPrompt, formatAssessment,
-  formatCoverage, reviewProcessNotice, plain, prepare, publish};
+  formatCoverage, reviewProcessNotice, plain, prepare, publish, maintainersPath, parseMaintainers,
+  readMaintainers, approvalPolicy};

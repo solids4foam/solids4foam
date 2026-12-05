@@ -9,9 +9,12 @@ selection; numerical review quality still needs evaluation on real PRs.
 
 The AI risk label is advisory input to the approval policy in
 CONTRIBUTING.md, and maintainers can override it: a medium- or high-risk PR
-needs a review by Ivan Batistić (by Philip Cardiff if Ivan authored it), a
-low-risk PR may be merged after a review by any core maintainer, and the
-`review: two-approvals` label requires both core maintainers. No risk level
+needs an approving review by Ivan Batistić (by Philip Cardiff if Ivan
+authored it), a low-risk PR may be merged after a review by any core
+maintainer, and the `review: two-approvals` label requires both core
+maintainers. The report takes these names from
+[`maintainers.json`](maintainers.json), read from the trusted base branch;
+change them there. No risk level
 requires a second AI review. A core maintainer may run
 `.github/scripts/secondReview.cjs` when they want a second opinion. It sends
 the same prompt to Codex (`gpt-6-astra`, `xhigh`) without the first report and
