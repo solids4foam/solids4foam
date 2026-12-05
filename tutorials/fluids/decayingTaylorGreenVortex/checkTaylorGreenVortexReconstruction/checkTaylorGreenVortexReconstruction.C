@@ -128,6 +128,10 @@ vector exactGradP(const point& c, const scalar Re, const scalar t)
 }
 
 
+/*---------------------------------------------------------------------------*\
+                          Class errorNorm Declaration
+\*---------------------------------------------------------------------------*/
+
 //- Weighted L2 norm and maximum of an error magnitude
 class errorNorm
 {
