@@ -14,6 +14,14 @@ source solids4FoamScripts.sh
 # ./Allrun aitken parallel
 # ./Allrun iqnils highOrder
 # ./Allrun iqnils highOrder parallel
+# ./Allrun displacementLaplacian   # fluid mesh motion (default velocityLaplacian)
+# ./Allrun diffusionElastic        # solid model mesh motion, small strain
+# ./Allrun diffusionHyperElastic   # solid model mesh motion, finite strain
+
+# foam-extend is not supported for this case: its results differ from the
+# OpenFOAM.com and OpenFOAM.org versions by about 2 %, beyond the regression
+# tolerances, and solids4foam is moving away from foam-extend
+solids4Foam::caseDoesNotRunWithFoamExtend
 
 # PETSc is required for this case
 solids4Foam::requirePetscOrExitSilently
@@ -23,6 +31,7 @@ interfaceCondition=dirichletNeumann
 runMode=serial
 fvSolutionSuffix=""
 solidPropertiesSuffix=""
+meshMotion=velocityLaplacian
 
 for arg in "$@"
 do
@@ -43,21 +52,29 @@ do
         highOrder)
             solidPropertiesSuffix=".highOrder"
             ;;
+        velocityLaplacian|displacementLaplacian|diffusionElastic|diffusionHyperElastic)
+            meshMotion="$arg"
+            ;;
         *)
             echo "Unknown option: $arg"
-            echo "Usage: ./Allrun [aitken|iqnils|robin] [highOrder] [parallel]"
+            echo "Usage: ./Allrun [aitken|iqnils|robin] [highOrder] [parallel]" \
+                 "[velocityLaplacian|displacementLaplacian|diffusionElastic|diffusionHyperElastic]"
             exit 1
             ;;
     esac
 done
 
-if [[ -n "${FOAMEXTEND:-}" || "${WM_PROJECT_VERSION:-}" == "4.1" ]]; then
-    fvSolutionSuffix=".foamextend"
-elif [[ "${WM_PROJECT_VERSION:-}" != *"v"* ]]; then
+if [[ "${WM_PROJECT_VERSION:-}" != *"v"* ]]; then
     fvSolutionSuffix=".openfoamorg"
 fi
 
+# The solid model mesh motion solver is only available in OpenFOAM.com
+if [[ "${meshMotion}" == diffusion* ]]; then
+    solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+fi
+
 echo "Using ${coupling} coupling setup"
+echo "Using ${meshMotion} fluid mesh motion"
 
 ln -vnsf "fsiProperties.${coupling}" constant/fsiProperties
 if [[ "${coupling}" == "robin" ]]; then
@@ -70,6 +87,14 @@ ln -vnsf "controlDict.${solutionSetup}" system/controlDict
 ln -vnsf "fvSolution.${solutionSetup}${fvSolutionSuffix}" system/fluid/fvSolution
 ln -vnsf "U.${interfaceCondition}" 0/fluid/U
 ln -vnsf "p.${interfaceCondition}" 0/fluid/p
+if [[ "${meshMotion}" == diffusion* ]]; then
+    ln -vnsf dynamicMeshDict.solidModel constant/fluid/dynamicMeshDict
+    ln -vnsf "solidProperties.${meshMotion}" constant/fluid/solidProperties
+    ln -vnsf "mechanicalProperties.${meshMotion}" \
+        constant/fluid/mechanicalProperties
+else
+    ln -vnsf "dynamicMeshDict.${meshMotion}" constant/fluid/dynamicMeshDict
+fi
 
 # Check case version is correct
 solids4Foam::convertCaseFormat .
@@ -84,17 +109,7 @@ if [[ "$runMode" == "parallel" ]]; then
     solids4Foam::runApplication -s fluid decomposePar -region fluid
     solids4Foam::runApplication -s solid decomposePar -region solid
 
-    if [[ "$WM_PROJECT" == "foam" ]]; then
-        # foam-extend's processorPolyPatch face-matching check
-        # (patchFaceMatchTol, default 1e-3) can trip partway through this
-        # case: the parallel mesh-motion point interpolation is not exactly
-        # reproducible across processor boundaries, and the mismatch grows
-        # with the beam's oscillation amplitude until it exceeds the default
-        # tolerance. Loosen it for foam-extend only.
-        solids4Foam::runParallel solids4Foam -Tolerances patchFaceMatchTol=0.05
-    else
-        solids4Foam::runParallel solids4Foam
-    fi
+    solids4Foam::runParallel solids4Foam
 
     solids4Foam::runApplication -s fluid reconstructPar -region fluid
     solids4Foam::runApplication -s solid reconstructPar -region solid

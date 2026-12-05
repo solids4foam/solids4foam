@@ -2,7 +2,7 @@
 sort: 3
 ---
 
-# Hron_Turek fluid-solid interaction benchmark: `HronTurek`
+# Turek-Hron fluid-solid interaction benchmark: `TurekHron2006`
 
 ---
 
@@ -190,8 +190,8 @@ the tutorial settings.**
 ## Running the Case
 
 The tutorial case is located at
-`solids4foam/tutorials/fluidSolidInteraction/HronTurek`. The case can be run
-using the included `Allrun` script, i.e. `> ./Allrun`, which runs the `FSI3`
+`solids4foam/tutorials/fluidSolidInteraction/TurekHron2006`. The case can be
+run using the included `Allrun` script, i.e. `> ./Allrun`, which runs the `FSI3`
 variant. The `Allrun` script first executes `blockMesh` for both `solid` and
 `fluid` domains (`> blockMesh -region fluid` and `> blockMesh -region solid`),
 and the `solids4foam` solver is used to run the case (`> solids4Foam`).
@@ -259,12 +259,15 @@ cd verification
 ./Allverify --benchmark fsi2         # the same for FSI2
 ./Allverify --coupling robin         # the FSI3 sweep with Robin-Neumann coupling
 ./Allverify --study coupling         # Robin-Neumann vs IQN-ILS on FSI3
+./Allverify --mesh-family gmsh       # FSI3 on the Gmsh family (expensive)
 ```
 
 The study is separate from `regressionTest.sh`, which checks the `FSI3`
 variant, and it is not run by the normal tutorial test suites. See the
 verification README for the mesh levels, options, acceptance criteria and
-recorded results.
+recorded results. `--mesh-family gmsh` runs the FSI3 study of the
+solids4foam verification paper, on an unstructured Gmsh fluid mesh family
+with three levels; it needs Gmsh and is meant for a cluster.
 
 ---
 

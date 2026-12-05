@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run opt-in HronTurek verification studies in isolated case copies.
+"""Run opt-in TurekHron2006 verification studies in isolated case copies.
 
 The studies compare the periodic response of the Turek-Hron FSI3 benchmark
 (mean, amplitude and frequency of the point-A displacement and of the drag and
@@ -1357,22 +1357,31 @@ def main() -> int:
     parser.add_argument("--benchmark", choices=("fsi3", "fsi1", "fsi2"), default="fsi3",
                         help="periodic FSI3 (default), steady FSI1 or periodic FSI2 benchmark")
     parser.add_argument("--study", choices=("mesh", "coupling"), default="mesh")
+    parser.add_argument("--mesh-family", choices=("block", "gmsh"), default="block",
+                        help="FSI3 mesh family: the tutorial's block-structured meshes "
+                        "(default) or the Gmsh family, levels 1-3")
     parser.add_argument("--coupling", choices=("iqnils", "robin"), default="iqnils",
                         help="coupling variant for the mesh study (default: iqnils)")
     parser.add_argument("--levels", help="comma-separated refinement factors, e.g. 1,2,4 "
-                        "(mesh study) or a single factor (coupling study)")
+                        "(mesh study) or a single factor (coupling study); Gmsh "
+                        "levels, e.g. 1,2,3, with --mesh-family gmsh")
     parser.add_argument("--cores", default="auto",
                         help="MPI ranks per case: positive integer or auto (default)")
     parser.add_argument("--end-time", type=float,
                         help="override the end time in seconds (defaults: FSI3 mesh study 7, "
-                        "FSI3 coupling study 2.05, FSI2 10.5, FSI1 30; --quick shortens the "
-                        "mesh studies to 2.3, or 2.5 for FSI1)")
+                        "FSI3 coupling study 2.05, FSI2 10.5, FSI1 30, FSI3 Gmsh family 6.2; "
+                        "--quick shortens the mesh studies to 2.3, or 2.5 for FSI1 "
+                        "and 2.05 for the Gmsh family)")
     parser.add_argument("--window", type=float,
                         help="length of the closing analysis window in seconds")
     parser.add_argument("--write-interval", type=int,
                         help="write fields every N time steps (default: final time only)")
     parser.add_argument("--reuse", action="store_true",
-                        help="reuse completed runs found under verification/work")
+                        help="reuse completed runs found under verification/work; with "
+                        "--mesh-family gmsh, also run or continue prepared cases")
+    parser.add_argument("--prepare-only", action="store_true",
+                        help="--mesh-family gmsh: generate the meshes and prepare and "
+                        "decompose the cases without running them")
     parser.add_argument("--quick", action="store_true",
                         help="short smoke run that only checks the cases complete")
     args = parser.parse_args()
@@ -1392,7 +1401,14 @@ def main() -> int:
     # followed by an FSI2 run keeps both; delete the file to start afresh
     summary = OUTPUT_ROOT / "verification_summary.md"
     if not summary.exists():
-        summary.write_text("# HronTurek verification summary\n\n")
+        summary.write_text("# TurekHron2006 verification summary\n\n")
+    if args.mesh_family == "gmsh":
+        if args.benchmark != "fsi3" or args.study != "mesh":
+            fail("The Gmsh mesh family is available for the FSI3 mesh study only")
+        import hron_turek_gmsh
+        return 0 if hron_turek_gmsh.gmsh_study(args, spec) else 1
+    if args.prepare_only:
+        fail("--prepare-only needs --mesh-family gmsh")
     if args.benchmark == "fsi1":
         study = fsi1_coupling_study if args.study == "coupling" else fsi1_mesh_study
         return 0 if study(args, spec) else 1

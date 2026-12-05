@@ -122,7 +122,7 @@ void Foam::clampedMomentFaPatchScalarField::updateCoeffs()
     // the vector from the cell centre to the edge centre, so k vanishes and
     // the non-orthogonal correction below is active in foam-extend only
     const vectorField n(patch().edgeNormals());
-    const vectorField delta(patch().delta());
+    const vectorField delta(patch().edgeCentres() - patch().edgeFaceCentres());
     const vectorField k((I - sqr(n)) & delta);
 
     // Calculate the patch internal field and correction for non-orthogonality

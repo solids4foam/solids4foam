@@ -40,6 +40,41 @@ namespace Foam
 {
 namespace
 {
+    // The vector from a cell centre C to its mirror image in a symmetry patch
+    // face, with unit normal nHat and centre Cf.
+    //
+    // The cell centre is reflected about the plane of the face. Reflecting
+    // the position vector C itself is only correct if that plane passes
+    // through the origin (#712).
+    //
+    // A cell centre lying in the plane of the face has no mirror image and
+    // would give a division by zero, which is a fatal error. The test is
+    // relative to the cell's own size rather than to a fixed length
+    vector symmetryMirrorDelta
+    (
+        const vector& nHat,
+        const vector& Cf,
+        const vector& C,
+        const fvPatch& p,
+        const label patchFacei
+    )
+    {
+        const vector CfC = Cf - C;
+        const scalar dn = nHat & CfC;
+
+        if (mag(dn) <= 1e-6*mag(CfC))
+        {
+            FatalErrorInFunction
+                << "Cell " << p.faceCells()[patchFacei]
+                << " centre lies on symmetry patch " << p.name()
+                << " (face " << patchFacei << ")"
+                << abort(FatalError);
+        }
+
+        return 2.0*dn*nHat;
+    }
+
+
     // The smallest and largest eigenvalues of a symmetric tensor.
     //
     // OpenFOAM.org and foam-extend find eigenvalues as the roots of the
@@ -327,7 +362,8 @@ Foam::leastSquaresS4fVectors::leastSquaresS4fVectors
         ),
         mesh,
         dimensionedVector("0", dimless/dimLength, vector::zero)
-    )
+    ),
+    nRankDeficientWarned_(0)
 {
     calcLeastSquaresVectors();
 }
@@ -378,7 +414,8 @@ Foam::leastSquaresS4fVectors::leastSquaresS4fVectors
         ),
         mesh,
         dimensionedVector("zero", dimless/dimLength, vector::zero)
-    )
+    ),
+    nRankDeficientWarned_(0)
 {
     calcLeastSquaresVectors();
 }
@@ -486,15 +523,16 @@ void Foam::leastSquaresS4fVectors::calcLeastSquaresVectors() const
             forAll(nHat, patchFacei)
             {
                 // Vector from the face-cell centre to the mirrored face-cell
-                // centred
-                //const vector& d = pd[patchFacei];
+                // centre
                 const vector d =
-                    transform
+                    symmetryMirrorDelta
                     (
-                        I - 2.0*sqr(nHat[patchFacei]),
-                        C[faceCells[patchFacei]]
-                    )
-                  - C[faceCells[patchFacei]];
+                        nHat[patchFacei],
+                        Cf[patchFacei],
+                        C[faceCells[patchFacei]],
+                        p,
+                        patchFacei
+                    );
 
                 // Multiply by 0.5 to be consistent with the internal field
                 // where we multiply by the interpolation weight
@@ -623,14 +661,16 @@ void Foam::leastSquaresS4fVectors::calcLeastSquaresVectors() const
             forAll(nHat, patchFacei)
             {
                 // Vector from the face-cell centre to the mirrored face-cell
-                // centred
+                // centre
                 const vector d =
-                    transform
+                    symmetryMirrorDelta
                     (
-                        I - 2.0*sqr(nHat[patchFacei]),
-                        C[faceCells[patchFacei]]
-                    )
-                  - C[faceCells[patchFacei]];
+                        nHat[patchFacei],
+                        Cf[patchFacei],
+                        C[faceCells[patchFacei]],
+                        p,
+                        patchFacei
+                    );
 
                 // Multiply by 0.5 to be consistent with the internal field
                 // where we multiply by the interpolation weight
@@ -861,8 +901,14 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
                 if (wcI != -1)
                 {
                     const vector d =
-                        transform(I - 2.0*sqr(nHat[patchFacei]), C[cellI])
-                      - C[cellI];
+                        symmetryMirrorDelta
+                        (
+                            nHat[patchFacei],
+                            Cf[patchFacei],
+                            C[cellI],
+                            p,
+                            patchFacei
+                        );
 
                     wideDd[wcI] += (1.0/magSqr(d))*sqr(d);
                 }
@@ -929,21 +975,34 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
     if (nStillSingular > 0 && !multiMaterial)
     {
         // With a single material nothing has been filtered, so the stencil is
-        // the one this scheme used before the filtering arrived. A body one
-        // cell thick in some direction produces this in serial - the striker
-        // in pipeCrush is a single row of cells - and a point-cell stencil
-        // truncated at a processor boundary can produce it in parallel.
-        // Neither is new, so neither is fatal: the gradient is reconstructed
-        // in the directions the stencil spans and is zero along the others
-        WarningInFunction
-            << nStillSingular
-            << " cells remain rank-deficient after widening the gradient"
-            << " stencil to point neighbours." << nl
-            << "    Worst on this processor: cell " << worstCell
-            << ", smallest eigenvalue ratio " << worstRatio << nl
-            << "    Either the body is one cell thick in some direction or, in"
-            << " parallel, the point-cell stencil is truncated at a processor"
-            << " boundary." << endl;
+        // the one this scheme used before the filtering arrived, and so is the
+        // answer. A body one cell thick in some direction produces this in
+        // serial - the striker in pipeCrush is a single row of cells - and a
+        // point-cell stencil truncated at a processor boundary can produce it
+        // in parallel. Neither is new, so neither is fatal.
+        //
+        // The vectors are recomputed on every mesh change, so rather than
+        // warning once per time step, the warning is repeated only when the
+        // number of such cells has grown since it was last issued, which
+        // points to mesh degradation rather than to the geometry. With debug
+        // set it is issued on every recomputation
+        if (debug || nStillSingular > nRankDeficientWarned_)
+        {
+            WarningInFunction
+                << nStillSingular
+                << " cells remain rank-deficient after widening the gradient"
+                << " stencil to point neighbours." << nl
+                << "    Worst on this processor: cell " << worstCell
+                << ", smallest eigenvalue ratio " << worstRatio << nl
+                << "    Either the body is one cell thick in some direction"
+                << " or, in parallel, the point-cell stencil is truncated at"
+                << " a processor boundary." << nl
+                << "    This warning is repeated only if the number of such"
+                << " cells grows when the vectors are recomputed on mesh"
+                << " changes." << endl;
+
+            nRankDeficientWarned_ = nStillSingular;
+        }
     }
     else if (nStillSingular > 0)
     {
@@ -1094,8 +1153,14 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
                 if (wcI != -1)
                 {
                     const vector d =
-                        transform(I - 2.0*sqr(nHat[patchFacei]), C[cellI])
-                      - C[cellI];
+                        symmetryMirrorDelta
+                        (
+                            nHat[patchFacei],
+                            Cf[patchFacei],
+                            C[cellI],
+                            p,
+                            patchFacei
+                        );
 
                     patchLsP[patchFacei] =
                         (1.0/magSqr(d))*(wideInvDd[wcI] & d);

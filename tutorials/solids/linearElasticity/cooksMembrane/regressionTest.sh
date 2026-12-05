@@ -31,6 +31,7 @@ APPROACHES=(
     petscSnes
     highOrder-movingLeastSquares
     highOrder-kExactLeastSquares
+    highOrder-pointLeastSquares
 )
 
 # Settings for Test-leastSquaresS4fGrad test
@@ -85,10 +86,10 @@ select_run_approach() {
     local requested="$1"
 
     case "${requested}" in
-        highOrder-movingLeastSquares|highOrder-kExactLeastSquares)
+        highOrder-movingLeastSquares|highOrder-kExactLeastSquares|highOrder-pointLeastSquares)
             local least_squares_type="${requested#highOrder-}"
             sed -E -i.bak \
-                "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares);/\\1type ${least_squares_type};/" \
+                "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type ${least_squares_type};/" \
                 "${CASE_DIR}/constant/solidProperties.highOrder"
             rm -f "${CASE_DIR}/constant/solidProperties.highOrder.bak"
             RUN_APPROACH=highOrder
@@ -201,7 +202,7 @@ run_high_order_grad_test() {
     fi
 
     sed -E -i.bak \
-        "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares);/\1type ${least_squares_type};/" \
+        "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\1type ${least_squares_type};/" \
         "${CASE_DIR}/constant/solidProperties.highOrder"
     rm -f "${CASE_DIR}/constant/solidProperties.highOrder.bak"
 
@@ -227,6 +228,38 @@ run_high_order_grad_test() {
     fi
 
     echo "FAIL: Test-highOrderGrad (${least_squares_type}, serial)"
+    return 1
+}
+
+run_patch_quadrature_values_test() {
+    local least_squares_type="$1"
+    local suffix="${least_squares_type}.serial"
+    local log_file="${CASE_DIR}/log.Test-patchQuadratureValues.${suffix}"
+
+    if ! command -v Test-patchQuadratureValues >/dev/null 2>&1; then
+        echo "SKIP: Test-patchQuadratureValues is not available"
+        return 0
+    fi
+
+    (
+        cd "${CASE_DIR}"
+        solids4Foam::runApplication \
+            -o -s "${suffix}" Test-patchQuadratureValues >/dev/null 2>&1
+    )
+
+    if grep -q "Overall result: PASSED" "${log_file}"; then
+        echo "PASS: Test-patchQuadratureValues (${least_squares_type}, serial)"
+        return 0
+    fi
+
+    echo "FAIL: Test-patchQuadratureValues (${least_squares_type}, serial)"
+    if [[ ! -f "${log_file}" ]]; then
+        echo "    ${log_file} was not written"
+    elif grep -q "Overall result" "${log_file}"; then
+        grep -E "FAILED|Overall result" "${log_file}" | sed 's/^/    /'
+    else
+        tail -n 20 "${log_file}" | sed 's/^/    /'
+    fi
     return 1
 }
 
@@ -273,6 +306,10 @@ if [ "$CHECK_ONLY" = false ]; then
             least_squares_type="${approach#highOrder-}"
 
             if ! run_high_order_grad_test "${least_squares_type}"; then
+                failures=$((failures + 1))
+            fi
+
+            if ! run_patch_quadrature_values_test "${least_squares_type}"; then
                 failures=$((failures + 1))
             fi
         fi

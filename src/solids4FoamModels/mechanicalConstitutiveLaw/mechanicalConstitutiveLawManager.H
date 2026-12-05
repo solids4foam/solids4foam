@@ -56,6 +56,7 @@ Author
 #include "surfaceFields.H"
 #include "pointFields.H"
 #include "dictionary.H"
+#include "Switch.H"
 #include "autoPtr.H"
 #include "mechanicalConstitutiveLaw.H"
 #include "mechanicalConstitutiveLawState.H"
@@ -65,6 +66,7 @@ Author
 #include "mechanicalConstitutiveLawCaseInputs.H"
 #include "mechanicalConstitutiveLawStateSetup.H"
 #include "mechanicalConstitutiveLawInputGatherer.H"
+#include "mechanicalConstitutiveLawPrestress.H"
 
 #ifdef OPENFOAM_ORG
 #include "CompactListList.H"
@@ -96,6 +98,23 @@ template<class T> class CompactListList;
 
 class mechanicalConstitutiveLawManager
 {
+public:
+
+    // Public data types
+
+        //- What indexes the rows of a compact integration-point layout.
+        //  It is given by the caller rather than inferred from the row count,
+        //  because a rank with no cells also has no faces, and the two kinds
+        //  would then look the same there
+        enum class compactLayout
+        {
+            cells,          //!< One row per cell
+            faces           //!< One row per face, e.g. a face quadrature
+        };
+
+
+private:
+
     // Private Data
 
         //- Reference to mesh
@@ -275,8 +294,55 @@ class mechanicalConstitutiveLawManager
         //  declared after them
         mechanicalConstitutiveLawStateSetup stateSetup_;
 
+        //- Whether the laws see Fpre composed onto the solver's
+        //  deformation gradient: the prestress switch in mechanicalProperties
+        const Switch prestress_;
+
+        //- The prestress: Fpre, its inverse and determinant, at the cells
+        //  and the faces. Null without prestress
+        autoPtr<mechanicalConstitutiveLawPrestress> prestressPtr_;
+
+        //- The solver's kinematics composed with Fpre, made on the first
+        //  evaluation and recomposed at every later one, so that the
+        //  solver's fields, old times and all, are copied only once
+        mutable autoPtr<finiteStrainPrestressedFields<fvPatchField, volMesh>>
+            volPrestressedPtr_;
+
+        //- The solver's kinematics composed with Fpre, made on the first
+        //  evaluation and recomposed at every later one, so that the
+        //  solver's fields, old times and all, are copied only once
+        mutable autoPtr
+        <
+            finiteStrainPrestressedFields<fvsPatchField, surfaceMesh>
+        > surfacePrestressedPtr_;
+
 
     // Private Member Functions
+
+        //- The kinematics the laws see: step composed with Fpre, into
+        //  fields kept from one evaluation to the next
+        const finiteStrainVolFields& prestressedFields
+        (
+            const finiteStrainVolFields& step
+        ) const;
+
+        const finiteStrainSurfaceFields& prestressedFields
+        (
+            const finiteStrainSurfaceFields& step
+        ) const;
+
+        //- Refuse an evaluation that has no way to apply Fpre,
+        //  rather than evaluate it without one
+        void checkPrestressSupported(const word& context) const;
+
+        //- Refuse a prestressed flat-list evaluation that is not on the
+        //  cell-centred topology, or that asks for a fourth-order tangent
+        void checkCellCentredPrestress
+        (
+            const integrationPointTopology& topo,
+            const UList<mat66>* fourthOrderTangentPtr,
+            const word& context
+        ) const;
 
         //- Check the provided mesh is the same as the mesh used during
         //  construction
@@ -487,13 +553,15 @@ class mechanicalConstitutiveLawManager
         //  integration points
         List<symmTensor>& scratchStress(const label nIntegrationPoints) const;
 
-        //- Return (and lazily construct) a compact cell-based integration-point
-        //  topology inferred from a CompactListList layout.
+        //- Return (and lazily construct) the compact integration-point
+        //  topology of a CompactListList layout whose rows index the cells or
+        //  the faces, as the caller states.
         //  The topology is owned and cached by the manager and remains valid
         //  for the lifetime of the manager.
         //  The layout is used only for addressing; the value type is irrelevant
         const integrationPointTopology& compactCellTopologyFor
         (
+            const compactLayout rows,
             const CompactListList<tensor>& layout
         ) const;
 
@@ -740,6 +808,15 @@ public:
         //- Const-access to the bulk modulus field
         const volScalarField& kappa() const;
 
+        //- True if the laws see Fpre
+        bool prestressed() const
+        {
+            return prestress_;
+        }
+
+        //- Fpre; fatal without prestress
+        const volTensorField& Fpre() const;
+
     // Edit
 
         //- Register an externally constructed integration-point topology and
@@ -982,8 +1059,10 @@ public:
         //  Requirement:
         //    - All CompactListList inputs must share identical offsets and
         //      total size.
+        //    - rows says whether the rows index the cells or the faces.
         void updateStressSmallStrain
         (
+            const compactLayout rows,
             const CompactListList<tensor>& gradD,
             const CompactListList<tensor>& gradD0,
             const scalar dt,
@@ -1036,8 +1115,10 @@ public:
         //  Requirement:
         //    - All CompactListList inputs must share identical offsets and
         //      total size.
+        //    - rows says whether the rows index the cells or the faces.
         void updateStressFiniteStrain
         (
+            const compactLayout rows,
             const CompactListList<tensor>& F,
             const CompactListList<tensor>& F0,
             const CompactListList<tensor>& Finv,

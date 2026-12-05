@@ -68,11 +68,31 @@ stiffness, including `2μ` when `solvePressure` is used.
   iterations converge slowly. This condition returns `valueFraction_ii`, the
   diagonal of the linearised boundary gradient. Only the coupling between
   components stays explicit when `kNormal ≠ kTangential`.
+- **Stiff normal-only springs:** that explicit coupling can stop the
+  implicit segregated solve from converging when `kNormal` is much larger
+  than `kTangential` and than the wall's own stiffness. On a pulmonary artery
+  wall with `kNormal = 2e9 Pa/m` and `kTangential = 0`, the segregated
+  algorithm inverted cells in the first time step and the PETSc SNES linear
+  solve did not converge either; the same case runs with both algorithms
+  when `kTangential = kNormal`. The PETSc SNES preconditioner also omits the
+  coupling, but it is not by itself enough to stop convergence: on a 2D block
+  with an inclined spring face, `kNormal` 1000 times the wall stiffness and
+  `kTangential = 0`, Newton converges in two to three iterations per step
+  with both solid models. If a stiff normal-only spring does not converge,
+  try an isotropic or a softer spring.
 - **Imposed traction:** `linearGeometryTotalDisplacement` and
   `nonLinearGeometryTotalLagrangianTotalDisplacement` impose
   `-K·D - C·(D - D_old)/Δt + t - p n` directly on the boundary faces,
   through `springDashpotTraction()`, as they do for `solidTraction`. This is
-  used by the implicit segregated, explicit and PETSc SNES algorithms.
+  used by the implicit segregated, explicit and PETSc SNES algorithms. `D`
+  and `D_old` here are not the patch values but the cell values extrapolated
+  to the face with `grad(D)` and its old-time value, as `solidTraction` does
+  with `extrapolateValue`. The patch value comes from the Robin closure,
+  which lags by one evaluation, so with it the SNES residual is not a
+  function of the unknowns alone and the matrix-free Jacobian fails: Newton
+  diverged on the first step of the total Lagrangian `ArosticaEtAl2025`
+  benchmark. Extrapolating both time levels keeps the dashpot velocity
+  consistent.
 - **Least-squares gradient:** the `leastSquaresS4f` gradient scheme
   extrapolates to the faces of this condition, as it does for
   `solidTraction`, instead of using the boundary value. The boundary value
@@ -80,6 +100,22 @@ stiffness, including `2μ` when `solvePressure` is used.
   evaluation; in a PETSc SNES residual that lag acts as a hidden fixed-point
   iteration, and Newton diverged on the `cerebralAneurysm` tutorial, even for
   a very soft spring.
+- **PETSc SNES residual:** the residual updates the boundary conditions
+  again after the stress has been computed from the current unknowns, so
+  the Robin closure uses the current stress rather than that of the previous
+  residual evaluation. Otherwise the residual depends on hidden state, which
+  the matrix-free Jacobian (`snes_mf_operator`) cannot differentiate: with a
+  stiff spring the linear solve diverged or Newton stalled. The residual is
+  then a function of the unknowns alone, as long as no boundary value built
+  from the stress enters the cell gradient. This holds with `leastSquaresS4f`
+  for this condition, `solidTraction` and `fixedDisplacementZeroShear`:
+  evaluating the residual twice at the same unknowns, before and after an
+  evaluation at other unknowns, gives bitwise identical results. It does not
+  hold with other `grad(D)` schemes, which the total Lagrangian model refuses
+  under PETSc SNES, or with `normalDisplacementZeroShear`,
+  `displacementOrTraction` and `tractionPressureDisplacement`, whose boundary
+  values `leastSquaresS4f` uses; for those the dependence on the previous
+  evaluation is reduced, not removed.
 - **Area ratio:** in the total Lagrangian model, `dA/da` is taken from `J` and
   `Finv`, because `tractionBoundarySnGrad` expects a traction per unit current
   area there.

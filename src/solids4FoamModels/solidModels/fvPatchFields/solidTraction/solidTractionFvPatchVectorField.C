@@ -209,6 +209,7 @@ solidTractionFvPatchVectorField
 
     if (extrapolateValue_)
     {
+        enableExtrapolation();
         Info<< "    extrapolating patch values" << endl;
     }
 
@@ -310,6 +311,37 @@ solidTractionFvPatchVectorField
 
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //
 
+tmp<vectorField> solidTractionFvPatchVectorField::boundaryTraction
+(
+    const vectorField& n
+) const
+{
+    return traction_ - n*pressure_;
+}
+
+
+void solidTractionFvPatchVectorField::enableExtrapolation()
+{
+    if (!nonOrthogonalCorrections_)
+    {
+        FatalErrorInFunction
+            << "Cannot enable patch-value extrapolation on patch "
+            << patch().name() << " because nonOrthogonalCorrections is false"
+            << abort(FatalError);
+    }
+
+    if (secondOrder_)
+    {
+        FatalErrorInFunction
+            << "Cannot enable patch-value extrapolation on patch "
+            << patch().name() << " because secondOrder is true"
+            << abort(FatalError);
+    }
+
+    extrapolateValue_ = true;
+}
+
+
 void solidTractionFvPatchVectorField::setTraction
 (
     const vectorField& traction
@@ -346,7 +378,8 @@ void solidTractionFvPatchVectorField::setTractionQuadrature
     if (tractionQuadrature.size() != size())
     {
         FatalErrorInFunction
-            << "Expected quadrature values for " << size() << " patch faces but "
+            << "Expected quadrature values for " << size()
+            << " patch faces but "
             << "received " << tractionQuadrature.size() << abort(FatalError);
     }
 
@@ -359,7 +392,8 @@ void solidTractionFvPatchVectorField::setTractionQuadrature
         if (tractionQuadratureRef[faceI].size() != nPoints)
         {
             FatalErrorInFunction
-                << "Expected " << nPoints << " quadrature values for patch face "
+                << "Expected " << nPoints
+                << " quadrature values for patch face "
                 << faceI << " but received "
                 << tractionQuadratureRef[faceI].size()
                 << abort(FatalError);

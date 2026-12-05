@@ -22,10 +22,6 @@ License
 #include "fvc.H"
 #include "fvMatrices.H"
 #include "addToRunTimeSelectionTable.H"
-#include "solidTractionFvPatchVectorField.H"
-#include "solidSpringDashpotFvPatchVectorField.H"
-#include "fixedDisplacementZeroShearFvPatchVectorField.H"
-#include "symmetryFvPatchFields.H"
 #include "compatibilityFunctions.H"
 #include "hofvm.H"
 
@@ -149,7 +145,8 @@ void linGeomTotalDispSolid::checkVolumetricClosure() const
             << "    The pressure equation assumes a volumetric response of "
             << "K*tr(epsilon), with K taken from the mechanical model. The "
             << "law returned something else: the largest difference is "
-            << err << " against a response of order " << scale << '.' << nl << nl
+            << err << " against a response of order " << scale << '.'
+            << nl << nl
             << "    Separating the volumetric response is not enough on its "
             << "own - the pressure equation has to be solving for the same "
             << "thing, or the two halves describe different materials."
@@ -168,139 +165,6 @@ void linGeomTotalDispSolid::replaceVolumetricStress(const volScalarField& p)
 }
 
 
-void linGeomTotalDispSolid::enforceTractionBoundaries
-(
-    surfaceVectorField& traction,
-    const volVectorField& D,
-    const surfaceVectorField& n
-) const
-{
-    // Enforce traction conditions
-    forAll(D.boundaryField(), patchI)
-    {
-        if
-        (
-            isA<solidTractionFvPatchVectorField>
-            (
-                D.boundaryField()[patchI]
-            )
-        )
-        {
-            const solidTractionFvPatchVectorField& tracPatch =
-                refCast<const solidTractionFvPatchVectorField>
-                (
-                    D.boundaryField()[patchI]
-                );
-
-            const vectorField& nPatch = n.boundaryField()[patchI];
-
-            if (highOrderResidual())
-            {
-                // Face quadrature points weights
-                auto& faceQuadWeights = compactListListCRef
-                (
-                    displacementLeastSquares().quadrature().faceQuadWeights()
-                );
-
-                const surfaceScalarField& magSf = mesh().magSf();
-
-                // Get value at patch faces quadrature points
-                autoPtr<CompactListList<vector>> patchQuadraturePointsValue =
-                    tracPatch.evaluateQuadrature();
-
-                auto& quadratureValues = compactListListCRef
-                (
-                    patchQuadraturePointsValue()
-                );
-
-                forAll(mesh().boundaryMesh()[patchI], faceI)
-                {
-                    const label start = mesh().boundaryMesh()[patchI].start();
-
-                    // Get global face index
-                    const label faceID = faceI + start;
-
-                    // Get the number of quadrature points for this face
-                    const label nPoints = faceQuadWeights[faceID].size();
-
-                    // Loop over quadrature points and add their contribution
-                    boundaryFieldRef(traction)[patchI][faceI] = vector::zero;
-                    for (label pointI = 0; pointI < nPoints; ++pointI)
-                    {
-                        boundaryFieldRef(traction)[patchI][faceI] +=
-                            quadratureValues[faceI][pointI]
-                           *faceQuadWeights[faceID][pointI];
-                    }
-                    // Divide with area because we use physical weights
-                    boundaryFieldRef(traction)[patchI][faceI] *=
-                        (1.0/(magSf.boundaryField()[patchI][faceI]));
-                }
-            }
-            else
-            {
-#ifdef OPENFOAM_NOT_EXTEND
-                traction.boundaryFieldRef()[patchI] =
-                    tracPatch.traction() - nPatch*tracPatch.pressure();
-#else
-                traction.boundaryField()[patchI] =
-                    tracPatch.traction() - nPatch*tracPatch.pressure();
-#endif
-            }
-        }
-        else if
-        (
-            isA<solidSpringDashpotFvPatchVectorField>
-            (
-                D.boundaryField()[patchI]
-            )
-        )
-        {
-            const solidSpringDashpotFvPatchVectorField& springPatch =
-                refCast<const solidSpringDashpotFvPatchVectorField>
-                (
-                    D.boundaryField()[patchI]
-                );
-
-            const vectorField& nPatch = n.boundaryField()[patchI];
-
-#ifdef OPENFOAM_NOT_EXTEND
-            traction.boundaryFieldRef()[patchI] =
-#else
-            traction.boundaryField()[patchI] =
-#endif
-                springPatch.springDashpotTraction
-                (
-                    nPatch, scalarField(nPatch.size(), 1.0)
-                );
-        }
-        else if
-        (
-            isA<fixedDisplacementZeroShearFvPatchVectorField>
-            (
-                D.boundaryField()[patchI]
-            )
-         || isA<symmetryFvPatchVectorField>
-            (
-                D.boundaryField()[patchI]
-            )
-        )
-        {
-            // Unit normals
-            const vectorField& nPatch = n.boundaryField()[patchI];
-
-            // Set shear traction to zero
-#ifdef OPENFOAM_NOT_EXTEND
-            traction.boundaryFieldRef()[patchI] =
-                sqr(nPatch) & traction.boundaryField()[patchI];
-#else
-            traction.boundaryField()[patchI] =
-                sqr(nPatch) & traction.boundaryField()[patchI];
-#endif
-        }
-    }
-}
-
-
 bool linGeomTotalDispSolid::evolveImplicitSegregated()
 {
     Info<< "Evolving solid solver using an implicit segregated approach"
@@ -309,9 +173,24 @@ bool linGeomTotalDispSolid::evolveImplicitSegregated()
     // Update D boundary conditions
     D().correctBoundaryConditions();
 
-    if (predictor_ && newTimeStep())
+    if (newTimeStep())
     {
-        predict();
+        if (predictor_)
+        {
+            predict();
+        }
+        else if (!smoothHydrostaticStress())
+        {
+            // Without this, the stress is first updated at the end of the
+            // first iteration below, so the first residual would miss a load
+            // that only the law supplies, such as a prescribed temperature,
+            // and the step could be accepted without it. gradD is not
+            // recomputed: new boundary displacements already reach the first
+            // residual through the stabilisation. The smoothing is skipped
+            // because it needs DEqnA, which exists only inside the momentum
+            // loop
+            correctStress();
+        }
     }
 
 #ifdef OPENFOAM_NOT_EXTEND
@@ -348,7 +227,7 @@ bool linGeomTotalDispSolid::evolveImplicitSegregated()
             // Add stabilisation to the traction
             // We add this before enforcing the traction condition as the
             // stabilisation is set to zero on traction boundaries
-            momentumStabilisation().updateVector(D(), &gradD());
+            updateMomentumStabilisation(D(), gradD());
             traction += impKf_*momentumStabilisation().faceVector();
 
             // Enforce traction boundary conditions
@@ -665,7 +544,7 @@ bool linGeomTotalDispSolid::evolveExplicit()
     // Add stabilisation to the traction
     // We add this before enforcing the traction condition as the
     // stabilisation is set to zero on traction boundaries
-    momentumStabilisation().updateVector(D, &gradD);
+    updateMomentumStabilisation(D, gradD);
     traction += impKf_*momentumStabilisation().faceVector();
 
     // Enforce traction boundary conditions
@@ -691,6 +570,7 @@ void Foam::solidModels::linGeomTotalDispSolid::correctStressQuad()
     // read
     mechanicalManager().updateStressSmallStrain
     (
+        mechanicalConstitutiveLawManager::compactLayout::faces,
         gradDQuad(),
         gradDQuad0(),
         mesh().time().deltaTValue(),
@@ -1003,34 +883,7 @@ linGeomTotalDispSolid::linGeomTotalDispSolid
                 << " solution algorithms" << endl;
         }
 
-        // Set extrapolateValue to true for solidTraction boundaries
-        forAll(D().boundaryField(), patchI)
-        {
-            if
-            (
-                isA<solidTractionFvPatchVectorField>
-                (
-                    D().boundaryField()[patchI]
-                )
-            )
-            {
-                Info<< "    Setting `extrapolateValue` to `true` on the "
-                    << mesh().boundary()[patchI].name() << " patch of the D "
-                    << "field" << endl;
-
-                solidTractionFvPatchVectorField& tracPatch =
-                    refCast<solidTractionFvPatchVectorField>
-                    (
-#ifdef OPENFOAM_NOT_EXTEND
-                        D().boundaryFieldRef()[patchI]
-#else
-                        D().boundaryField()[patchI]
-#endif
-                    );
-
-                tracPatch.extrapolateValue() = true;
-            }
-        }
+        enableTractionBoundaryExtrapolation(D());
     }
 }
 
@@ -1054,8 +907,8 @@ void linGeomTotalDispSolid::setDeltaT(Time& runTime)
         // time-step. This means that we use 1/(2*d) == 0.5*deltaCoeff when
         // calculating the required stable time-step
         // i.e. deltaT = (1.0/(0.5*deltaCoeff)/waveSpeed
-        // For safety, we should use a time-step smaller than this e.g. Abaqus uses
-        // stableTimeStep/sqrt(2): we will default to this value
+        // For safety, we should use a time-step smaller than this e.g. Abaqus
+        // uses stableTimeStep/sqrt(2): we will default to this value
         const scalar requiredDeltaT =
             1.0/
             gMax
@@ -1238,10 +1091,6 @@ label linGeomTotalDispSolid::formResidual
         // Update gradient of displacement
         gradD() = fvc::grad(D);
 
-        // Enforce the boundary conditions again for any conditions that
-        // use gradD
-        //D.correctBoundaryConditions();
-
         // Calculate the stress using run-time selectable mechanical law
         correctStress();
     }
@@ -1269,7 +1118,7 @@ label linGeomTotalDispSolid::formResidual
         const volVectorField gradp(fvc::grad(p));
 
         // Re-calculate the pressure stabilisation parameter
-        pressureStabilisation().updateScalar(p, &gradp);
+        updatePressureStabilisation(p, gradp);
 
         // Dimensional consistency factor
         const dimensionedScalar one
@@ -1308,18 +1157,27 @@ label linGeomTotalDispSolid::formResidual
         );
     }
 
-    // Calculate the traction at the faces. This must be placed after the
-    // pressure solve so that sigma() already carries the pressure component
-    // when solvePressure() is active.
     if (!highOrderResidual())
     {
+        // Enforce the boundary conditions again, now that gradD and sigma
+        // have been updated from x, so that conditions that build their
+        // boundary value from the stress (tractionBoundarySnGrad), such as
+        // solidSpringDashpot, do not use the stress of the previous residual
+        // evaluation. The solidSpringDashpot README states when this makes
+        // the residual a function of x alone. The high-order residual does not
+        // recompute sigma(), so this update would not help there
+        D.correctBoundaryConditions();
+
+        // Calculate the traction at the faces. This must be placed after the
+        // pressure solve so that sigma() already carries the pressure
+        // component when solvePressure() is active.
         traction = (n & fvc::interpolate(sigma()));
     }
 
     // Add stabilisation to the traction
     // We add this before enforcing the traction condition as the
     // stabilisation is set to zero on traction boundaries
-    momentumStabilisation().updateVector(D, &gradD());
+    updateMomentumStabilisation(D, gradD());
     traction += impKf_*momentumStabilisation().faceVector();
 
     // Enforce traction boundary conditions
@@ -1429,8 +1287,9 @@ label linGeomTotalDispSolid::formJacobian
                 "one", dimensionSet(-2, 4, 4, 0, 0, 0, 0), 1.0
             );
 
-            // Compute the positive face-interpolated reciprocal of the approximate
-            // momentum equation diagonal (solid analogue of rAUf), [Pa]
+            // Compute the positive face-interpolated reciprocal of the
+            // approximate momentum equation diagonal (solid analogue of rAUf),
+            // [Pa]
             {
                 fvVectorMatrix approxMomJ
                 (
@@ -1528,9 +1387,23 @@ label linGeomTotalDispSolid::formJacobian
 
             hofvm::laplacianIntoPETScMatrix(jac, *this, reconstruction, D, mu);
 
-            hofvm::laplacianTransposeIntoPETScMatrix(jac, *this, reconstruction, D, mu);
+            hofvm::laplacianTransposeIntoPETScMatrix
+            (
+                jac,
+                *this,
+                reconstruction,
+                D,
+                mu
+            );
 
-            hofvm::laplacianTraceIntoPETScMatrix(jac, *this, reconstruction, D, lambda);
+            hofvm::laplacianTraceIntoPETScMatrix
+            (
+                jac,
+                *this,
+                reconstruction,
+                D,
+                lambda
+            );
         }
 
         if (momentumStabilisation().supportsHighOrderResidual())

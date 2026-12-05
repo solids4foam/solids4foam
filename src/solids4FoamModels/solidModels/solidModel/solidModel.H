@@ -60,7 +60,7 @@ SourceFiles
 #include "fvMatricesFwd.H"
 #include "PackedBoolList.H"
 #include "meshDual.H"
-#include "twoDPointCorrector.H"
+#include "twoDPointCorrectorS4f.H"
 #include "checkConvergence.H"
 #include "boolIOList.H"
 #include "compatibilityFunctions.H"
@@ -119,6 +119,9 @@ public:
 private:
 
     // Private data
+
+        //- Is the mesh shared with, and owned by, another model?
+        const bool sharedMesh_;
 
         //- Pointer to the mesh if we created it
         autoPtr<dynamicFvMesh> meshOwnerPtr_;
@@ -326,7 +329,7 @@ private:
         mutable autoPtr<volVectorField> rhoD2dt2DPtr_;
 
         //- TwoD point corrector object
-        twoDPointCorrector twoDCorrector_;
+        twoDPointCorrectorS4f twoDCorrector_;
 
         //- Flag indicating if the case is 2-D or 3-D
         const bool twoD_;
@@ -445,6 +448,18 @@ private:
 
 protected:
 
+        //- Return the IOobject of a field whose name the owner of a shared
+        //  mesh may also use, e.g. U, p or rho: on a shared mesh, the field
+        //  is private to the solid model, i.e. not registered, read or
+        //  written, so that it does not clash with the owner's field
+        IOobject sharedMeshIOobject
+        (
+            const word& name,
+            const fileName& instance,
+            const IOobject::readOption r,
+            const IOobject::writeOption w
+        ) const;
+
         //- The mechanicalConstitutiveLaw framework, constructed on first use
         mechanicalConstitutiveLawManager& mechanicalManager() const;
 
@@ -466,6 +481,18 @@ protected:
             const volTensorField& gradD,
             pointVectorField& pointD
         );
+
+        //- Enforce small-strain traction boundary conditions on the complete
+        //  mechanical face traction
+        void enforceTractionBoundaries
+        (
+            surfaceVectorField& traction,
+            const volVectorField& D,
+            const surfaceVectorField& n
+        ) const;
+
+        //- Extrapolate solidTraction patch values from adjacent cells
+        void enableTractionBoundaryExtrapolation(volVectorField& D) const;
 
         //- Initial density, from the mechanicalConstitutiveLaw framework.
         //
@@ -680,6 +707,25 @@ protected:
             return pressureStabilisationPtr_();
         }
 
+        //- Update the momentum stabilisation for the primary displacement
+        //  field (D, or DD for incremental models) and its gradient
+        //  With highOrderResidual, a model that supports it uses the
+        //  displacement least-squares scheme; otherwise the gradient is used
+        void updateMomentumStabilisation
+        (
+            const volVectorField& D,
+            const volTensorField& gradD
+        ) const;
+
+        //- Update the pressure stabilisation for p and its gradient
+        //  With highOrderResidual, a model that supports it uses the
+        //  pressure least-squares scheme; otherwise the gradient is used
+        void updatePressureStabilisation
+        (
+            const volScalarField& p,
+            const volVectorField& gradp
+        ) const;
+
         //- Allocate the rAUf field
         void makeRAUf() const;
 
@@ -772,6 +818,18 @@ public:
             dynamicFvMesh& mesh()
             {
                 return *meshPtr_;
+            }
+
+            //- Is the mesh shared with, and owned by, another model? e.g.
+            //  the moving fluid mesh, for the solids4foamSolidModel mesh
+            //  motion solver, with the meshMotionTotalDisplacement solid
+            //  model, which never updates the mesh. The solid model then does
+            //  not change the mesh's moving flag or clear the owner's solver
+            //  performance records, and its fields whose names the owner may
+            //  also use, and g, are private (see sharedMeshIOobject)
+            bool sharedMesh() const
+            {
+                return sharedMesh_;
             }
 
             //- Return dualMesh
@@ -1039,10 +1097,15 @@ public:
             virtual volVectorField& solutionD() = 0;
 
             //- Const-reference to the twoD point corrector object
-            const twoDPointCorrector& twoDCorrector() const
+            const twoDPointCorrectorS4f& twoDCorrector() const
             {
                 return twoDCorrector_;
             }
+
+            //- Apply the 2-D point correction to the given points; collective,
+            //  so it must be called on every processor, including those
+            //  holding no points of this region
+            void twoDCorrectPoints(vectorField& points) const;
 
             //- Is the model two-dimensional
             const bool& twoD() const
@@ -1143,7 +1206,8 @@ public:
             //- This function will check that the DD field was read from disk
             virtual void DDisRequired();
 
-            //- This function will check that the pointD field was read from disk
+            //- This function will check that the pointD field was read from
+            //  disk
             virtual void pointDisRequired();
 
             //- Make the global poly patches

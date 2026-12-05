@@ -51,8 +51,10 @@ APPROACHES=(
     petscSnesPressure
     highOrder-movingLeastSquares
     highOrder-kExactLeastSquares
+    highOrder-pointLeastSquares
     highOrder-movingLeastSquares-parallel
     highOrder-kExactLeastSquares-parallel
+    highOrder-pointLeastSquares-parallel
     highOrderFourthOrder
 )
 
@@ -156,19 +158,19 @@ run_case() {
     prepare_case "${case_dir}"
 
     case "${requested}" in
-        highOrder-movingLeastSquares|highOrder-kExactLeastSquares)
+        highOrder-movingLeastSquares|highOrder-kExactLeastSquares|highOrder-pointLeastSquares)
             local least_squares_type="${requested#highOrder-}"
             sed -E -i.bak \
-                "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares);/\\1type ${least_squares_type};/" \
+                "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type ${least_squares_type};/" \
                 "${case_dir}/constant/solidProperties.highOrder"
             rm -f "${case_dir}/constant/solidProperties.highOrder.bak"
             set -- highOrder "${@:2}"
             ;;
-        highOrder-movingLeastSquares-parallel|highOrder-kExactLeastSquares-parallel)
+        highOrder-movingLeastSquares-parallel|highOrder-kExactLeastSquares-parallel|highOrder-pointLeastSquares-parallel)
             local least_squares_type="${requested#highOrder-}"
             least_squares_type="${least_squares_type%-parallel}"
             sed -E -i.bak \
-                -e "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares);/\\1type ${least_squares_type};/" \
+                -e "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type ${least_squares_type};/" \
                 -e "s/^([[:space:]]*)highOrderJacobian[[:space:]]+(true|false);/\\1highOrderJacobian false;/" \
                 "${case_dir}/constant/solidProperties.highOrder"
             rm -f "${case_dir}/constant/solidProperties.highOrder.bak"
@@ -387,6 +389,60 @@ for case_args in "${PRESSURE_DISPLACEMENT_CASES[@]}"; do
     check_less_than \
         "${case_name}" "pErr, max" \
         "$(extract_log_value "${case_dir}" "pErr, max")" "${PD_P_TOL}"
+done
+
+# ------------------------------------------------------------
+# Parallel high-order alpha-stabilisation Jacobian
+# ------------------------------------------------------------
+# The analytical alpha-stabilisation Jacobian has terms on processor faces
+# that a serial run never assembles, so it is compared here, on the
+# decomposed parallel cases, with a finite-difference derivative of the
+# residual
+for approach in \
+    highOrder-movingLeastSquares-parallel \
+    highOrder-kExactLeastSquares-parallel \
+    highOrder-pointLeastSquares-parallel
+do
+    case_dir="${REGRESSION_ROOT}/${approach}"
+
+    if solids4Foam::regressionCaseSkipped "${case_dir}/${ALLRUN_LOGFILE}"; then
+        echo "SKIP: ${approach}: alpha-stabilisation Jacobian"
+        continue
+    fi
+
+    jacobian_log="${case_dir}/log.Test-alphaStabJacobian"
+
+    if [ "$CHECK_ONLY" = false ]; then
+        app_status=0
+        solids4Foam::requireTestApp Test-alphaStabJacobian || app_status=$?
+
+        if (( app_status == 2 )); then
+            failures=$((failures + 1))
+            continue
+        elif (( app_status != 0 )); then
+            continue
+        fi
+    elif [[ ! -f "${jacobian_log}" ]]; then
+        echo "SKIP: ${approach}: alpha-stabilisation Jacobian (no log)"
+        continue
+    fi
+
+    # With --check-only the log of an earlier run is inspected as it is
+    if [ "$CHECK_ONLY" = false ]; then
+        ( cd "${case_dir}" \
+            && solids4Foam::runParallel -o Test-alphaStabJacobian \
+            > /dev/null ) || true
+    fi
+
+    if grep -q "Overall result: PASSED" "${jacobian_log}" 2>/dev/null; then
+        echo "PASS: ${approach}: alpha-stabilisation Jacobian matches the" \
+            "finite-difference derivative"
+    else
+        echo "FAIL: ${approach}: alpha-stabilisation Jacobian"
+        grep -E "maximum relative error|result" "${jacobian_log}" \
+            2>/dev/null || true
+        failures=$((failures + 1))
+    fi
 done
 
 if [ "$CHECK_ONLY" = false ]; then

@@ -97,6 +97,10 @@ class linearElasticMechanicalConstitutiveLaw
         //- Bulk modulus
         dimensionedScalar kappa_;
 
+        //- Bulk modulus that scales the thermal stress: kappa_ except in
+        //  plane stress, where it is E/(3*(1 - nu))
+        dimensionedScalar thermalKappa_;
+
         //- Uniform initial stress, taken from the law's dictionary. A sigma0
         //  field, if the case supplies one, overrides this point by point,
         //  unless the dictionary gave a value, which is final
@@ -155,6 +159,12 @@ public:
             return kappa_;
         }
 
+        //- Return the bulk modulus that scales the thermal stress
+        virtual dimensionedScalar thermalKappa() const override
+        {
+            return thermalKappa_;
+        }
+
         //- Return Young's modulus.
         //  For a solid model whose own formulation is written in terms of E
         //  and nu, such as a Kirchhoff plate's bending stiffness. Both are
@@ -205,6 +215,24 @@ public:
             const smallStrainMechanicalConstitutiveLawKinematics& kin,
             const mechanicalConstitutiveLawInputs& inputs,
             mechanicalConstitutiveLawState& state,
+            mechanicalConstitutiveLawResponse& response
+        ) const override;
+
+        //- Isotropic and without history, so this law can be driven by an
+        //  elastic strain; under logStrain it is Hencky's law
+        virtual bool providesElasticPredictor() const override
+        {
+            return true;
+        }
+
+        //- Evaluation from a trial elastic strain. With no return mapping,
+        //  the trial strain is the elastic strain
+        virtual void evaluateElasticPredictor
+        (
+            const UList<symmTensor>& epsilonETrial,
+            const mechanicalConstitutiveLawInputs& inputs,
+            mechanicalConstitutiveLawState& state,
+            UList<symmTensor>& epsilonE,
             mechanicalConstitutiveLawResponse& response
         ) const override;
 };
