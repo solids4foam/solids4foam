@@ -995,6 +995,12 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `newMovingWallVelocity` runs with solvers that do not register `grad(U)`,
+  such as OpenFOAM's `pimpleFoam` on a moving mesh, where OpenFOAM.com never
+  caches gradients. It stopped on the first step with "failed lookup of
+  grad(U)"; it now calculates the gradient itself when none is registered.
+  Results with the solids4foam fluid models, which register `grad(U)`, are
+  unchanged.
 - The `tutorials/Alltest` smoke test also limits the solver settings in the
   variants of `fvSolution` and `solidProperties`, such as
   `solidProperties.segregated`. A case whose `Allrun` copied a variant over
