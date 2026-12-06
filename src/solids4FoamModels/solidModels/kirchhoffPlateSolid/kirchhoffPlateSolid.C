@@ -680,8 +680,12 @@ void kirchhoffPlateSolid::solveCoupled()
         };
 
         // Part along the edge of the vector from the cell centre to the edge
-        // centre
-        const vectorField kb((I - sqr(n)) & (Ce - fap.edgeFaceCentres()));
+        // centre. The operands are named: the product of two unnamed fields
+        // may reuse the storage of the vector operand for its result while
+        // it is still read (see applications/test/tmpAliasProducts)
+        const vectorField cellToEdge(Ce - fap.edgeFaceCentres());
+        const symmTensorField tangential(I - sqr(n));
+        const vectorField kb(tangential & cellToEdge);
 
         // Add coeff*(n_j & (k_j & grad(theta))) of the cell of edge j to the
         // deferred correction of the row
