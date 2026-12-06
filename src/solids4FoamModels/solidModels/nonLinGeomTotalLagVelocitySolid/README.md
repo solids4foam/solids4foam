@@ -84,7 +84,7 @@ The following entries of the coefficients sub-dictionary are relevant:
 | `solutionAlgorithm` | `implicitSegregated` | Must be `PETScSNES` |
 | `velocityBasedMomentumStabilisation` | `false` | See below |
 | `tractionPatchSurfaceGradient` | `false` | Traction-face area, see below |
-| `highOrderResidual` | `false` | High-order (k-exact) residual |
+| `highOrderCoeffs` | none | `highOrderResidual`, see below |
 | `dampingCoeff` | `0` | Damping in the momentum equation |
 | `restart` | `false` | Needed to restart, see below |
 | `stabilisation` | auto-created if absent | Momentum stabilisation |
@@ -111,6 +111,14 @@ mesh is refined.
   modes of the mesh and vanishes for a linear velocity field. The
   stabilisation dimensions are set for `U`.
 
+#### `highOrderCoeffs`
+
+The high-order residual is enabled with `highOrderResidual true;` in the
+`highOrderCoeffs` sub-dictionary, which must also define the `displacement`
+reconstruction, as in the `plateHole` tutorial
+(`constant/solidProperties.highOrder`). It is available for
+`nonLinearGeometryTotalLagrangianVelocity` only.
+
 #### `tractionPatchSurfaceGradient`
 
 As in `nonLinGeomTotalLagTotalDispSolid`: the tangential rows of the
@@ -125,8 +133,8 @@ points, nor by `linearGeometryVelocity`.
 - `ddtSchemes`: `ddt(U)` must be `backward`. The model applies the backward
   scheme itself; the check keeps any other evaluation of `ddt(U)`, e.g. by a
   coupling, consistent with it.
-- `gradSchemes`: `grad(D)`, `grad(DImplicit)` (unless `highOrderResidual` is
-  set) and, with `velocityBasedMomentumStabilisation`, `grad(U)` must all be
+- `gradSchemes`: `grad(D)`, `grad(DImplicit)` (unless the high-order
+  residual is used) and, with `velocityBasedMomentumStabilisation`, `grad(U)` must all be
   `leastSquaresS4f`. With `default leastSquaresS4f;` this holds; a per-field
   entry for `grad(D)` alone does not set the others, and the run stops with
   an error naming the entry.

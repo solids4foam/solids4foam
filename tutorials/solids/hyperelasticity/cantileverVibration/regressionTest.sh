@@ -491,15 +491,25 @@ run_velocity_refinement() {
     done
 
     # The observed order from the two successive differences
+    # Each sample must be a finite number, and so must the order
     local order tipList
     tipList="${tips[0]:-} ${tips[1]:-} ${tips[2]:-}"
     order=$(awk -v a="${tips[0]}" -v b="${tips[1]}" -v c="${tips[2]}" '
+        function isNumber(v) {
+            return v ~ /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/
+        }
         BEGIN {
-            if (a == "" || b == "" || c == "") exit
+            if (!isNumber(a) || !isNumber(b) || !isNumber(c)) exit
             d0 = a - b; d1 = b - c
             if (d0 < 0) d0 = -d0; if (d1 < 0) d1 = -d1
             if (d0 > 0 && d1 > 0) printf "%.4g", log(d0/d1)/log(2)
         }')
+    if [[ -n "$order" ]] && ! awk -v p="$order" 'BEGIN {
+            exit !(p ~ /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/)
+        }'
+    then
+        order=""
+    fi
     if [[ -z "$order" ]]; then
         echo "FAIL: velocity refinement: tip displacements '${tipList}'"
         return 1
@@ -529,11 +539,16 @@ run_velocity_first_step() {
         echo "FAIL: velocity first step: missing D or U in ${dir}"
         return 1
     fi
+    # Both fields must hold the same number of finite values
     result=$(paste <(echo "$vd") <(echo "$vu") | awk -F '\t' \
         -v dt="$VELOCITY_DT" '
+        function isNumber(v) {
+            return v ~ /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/
+        }
+        NF != 2 || !isNumber($1) || !isNumber($2) {bad = 1}
         {d[NR] = $1; u[NR] = $2; a = ($2 < 0 ? -$2 : $2); if (a > m) m = a}
         END {
-            if (NR == 0 || m == 0) exit
+            if (bad || NR == 0 || m == 0) exit
             for (i = 1; i <= NR; i++) {
                 a = (u[i] < 0 ? -u[i] : u[i])
                 if (a < 1e-6*m) continue
@@ -544,7 +559,8 @@ run_velocity_first_step() {
             if (n) printf "%.6g %d", e, n
         }')
     if [[ -z "$result" ]]; then
-        echo "FAIL: velocity first step: no velocity in ${dir}"
+        echo "FAIL: velocity first step: D and U in ${dir} differ in size," \
+            "are zero or hold a value that is not a finite number"
         return 1
     fi
     local err n
