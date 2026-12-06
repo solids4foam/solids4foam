@@ -48,7 +48,12 @@ scalar backflowStabilisedOutletVelocityFvPatchVectorField::nu() const
     const dictionary& transportProperties =
         db().lookupObject<IOdictionary>("transportProperties");
 
+#ifdef OPENFOAM_NOT_EXTEND
+    // Accepts the plain "nu 1e-06;" as well as the dimensioned form
+    const dimensionedScalar nu("nu", dimArea/dimTime, transportProperties);
+#else
     const dimensionedScalar nu(transportProperties.lookup("nu"));
+#endif
 
     if (nu.value() <= 0)
     {

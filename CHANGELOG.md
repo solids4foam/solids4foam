@@ -8,6 +8,22 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- The `perforatedPlate` elastoplastic tutorial can be solved with PETSc SNES,
+  `./Allrun petscSnes`, which uses the matrix-free Jacobian action
+  (`-snes_mf_operator`) with the compact approximate Jacobian as the
+  preconditioner. Its regression test gains a `petscSnes` arm, the first
+  regression coverage of a plastic law on the PETSc SNES path. The arm
+  requires the segregated answer and caps the Newton and Krylov iterations.
+- `TurekHron2006` verification: `./Allverify --mesh-family gmsh` runs the
+  FSI3 study of the solids4foam verification paper on its unstructured,
+  quadrilateral-dominant Gmsh fluid mesh family (levels 1-3, 96 712 to
+  387 219 cells) with IQN-ILS or Robin-Neumann coupling. The Gmsh generator,
+  the case, the analysis (five-period benchmark quantities, window
+  sensitivity, observed orders) and the recorded results of the paper are
+  included. It needs Gmsh 4.11.1, `numpy` and the PETSc SNES solution of
+  `meshMotionTotalDisplacement` from #798 (which builds on #794); options
+  `--prepare-only` and `--reuse` prepare the cases and run or continue them,
+  e.g. on a cluster.
 - Added the `pointLeastSquares` high-order reconstruction scheme: the stored
   cell values are point values at the cell centres, one polynomial per cell
   is fitted to them and evaluated at the face quadrature points. It is
@@ -57,7 +73,9 @@ release. For complete commit-level details and contributor information, see the
   Hessenthaler et al. 2017 benchmark), for outlets with a fixed pressure
   that see backflow. It is zero gradient on outflow faces and works with
   `pimpleFluid` and `newtonIcoFluid`; it assumes laminar flow with a
-  constant viscosity and stops with an error otherwise.
+  constant viscosity and stops with an error otherwise. On OpenFOAM.com and
+  OpenFOAM.org it reads `nu` from `transportProperties` in the plain form
+  (`nu 1e-06;`) as well as the dimensioned form.
   `cylinderInChannel` gains `./Allrun shortOutlet`, which exercises it.
 - A method of manufactured solutions tutorial for transient ALE fluid-solid
   interaction, `tutorials/fluidSolidInteraction/manufacturedSolutionFSI`
@@ -218,7 +236,14 @@ release. For complete commit-level details and contributor information, see the
   fatal error if the fluid ddt, `ddt(U)` or `ddt(rho,U)`, is `BDF`, rather
   than quietly taking their Euler form. `fieldWeights(vf)` returns the
   weights the scheme applies to `vf` on the current step, for code that must
-  use the same ones. The `bdfDdtMovingMesh` regression test
+  use the same ones. `newMovingWallVelocity` takes its wall velocity and
+  acceleration from these weights, keeping as many old face-centre levels as
+  the order needs, so it can be used with `BDF`, e.g. for a prescribed wall
+  motion; it stops if only `ddt(rho,U)` is `BDF`. The
+  `newMovingWallVelocity` regression test
+  (`applications/test/newMovingWallVelocity/case`) checks its velocity and
+  acceleration orders with `Euler`, `backward` and `BDF 1` to `4`, and a
+  restart on a static mesh. The `bdfDdtMovingMesh` regression test
   (`applications/test/bdfDdtMovingMesh/case`) runs `Test-bdfDdtMovingMesh`,
   which checks the observed orders 1 to 6, the conservation law, the
   agreement of the implicit and explicit forms and exactness for time
@@ -482,6 +507,16 @@ release. For complete commit-level details and contributor information, see the
   velocity flux by a term proportional to the time-step, which limits a
   fixed-mesh time-step study to first order; with the entry the flux is
   consistent to O(Δt h). It is empty by default, so no other case changes.
+- Added the `layeredPipeShear` tutorial (under `solids/multiMaterial`): the
+  bi-material thick-walled cylinder of `layeredPipe` with a fixed bore and a
+  tangential traction on its outer surface, after Tuković, Ivanković and
+  Karač (2013). `./Allrun <E2/E1>` selects the ratio of the Young's moduli,
+  `./Allrun petscSnes` the PETSc SNES solution algorithm in place of the
+  segregated one and `./Allrun parallel` a run on two processors; the shear
+  stress and the circumferential displacement are plotted against the
+  analytical solution. The traction is written for each face of the outer
+  surface by a case-local `writeTangentialTraction` utility. It has a
+  `regressionTest.sh`.
 - Added the `multiMaterialPlate` tutorial (under `solids/multiMaterial`): the
   free-edge stress singularity in a plate of two materials bonded through a
   thin mid-layer of a third, after Tuković, Ivanković and Karač (2013).
@@ -496,6 +531,16 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- `tutorials/Alltest-regression -j` now runs one case per core, as intended:
+  it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
+  the CI ran the cases one at a time. The known slow cases now start first,
+  and a case that runs MPI processes takes one job slot per process. The new
+  `-list` option prints the cases, and the new `tutorials/Alltest
+  -skip-regression-cases` option skips those whose regression test runs their
+  `Allrun`, for a job that runs both. The CI regression jobs use these, and
+  the CI builds OpenFOAM-v2412 and v2312 only for pull requests labelled
+  `test-openfoamv2412` or `test-openfoamv2312`, for pull requests into
+  master, and when run manually.
 - `pimpleFluid` (OpenFOAM.com) `fluxConsistentPatches` also accepts
   fixed-pressure patches with a `fixedGradient` velocity condition, or one
   derived from it, such as `uniformFixedGradient`. There the boundary flux
@@ -936,6 +981,12 @@ release. For complete commit-level details and contributor information, see the
   grad(U)"; it now calculates the gradient itself when none is registered.
   Results with the solids4foam fluid models, which register `grad(U)`, are
   unchanged.
+- The `tutorials/Alltest` smoke test also limits the solver settings in the
+  variants of `fvSolution` and `solidProperties`, such as
+  `solidProperties.segregated`. A case whose `Allrun` copied a variant over
+  the modified file ran to full convergence: `multiMaterialPlate` took about
+  three minutes for its one time step, half of the whole smoke test on
+  OpenFOAM-v2512 without PETSc. It now takes 4 s.
 - The `addTinyPatch` and `splitPatch` utilities, and the halo-depth estimate of
   the high-order least-squares stencil in parallel runs, no longer read
   destroyed memory. Each bound a `const vectorField&` to the temporary
