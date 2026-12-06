@@ -28,6 +28,8 @@ Author
     The phrase "All rights reserved" above is retained from the original
     source but does not limit the permissions granted by the GPL.
 
+    Point motion of the moving patches: Željko Tuković, FSB Zagreb.
+
 SourceFiles
     RBFMeshMotionSolver.C
 
@@ -64,7 +66,8 @@ namespace Foam
 
             //- Store motion as a field
             Field<vectorField> motionCenters;
-            //- Store point motion (ZT, FSB Zagreb)
+
+            //- Point motion of every boundary patch, as given to setMotion
             Field<vectorField> pointMotion_;
 
             //- Store accumulated center motions as a volVectorField.
@@ -122,11 +125,17 @@ namespace Foam
             // Destructor
             virtual ~RBFMeshMotionSolver();
 
-            //- Set the motion of every boundary patch, where m is equal to
-            //  the number of patches and with non-empty vectorFields for
-            //  moving patches.
-            //  The motion is defined at the points of the boundary patch,
-            //  regardless of faceCellCenters.
+            //- Return true if the patch is one of the moving patches
+            bool isMovingPatch(const label patchI) const;
+
+            //- Set the displacement of the moving patch points to the point
+            //  motion given to setMotion
+            void imposeMovingPatchMotion(vectorField& pointDisplacement) const;
+
+            //- Set the motion of the boundary patches: one vectorField per
+            //  patch, holding the motion of the patch points for the moving
+            //  patches, whether or not faceCellCenters is set. The entries
+            //  of the other patches are not used.
             void setMotion(const Field<vectorField>& pointMotion);
 
             // Return point location obtained from the current motion field

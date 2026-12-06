@@ -60,8 +60,9 @@ class RBFFluidMeshMotionCoupler
         //- RBF mesh motion solver
         RBFMeshMotionSolver& motionSolver_;
 
-        //- Face motion of every patch of the fluid mesh, for the next update
+        //- Point motion of every patch of the fluid mesh, for the next update
         Field<vectorField> motion_;
+
 
     // Private Member Functions
 

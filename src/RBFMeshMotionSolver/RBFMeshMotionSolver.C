@@ -25,8 +25,26 @@ License
 #include "FieldSumOp.H"
 
 #include "primitivePatchInterpolation.H"
+#include "syncTools.H"
 
 using namespace Foam;
+
+namespace
+{
+    //- Combine operator that keeps the value of the larger magnitude
+    class maxMagSqrEqOpRBF
+    {
+    public:
+
+        void operator()(vector& x, const vector& y) const
+        {
+            if (magSqr(y) > magSqr(x))
+            {
+                x = y;
+            }
+        }
+    };
+}
 
 defineTypeNameAndDebug(RBFMeshMotionSolver, 0);
 
@@ -55,7 +73,7 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
     motionSolver(mesh),
 #endif
     motionCenters(mesh.boundaryMesh().size(), vectorField(0)),
-    pointMotion_(mesh.boundaryMesh().size(), vectorField(0)), // ZT, FSB Zagreb
+    pointMotion_(mesh.boundaryMesh().size(), vectorField(0)),
     accumulatedMotionCentersField_
     (
         IOobject
@@ -382,130 +400,159 @@ tmp<pointField> RBFMeshMotionSolver::curPoints() const
     return tnewPoints;
 }
 
-// As a first step, the motion is defined in the
+bool RBFMeshMotionSolver::isMovingPatch(const label patchI) const
+{
+    forAll(movingPatchIDs, i)
+    {
+        if (movingPatchIDs[i] == patchI)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+
 void RBFMeshMotionSolver::setMotion(const Field<vectorField>& pointMotion)
 {
     // Input checking
 
-    // ZT, FSB Zagreb
     assert(pointMotion.size() == mesh().boundaryMesh().size());
-    // assert(motion.size() == mesh().boundaryMesh().size());
 
-    // Check if pointMotion is point field
-    forAll(pointMotion, ipatch)
+    // The motion of each moving patch is given at the patch points
+    forAll(movingPatchIDs, i)
     {
-        const vectorField & pmpatch = pointMotion[ipatch];
-
-        // Check whether the size of patch pointMotion is equal
-	// to number of points in patch
-	assert(pmpatch.size() == mesh().boundaryMesh()[ipatch].meshPoints().size());
+        assert
+        (
+            pointMotion[movingPatchIDs[i]].size()
+         == mesh().boundaryMesh()[movingPatchIDs[i]].meshPoints().size()
+        );
     }
 
-    // Store point motion (ZT, FSB Zagreb)
-    this->pointMotion_ = pointMotion;
+    // Store the point motion: solve() imposes it on the points of the moving
+    // patches, so that they follow the prescribed motion exactly rather than
+    // the RBF interpolation of it
+    pointMotion_ = pointMotion;
 
-    Field<vectorField> motion(mesh().boundaryMesh().size());
-    if (faceCellCenters)
+    // The face-centre motion: interpolated from the point motion on the
+    // moving patches and zero on the others
+    Field<vectorField> faceMotion(mesh().boundaryMesh().size());
+
+    forAll(mesh().boundaryMesh(), patchI)
     {
-	// ZT, FSB Zagreb: Calculate face-center displacements
-	// by interpolating face-points
-	forAll(mesh().boundaryMesh(), patchI)
-	{
-	    motion[patchI] = vectorField
-	    (
-		mesh().boundaryMesh()[patchI].size(),
-		vector::zero
-	    );
+        const polyPatch& ppatch = mesh().boundaryMesh()[patchI];
 
-	    bool isMovingPatch = false;
-	    forAll(movingPatchIDs, j)
-	    {
-		if (patchI == movingPatchIDs[j])
-		    isMovingPatch = true;
-	    }
-
-	    if (isMovingPatch)
-	    {
-		// Create interpolator
-		primitivePatchInterpolation interp
-		(
-		    mesh().boundaryMesh()[patchI]
-		);
-
-		// Set motion of FSI interface
-		motion[patchI] =
-		    interp.pointToFaceInterpolate(pointMotion[patchI]);
-	    }
-	}
-    }
-    else
-    {
-	// Use sepecified point motion field
-	motion = this->pointMotion_;
-    }
-
-    forAll(motion, ipatch)
-    {
-        const vectorField& mpatch = motion[ipatch];
-
-        // Check whether the size of patch motion is equal to number of face
-        // centers in patch
-        if (faceCellCenters && mpatch.size() > 0)
-            assert
-            (
-                mpatch.size()
-             == mesh().boundaryMesh()[ipatch].faceCentres().size()
-            );
-
-        if (not faceCellCenters && mpatch.size() > 0)
-            assert
-            (
-                mpatch.size()
-             == mesh().boundaryMesh()[ipatch].meshPoints().size()
-            );
-
-        // Check whether the size of a moving patch is equal to the number of
-        // face centers in the patch
-        // First check if patchid is a moving patch
-        bool movingPatch = false;
-        forAll(movingPatchIDs, movingPatchI)
+        if (isMovingPatch(patchI))
         {
-            if (movingPatchIDs[movingPatchI] == ipatch)
-                movingPatch = true;
+            primitivePatchInterpolation interp(ppatch);
+
+            faceMotion[patchI] =
+                interp.pointToFaceInterpolate(pointMotion[patchI]);
+        }
+        else
+        {
+            faceMotion[patchI] = vectorField(ppatch.size(), vector::zero);
         }
 
-        if (faceCellCenters && movingPatch)
-            assert
-            (
-                mpatch.size()
-             == mesh().boundaryMesh()[ipatch].faceCentres().size()
-            );
-
-        if (not faceCellCenters && movingPatch)
-            assert
-            (
-                mpatch.size()
-             == mesh().boundaryMesh()[ipatch].meshPoints().size()
-            );
-
-        // ZT, FSB Zagreb: This boundary assignment is incorrect because
-        // motion can be either a point field or a face field.
+        // Set values on motionCentersField boundary
 #ifdef OPENFOAM_NOT_EXTEND
-        accumulatedMotionCentersField_.boundaryFieldRef()[ipatch] =
-            motion[ipatch];
+        accumulatedMotionCentersField_.boundaryFieldRef()[patchI] =
+            faceMotion[patchI];
 #else
-        accumulatedMotionCentersField_.boundaryField()[ipatch] = motion[ipatch];
+        accumulatedMotionCentersField_.boundaryField()[patchI] =
+            faceMotion[patchI];
 #endif
     }
 
-    motionCenters = motion;
+    // The control points are the face centres or the points of the patches
+    if (faceCellCenters)
+    {
+        motionCenters = faceMotion;
+    }
+    else
+    {
+        motionCenters = pointMotion;
+    }
+
     motionCentersSet_ = true;
 }
+
 
 void RBFMeshMotionSolver::updateMesh(const mapPolyMesh &)
 {
     assert(false);
 }
+
+void RBFMeshMotionSolver::imposeMovingPatchMotion
+(
+    vectorField& pointDisplacement
+) const
+{
+    // Mark the points of the moving patches, and collect their motion
+    labelList isMovingPoint(mesh().nPoints(), 0);
+    vectorField movingPointMotion(mesh().nPoints(), vector::zero);
+
+    forAll(movingPatchIDs, i)
+    {
+        const label patchI = movingPatchIDs[i];
+        const labelList& meshPoints =
+            mesh().boundaryMesh()[patchI].meshPoints();
+        const vectorField& patchMotion = pointMotion_[patchI];
+
+        forAll(meshPoints, pI)
+        {
+            isMovingPoint[meshPoints[pI]] = 1;
+            movingPointMotion[meshPoints[pI]] = patchMotion[pI];
+        }
+    }
+
+    // A point on a processor boundary may belong to a moving patch on one
+    // processor but not on another: share the prescribed motion, so that
+    // every processor moves the point in the same way
+#ifdef OPENFOAM_NOT_EXTEND
+    syncTools::syncPointList
+    (
+        mesh(), isMovingPoint, maxEqOp<label>(), label(0)
+    );
+    syncTools::syncPointList
+    (
+        mesh(), movingPointMotion, maxMagSqrEqOpRBF(), vector::zero
+    );
+#else
+    syncTools::syncPointList
+    (
+        mesh(), isMovingPoint, maxEqOp<label>(), label(0), false
+    );
+    syncTools::syncPointList
+    (
+        mesh(), movingPointMotion, maxMagSqrEqOpRBF(), vector::zero, false
+    );
+#endif
+
+    // In 2-D, keep the motion in the plane of the mesh, as the interpolation
+    // does
+    const Vector<label>& geometricD = mesh().geometricD();
+
+    forAll(isMovingPoint, pointI)
+    {
+        if (isMovingPoint[pointI])
+        {
+            vector motion = movingPointMotion[pointI];
+
+            for (direction cmpt = 0; cmpt < vector::nComponents; cmpt++)
+            {
+                if (geometricD[cmpt] < 0)
+                {
+                    motion[cmpt] = 0;
+                }
+            }
+
+            pointDisplacement[pointI] = motion;
+        }
+    }
+}
+
 
 void RBFMeshMotionSolver::solve()
 {
@@ -513,9 +560,7 @@ void RBFMeshMotionSolver::solve()
 
     if (!motionCentersSet_)
     {
-        // ZT, FSB Zagreb: This is also incorrect because accumulatedMotionCentersField_
-        // is a volVectorField, while motionCenters can be either a point field or a
-        // face field, depending on faceCellCenters.
+        // Copy motionCentersField to motionCenters
         forAll(accumulatedMotionCentersField_.boundaryField(), patchI)
         {
             motionCenters[patchI] =
@@ -526,6 +571,10 @@ void RBFMeshMotionSolver::solve()
                 ];
         }
     }
+
+    // Whether setMotion has supplied the point motion of the moving patches
+    // for this update
+    const bool pointMotionSet = motionCentersSet_;
 
     // Update previous field
     accumulatedMotionCentersField_.storePrevIter();
@@ -1266,30 +1315,20 @@ void RBFMeshMotionSolver::solve()
     }
 
 
-    // ZT, FSB Zagreb
-    // Apply the prescribed displacement to the moving patches and
-    // exclude them from RBF interpolation. Necessary only if faceCellCentres is true.
-    if (faceCellCenters)
+    /*
+     * Step 5b: Impose the prescribed point motion on the moving patches.
+     * The RBF interpolation reproduces the motion of the control points only,
+     * i.e. of the face centres (faceCellCenters) or of the points selected by
+     * the coarsening, so the other moving patch points would not follow the
+     * prescribed motion. In a fluid-solid interaction, the fluid interface
+     * would then not match the solid interface, and the coupling iterations
+     * would not converge.
+     */
+
+    if (pointMotionSet)
     {
-	forAll(mesh().boundaryMesh(), i)
-	{
-	    const labelList & meshPoints = mesh().boundaryMesh()[i].meshPoints();
-
-	    bool isMovingPatch = false;
-	    forAll(movingPatchIDs, j)
-	    {
-		if (i == movingPatchIDs[j])
-		    isMovingPatch = true;
-	    }
-
-	    if (isMovingPatch)
-	    {
-		for (int j = 0; j < meshPoints.size(); j++)
-		    valuesInterpolationField[meshPoints[j]] = this->pointMotion_[i][j];
-	    }
-	}
+        imposeMovingPatchMotion(valuesInterpolationField);
     }
-
 
     /*
      * Step 6: Set the motion of the mesh vertices
