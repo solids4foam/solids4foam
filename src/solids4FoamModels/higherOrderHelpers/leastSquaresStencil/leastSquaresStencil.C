@@ -54,7 +54,8 @@ List<scalar> leastSquaresStencil::calcFirstHaloDepth() const
 
         if (isA<processorPolyPatch>(pp))
         {
-            const vectorField& Sf = pp.faceAreas();
+            // Copy: polyPatch::faceAreas() returns a temporary subField
+            const vectorField Sf(pp.faceAreas());
             const labelUList& faceCells = pp.faceCells();
 
             forAll(faceCells, i)
@@ -386,7 +387,7 @@ List<vectorField> leastSquaresStencil::remoteCandidatesCellCentres
     // Phase 2: respond with cell centre coordinates
     PstreamBuffers repBufs(Pstream::commsTypes::nonBlocking);
 
-    forAll (procToQuery, i)
+    forAll(procToQuery, i)
     {
         const label fromProc = procToQuery[i];
 

@@ -60,7 +60,7 @@ SourceFiles
 #include "fvMatricesFwd.H"
 #include "PackedBoolList.H"
 #include "meshDual.H"
-#include "twoDPointCorrector.H"
+#include "twoDPointCorrectorS4f.H"
 #include "checkConvergence.H"
 #include "boolIOList.H"
 #include "compatibilityFunctions.H"
@@ -329,7 +329,7 @@ private:
         mutable autoPtr<volVectorField> rhoD2dt2DPtr_;
 
         //- TwoD point corrector object
-        twoDPointCorrector twoDCorrector_;
+        twoDPointCorrectorS4f twoDCorrector_;
 
         //- Flag indicating if the case is 2-D or 3-D
         const bool twoD_;
@@ -707,6 +707,25 @@ protected:
             return pressureStabilisationPtr_();
         }
 
+        //- Update the momentum stabilisation for the primary displacement
+        //  field (D, or DD for incremental models) and its gradient
+        //  With highOrderResidual, a model that supports it uses the
+        //  displacement least-squares scheme; otherwise the gradient is used
+        void updateMomentumStabilisation
+        (
+            const volVectorField& D,
+            const volTensorField& gradD
+        ) const;
+
+        //- Update the pressure stabilisation for p and its gradient
+        //  With highOrderResidual, a model that supports it uses the
+        //  pressure least-squares scheme; otherwise the gradient is used
+        void updatePressureStabilisation
+        (
+            const volScalarField& p,
+            const volVectorField& gradp
+        ) const;
+
         //- Allocate the rAUf field
         void makeRAUf() const;
 
@@ -1078,13 +1097,14 @@ public:
             virtual volVectorField& solutionD() = 0;
 
             //- Const-reference to the twoD point corrector object
-            const twoDPointCorrector& twoDCorrector() const
+            const twoDPointCorrectorS4f& twoDCorrector() const
             {
                 return twoDCorrector_;
             }
 
-            //- Apply the 2-D point correction to the given points, unless
-            //  this processor holds no points of this region
+            //- Apply the 2-D point correction to the given points; collective,
+            //  so it must be called on every processor, including those
+            //  holding no points of this region
             void twoDCorrectPoints(vectorField& points) const;
 
             //- Is the model two-dimensional
@@ -1186,7 +1206,8 @@ public:
             //- This function will check that the DD field was read from disk
             virtual void DDisRequired();
 
-            //- This function will check that the pointD field was read from disk
+            //- This function will check that the pointD field was read from
+            //  disk
             virtual void pointDisRequired();
 
             //- Make the global poly patches

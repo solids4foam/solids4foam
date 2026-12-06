@@ -22,16 +22,33 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
 
+# A new push to a pull request cancels the run for the previous push. Adding
+# any other label starts a run of its own, whose job is skipped, so that it
+# does not cancel a test in progress
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref
+    }}${{ github.event.action == 'labeled' && github.event.label.name != 'test-precice'
+    && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The GITHUB_TOKEN is only needed to read the repository
+permissions:
+  contents: read
+
 jobs:
   precice-test:
     name: preCICE coupling test
     # Do not filter the trigger above with "branches:": that would stop the
     # workflow firing at all on pull requests into development, which would
     # disable the label route.
+    # Adding a label other than test-precice does not re-run it.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.base_ref == 'master' ||
-      contains(github.event.pull_request.labels.*.name, 'test-precice')
+      (github.event.action != 'labeled' ||
+       github.event.label.name == 'test-precice') &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.base_ref == 'master' ||
+       contains(github.event.pull_request.labels.*.name, 'test-precice'))
 
     runs-on: ubuntu-22.04
 
@@ -41,7 +58,7 @@ jobs:
     # the preCICE build dependencies missing from the image can be installed
     # with apt.
     container:
-      image: "philippic/openfoam-v2512:ubuntu-22.04-petsc-no-openmp-system-blas-gmsh"
+      image: "philippic/openfoam-v2512:ubuntu-24.04-petsc-no-openmp-system-blas-gmsh"
       env:
         HOME: ${{ github.workspace }}
 
@@ -74,7 +91,7 @@ jobs:
         with:
           path: ${{ env.PRECICE_PREFIX }}
           # Bump the trailing number after changing the build options below
-          key: precice-${{ env.PRECICE_VERSION }}-openfoam-v2512-ubuntu-22.04-1
+          key: precice-${{ env.PRECICE_VERSION }}-openfoam-v2512-ubuntu-24.04-1
 
       - name: Build preCICE
         # Built from source rather than installed from the release .deb, whose

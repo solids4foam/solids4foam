@@ -52,7 +52,7 @@ Author
 #include "fvCFD.H"
 #include "argList.H"
 #include "Random.H"
-#include "twoDPointCorrector.H"
+#include "twoDPointCorrectorS4f.H"
 #include "unitConversion.H"
 #ifdef OPENFOAM_NOT_EXTEND
     #include "primitiveMeshTools.H"
@@ -435,7 +435,7 @@ int main(int argc, char *argv[])
         }
 
         // Correct points for 2-D
-        twoDPointCorrector twoD(mesh);
+        twoDPointCorrectorS4f twoD(mesh);
         twoD.correctPoints(newPoints);
 
         // Move the mesh
@@ -474,6 +474,10 @@ int main(int argc, char *argv[])
         // A valid mesh has no negative or small volumes and no severely
         // non-orthogonal faces
         validMesh = bool((nNegCellVol + nSmallCellVol + nNonOrthoFaces) == 0);
+
+        // All processors must take the same number of iterations, as the
+        // point motion and 2-D correction are collective
+        validMesh = returnReduce(validMesh, andOp<bool>());
 
         if (validMesh)
         {
@@ -562,11 +566,13 @@ int main(int argc, char *argv[])
                     //     //     pointPoints[curPointID];
                     //     // forAll(secondPointPoints, sppI)
                     //     // {
-                    //     //     const label secondPointID = secondPointPoints[sppI];
+                    //     //     const label secondPointID =
+                    //     //         secondPointPoints[sppI];
                     //     //     if (!minEdgeLengthUpdated[secondPointID])
                     //     //     {
                     //     //         minEdgeLength[secondPointID] *= beta;
-                    //     //         minEdgeLengthUpdated[secondPointID] = true;
+                    //     //         minEdgeLengthUpdated[secondPointID] =
+                    //     //             true;
                     //     //     }
                     //     // }
                     // }
@@ -586,7 +592,8 @@ int main(int argc, char *argv[])
                 {
 #ifdef OPENFOAM_COM
                     Warning
-                        << "Maximum mesh correction steps reached, but the mesh "
+                        << "Maximum mesh correction steps reached, but the "
+                           "mesh "
                         << "is still invalid" << endl;
 
                     Info<< "Resetting the random number generator seed" << endl;
@@ -601,7 +608,8 @@ int main(int argc, char *argv[])
                     iter = 0;
 #else
                     FatalError
-                        << "Maximum mesh correction steps reached, but the mesh "
+                        << "Maximum mesh correction steps reached, but the "
+                           "mesh "
                         << "is still invalid" << abort(FatalError);
 #endif
                 }

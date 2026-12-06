@@ -18,11 +18,13 @@ License
 \*---------------------------------------------------------------------------*/
 
 #include "elasticWallVelocityFvPatchVectorField.H"
+#include "patchCorrectionVectors.H"
 #include "addToRunTimeSelectionTable.H"
 #include "volFields.H"
 #include "surfaceFields.H"
 #include "fvcMeshPhi.H"
 #include "backwardDdtScheme.H"
+#include "bdfFsiCheck.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -266,6 +268,13 @@ void elasticWallVelocityFvPatchVectorField::updateCoeffs()
 #endif
     );
 
+    bdfFsiCheck
+    (
+        mesh,
+        U.name(),
+        "elasticWallVelocityFvPatchVectorField::updateCoeffs"
+    );
+
     // Compute velocity vector
     if (ddtScheme == fv::backwardDdtScheme<vector>::typeName)
     {
@@ -402,8 +411,7 @@ snGrad() const
         );
 
     const vectorField n(patch().nf());
-    const vectorField delta(patch().delta());
-    const vectorField k((I - sqr(n)) & delta);
+    const vectorField k(patchCorrectionVectors(patch()));
 
     const vectorField dUP(k & gradU.patchInternalField());
 
@@ -533,8 +541,7 @@ gradientBoundaryCoeffs() const
         );
 
     const vectorField n(patch().nf());
-    const vectorField delta(patch().delta());
-    const vectorField k((I - sqr(n)) & delta);
+    const vectorField k(patchCorrectionVectors(patch()));
 
     const vectorField dUP(k & gradU.patchInternalField());
 

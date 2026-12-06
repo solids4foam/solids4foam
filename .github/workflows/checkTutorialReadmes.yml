@@ -4,6 +4,15 @@ on:
   workflow_dispatch:
   pull_request:
 
+# A new push to a pull request cancels the run for the previous push
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The GITHUB_TOKEN is only needed to read the repository
+permissions:
+  contents: read
+
 jobs:
   check-tutorial-readmes:
     runs-on: ubuntu-latest

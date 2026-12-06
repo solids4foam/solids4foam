@@ -89,13 +89,15 @@ use it:
 | [`StVenantKirchhoffElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/StVenantKirchhoffElasticMechanicalConstitutiveLaw/README.md) | finite | St. Venant-Kirchhoff hyperelasticity |
 | [`neoHookeanElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/neoHookeanElasticMechanicalConstitutiveLaw/README.md) | finite | Neo-Hookean hyperelasticity |
 | [`neoHookeanElasticMisesPlastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/neoHookeanElasticMisesPlasticMechanicalConstitutiveLaw/README.md) | finite | Neo-Hookean elasticity with von Mises plasticity |
+| [`logStrain`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/logStrainMechanicalConstitutiveLaw/README.md) | finite | A small-strain sub-law driven by the elastic logarithmic strain |
 | [`diffusionHyperElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/diffusionHyperElasticMechanicalConstitutiveLaw/README.md) | finite | Neo-Hookean hyperelasticity scaled by a mesh motion diffusivity, for mesh motion |
 | [`MooneyRivlinElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/MooneyRivlinElasticMechanicalConstitutiveLaw/README.md) | finite | Mooney-Rivlin hyperelasticity |
 | [`OgdenElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/OgdenElasticMechanicalConstitutiveLaw/README.md) | finite | Three-term Ogden hyperelasticity |
 | [`GuccioneElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/GuccioneElasticMechanicalConstitutiveLaw/README.md) | finite | Transversely isotropic myocardium (Guccione) |
 | [`isotropicFungElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/isotropicFungElasticMechanicalConstitutiveLaw/README.md) | finite | Isotropic Fung-type exponential soft tissue |
 | [`HolzapfelGasserOgdenElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/HolzapfelGasserOgdenElasticMechanicalConstitutiveLaw/README.md) | finite | Fibre-reinforced arterial tissue (HGO) |
-| [`electroMechanicalLaw`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/electroMechanicalLawMechanicalConstitutiveLaw/README.md) | finite | Active fibre tension over a passive sub-law |
+| [`electroMechanicalLaw`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/electroMechanicalLawMechanicalConstitutiveLaw/README.md) | finite | Active fibre tension, constant, tabulated or a field, over a passive sub-law |
+| [`viscousHolzapfelOgden`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/viscousHolzapfelOgdenMechanicalConstitutiveLaw/README.md) | finite | Orthotropic Holzapfel-Ogden passive myocardium with viscosity |
 
 `rho`, the density, is read by every law. The optional `solvePressureEqn` and
 `pressureSmoothingScaleFactor` (default `100`) entries of a law ask the solid
@@ -186,6 +188,13 @@ Cases with more than one entry in the `mechanical` list:
 - `solids/multiMaterial/layeredPipe`: a bi-material thick-walled cylinder with
   cellZones built by `setSet`/`setsToZones` and an analytical solution to
   compare against.
+- `solids/multiMaterial/layeredPipeShear`: the same cylinder under a
+  tangential traction, with cellZones named in `blockMeshDict` and an
+  analytical solution to compare against.
+- `solids/multiMaterial/multiMaterialPlate`: a plate of two materials bonded
+  through a thin mid-layer of a third, with cellZones named in the
+  `blockMeshDict` blocks and the analytical order of the free-edge stress
+  singularity to compare against.
 - `solids/linearElasticity/punch`: two separately meshed parts merged into one
   mesh, then split into the `punch_top` and `punch_bottom` cellZones.
 - `solids/thermoelasticity/hotCylinder/hotCylinderPredefinedTFieldMultipleMaterials`:

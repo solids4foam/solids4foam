@@ -434,7 +434,7 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
         // Add stabilisation to the traction
         // We add this before enforcing the traction condition as the stabilisation
         // is set to zero on traction boundaries
-        momentumStabilisation().updateVector(D(), &gradD());
+        updateMomentumStabilisation(D(), gradD());
         traction += impKf_*momentumStabilisation().faceVector();
 
         // Calculate the force at the faces
@@ -446,7 +446,8 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
         // Momentum equation total displacement total Lagrangian form
 #ifndef OPENFOAM_COM
         // Assemble the RHS in stages.
-        // The equivalent chained tmp fvMatrix expression is stable on OpenFOAM.com.
+        // The equivalent chained tmp fvMatrix expression is stable on
+        // OpenFOAM.com.
         tmp<fvVectorMatrix> tRhsEqn
         (
             fvm::laplacian(impKf_, D(), "laplacian(DD,D)")
@@ -604,28 +605,32 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveSnes()
 
         // Use the segregated solver as a predictor
         //evolveImplicitSegregated();
+    }
 
-        // Map the D field to the SNES solution vector
-        foamPetscSnesHelper::InsertFieldComponents<vector>
+    // Seed the SNES solution vector from the current fields on every time
+    // step, as linGeomTotalDispSolid does, so that initial conditions,
+    // restarts and externally set fields (e.g. FSI mesh motion) are not
+    // overwritten by a stale solution vector. On a restart the vector is
+    // otherwise zero, and the first residual is that of a zero displacement
+    foamPetscSnesHelper::InsertFieldComponents<vector>
+    (
+        primitiveFieldRef(D()),
+        foamPetscSnesHelper::solution(),
+        0, // Location of first component
+        solidModel::twoD()
+      ? makeList<label>({0,1})
+      : makeList<label>({0,1,2})
+    );
+
+    if (solvePressure())
+    {
+        // Map the p field to the SNES solution vector
+        foamPetscSnesHelper::InsertFieldComponents<scalar>
         (
-            primitiveFieldRef(D()),
+            p(),
             foamPetscSnesHelper::solution(),
-            0, // Location of first component
-            solidModel::twoD()
-          ? makeList<label>({0,1})
-          : makeList<label>({0,1,2})
+            blockSize_ - 1 // Location of first component
         );
-
-        if (solvePressure())
-        {
-            // Map the p field to the SNES solution vector
-            foamPetscSnesHelper::InsertFieldComponents<scalar>
-            (
-                p(),
-                foamPetscSnesHelper::solution(),
-                blockSize_ -1 // Location of first component
-            );
-        }
     }
 
     // Solve the nonlinear system and check the convergence
@@ -795,6 +800,7 @@ void Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::correctStressQuad()
 
     mechanicalManager().updateStressFiniteStrain
     (
+        mechanicalConstitutiveLawManager::compactLayout::faces,
         FQuadPtr_(),
         FQuad0Ptr_(),
         FinvQuadPtr_(),
@@ -1365,7 +1371,7 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
         const volVectorField gradp(fvc::grad(p));
 
         // Re-calculate the pressure stabilisation parameter
-        pressureStabilisation().updateScalar(p, &gradp);
+        updatePressureStabilisation(p, gradp);
 
         // Dimensional consistency factor
         const dimensionedScalar one
@@ -1445,7 +1451,7 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
     // Note: in the high-order case, the stabilisation is referred to the
     // undeformed configuration; it vanishes on convergence, so this does not
     // change the converged answer
-    momentumStabilisation().updateVector(D, &gradD());
+    updateMomentumStabilisation(D, gradD());
     traction += impKf_*momentumStabilisation().faceVector();
 
     // Calculate the force at the faces
@@ -1564,8 +1570,9 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
                 "one", dimensionSet(-2, 4, 4, 0, 0, 0, 0), 1.0
             );
 
-            // Compute the positive face-interpolated reciprocal of the approximate
-            // momentum equation diagonal (solid analogue of rAUf), [Pa]
+            // Compute the positive face-interpolated reciprocal of the
+            // approximate momentum equation diagonal (solid analogue of rAUf),
+            // [Pa]
             {
                 fvVectorMatrix approxMomJ
                 (
@@ -1607,7 +1614,8 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
                 jac,
                 0,                         // row offset
                 blockSize_ - 1,            // column offset
-                solidModel::twoD() ? 2 : 3 // number of scalar equations to insert
+                solidModel::twoD() ? 2 : 3 // number of scalar equations to
+                                           // insert
             );
         }
     }

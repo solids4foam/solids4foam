@@ -870,6 +870,71 @@ function solids4Foam::requirePetscOrExitSilently()
 
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# downloadFile
+#     Download a file once, e.g. a tutorial's mesh archive from the solids4foam
+#     website, and check its SHA-256 sum. A file already present with the right
+#     sum is kept, so a case can also be run offline by placing the file there
+#     first. Uses curl or wget, and sha256sum or shasum; exits cleanly (exit 0)
+#     with the usual skip message if none of either is available, and returns
+#     1 if the download fails or the sum does not match.
+# Arguments:
+#     1: URL
+#     2: FILE, the local path
+#     3: SHA256, the expected SHA-256 sum
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::downloadFile()
+{
+    local URL=$1
+    local FILE=$2
+    local SHA256=$3
+    local sumCmd
+
+    if command -v sha256sum > /dev/null 2>&1
+    then
+        sumCmd="sha256sum"
+    elif command -v shasum > /dev/null 2>&1
+    then
+        sumCmd="shasum -a 256"
+    else
+        echo
+        echo "sha256sum: command not found, which is required for this case"
+        echo
+        exit 0
+    fi
+
+    if [[ -f "${FILE}" ]] \
+    && [[ "$(${sumCmd} "${FILE}" | cut -d' ' -f1)" == "${SHA256}" ]]
+    then
+        return 0
+    fi
+
+    mkdir -p "$(dirname "${FILE}")"
+    echo "Downloading ${URL}"
+    if command -v curl > /dev/null 2>&1
+    then
+        curl -fsSL -o "${FILE}" "${URL}" || { rm -f "${FILE}"; return 1; }
+    elif command -v wget > /dev/null 2>&1
+    then
+        wget -q -O "${FILE}" "${URL}" || { rm -f "${FILE}"; return 1; }
+    else
+        echo
+        echo "curl: command not found, which is required for this case"
+        echo
+        exit 0
+    fi
+
+    if [[ "$(${sumCmd} "${FILE}" | cut -d' ' -f1)" != "${SHA256}" ]]
+    then
+        echo "${FILE}: SHA-256 sum does not match, download rejected"
+        rm -f "${FILE}"
+        return 1
+    fi
+
+    return 0
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # regressionCaseSkipped
 #     Return success when an Allrun log contains a known case-skip message.
 #     Regression scripts use this to exit cleanly when a tutorial is not
@@ -1088,6 +1153,367 @@ function solids4Foam::checkFieldNorms()
     return 1
 }
 
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# setDictEntry
+#     Set the value of the first "KEY value;" entry of a dictionary file,
+#     keeping its indentation, whatever spaces or tabs separate the key from
+#     the value. When there is no such entry and AFTER_KEY is given, the entry
+#     is added after the first AFTER_KEY entry, at the same indentation. Only
+#     entries on one line are matched. Returns 1, with a message, when there
+#     is nothing to set or add, so a failed edit is never silent
+# Arguments:
+#     1: FILE
+#     2: KEY
+#     3: VALUE
+#     4: AFTER_KEY (optional)
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::setDictEntry()
+{
+    local FILE=$1
+    local KEY=$2
+    local VALUE=$3
+    local AFTER_KEY=${4:-}
+    local TMP
+
+    if [[ ! -f "${FILE}" ]]
+    then
+        echo "setDictEntry: no file ${FILE}"
+        return 1
+    fi
+
+    # Edit the file in place, through a symbolic link if it is one
+    TMP=$(mktemp) || return 1
+
+    if ! awk -v key="${KEY}" -v value="${VALUE}" -v after="${AFTER_KEY}" '
+        # The first word of an entry on one line, or "" if the line is not one
+        function entryKey(line,    rest, w)
+        {
+            rest = line
+            sub(/^[ \t]*/, "", rest)
+            if (index(rest, ";") == 0) return ""
+            split(rest, w, /[ \t;]+/)
+            return w[1]
+        }
+        function indent(line)
+        {
+            match(line, /^[ \t]*/)
+            return substr(line, 1, RLENGTH)
+        }
+        {
+            lines[NR] = $0
+        }
+        END {
+            set = 0
+            for (i = 1; i <= NR && !set; i++) {
+                if (entryKey(lines[i]) == key) {
+                    lines[i] = indent(lines[i]) key " " value ";"
+                    set = i
+                }
+            }
+            for (i = 1; i <= NR && !set && after != ""; i++) {
+                if (entryKey(lines[i]) == after) {
+                    lines[i] = lines[i] "\n" indent(lines[i]) key " " value ";"
+                    set = i
+                }
+            }
+            for (i = 1; i <= NR; i++) {
+                print lines[i]
+            }
+            exit !set
+        }
+    ' "${FILE}" > "${TMP}"
+    then
+        rm -f "${TMP}"
+        echo "setDictEntry: could not set ${KEY} in ${FILE}"
+        return 1
+    fi
+
+    cat "${TMP}" > "${FILE}" && rm -f "${TMP}"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# solverTimes
+#     Print the time of every step a solver log reports, one per line, in the
+#     order run
+# Arguments:
+#     1: LOG_FILE
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::solverTimes()
+{
+    awk '$1 == "Time" && $2 == "=" && NF == 3 {print $3}' "$1"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# firstSnesNorm
+#     Print the initial PETSc SNES residual norm of the step at the given time
+#     in a solver log, or nothing if there is none
+# Arguments:
+#     1: LOG_FILE
+#     2: TIME
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::firstSnesNorm()
+{
+    awk -v t="$2" '
+        $1 == "Time" && $2 == "=" && NF == 3 {
+            d = $3 - t
+            found = (d*d <= 1e-18*(1 + t*t))
+        }
+        found && /SNES Function norm/ {print $NF; exit}
+    ' "$1"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# restartCase
+#     Copy a case that has run to its end time and continue the copy from an
+#     earlier written time: the later times, the solver log and the
+#     postProcessing output are removed, startFrom is set to latestTime, and
+#     the solver is run, in parallel if NPROCS is given, the result then being
+#     reconstructed. Checks that the time continued from is the latest left.
+#     The case must have been run with "restart yes". Prints a FAIL message and
+#     returns 1 on failure
+# Arguments:
+#     1: FULL_CASE_DIR
+#     2: RESTART_CASE_DIR
+#     3: RESTART_TIME
+#     4: NPROCS (optional)
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::restartCase()
+{
+    local FULL=$1
+    local REST=$2
+    local RESTART_TIME=$3
+    local NPROCS=${4:-}
+    local dir name latest
+
+    rm -rf "${REST}" && cp -a "${FULL}" "${REST}" || return 1
+    rm -rf "${REST}/postProcessing" "${REST}"/log.solids4Foam* \
+        "${REST}"/log.reconstructPar* || return 1
+
+    # The times after the restart time, in the case and in every processor
+    # directory
+    for dir in "${REST}"/* "${REST}"/processor*/*
+    do
+        [[ -d "${dir}" ]] || continue
+        name="${dir##*/}"
+        [[ "${name}" =~ ^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$ ]] \
+            || continue
+        if awk "BEGIN {exit !(${name} > ${RESTART_TIME} + 1e-9)}"
+        then
+            rm -rf "${dir}" || return 1
+        fi
+    done
+
+    if [[ -n "${NPROCS}" ]]
+    then
+        latest=$(solids4Foam::latestTime "${REST}/processor0")
+    else
+        latest=$(solids4Foam::latestTime "${REST}")
+    fi
+
+    if [[ -z "${latest}" ]] \
+        || ! awk "BEGIN {d = ${latest} - ${RESTART_TIME}; exit !(d*d < 1e-18)}"
+    then
+        echo "FAIL: restart: the latest time left is '${latest}', not" \
+            "${RESTART_TIME}"
+        return 1
+    fi
+
+    if ! solids4Foam::setDictEntry "${REST}/system/controlDict" \
+        startFrom latestTime
+    then
+        echo "FAIL: restart: could not set startFrom"
+        return 1
+    fi
+
+    if [[ -n "${NPROCS}" ]]
+    then
+        (
+            cd "${REST}" || exit 1
+            set +u
+            solids4Foam::runParallel -o -n "${NPROCS}" solids4Foam \
+                > /dev/null || exit 1
+            grep -q "^End" log.solids4Foam || exit 1
+            solids4Foam::runApplication -o reconstructPar > /dev/null
+        )
+    else
+        ( cd "${REST}" && solids4Foam > log.solids4Foam 2>&1 )
+    fi || {
+        echo "FAIL: restart: the restarted run failed (see ${REST})"
+        return 1
+    }
+
+    return 0
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# compareFieldFiles
+#     Compare the internal values of two files of the same field, component by
+#     component: the largest difference must be at most TOL times the largest
+#     magnitude of the first, which must not be zero. Every value must be a
+#     finite number. Prints PASS or FAIL and returns 0 or 1
+# Arguments:
+#     1: LABEL
+#     2: FIELD_FILE_A
+#     3: FIELD_FILE_B
+#     4: TOL
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::compareFieldFiles()
+{
+    local LABEL=$1
+    local A=$2
+    local B=$3
+    local TOL=$4
+    local VA VB RESULT
+
+    if [[ ! -f "${A}" || ! -f "${B}" ]] \
+        || ! VA=$(solids4Foam::internalFieldValues "${A}") \
+        || ! VB=$(solids4Foam::internalFieldValues "${B}")
+    then
+        echo "FAIL: ${LABEL}: a field file is missing or unreadable"
+        return 1
+    fi
+
+    # Prints "max|a| max|a - b|", or nothing if the lengths differ or a value
+    # is not a finite number (nan, inf or empty)
+    RESULT=$(
+        paste <(echo "${VA}") <(echo "${VB}") \
+            | awk -F '\t' '
+                function isNumber(v)
+                {
+                    return v ~ /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/
+                }
+                NF != 2 || !isNumber($1) || !isNumber($2) {bad = 1}
+                {
+                    a = ($1 < 0 ? -$1 : $1); if (a > m) m = a
+                    d = $1 - $2; if (d < 0) d = -d; if (d > e) e = d
+                }
+                END {if (!bad && NR > 0) printf "%.6g %.6g\n", m, e}
+            '
+    )
+
+    if [[ -z "${RESULT}" ]]
+    then
+        echo "FAIL: ${LABEL}: the fields differ in size or hold a value" \
+            "that is not a finite number"
+        return 1
+    fi
+
+    local MAX ERR
+    IFS=" " read -r MAX ERR <<< "${RESULT}"
+
+    if awk "BEGIN {exit !(${MAX} > 0 && ${ERR} <= ${TOL}*${MAX})}"
+    then
+        echo "PASS: ${LABEL}: largest difference ${ERR}, largest value ${MAX}"
+        return 0
+    fi
+
+    echo "FAIL: ${LABEL}: largest difference ${ERR}, largest value ${MAX}," \
+        "tolerance ${TOL} relative"
+    return 1
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# checkSnesRestart
+#     Check a PETSc SNES run continued by restartCase against the run it was
+#     copied from:
+#     - the continued run resumes at FIRST_STEP and runs no step at or before
+#       RESTART_TIME;
+#     - the initial SNES residual of its first step matches that of the
+#       uninterrupted run to NORM_TOL relative. The SNES solution vector is
+#       seeded from the fields read at the restart time, so the two differ
+#       only through the precision they were written with, whereas a vector
+#       left at zero gives a residual of the size of the whole solution;
+#     - each named field at END_TIME matches to FIELD_TOL relative.
+#     Prints PASS or FAIL for each and returns the number of failures
+# Arguments:
+#     1: LABEL
+#     2: FULL_CASE_DIR
+#     3: RESTART_CASE_DIR
+#     4: RESTART_TIME
+#     5: FIRST_STEP
+#     6: END_TIME
+#     7: NORM_TOL
+#     8: FIELD_TOL
+#     9...: FIELDS
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::checkSnesRestart()
+{
+    local LABEL=$1
+    local FULL=$2
+    local REST=$3
+    local RESTART_TIME=$4
+    local FIRST_STEP=$5
+    local END_TIME=$6
+    local NORM_TOL=$7
+    local FIELD_TOL=$8
+    shift 8
+    local FIELD a b times first nFailed=0
+    local FULL_LOG="${FULL}/log.solids4Foam"
+    local REST_LOG="${REST}/log.solids4Foam"
+    local RE='^[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+)?$'
+
+    if [[ ! -f "${FULL_LOG}" || ! -f "${REST_LOG}" ]]
+    then
+        echo "FAIL: ${LABEL}: the solver logs are missing"
+        return 1
+    fi
+
+    times=$(solids4Foam::solverTimes "${REST_LOG}")
+    first=$(head -n 1 <<< "${times}")
+
+    if [[ -z "${first}" ]]
+    then
+        echo "FAIL: ${LABEL}: the restarted run ran no step"
+        nFailed=$((nFailed + 1))
+    elif ! awk -v a="${first}" -v b="${FIRST_STEP}" \
+        'BEGIN {exit !((a - b)^2 <= 1e-18*(1 + b*b))}'
+    then
+        echo "FAIL: ${LABEL}: the restarted run began at ${first}, not" \
+            "${FIRST_STEP}"
+        nFailed=$((nFailed + 1))
+    elif awk -v t="${RESTART_TIME}" '$1 <= t + 1e-9 {found = 1}
+        END {exit !found}' <<< "${times}"
+    then
+        echo "FAIL: ${LABEL}: the restarted run repeated a step at or" \
+            "before ${RESTART_TIME}"
+        nFailed=$((nFailed + 1))
+    else
+        echo "PASS: ${LABEL}: resumed at ${first}, after ${RESTART_TIME}"
+    fi
+
+    a=$(solids4Foam::firstSnesNorm "${FULL_LOG}" "${FIRST_STEP}")
+    b=$(solids4Foam::firstSnesNorm "${REST_LOG}" "${FIRST_STEP}")
+
+    # The pattern rejects empty values, nan and inf
+    if [[ ! "${a}" =~ ${RE} || ! "${b}" =~ ${RE} ]]
+    then
+        echo "FAIL: ${LABEL}: no valid initial SNES residual: '${b}' vs" \
+            "'${a}'"
+        nFailed=$((nFailed + 1))
+    elif awk -v a="${a}" -v b="${b}" -v tol="${NORM_TOL}" \
+        'BEGIN {exit !(a > 0 && (a - b)^2 <= (tol*a)^2)}'
+    then
+        echo "PASS: ${LABEL}: initial SNES residual ${b} vs ${a}"
+    else
+        echo "FAIL: ${LABEL}: initial SNES residual ${b} vs ${a}"
+        nFailed=$((nFailed + 1))
+    fi
+
+    for FIELD in "$@"
+    do
+        solids4Foam::compareFieldFiles "${LABEL}: ${FIELD} at ${END_TIME}" \
+            "${FULL}/${END_TIME}/${FIELD}" "${REST}/${END_TIME}/${FIELD}" \
+            "${FIELD_TOL}" || nFailed=$((nFailed + 1))
+    done
+
+    return "${nFailed}"
+}
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # removeEmptyDirs

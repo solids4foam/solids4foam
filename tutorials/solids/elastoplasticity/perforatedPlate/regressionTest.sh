@@ -41,15 +41,18 @@ YIELD_MAX=44
 # tutorial log, per fork. The log gives six figures, so a round-off
 # difference on another machine can move the last one; the tolerance, 1e-5
 # relative, is a few units in that digit. A plastic history error would show
-# here as a difference the unit checks cannot see
+# here as a difference the unit checks cannot see. OpenFOAM.com and
+# OpenFOAM.org gave 0.00547495 and 1.87848e+08 until solidSymmetry took its
+# non-orthogonal correction from Cf - Cn (#748): before, the correction was
+# zero on these forks, and with it they now agree with foam-extend
 case "$(solids4Foam::foamFlavour)" in
     com)
-        REF_EPS=0.00547495
-        REF_SIG=1.87848e+08
+        REF_EPS=0.00547921
+        REF_SIG=1.87903e+08
         ;;
     org)
-        REF_EPS=0.00547495
-        REF_SIG=1.87848e+08
+        REF_EPS=0.00547921
+        REF_SIG=1.87903e+08
         ;;
     foamextend)
         REF_EPS=0.00547921
@@ -96,11 +99,27 @@ prepare_case() {
     # history is measured against. This law happens not to need it, being
     # written in total strain, but an incremental one does, and a restart arm
     # that does not ask for it is testing a half restart. The main arm asks
-    # too, so that the restarts below are compared with a run set up the same
-    "${SOLIDS4FOAM_SED}" -i.bak \
-        's/^    predictor yes;/    restart yes;\n    predictor yes;/' \
-        "${CASE_DIR}/constant/solidProperties"
-    rm -f "${CASE_DIR}/constant/solidProperties.bak"
+    # too, so that the restarts below are compared with a run set up the same.
+    # constant/solidProperties links to one of the solidProperties.<approach>
+    # files, which ./Allrun <approach> selects, so each of those files is
+    # edited, and the link is kept; the petscSnes arm is then set up as the
+    # main arm is
+    local file
+    for file in "${CASE_DIR}"/constant/solidProperties*; do
+        if [[ -L "${file}" ]]; then
+            continue
+        fi
+
+        "${SOLIDS4FOAM_SED}" -i.bak \
+            's/^    predictor yes;/    restart yes;\n    predictor yes;/' \
+            "${file}"
+        rm -f "${file}.bak"
+
+        if ! grep -q 'restart yes' "${file}"; then
+            echo "FAIL: could not set restart in ${file##*/}"
+            exit 1
+        fi
+    done
 
     if ! grep -q 'restart yes' "${CASE_DIR}/constant/solidProperties"; then
         echo "FAIL: could not set restart in solidProperties"
@@ -262,6 +281,161 @@ else
 fi
 
 # ------------------------------------------------------------
+# PETSc SNES
+# ------------------------------------------------------------
+# The same case solved by Newton-Krylov (./Allrun petscSnes): the residual,
+# including the plastic return mapping, is evaluated matrix-free and the compact
+# approximate Jacobian only preconditions it. The answer must be the segregated
+# one, to the same reference tolerance, and the solve must be Newton-like: the
+# limits below sit above the measured counts (at most 4 Newton iterations in a
+# time step, about 14 Krylov iterations per Newton iteration) and far below
+# those of a run without -snes_mf_operator, which converges only linearly
+PETSC_SNES_MAX_NEWTON=6
+PETSC_SNES_MAX_KRYLOV_PER_NEWTON=25
+
+run_petsc_snes_test() {
+    prepare_case "petscSnes"
+
+    local log="${CASE_DIR}/${SOLVER_LOGFILE}"
+    local arm_failures=0
+    local status=0
+    ( cd "${CASE_DIR}" && ./Allrun petscSnes > "${ALLRUN_LOGFILE}" 2>&1 ) \
+        || status=$?
+
+    # Allrun decides whether PETSc is installed, and says so when it skips
+    if solids4Foam::regressionCaseSkipped "${CASE_DIR}/${ALLRUN_LOGFILE}"
+    then
+        echo "SKIP: petscSnes (PETSc is not installed)"
+        return 0
+    fi
+
+    # PETSC_DIR is set, but solids4foam was built without PETSc: a skip in a
+    # local build, and a failure in CI, whose images all have PETSc
+    if grep -qs "To use PETSc with solids4foam" "${log}"; then
+        if [[ "${CI:-}" == "true" || "${GITHUB_ACTIONS:-}" == "true" ]]
+        then
+            echo "FAIL: petscSnes: solids4foam was built without PETSc"
+            return 1
+        fi
+
+        echo "SKIP: petscSnes (solids4foam was built without PETSc)"
+        return 0
+    fi
+
+    if (( status != 0 )); then
+        echo "FAIL: petscSnes: the run did not finish"
+        grep -m1 "FOAM FATAL" -A4 "${log}" || true
+        return 1
+    fi
+
+    if grep -q "using PETSc SNES" "${log}"; then
+        echo "PASS: petscSnes: solved with PETSc SNES"
+    else
+        echo "FAIL: petscSnes: did not use PETSc SNES"
+        return 1
+    fi
+
+    if grep -q "Nonlinear solve did not converge" "${log}"; then
+        echo "FAIL: petscSnes: a Newton solve did not converge"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    # Newton iterations: the largest in a time step, and their total, from
+    # "Nonlinear solve converged due to <reason> iterations <n>"; Krylov
+    # iterations from "Linear solve converged due to <reason> iterations <n>"
+    # and "Linear solve did not converge due to <reason> iterations <n>", as
+    # an unconverged Krylov solve costs its iterations too. The inexact Newton
+    # step tolerates one only if Newton still converges, but none is expected
+    # here, so one is a failure
+    local stats nSolves maxNewton totNewton totKrylov nKrylovFailed
+    stats=$(awk '
+        /Nonlinear solve converged/ {
+            n = $NF + 0; s++; t += n; if (n > m) m = n
+        }
+        /Linear solve converged/ { k += $NF }
+        /Linear solve did not converge/ { k += $NF; f++ }
+        END { printf "%d %d %d %d %d\n", s, m, t, k, f }
+    ' "${log}")
+    # The script splits on newlines and tabs only (IFS above), so set it here
+    IFS=' ' read -r nSolves maxNewton totNewton totKrylov nKrylovFailed \
+        <<< "${stats}"
+
+    if (( nKrylovFailed > 0 )); then
+        echo "FAIL: petscSnes: ${nKrylovFailed} Krylov solves did not converge"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    if [[ -z "${totKrylov}" ]] || (( nSolves == 0 || totNewton == 0 )); then
+        echo "FAIL: petscSnes: no Newton iterations in the log"
+        return 1
+    fi
+
+    if (( maxNewton <= PETSC_SNES_MAX_NEWTON )); then
+        echo "PASS: petscSnes: at most ${maxNewton} Newton iterations in a" \
+            "time step (${totNewton} in ${nSolves} steps)"
+    else
+        echo "FAIL: petscSnes: ${maxNewton} Newton iterations in a time step" \
+            "(limit ${PETSC_SNES_MAX_NEWTON})"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    if awk "BEGIN {exit !(${totKrylov} <= \
+        ${PETSC_SNES_MAX_KRYLOV_PER_NEWTON}*${totNewton})}"
+    then
+        printf "PASS: petscSnes: %.1f Krylov iterations per Newton iteration\n" \
+            "$(awk "BEGIN {print ${totKrylov}/${totNewton}}")"
+    else
+        printf "FAIL: petscSnes: %.1f Krylov iterations per Newton iteration" \
+            "$(awk "BEGIN {print ${totKrylov}/${totNewton}}")"
+        echo " (limit ${PETSC_SNES_MAX_KRYLOV_PER_NEWTON})"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    local eps sig yielding
+    eps=$(extract_max_epsilon)
+    sig=$(extract_max_sigma)
+    yielding=$(extract_yielding_points)
+
+    if [[ -z "${eps}" || -z "${sig}" || -z "${yielding}" ]]; then
+        echo "FAIL: petscSnes: could not extract one or more quantities"
+        return 1
+    fi
+
+    if (( yielding >= YIELD_MIN && yielding <= YIELD_MAX )); then
+        printf "PASS: petscSnes: yielding = %d\n" "${yielding}"
+    else
+        printf "FAIL: petscSnes: yielding = %d\n" "${yielding}"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    local q a b n
+    for q in eps sig; do
+        if [[ "${q}" == "eps" ]]; then
+            a="${REF_EPS}"; b="${eps}"; n="epsilonEq"
+        else
+            a="${REF_SIG}"; b="${sig}"; n="sigmaEq"
+        fi
+
+        if awk "BEGIN {exit !(($a - $b)^2 <= (${REF_REL_TOL}*$a)^2)}"; then
+            printf "PASS: petscSnes: %s matches the reference (%.8g vs %.8g)\n" \
+                "$n" "$b" "$a"
+        else
+            printf "FAIL: petscSnes: %s differs from the reference (%.8g vs %.8g)\n" \
+                "$n" "$b" "$a"
+            arm_failures=$((arm_failures + 1))
+        fi
+    done
+
+    ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+
+    (( arm_failures == 0 ))
+}
+
+if ! run_petsc_snes_test; then
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
 # Restart
 # ------------------------------------------------------------
 # Three things are checked here, and the second is the one that gives the
@@ -356,6 +530,38 @@ run_restart_test() {
         echo "PASS: restart: refuses when the history is missing"
     else
         echo "FAIL: restart: stopped, but not for the missing state"
+        return 1
+    fi
+
+    # 2b. the negative control for the time state (#740): without
+    # 10/uniform/time the time index would restart from zero and the run
+    # would continue as a new one, so solids4Foam must refuse. The check only
+    # applies to a time that holds old-time fields of a restart (*_0)
+    if ! ls "${CASE_DIR}"/10/*_0 > /dev/null 2>&1; then
+        echo "FAIL: restart: no old-time fields at t = 10, so the time-state"
+        echo "      check would not apply and its test would be vacuous"
+        return 1
+    fi
+
+    local no_time_dir="${REGRESSION_ROOT}/restartNoTimeState"
+    rm -rf "${no_time_dir}"
+    cp -a "${CASE_DIR}" "${no_time_dir}"
+    rm -f "${no_time_dir}/10/uniform/time"
+    "${SOLIDS4FOAM_SED}" -i.bak \
+        's/^startFrom       startTime;/startFrom       latestTime;/; s/^endTime         10;/endTime         20;/' \
+        "${no_time_dir}/system/controlDict"
+    rm -f "${no_time_dir}/system/controlDict.bak"
+
+    if ( cd "${no_time_dir}" && solids4Foam > log.solids4Foam 2>&1 ); then
+        echo "FAIL: restart: continued without its time state instead of"
+        echo "      refusing"
+        return 1
+    fi
+
+    if grep -q "uniform/time is missing" "${no_time_dir}/log.solids4Foam"; then
+        echo "PASS: restart: refuses when the time state is missing"
+    else
+        echo "FAIL: restart: stopped, but not for the missing time state"
         return 1
     fi
 
@@ -473,6 +679,34 @@ EOD
         return 1
     fi
     echo "PASS: parallel restart: state is not in the processor directories"
+
+    # The time state missing from the processor directories, as after
+    # decomposing a time region by region (decomposePar -region does not copy
+    # <time>/uniform), must stop the parallel run (#740). On OpenFOAM the
+    # master reads the time state for every processor, so it is removed from
+    # all of them
+    local no_time_par="${REGRESSION_ROOT}/parallelNoTimeState"
+    rm -rf "${no_time_par}"
+    cp -a "${d}" "${no_time_par}"
+    rm -rf "${no_time_par}"/processor*/10/uniform
+
+    if ( cd "${no_time_par}" \
+        && mpirun -np "${PARALLEL_N_PROCS}" solids4Foam -parallel \
+            > log.par 2>&1 )
+    then
+        echo "FAIL: parallel restart: continued without the time state"
+        echo "      instead of refusing"
+        return 1
+    fi
+
+    if grep -q "uniform/time is missing" "${no_time_par}/log.par"; then
+        echo "PASS: parallel restart: refuses when the processor directories"
+        echo "      lack the time state"
+    else
+        echo "FAIL: parallel restart: stopped, but not for the missing time"
+        echo "      state"
+        return 1
+    fi
 
     if ! ( cd "${d}" && mpirun -np "${PARALLEL_N_PROCS}" solids4Foam -parallel > log.par 2>&1 ); then
         echo "FAIL: parallel restart did not run"
