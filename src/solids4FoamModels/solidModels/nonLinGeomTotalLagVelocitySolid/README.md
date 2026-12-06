@@ -134,10 +134,10 @@ points, nor by `linearGeometryVelocity`.
   scheme itself; the check keeps any other evaluation of `ddt(U)`, e.g. by a
   coupling, consistent with it.
 - `gradSchemes`: `grad(D)`, `grad(DImplicit)` (unless the high-order
-  residual is used) and, with `velocityBasedMomentumStabilisation`, `grad(U)` must all be
-  `leastSquaresS4f`. With `default leastSquaresS4f;` this holds; a per-field
-  entry for `grad(D)` alone does not set the others, and the run stops with
-  an error naming the entry.
+  residual is used) and, with `velocityBasedMomentumStabilisation`,
+  `grad(U)` must all be `leastSquaresS4f`. With `default leastSquaresS4f;`
+  this holds; a per-field entry for `grad(D)` alone does not set the others,
+  and the run stops with an error naming the entry.
 
 Minimal example:
 
