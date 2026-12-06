@@ -13,7 +13,10 @@ fi
 
 # ============================================================
 # wobblyNewton regression test
-# Checks Test-leastSquaresS4fGrad on the default mesh.
+# Checks Test-leastSquaresS4fGrad on the default mesh, and, with PETSc, that
+# a PETSc SNES run restarted from a written time starts its first Newton
+# iteration from the written displacement (the SNES solution vector is seeded
+# from the fields on every time step).
 # ============================================================
 
 # Settings for Test-leastSquaresS4fGrad test
@@ -22,6 +25,22 @@ GRADIENT_MAX_ERROR=1e-12
 GRADIENT_N_PROCS=2
 GRADIENT_SERIAL_LOGFILE="log.Test-leastSquaresS4fGrad.serial"
 GRADIENT_PARALLEL_LOGFILE="log.Test-leastSquaresS4fGrad.parallel"
+
+# Restart check, with solids4Foam::checkSnesRestart: the run continued from
+# RESTART_WRITE_TIME must resume at RESTART_FIRST_STEP, start that step from
+# the initial SNES residual of the uninterrupted run and end with the same D.
+# Seeded from the written displacement, the residuals differ only through the
+# written precision; a solution vector left at zero gives one several times
+# larger. The predictor is off, so the first iterate is the seeded one
+RESTART_WRITE_TIME=0.02
+RESTART_END_TIME=0.04
+RESTART_FIRST_STEP=0.03
+RESTART_NORM_TOL=1e-3
+# The fields may differ by what the nonlinear solve leaves: snes_rtol is
+# 1e-6 here (petscOptions.mf.hypre). RESTART_FIELD_TOL is ten times the SNES
+# relative tolerance; a restart that starts from the wrong state differs by
+# O(1e-2)
+RESTART_FIELD_TOL=1e-5
 
 prepare_case() {
     rm -rf "${CASE_DIR}"
@@ -34,6 +53,66 @@ prepare_case() {
         fi
         cp -a "${item}" "${CASE_DIR}/"
     done
+}
+
+# Copy the case inputs into a directory
+copy_case() {
+    local d=$1
+    rm -rf "${d}" || return 1
+    mkdir -p "${d}" || return 1
+    for item in "${SCRIPT_DIR}"/*; do
+        base_item=$(basename "${item}")
+        if [[ "${base_item}" == "regressionTests" ]]; then
+            continue
+        fi
+        cp -a "${item}" "${d}/" || return 1
+    done
+}
+
+RESTART_FULL_DIR="${REGRESSION_ROOT}/restartFull"
+RESTART_DIR="${REGRESSION_ROOT}/restart"
+
+# Run the uninterrupted and the restarted cases
+run_restart_cases() {
+    local full="${RESTART_FULL_DIR}"
+    local dict="${full}/system/controlDict"
+    local props="${full}/constant/solidProperties"
+
+    # Called under 'if !', where set -e does not apply: every step returns on
+    # failure. setDictEntry reports an entry it could not set
+    rm -rf "${RESTART_DIR}" || return 1
+    copy_case "${full}" || return 1
+
+    # A copied solver log would stop the solver from being run
+    ( cd "${full}" && ./Allclean > /dev/null 2>&1 ) || true
+
+    solids4Foam::setDictEntry "${dict}" endTime "${RESTART_END_TIME}" \
+        && solids4Foam::setDictEntry "${dict}" writeInterval \
+            "${RESTART_WRITE_TIME}" \
+        && solids4Foam::setDictEntry "${dict}" writeFormat ascii \
+        && solids4Foam::setDictEntry "${dict}" writePrecision 14 \
+        && solids4Foam::setDictEntry "${props}" restart yes \
+            solutionAlgorithm \
+        && solids4Foam::setDictEntry "${props}" predictor no \
+            solutionAlgorithm \
+        || return 1
+
+    if ! ( cd "${full}" && ./Allrun > log.Allrun 2>&1 ) \
+        || ! grep -q "^End" "${full}/log.solids4Foam" 2>/dev/null
+    then
+        echo "FAIL: restart: the uninterrupted run failed"
+        return 1
+    fi
+
+    solids4Foam::restartCase "${full}" "${RESTART_DIR}" "${RESTART_WRITE_TIME}"
+}
+
+# Compare the restarted run with the uninterrupted one
+check_restart_cases() {
+    solids4Foam::checkSnesRestart restart \
+        "${RESTART_FULL_DIR}" "${RESTART_DIR}" "${RESTART_WRITE_TIME}" \
+        "${RESTART_FIRST_STEP}" "${RESTART_END_TIME}" "${RESTART_NORM_TOL}" \
+        "${RESTART_FIELD_TOL}" D
 }
 
 CHECK_ONLY=false
@@ -249,6 +328,20 @@ else
     if ! check_gradient_logs; then
         failures=$((failures + 1))
     fi
+fi
+
+# Allrun exits silently, without running the solver, on foam-extend and
+# OpenFOAM.org and without cartesianMesh, so skip the restart check there
+if [[ -z "${PETSC_DIR:-}" ]]; then
+    echo "SKIP: restart (PETSc is not available)"
+elif [[ "$(solids4Foam::foamFlavour)" != "com" ]]; then
+    echo "SKIP: restart (the case runs only with OpenFOAM.com)"
+elif ! command -v cartesianMesh >/dev/null 2>&1; then
+    echo "SKIP: restart (cartesianMesh is not available)"
+elif [ "$CHECK_ONLY" = false ] && ! run_restart_cases; then
+    failures=$((failures + 1))
+elif ! check_restart_cases; then
+    failures=$((failures + 1))
 fi
 
 if [ "$CHECK_ONLY" = false ]; then
