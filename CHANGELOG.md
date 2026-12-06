@@ -67,21 +67,27 @@ release. For complete commit-level details and contributor information, see the
   retries instead of accepting the step.
 - The velocity-based solid models `nonLinearGeometryTotalLagrangianVelocity`
   and `linearGeometryVelocity`, solved with PETSc SNES. The unknown is the
-  velocity; the displacement follows from it with the `ddt(U)` scheme
-  (backward, BDF2), and the stress is evaluated at the new time, which is
-  second order in time and damps high-frequency modes. They work on
-  axisymmetric (wedge) meshes, and are the solid models of the
-  quasi-monolithic fluid-solid coupling of #233.
+  velocity; the displacement follows from it with the backward (BDF2)
+  scheme, and the stress is evaluated at the new time, which is second order
+  in time and damps high-frequency modes. The model forms the time
+  derivative of the velocity itself, with the coefficients of the
+  displacement update and a backward Euler first step, so that the start-up
+  is the same on every fork. They work on axisymmetric (wedge) meshes, and
+  are the solid models of the quasi-monolithic fluid-solid coupling of #233.
   `nonLinearGeometryTotalLagrangianVelocity` also works with
   `highOrderResidual`; `linearGeometryVelocity` does not, and stops if it is
-  set. They need the `backward` scheme for `ddt(U)`, and `restart yes` to be
-  restarted; the run stops otherwise. With `restart yes` they write the
-  implicit stiffness (`impK`, `interpolate(impK)`) and read it back on a
-  restart, as `nonLinearGeometryTotalLagrangianTotalDisplacement` does, so
-  that a restarted run solves the same equations as an uninterrupted one.
-  The `cantileverVibration` tutorial runs one with `./Allrun velocity`, and
-  its regression test checks it against the displacement formulation, with
-  a halved time-step, in parallel and across a restart.
+  set. They need the `backward` scheme for `ddt(U)`, `leastSquaresS4f` for
+  `grad(D)`, `grad(DImplicit)` and (with
+  `velocityBasedMomentumStabilisation`) `grad(U)`, and `restart yes` to be
+  restarted; the run stops otherwise, as it does with `solvePressure`. With
+  `restart yes` they write the implicit stiffness (`impK`,
+  `interpolate(impK)`) and read it back on a restart, as
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` does, so that a
+  restarted run solves the same equations as an uninterrupted one. The
+  `cantileverVibration` tutorial runs one with `./Allrun velocity`, and its
+  regression test checks it against the displacement formulation, checks
+  that the first step is a backward Euler step, measures the order of
+  accuracy under a ramped load, and checks a parallel run and a restart.
 - `nonLinearGeometryTotalLagrangianTotalDisplacement`: the optional
   `tractionPatchSurfaceGradient yes;` takes the tangential rows of the
   displacement gradient on traction patches from the surface gradient over
