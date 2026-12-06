@@ -27,11 +27,11 @@ previous setting, so run `./Allwclean` before rebuilding when changing it.
 ## Example: `perpendicularFlap`
 
 The `perpendicularFlap` tutorial has a small two-dimensional fluid mesh and is a
-convenient starting point for testing the solver. The default tutorial keeps the
-finite-volume `velocityLaplacian` mesh motion solver enabled, but the following
-settings can be used in
-`tutorials/fluidSolidInteraction/perpendicularFlap/constant/fluid/dynamicMeshDict`
-with OpenFOAM.com:
+convenient starting point for testing the solver. The default tutorial uses the
+finite-volume `velocityLaplacian` mesh motion solver; `./Allrun rbf` selects
+this solver instead, with the settings in
+`tutorials/fluidSolidInteraction/perpendicularFlap/constant/fluid/dynamicMeshDict.rbf`
+(OpenFOAM.com):
 
 ```cpp
 dynamicFvMesh dynamicMotionSolverFvMesh;
@@ -41,9 +41,10 @@ motionSolverLibs ("libRBFMeshMotionSolver.so");
 
 RBFMeshMotionSolverCoeffs
 {
-    staticPatches    (upperWall lowerWall);
     movingPatches    (flap);
+    staticPatches    (upperWall lowerWall);
     fixedPatches     (inlet outlet);
+    faceCellCenters  yes;
 
     interpolation
     {
@@ -68,18 +69,35 @@ RBFMeshMotionSolverCoeffs
 }
 ```
 
-When switching this tutorial to `RBFMeshMotionSolver`, remove or rename
-`0/fluid/pointMotionU`. If that field is present, the FSI mesh-motion code treats
-the case as a finite-volume mesh-motion case and does not pass the interface
-motion to the RBF solver.
+When switching a case to `RBFMeshMotionSolver`, remove or rename
+`0/fluid/pointMotionU`, as `./Allrun rbf` does. If that field is present, the
+FSI mesh-motion code treats the case as a finite-volume mesh-motion case and
+does not pass the interface motion to the RBF solver.
 
 For foam-extend builds, the entries inside `RBFMeshMotionSolverCoeffs` are read
 directly from `dynamicMeshDict`, so omit the wrapper dictionary.
 
-These settings were checked with the `perpendicularFlap` case on OpenFOAM v2312
-for a short transient run. They are not intended to be universal optimum values;
-increase `maxPoints`, tighten the tolerances, and inspect mesh quality for larger
-or more distorted meshes.
+These settings are not intended to be universal optimum values; increase
+`maxPoints`, tighten the tolerances, and inspect mesh quality for larger or
+more distorted meshes.
+
+## Moving Patch Motion
+
+In a fluid-solid interaction case, the fluid mesh motion coupler passes the
+displacement of the fluid interface points to the solver. The face-centre
+motion is interpolated from it when `faceCellCenters` is `yes` (the default),
+and the boundary control points are the patch face centres; with
+`faceCellCenters no` they are the patch points.
+
+The RBF interpolation reproduces the motion of the control points only, and
+the coarsening keeps only a subset of them. The solver therefore sets the
+displacement of every moving patch point to the given point motion after the
+interpolation, so that the fluid interface follows the solid interface
+exactly. Without this, the fluid and solid interfaces do not match, and the
+FSI coupling iterations stall: `perpendicularFlap` with `./Allrun rbf` stopped
+in its first time step after 100 coupling iterations, with the residual held
+at 0.029 against the tolerance of 0.001, and now takes about two iterations
+per time step.
 
 ## Patch Lists
 

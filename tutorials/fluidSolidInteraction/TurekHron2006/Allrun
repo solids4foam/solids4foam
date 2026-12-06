@@ -11,6 +11,7 @@ source solids4FoamScripts.sh
 # ./Allrun fsi1            # steady FSI1 benchmark
 # ./Allrun fsi2            # periodic FSI2 benchmark
 # ./Allrun robin           # Robin-Neumann coupling
+# ./Allrun rbf             # RBF fluid mesh motion solver
 # ./Allrun parallel
 # ./Allrun fsi2 robin parallel
 
@@ -18,6 +19,7 @@ coupling=iqnils
 interfaceCondition=dirichletNeumann
 runMode=serial
 benchmark=
+meshMotion=velocityLaplacian
 
 for arg in "$@"
 do
@@ -36,15 +38,29 @@ do
         parallel)
             runMode=parallel
             ;;
+        rbf|RBF)
+            meshMotion=RBF
+            ;;
         *)
             echo "Unknown option: $arg"
-            echo "Usage: ./Allrun [fsi1|fsi2|fsi3] [iqnils|robin] [parallel]"
+            echo "Usage: ./Allrun [fsi1|fsi2|fsi3] [iqnils|robin] [rbf]" \
+                 "[parallel]"
             exit 1
             ;;
     esac
 done
 
 echo "Using ${coupling} coupling setup"
+echo "Using the ${meshMotion} fluid mesh motion solver"
+
+# The RBF fluid mesh motion coupler is not built on OpenFOAM.org, and
+# foam-extend reads the RBF solver settings without the
+# RBFMeshMotionSolverCoeffs wrapper dictionary
+if [[ "$meshMotion" == "RBF" ]]
+then
+    solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+    solids4Foam::caseDoesNotRunWithFoamExtend
+fi
 
 # Set the inflow, plate material and run control of the requested benchmark.
 # The stored case is FSI3; the edited dictionaries are restored on exit.
@@ -52,9 +68,12 @@ benchmarkFiles="0/fluid/U.dirichletNeumann 0/fluid/U.robin \
 constant/solid/mechanicalProperties system/controlDict \
 constant/fsiProperties.iqnils constant/fsiProperties.robin system/fluid/fvSolution"
 
+# The files that the rbf option moves aside
+rbfFiles="constant/fluid/dynamicMeshDict 0/fluid/pointMotionU"
+
 restore_benchmark()
 {
-    for file in $benchmarkFiles
+    for file in $benchmarkFiles $rbfFiles
     do
         if [[ -f "${file}.stored" ]]
         then
@@ -132,6 +151,18 @@ then
     "${SOLIDS4FOAM_SED}" -i \
         -e "s/^\(\s*tolerance\s\+\)[^;]*;/\1${fluidTolerance};/" \
         system/fluid/fvSolution
+fi
+
+if [[ "$meshMotion" == "RBF" ]]
+then
+    # Select the RBF solver, and move pointMotionU aside: with that field
+    # present, the case would be treated as a finite volume mesh motion case
+    for file in $rbfFiles
+    do
+        mv "${file}" "${file}.stored" || exit 1
+    done
+    trap restore_benchmark EXIT
+    cp constant/fluid/dynamicMeshDict.rbf constant/fluid/dynamicMeshDict
 fi
 
 ln -vnsf "fsiProperties.${coupling}" constant/fsiProperties

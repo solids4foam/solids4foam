@@ -31,11 +31,28 @@ in parallel:
 - `./Allrun aitken`: original Aitken relaxation scheme.
 - `./Allrun parallel`: run in parallel (can be combined with either
   coupling option).
+- `./Allrun rbf`: move the fluid mesh with the radial basis function
+  (RBF) mesh motion solver instead of `velocityLaplacian` (OpenFOAM.com
+  only; can be combined with the other options).
 
 The script uses `foamDictionary` to update `constant/fsiProperties` on
 the fly and resets the dictionary back to the IQNILS default after the
 run. This means you can easily reproduce either algorithm without
 manually editing dictionaries.
+
+## RBF mesh motion
+
+`./Allrun rbf` copies `constant/fluid/dynamicMeshDict.rbf` to
+`constant/fluid/dynamicMeshDict` and moves `0/fluid/pointMotionU` aside,
+as that field would select the finite volume mesh motion coupling; both
+are restored when the run ends, or by `./Allclean` after an interrupted
+run. The `RBFMeshMotionSolver` interpolates the flap motion from a
+coarsened set of boundary face centres to the rest of the fluid mesh,
+and sets the `flap` patch points to the solid interface point motion, so
+that the fluid and solid interfaces match. With IQNILS coupling, the
+first second takes about two coupling iterations per time step. The
+`rbf` arm of `regressionTest.sh` checks this. The solver settings are
+described in `src/RBFMeshMotionSolver/README.md`.
 
 ## Running the case
 
@@ -43,7 +60,7 @@ manually editing dictionaries.
    `foamDictionary` are on `PATH`) and ensure PETSc is available.
 2. Optional: reduce `system/controlDict` → `endTime` to `1.0` if you
    only want to probe the strongly-coupled transient window.
-3. Run `./Allrun [coupling] [parallel]`.
+3. Run `./Allrun [coupling] [rbf] [parallel]`.
 
 `solids4Foam` will build the solid and fluid meshes, execute the
 coupling loop, and, if requested, run in parallel with automatic

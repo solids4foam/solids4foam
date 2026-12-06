@@ -12,12 +12,15 @@ source solids4FoamScripts.sh
 # ./Allrun iqnils
 # ./Allrun parallel
 # ./Allrun aitken parallel
+# ./Allrun rbf
+# ./Allrun rbf parallel
 
 # PETSc is required for this case
 solids4Foam::requirePetscOrExitSilently
 
 couplingMethod=IQNILS
 runParallel=no
+meshMotion=velocityLaplacian
 
 print_usage()
 {
@@ -28,13 +31,38 @@ Usage:
   ./Allrun iqnils       # run the IQNILS scheme
   ./Allrun parallel     # run the case in parallel
   ./Allrun aitken parallel
+  ./Allrun rbf          # use the RBF fluid mesh motion solver
+  ./Allrun rbf parallel # can be combined with the other options
 EOF
 }
+
+# The files that the rbf option moves aside, restored on exit
+rbfFiles="constant/fluid/dynamicMeshDict 0/fluid/pointMotionU"
 
 restore_default()
 {
     sed -i "s/^fluidSolidInterface .*/fluidSolidInterface IQNILS;/" constant/fsiProperties || true
+
+    for file in $rbfFiles
+    do
+        if [[ -f "${file}.stored" ]]
+        then
+            mv -f "${file}.stored" "${file}"
+        fi
+    done
 }
+
+# A backup left by an interrupted rbf run holds the stored files
+for file in $rbfFiles
+do
+    if [[ -f "${file}.stored" ]]
+    then
+        echo "${file}.stored exists from an interrupted run:"
+        echo "run ./Allclean to restore the stored case first"
+        exit 1
+    fi
+done
+
 trap restore_default EXIT
 
 for arg in "$@"
@@ -50,6 +78,9 @@ do
         parallel)
             runParallel=yes
             ;;
+        rbf)
+            meshMotion=RBF
+            ;;
         help|-h|--help)
             print_usage
             exit 0
@@ -63,7 +94,25 @@ do
 done
 
 echo "Using ${couplingMethod} fluidSolidInterface coupling"
+echo "Using the ${meshMotion} fluid mesh motion solver"
 [[ "$runParallel" == "yes" ]] && echo "Running in parallel"
+
+if [[ "$meshMotion" == "RBF" ]]
+then
+    # The RBF fluid mesh motion coupler is not built on OpenFOAM.org, and
+    # foam-extend reads the RBF solver settings without the
+    # RBFMeshMotionSolverCoeffs wrapper dictionary
+    solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+    solids4Foam::caseDoesNotRunWithFoamExtend
+
+    # Select the RBF solver, and move pointMotionU aside: with that field
+    # present, the case would be treated as a finite volume mesh motion case
+    for file in $rbfFiles
+    do
+        mv "${file}" "${file}.stored" || exit 1
+    done
+    cp constant/fluid/dynamicMeshDict.rbf constant/fluid/dynamicMeshDict
+fi
 
 # Check case version is correct
 solids4Foam::convertCaseFormat .
