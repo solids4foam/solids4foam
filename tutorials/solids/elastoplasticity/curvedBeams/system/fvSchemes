@@ -30,7 +30,7 @@ ddtSchemes
 gradSchemes
 {
     // This case runs only on foam-extend
-    default     pointCellsLeastSquares;
+    default     leastSquares;
 }
 
 divSchemes
