@@ -27,7 +27,10 @@ Description
     The momentum equation is discretised in time with the second-order
     backward (BDF2) scheme, and the displacement at the new time is given by
     the same scheme applied to the velocity, so that the stress and the
-    acceleration are both evaluated at the new time.
+    acceleration are both evaluated at the new time. The model forms both
+    with the same coefficients, with the Euler scheme on the first time-step
+    of a run started from time index 0, so that the start-up is the same on
+    every fork.
 
 Author
     Philip Cardiff, UCD.  All rights reserved.
@@ -77,9 +80,6 @@ class nonLinGeomTotalLagVelocitySolid
         //- Jacobian of total deformation gradient
         volScalarField J_;
 
-        //- Acceleration
-        volVectorField A_;
-
         //- Implicit stiffness; coefficient of the Laplacian term
         //  The value of this term only affects convergence and not the answer
         //  In the case of Hookean elasticity, (2*mu + lambda) is the optimum
@@ -93,11 +93,8 @@ class nonLinGeomTotalLagVelocitySolid
         //  will store the reciprocal for effficiency
         const volScalarField rImpK_;
 
-        //- Time rate of pressure
-        //  This is used by the optional linear predictor
-        mutable autoPtr<volScalarField> dpdtPtr_;
-
-        //- Predict new time-step fields using the velocity field
+        //- The predictor option, which has no effect for this model: a
+        //  warning is given if it is set
         const Switch predictor_;
 
         //- Use velocity-based momentum stabilisation instead of displacement
@@ -144,10 +141,6 @@ class nonLinGeomTotalLagVelocitySolid
 
 
     // Private Member Functions
-
-        //- Predict the fields for the next time-step based on the
-        //  previous time-steps
-        void predict();
 
         //- Update the cell-centred stress from the current kinematics
         //  using the mechanicalConstitutiveLaw framework
@@ -197,14 +190,24 @@ class nonLinGeomTotalLagVelocitySolid
             const surfaceScalarField& magSfCurrent // deformed face areas
         ) const;
 
-        //- Return the old time-step of the backward scheme of ddt(U), or
-        //  GREAT on the first time-step, where the scheme is the Euler scheme
-        scalar backwardDeltaT0() const;
+        //- Return the coefficients of the new, old and old-old times of the
+        //  backward (BDF2) scheme, which are those of the Euler scheme on the
+        //  first time-step of a run started from time index 0
+        void backwardCoeffs
+        (
+            scalar& coefft,
+            scalar& coefft0,
+            scalar& coefft00
+        ) const;
 
         //- Return the derivative of DImplicit_ with respect to the velocity,
         //  i.e. the time-step divided by the backward scheme coefficient of
         //  the new time
         dimensionedScalar DImplicitVelocityCoeff() const;
+
+        //- Return the time derivative of the velocity from the backward
+        //  scheme, with the coefficients of backwardCoeffs
+        tmp<volVectorField> ddtU(const volVectorField& U) const;
 
         //- Calculate DImplicit_ from the velocity with the backward scheme
         void updateDImplicit(const volVectorField& U);
@@ -282,7 +285,8 @@ public:
             //  solution variable
             virtual volVectorField& solutionD()
             {
-                // This model solves for D
+                // This model solves for the velocity U; the total
+                // displacement D follows from it (see updateDisplacement)
                 return D();
             }
 

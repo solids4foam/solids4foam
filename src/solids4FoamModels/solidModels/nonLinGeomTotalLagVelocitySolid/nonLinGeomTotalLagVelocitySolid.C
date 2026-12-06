@@ -53,42 +53,6 @@ addToRunTimeSelectionTable
 
 // * * * * * * * * * * *  Private Member Functions * * * * * * * * * * * * * //
 
-
-void nonLinGeomTotalLagVelocitySolid::predict()
-{
-    Info<< "Linear predictor" << endl;
-
-    // Predict D using the velocity field
-    // Note: the case may be steady-state but U can still be calculated using a
-    // transient method
-    D() = D().oldTime() + U()*runTime().deltaT()
-        + 0.5*sqr(runTime().deltaT())*A_;
-
-    // Update gradient of displacement
-    gradD() = fvc::grad(D());
-
-    // Total deformation gradient
-    F_ = I + gradD().T();
-
-    // Inverse of the deformation gradient
-    Finv_ = inv(F_);
-
-    // Jacobian of the deformation gradient
-    J_ = det(F_);
-
-    // Calculate the stress using run-time selectable mechanical law
-    correctStress();
-
-    if (solvePressure())
-    {
-        // Predict p using the dp/dt field
-        p() = p().oldTime() + autoPtrRef(dpdtPtr_)*runTime().deltaT();
-
-        sigma() = dev(sigma()) - p()*I;
-    }
-}
-
-
 void nonLinGeomTotalLagVelocitySolid::correctStress()
 {
     if (linearGeometryFormulation_)
@@ -290,12 +254,7 @@ tmp<volScalarField> nonLinGeomTotalLagVelocitySolid::makeImpK() const
         }
     }
 
-    // With the mixed displacement-pressure formulation the implicit stiffness
-    // is the deviatoric scalar tangent, as in nonLinGeomTotalLagTotalDispSolid
-    const tangentRequest req =
-        solvePressure()
-      ? tangentRequest::scalarDeviatoric
-      : tangentRequest::scalar;
+    const tangentRequest req = tangentRequest::scalar;
 
     if (linearGeometryFormulation_)
     {
@@ -485,12 +444,13 @@ void nonLinGeomTotalLagVelocitySolid::enforceTractionBoundaries
 
                 forAll(forceP, faceI)
                 {
-                    forceP[faceI] = -pressure[faceI]*nPatch[faceI]*
-                    (
-                        useUndeformedArea
-                      ? magSfRef[faceI]
-                      : magSfCurrentPatch[faceI]
-                    );
+                    forceP[faceI] =
+                       -pressure[faceI]*nPatch[faceI]
+                       *(
+                            useUndeformedArea
+                          ? magSfRef[faceI]
+                          : magSfCurrentPatch[faceI]
+                        );
 
                     const label faceID = faceI + start;
 
@@ -549,36 +509,73 @@ void nonLinGeomTotalLagVelocitySolid::enforceTractionBoundaries
 }
 
 
-scalar nonLinGeomTotalLagVelocitySolid::backwardDeltaT0() const
+void nonLinGeomTotalLagVelocitySolid::backwardCoeffs
+(
+    scalar& coefft,
+    scalar& coefft0,
+    scalar& coefft00
+) const
 {
-    // Follow the backward ddt scheme of each fork in deciding the first
-    // time-step
-#ifdef OPENFOAM_COM
+    // The first time-step of a run started from time index 0 has no old-old
+    // level, so it is the Euler step. Every later time-step has one, including
+    // the first time-step of a restart, which reads the old-time fields
+    // written with 'restart yes'. The time index decides this on every fork,
+    // as on OpenFOAM.com. The number of stored old-time levels of U cannot,
+    // as the old-old level of U is created at construction (see the
+    // constructor), and on OpenFOAM.org the backward ddt scheme itself creates
+    // it on its first evaluation, so that it would switch to BDF2 with two
+    // equal old levels within the first time-step
     if (runTime().timeIndex() < 2)
-#elif defined(OPENFOAM_ORG)
-    // As backwardDdtScheme::deltaT0_(vf); calling oldTime().oldTime() here
-    // would create the old-old time field
-    if (U().nOldTimes() < 2)
-#else
-    if (U().oldTime().timeIndex() == U().oldTime().oldTime().timeIndex())
-#endif
     {
-        return GREAT;
+        coefft = 1;
+        coefft0 = 1;
+        coefft00 = 0;
+        return;
     }
 
-    return runTime().deltaT0Value();
+    const scalar deltaT = runTime().deltaTValue();
+    const scalar deltaT0 = runTime().deltaT0Value();
+
+    coefft = 1 + deltaT/(deltaT + deltaT0);
+    coefft00 = deltaT*deltaT/(deltaT0*(deltaT + deltaT0));
+    coefft0 = coefft + coefft00;
 }
 
 
 dimensionedScalar
 nonLinGeomTotalLagVelocitySolid::DImplicitVelocityCoeff() const
 {
-    // Coefficient of the new time in the backward scheme
-    const scalar deltaT = runTime().deltaTValue();
-    const scalar deltaT0 = backwardDeltaT0();
-    const scalar coefft = 1 + deltaT/(deltaT + deltaT0);
+    // Time-step divided by the coefficient of the new time
+    scalar coefft, coefft0, coefft00;
+    backwardCoeffs(coefft, coefft0, coefft00);
 
     return runTime().deltaT()/coefft;
+}
+
+
+tmp<volVectorField> nonLinGeomTotalLagVelocitySolid::ddtU
+(
+    const volVectorField& U
+) const
+{
+    // The backward scheme applied to the velocity, with the coefficients of
+    // the displacement update, rather than fvc::ddt(U), whose start-up
+    // differs between the forks (see backwardCoeffs)
+    scalar coefft, coefft0, coefft00;
+    backwardCoeffs(coefft, coefft0, coefft00);
+
+    return tmp<volVectorField>
+    (
+        new volVectorField
+        (
+            "ddt(" + U.name() + ')',
+            (
+                coefft*U
+              - coefft0*U.oldTime()
+              + coefft00*U.oldTime().oldTime()
+            )/runTime().deltaT()
+        )
+    );
 }
 
 
@@ -589,12 +586,10 @@ void nonLinGeomTotalLagVelocitySolid::updateDImplicit
 {
     // The backward scheme applied to the displacement,
     //     coefft*D - coefft0*D[n-1] + coefft00*D[n-2] = deltaT*U
-    // so that DImplicit_ and ddt(U) are consistent
-    const scalar deltaT = runTime().deltaTValue();
-    const scalar deltaT0 = backwardDeltaT0();
-    const scalar coefft = 1 + deltaT/(deltaT + deltaT0);
-    const scalar coefft00 = deltaT*deltaT/(deltaT0*(deltaT + deltaT0));
-    const scalar coefft0 = coefft + coefft00;
+    // with the coefficients of ddtU, so that DImplicit_ and ddtU are
+    // consistent
+    scalar coefft, coefft0, coefft00;
+    backwardCoeffs(coefft, coefft0, coefft00);
 
     DImplicit_ =
         (
@@ -664,11 +659,6 @@ bool nonLinGeomTotalLagVelocitySolid::evolveSnes()
     );
 
     U().correctBoundaryConditions();
-
-    if (solvePressure())
-    {
-        notImplemented("Not implemented for solvePressure");
-    }
 
     // Update the displacement from the converged velocity
     updateDisplacement();
@@ -767,22 +757,9 @@ nonLinGeomTotalLagVelocitySolid::nonLinGeomTotalLagVelocitySolid
         ),
         det(F_)
     ),
-    A_
-    (
-        IOobject
-        (
-            "A",
-            runTime.timeName(),
-            mesh(),
-            IOobject::READ_IF_PRESENT,
-            IOobject::NO_WRITE
-        ),
-        fvc::d2dt2(D())
-    ),
     impK_(makeImpK()),
     impKf_(makeImpKf()),
     rImpK_(1.0/impK_),
-    dpdtPtr_(),
     predictor_(solidModelDict().lookupOrDefault<Switch>("predictor", false)),
     velocityBasedMomentumStabilisation_
     (
@@ -800,12 +777,7 @@ nonLinGeomTotalLagVelocitySolid::nonLinGeomTotalLagVelocitySolid
             false
         )
     ),
-    blockSize_
-    (
-        solvePressure()
-      ? label(solidModel::twoD() ? 3 : 4)
-      : label(solidModel::twoD() ? 2 : 3)
-    ),
+    blockSize_(solidModel::twoD() ? 2 : 3),
     velocityMomentumStabilisationCoeffPtr_(),
     DImplicit_
     (
@@ -850,8 +822,15 @@ nonLinGeomTotalLagVelocitySolid::nonLinGeomTotalLagVelocitySolid
         << "velocityBasedMomentumStabilisation = "
         << velocityBasedMomentumStabilisation_ << nl
         << "tractionPatchSurfaceGradient = "
-        << tractionPatchSurfaceGradient_ << nl
-        << "solvePressure = " << solvePressure() << endl;
+        << tractionPatchSurfaceGradient_ << endl;
+
+    // The mixed velocity-pressure formulation is not implemented
+    if (solvePressure())
+    {
+        FatalErrorIn(type() + "::" + type())
+            << "solvePressure is not implemented for the " << type()
+            << " solid model" << abort(FatalError);
+    }
 
     // The momentum stabilisation model dimensions depend on which field is
     // used to update it: DImplicit_ has dimensions [L], while U has [L/T].
@@ -863,12 +842,14 @@ nonLinGeomTotalLagVelocitySolid::nonLinGeomTotalLagVelocitySolid
 
     DisRequired();
 
-    // Ensure U is created (and possibly read)
-    U();
+    // Ensure U is created (and possibly read), with its old-old time level,
+    // which ddtU uses after the first time-step. With two old-time levels,
+    // U_0 is written with U, so that a restart reads it back
+    U().oldTime().oldTime();
 
-    // The displacement update (updateDImplicit) and the Jacobian coefficient
-    // (DImplicitVelocityCoeff) are those of the backward (BDF2) scheme, so
-    // ddt(U) must use it too
+    // The model applies the backward (BDF2) scheme itself (ddtU,
+    // updateDImplicit), so the ddt(U) scheme must be backward, so that any
+    // other evaluation of ddt(U), e.g. by a coupling, agrees with it
     const word ddtUScheme
     (
 #ifdef OPENFOAM_NOT_EXTEND
@@ -920,64 +901,12 @@ nonLinGeomTotalLagVelocitySolid::nonLinGeomTotalLagVelocitySolid
     // constructor to allow it to correctly initialise fields
     correctStress();
 
-    if (solvePressure())
-    {
-        if (solutionAlg() != solutionAlgorithm::PETSC_SNES)
-        {
-            FatalErrorInFunction
-                << "The solution algorithm must be "
-                << solidModel::solutionAlgorithmNames_
-                   [
-                       solidModel::solutionAlgorithm::PETSC_SNES
-                   ]
-                << " when solvePressure is enabled" << abort(FatalError);
-        }
-
-        // Ensure p is created and the oldTime is stored
-        p().oldTime();
-
-        // Initialise dpdt field
-        dpdtPtr_.set
-        (
-            new volScalarField
-            (
-                IOobject
-                (
-                    "dpdt",
-                    runTime.timeName(),
-                    mesh(),
-                    IOobject::READ_IF_PRESENT,
-                    IOobject::NO_WRITE
-                ),
-                fvc::ddt(p())
-            )
-        );
-    }
-
     if (predictor_)
     {
-        // predict() is not called by evolveSnes() or by the quasi-monolithic
-        // coupling
+        // Each SNES solve starts from the velocity of the previous time-step
         WarningIn(type() + "::" + type())
             << "The predictor option has no effect for the " << type()
             << " solid model: the solution is not predicted" << endl;
-
-        // Check ddt scheme for D is not steadyState
-        const word ddtDScheme
-        (
-#ifdef OPENFOAM_NOT_EXTEND
-            mesh().ddtScheme("ddt(" + D().name() + ')')
-#else
-            mesh().schemesDict().ddtScheme("ddt(" + D().name() + ')')
-#endif
-        );
-
-        if (ddtDScheme == "steadyState")
-        {
-            FatalErrorIn(type() + "::" + type())
-                << "If predictor is turned on, then the ddt(" << D().name()
-                << ") scheme should not be 'steadyState'!" << abort(FatalError);
-        }
     }
 
     // For consistent restarts, we will update the relative kinematic fields
@@ -991,9 +920,15 @@ nonLinGeomTotalLagVelocitySolid::nonLinGeomTotalLagVelocitySolid
             correctTractionPatchGradient(D(), gradD());
         }
         gradDD() = gradD() - gradD().oldTime();
-        F_ = I + gradD().T();
-        Finv_ = inv(F_);
-        J_ = det(F_);
+
+        // The linear-geometry formulation keeps F = I, as in an
+        // uninterrupted run (see updateDisplacement)
+        if (!linearGeometryFormulation_)
+        {
+            F_ = I + gradD().T();
+            Finv_ = inv(F_);
+            J_ = det(F_);
+        }
 
         gradD().storeOldTime();
 
@@ -1007,54 +942,52 @@ nonLinGeomTotalLagVelocitySolid::nonLinGeomTotalLagVelocitySolid
         // registered state fields, so there is nothing to tell it here
     }
 
-    // Check the gradScheme
-    const word gradDScheme
-    (
-#ifdef OPENFOAM_NOT_EXTEND
-        mesh().gradScheme("grad(" + D().name() + ')')
-#else
-        mesh().schemesDict().gradScheme("grad(" + D().name() + ')')
-#endif
-    );
-
     if (solutionAlg() == solutionAlgorithm::PETSC_SNES)
     {
-        if (gradDScheme != "leastSquaresS4f")
+        // The residual takes the gradients of D, of DImplicit and, with the
+        // velocity-based stabilisation, of U (the high-order residual
+        // computes that of DImplicit itself). Each has its own scheme entry,
+        // and each must be leastSquaresS4f, which uses the boundary face
+        // flags set above and keeps the stencils of a multi-material case
+        // within each material
+        DynamicList<word> gradFields;
+        gradFields.append(D().name());
+        if (!highOrderResidual())
         {
-            FatalErrorIn(type() + "::" + type())
-                << "The `leastSquaresS4f` gradScheme should be used for "
-                << "`grad(D)` when using the "
-                << solidModel::solutionAlgorithmNames_
-                   [
-                       solidModel::solutionAlgorithm::PETSC_SNES
-                   ]
-                << " solution algorithm" << abort(FatalError);
+            gradFields.append(DImplicit_.name());
+        }
+        if (velocityBasedMomentumStabilisation_)
+        {
+            gradFields.append(U().name());
         }
 
-        // Set extrapolateValue to true for solidTraction boundaries
-        forAll(D().boundaryField(), patchI)
+        forAll(gradFields, fieldI)
         {
-            if
+            const word gradName("grad(" + gradFields[fieldI] + ')');
+            const word gradScheme
             (
-                isA<solidTractionFvPatchVectorField>
-                (
-                    D().boundaryField()[patchI]
-                )
-            )
+#ifdef OPENFOAM_NOT_EXTEND
+                mesh().gradScheme(gradName)
+#else
+                mesh().schemesDict().gradScheme(gradName)
+#endif
+            );
+
+            if (gradScheme != "leastSquaresS4f")
             {
-                Info<< "    Setting `extrapolateValue` to `true` on the "
-                    << mesh().boundary()[patchI].name() << " patch of the D "
-                    << "field" << endl;
-
-                solidTractionFvPatchVectorField& tracPatch =
-                    refCast<solidTractionFvPatchVectorField>
-                    (
-                        boundaryFieldRef(D())[patchI]
-                    );
-
-                tracPatch.extrapolateValue() = true;
+                FatalErrorIn(type() + "::" + type())
+                    << "The `leastSquaresS4f` gradScheme should be used for "
+                    << "`" << gradName << "` when using the "
+                    << solidModel::solutionAlgorithmNames_
+                       [
+                           solidModel::solutionAlgorithm::PETSC_SNES
+                       ]
+                    << " solution algorithm, not `" << gradScheme << "`"
+                    << abort(FatalError);
             }
         }
+
+        enableTractionBoundaryExtrapolation(D());
     }
 }
 
@@ -1135,9 +1068,6 @@ void nonLinGeomTotalLagVelocitySolid::updateDisplacement()
     interpolatePointDisplacement(D(), gradD(), pointD());
     pointD().correctBoundaryConditions();
     pointDD() = pointD() - pointD().oldTime();
-
-    // Acceleration
-    A_ = fvc::ddt(U());
 }
 
 
@@ -1163,11 +1093,6 @@ label nonLinGeomTotalLagVelocitySolid::formResidual
     const Vec x
 )
 {
-    if (solvePressure())
-    {
-        notImplemented("Not checked yet for solvePressure");
-    }
-
     const fvMesh& mesh = this->mesh();
 
     // Copy x into the U field
@@ -1249,11 +1174,6 @@ label nonLinGeomTotalLagVelocitySolid::formResidual
         // Calculate the stress at the new time using run-time selectable
         // mechanical law
         correctStress();
-
-        if (solvePressure())
-        {
-            notImplemented("Not checked yet for solvePressure");
-        }
     }
 
     // Unit normal vectors at the faces
@@ -1351,7 +1271,7 @@ label nonLinGeomTotalLagVelocitySolid::formResidual
         fvc::div(forcePtr())
       + rho()
        *(
-            g() - fvc::ddt(U) - dampingCoeff()*U
+            g() - ddtU(U) - dampingCoeff()*U
         )
     );
 
@@ -1386,11 +1306,6 @@ label nonLinGeomTotalLagVelocitySolid::formResidual
       : makeList<label>({0, 1, 2})
     );
 
-    if (solvePressure())
-    {
-        notImplemented("Not checked yet for solvePressure");
-    }
-
     return 0;
 }
 
@@ -1421,7 +1336,9 @@ label nonLinGeomTotalLagVelocitySolid::formJacobian
     // to U is DImplicitVelocityCoeff() (2*deltaT/3 for a constant
     // time-step). Since we use laplacian(impK, D) as an approximation of
     // div(sigma), the implicit Laplacian becomes
-    // laplacian(impK*DImplicitVelocityCoeff(), U)
+    // laplacian(impK*DImplicitVelocityCoeff(), U). The derivative of ddtU
+    // with respect to U is coefft/deltaT, whose reciprocal is
+    // DImplicitVelocityCoeff()
 
     // Calculate a segregated approximation of the Jacobian
     fvVectorMatrix approxJ
@@ -1430,7 +1347,7 @@ label nonLinGeomTotalLagVelocitySolid::formJacobian
         (
             impKf_*DImplicitVelocityCoeff(), U, "laplacian(DU,U)"
         )
-      - rho()*fvm::ddt(U)
+      - fvm::Sp(rho()/DImplicitVelocityCoeff(), U)
     );
 
     if (dampingCoeff().value() > SMALL)
@@ -1447,11 +1364,6 @@ label nonLinGeomTotalLagVelocitySolid::formJacobian
     (
         approxJ, jac, 0, 0, solidModel::twoD() ? 2 : 3
     );
-
-    if (solvePressure())
-    {
-        notImplemented("Not checked yet for solvePressure");
-    }
 
     return 0;
 }
