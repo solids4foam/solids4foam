@@ -1007,7 +1007,9 @@ release. For complete commit-level details and contributor information, see the
   processors. `faceCellCenters no`, which stopped on an assertion with the
   coupler, also works. `perpendicularFlap` and `TurekHron2006` gain an
   `./Allrun rbf` option, and the `perpendicularFlap` regression test an
-  `rbf` arm. Fix by Željko Tuković.
+  `rbf` arm. Results of cases that use the RBF solver change slightly:
+  the `channelLeaflet` tip displacement at t = 1 s moves by up to 1.1%,
+  and its regression references are updated. Fix by Željko Tuković.
 - `newMovingWallVelocity` runs with solvers that do not register `grad(U)`,
   such as OpenFOAM's `pimpleFoam` on a moving mesh, where OpenFOAM.com never
   caches gradients. It stopped on the first step with "failed lookup of

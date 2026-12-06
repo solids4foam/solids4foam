@@ -23,10 +23,13 @@ END_TIME=1
 DELTA_T=0.01
 
 # Tip displacement at t = 0.5 s and t = 1 s (OpenFOAM-v2512, Linux, with the
-# continuity-based wall-normal velocity gradient, #670)
-REF_DX_HALF=0.20762
-REF_DX_END=0.382578
-REF_DY_END=-0.217718
+# continuity-based wall-normal velocity gradient, #670, and with the fluid
+# interface points following the solid interface points exactly, #820).
+# Before #820, the RBF solver interpolated the interface point motion from
+# the face centres, and the case gave (0.207575, 0.382473, -0.217484)
+REF_DX_HALF=0.205945
+REF_DX_END=0.381099
+REF_DY_END=-0.215159
 DISP_TOL=0.002
 
 # Log files
