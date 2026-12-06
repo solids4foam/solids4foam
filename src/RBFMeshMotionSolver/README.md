@@ -93,11 +93,12 @@ The RBF interpolation reproduces the motion of the control points only, and
 the coarsening keeps only a subset of them. The solver therefore sets the
 displacement of every moving patch point to the given point motion after the
 interpolation, so that the fluid interface follows the solid interface
-exactly. Without this, the fluid and solid interfaces do not match, and the
-FSI coupling iterations stall: `perpendicularFlap` with `./Allrun rbf` stopped
-in its first time step after 100 coupling iterations, with the residual held
-at 0.029 against the tolerance of 0.001, and now takes about two iterations
-per time step.
+exactly. A point that is also on a fixed patch stays fixed, and in parallel
+every processor moves a shared point in the same way. Without this, the fluid
+and solid interfaces do not match, and the FSI coupling iterations stall:
+`perpendicularFlap` with `./Allrun rbf` stopped in its first time step after
+100 coupling iterations, with the residual held at 0.029 against the tolerance
+of 0.001, and now takes 1.3 iterations per time step on average.
 
 ## Patch Lists
 

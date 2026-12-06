@@ -157,11 +157,15 @@ if [[ "$meshMotion" == "RBF" ]]
 then
     # Select the RBF solver, and move pointMotionU aside: with that field
     # present, the case would be treated as a finite volume mesh motion case
+    trap restore_benchmark EXIT
     for file in $rbfFiles
     do
-        mv "${file}" "${file}.stored" || exit 1
+        # A case without pointMotionU is already set up for the RBF solver
+        if [[ -f "${file}" ]]
+        then
+            mv "${file}" "${file}.stored" || exit 1
+        fi
     done
-    trap restore_benchmark EXIT
     cp constant/fluid/dynamicMeshDict.rbf constant/fluid/dynamicMeshDict
 fi
 

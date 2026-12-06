@@ -109,7 +109,11 @@ then
     # present, the case would be treated as a finite volume mesh motion case
     for file in $rbfFiles
     do
-        mv "${file}" "${file}.stored" || exit 1
+        # A case without pointMotionU is already set up for the RBF solver
+        if [[ -f "${file}" ]]
+        then
+            mv "${file}" "${file}.stored" || exit 1
+        fi
     done
     cp constant/fluid/dynamicMeshDict.rbf constant/fluid/dynamicMeshDict
 fi

@@ -50,7 +50,7 @@ run. The `RBFMeshMotionSolver` interpolates the flap motion from a
 coarsened set of boundary face centres to the rest of the fluid mesh,
 and sets the `flap` patch points to the solid interface point motion, so
 that the fluid and solid interfaces match. With IQNILS coupling, the
-first second takes about two coupling iterations per time step. The
+first second takes 1.3 coupling iterations per time step on average. The
 `rbf` arm of `regressionTest.sh` checks this. The solver settings are
 described in `src/RBFMeshMotionSolver/README.md`.
 

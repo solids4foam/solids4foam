@@ -247,7 +247,7 @@ instead: `Allrun` copies `constant/fluid/dynamicMeshDict.rbf` to
 `constant/fluid/dynamicMeshDict` and moves `0/fluid/pointMotionU` aside, and
 restores both when it exits. The `plate` patch points follow the solid
 interface, and the inlet, outlet, cylinder and channel walls are fixed. On
-`FSI3`, the first 0.4 s of coupling take about 4.4 IQN-ILS iterations per time
+`FSI3`, the first 0.4 s of coupling take about 3.4 IQN-ILS iterations per time
 step, as with `velocityLaplacian`. The solver settings are described in
 `src/RBFMeshMotionSolver/README.md`.
 

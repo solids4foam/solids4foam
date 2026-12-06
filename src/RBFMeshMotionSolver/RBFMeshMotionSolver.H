@@ -129,7 +129,8 @@ namespace Foam
             bool isMovingPatch(const label patchI) const;
 
             //- Set the displacement of the moving patch points to the point
-            //  motion given to setMotion
+            //  motion given to setMotion, and of the fixed patch points to
+            //  zero, consistently across processors
             void imposeMovingPatchMotion(vectorField& pointDisplacement) const;
 
             //- Set the motion of the boundary patches: one vectorField per

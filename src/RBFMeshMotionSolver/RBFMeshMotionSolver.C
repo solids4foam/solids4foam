@@ -489,8 +489,10 @@ void RBFMeshMotionSolver::imposeMovingPatchMotion
     vectorField& pointDisplacement
 ) const
 {
-    // Mark the points of the moving patches, and collect their motion
-    labelList isMovingPoint(mesh().nPoints(), 0);
+    // Mark the points of the moving patches (1) and of the fixed patches (2),
+    // and collect the motion of the moving patch points. A point on both
+    // stays fixed, as the fixed patches are reset to zero motion
+    labelList pointType(mesh().nPoints(), 0);
     vectorField movingPointMotion(mesh().nPoints(), vector::zero);
 
     forAll(movingPatchIDs, i)
@@ -502,18 +504,30 @@ void RBFMeshMotionSolver::imposeMovingPatchMotion
 
         forAll(meshPoints, pI)
         {
-            isMovingPoint[meshPoints[pI]] = 1;
+            pointType[meshPoints[pI]] = 1;
             movingPointMotion[meshPoints[pI]] = patchMotion[pI];
         }
     }
 
-    // A point on a processor boundary may belong to a moving patch on one
-    // processor but not on another: share the prescribed motion, so that
-    // every processor moves the point in the same way
+    forAll(fixedPatchIDs, i)
+    {
+        const labelList& meshPoints =
+            mesh().boundaryMesh()[fixedPatchIDs[i]].meshPoints();
+
+        forAll(meshPoints, pI)
+        {
+            pointType[meshPoints[pI]] = 2;
+        }
+    }
+
+    // A point on a processor boundary may belong to a moving or fixed patch
+    // on one processor but not on another: share the point types and the
+    // prescribed motion, so that every processor moves the point in the
+    // same way
 #ifdef OPENFOAM_NOT_EXTEND
     syncTools::syncPointList
     (
-        mesh(), isMovingPoint, maxEqOp<label>(), label(0)
+        mesh(), pointType, maxEqOp<label>(), label(0)
     );
     syncTools::syncPointList
     (
@@ -522,7 +536,7 @@ void RBFMeshMotionSolver::imposeMovingPatchMotion
 #else
     syncTools::syncPointList
     (
-        mesh(), isMovingPoint, maxEqOp<label>(), label(0), false
+        mesh(), pointType, maxEqOp<label>(), label(0), false
     );
     syncTools::syncPointList
     (
@@ -534,9 +548,13 @@ void RBFMeshMotionSolver::imposeMovingPatchMotion
     // does
     const Vector<label>& geometricD = mesh().geometricD();
 
-    forAll(isMovingPoint, pointI)
+    forAll(pointType, pointI)
     {
-        if (isMovingPoint[pointI])
+        if (pointType[pointI] == 2)
+        {
+            pointDisplacement[pointI] = vector::zero;
+        }
+        else if (pointType[pointI] == 1)
         {
             vector motion = movingPointMotion[pointI];
 
