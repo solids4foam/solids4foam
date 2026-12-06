@@ -40,14 +40,12 @@ foamPetscSnesHelper::foamPetscSnesHelper
     const fvMesh& mesh,
     const solutionLocation& location,
     const Switch stopOnPetscError,
-    const Switch initialise,
-    const fileName& fvSolutionLocation
+    const Switch initialise
 )
 :
     initialised_(initialise),
     fieldName_(fieldName),
     optionsFile_(optionsFile),
-    fvSolutionLocation_(fvSolutionLocation),
     stopOnPetscError_(stopOnPetscError),
     assembly_(mesh, location),
     solverPtr_(),
@@ -89,8 +87,7 @@ foamPetscSnesSolver& foamPetscSnesHelper::solver()
                 fieldName_,
                 optionsFile_,
                 assembly_.mesh(),
-                stopOnPetscError_,
-                fvSolutionLocation_
+                stopOnPetscError_
             )
         );
     }

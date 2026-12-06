@@ -1015,6 +1015,19 @@ newtonIcoFluid::newtonIcoFluid
         }
     }
 
+#ifndef OPENFOAM_COM
+    // On the other forks leastSquaresS4f shares one set of least-squares
+    // vectors between U and p, whose boundary masks differ, so the wall
+    // pressure gradient would not be that of the verified recipe
+    if (momentumBalanceWallPressure_)
+    {
+        FatalErrorInFunction
+            << "momentumBalanceWallPressure is only supported on OpenFOAM.com:"
+            << " on this fork leastSquaresS4f shares one set of least-squares"
+            << " vectors between U and p" << exit(FatalError);
+    }
+#endif
+
     // With momentumBalanceWallPressure, a plain fixedGradient pressure on a
     // wall with a fixedValue velocity is not a prescribed gradient: it is set
     // from the wall-normal momentum equation (updatePressureGradientBoundary)
@@ -1285,8 +1298,21 @@ void newtonIcoFluid::setDeltaT(Time& runTime)
         const scalar currentDeltaT = runTime.deltaTValue();
         scalar newDeltaT = currentDeltaT;
 
-        // if (reason == SNES_DIVERGED_FUNCTION_DOMAIN)
-        if (reason < 0)
+        // With tolerateSnesNonConvergence, a solve that stopped at the
+        // iteration limit or in the line search was accepted (see evolve),
+        // so its time step is adjusted from the iteration count, as for a
+        // converged solve, rather than cut as for a failed one
+        const bool tolerated =
+            fluidProperties().lookupOrDefault<Switch>
+            (
+                "tolerateSnesNonConvergence", false
+            )
+         && (
+                reason == SNES_DIVERGED_MAX_IT
+             || reason == SNES_DIVERGED_LINE_SEARCH
+            );
+
+        if (reason < 0 && !tolerated)
         {
             // SNES failed to converge
             newDeltaT = max(0.25*currentDeltaT, minDeltaT);
@@ -1411,11 +1437,12 @@ bool newtonIcoFluid::evolve()
 
     label timeStepRetry = 0;
 
-    // Is the fluid mesh moved by a partitioned fluid-solid coupling? A retry
-    // rolls back and changes the time step of the shared Time, which the
-    // solid model and the coupling are not told about, so it is only done
-    // for a standalone fluid
-    const bool fsiCoupled = fluidModel::fsiMeshUpdate();
+    // Is the fluid coupled to a solid by a fluid-solid interface (two-way or
+    // one-way, whichever way it moves the fluid mesh)? A retry rolls back
+    // and changes the time step of the shared Time, which the solid model
+    // and the coupling are not told about, so it is only done for a
+    // standalone fluid
+    const bool fsiCoupled = fluidModel::fsiCoupled();
 
     while (true)
     {
@@ -1534,7 +1561,7 @@ bool newtonIcoFluid::evolve()
             FatalErrorInFunction
                 << "PETSc SNES failed to converge. A retry with a smaller "
                 << "time step is only available for a standalone fluid, not "
-                << "within a partitioned fluid-solid coupling"
+                << "within a fluid-solid coupling"
                 << abort(FatalError);
         }
 
@@ -2417,7 +2444,10 @@ label newtonIcoFluid::formResidual
       + momentumStabilisation().cellVector(&nuEfff, true)
     );
 
-    if (Switch(fluidProperties().lookupOrDefault<Switch>("addDivPhiUDamping", false)))
+    if
+    (
+        fluidProperties().lookupOrDefault<Switch>("addDivPhiUDamping", false)
+    )
     {
         residual -= 0.5*fvc::div(phiAbs)*U;
     }
@@ -2634,19 +2664,23 @@ label newtonIcoFluid::formJacobian
     }
     const surfaceScalarField& pStabGamma = rAUf();
 
-    if (Switch(fluidProperties().lookupOrDefault<Switch>("addDivPhiUDamping", false)))
+    if
+    (
+        fluidProperties().lookupOrDefault<Switch>("addDivPhiUDamping", false)
+    )
     {
         UEqn -= 0.5*fvm::SuSp(fvc::div(phiAbs), U);
     }
 
-    //if (!extrapolatedFlux || forceImplicitFlux)
-    if
+    // The Newton tensor terms are the derivative of div(phi,U) with respect
+    // to the flux, so they are only added when the flux is that of the
+    // current velocity; an extrapolated flux does not depend on it
+    const Switch addNewtonDivPhiU
     (
-        Switch
-        (
-            fluidProperties().lookupOrDefault<Switch>("addNewtonDivPhiU", false)
-        )
-    )
+        fluidProperties().lookupOrDefault<Switch>("addNewtonDivPhiU", false)
+    );
+
+    if (addNewtonDivPhiU && (forceImplicitFlux || !extrapolatedFlux))
     {
         // Add the tensor part of the Newton linearisation of div(phi,U).
         // The segregated fvm::div(phi,U) contribution is already in UEqn
@@ -2675,6 +2709,32 @@ label newtonIcoFluid::formJacobian
         pressureStabilisation().scalarJacobian(p, &pStabGamma, true)
     );
 
+    const word pressureStabType(pressureStabilisation().type());
+    const bool diffStencilPressureStab =
+    (
+        pressureStabType == "RhieChow"
+     || pressureStabType == "diffStencilLaplacian"
+    );
+
+    // The face flux of these stabilisations, snGrad(p) - (n & grad(p)_f),
+    // vanishes on non-coupled boundaries, where the normal component of the
+    // boundary grad(p) is the boundary snGrad (see updatePressureGradient).
+    // Their Jacobian on those faces is therefore zero: the Laplacian's
+    // boundary coefficients (non-zero on fixed-value patches) are removed
+    // here, and InsertFvcDivGradInterpolateIntoPETScMatrix below inserts
+    // nothing there
+    if (diffStencilPressureStab)
+    {
+        forAll(mesh.boundary(), patchI)
+        {
+            if (!mesh.boundary()[patchI].coupled())
+            {
+                pEqn.internalCoeffs()[patchI] = 0.0;
+                pEqn.boundaryCoeffs()[patchI] = 0.0;
+            }
+        }
+    }
+
     if (pRefCell_ != -1)
     {
 #ifdef OPENFOAM_COM
@@ -2699,12 +2759,7 @@ label newtonIcoFluid::formJacobian
         pEqn, jac, blockSize_ - 1, blockSize_ - 1, 1
     );
 
-    const word pressureStabType(pressureStabilisation().type());
-    if
-    (
-        pressureStabType == "RhieChow"
-     || pressureStabType == "diffStencilLaplacian"
-    )
+    if (diffStencilPressureStab)
     {
         // Same J_pp block: row-scale by pressureEqnScale_ and
         // column-scale by pressureUnknownScale_
@@ -2860,7 +2915,10 @@ label newtonIcoFluid::precondition
       - fvm::div(phi, dU, "jacobian-div(phi,U)")
     );
 
-    if (Switch(fluidProperties().lookupOrDefault<Switch>("addDivPhiUDamping", false)))
+    if
+    (
+        fluidProperties().lookupOrDefault<Switch>("addDivPhiUDamping", false)
+    )
     {
         surfaceScalarField phiAbs("phiAbs", phi);
 

@@ -108,10 +108,6 @@ private:
         //  this solver
         const fileName optionsFile_;
 
-        //- Optional explicit location of the fvSolution dictionary to use
-        //  when looking up PETSc options. If empty, use the mesh fvSolution
-        const fileName fvSolutionLocation_;
-
         //- Flag to set whether the solver stops when PETSc SNES returns an
         //  error
         const Switch stopOnPetscError_;
@@ -164,9 +160,6 @@ public:
         //                          returns an error
         //    initialise          - Optional: Initialise PETSc so that the
         //                          system can be solved with solve()
-        //    fvSolutionLocation  - Optional: explicit location of the
-        //                          fvSolution dictionary used to look up PETSc
-        //                          options. If unset, use the mesh fvSolution
         foamPetscSnesHelper
         (
             const word& fieldName,
@@ -174,8 +167,7 @@ public:
             const fvMesh& mesh,
             const solutionLocation& location = solutionLocation::CELLS,
             const Switch stopOnPetscError = true,
-            const Switch initialise = true,
-            const fileName& fvSolutionLocation = fileName()
+            const Switch initialise = true
         );
 
 
@@ -469,22 +461,6 @@ public:
                 const bool flipSign
             ) const = delete;
 
-            label InsertFvmGradPGaussIntoPETScMatrix
-            (
-                const volScalarField& p,
-                Mat jac,
-                const label rowOffset,
-                const label colOffset,
-                const label nScalarEqns,
-                const scalar scale = 1.0
-            ) const
-            {
-                return assembly_.InsertFvmGradPGaussIntoPETScMatrix
-                (
-                    p, jac, rowOffset, colOffset, nScalarEqns, scale
-                );
-            }
-
             //- Extract a subset of components a raw scalar array 'x' into the
             //  OpenFOAM field 'vf'. The array 'x' is organized in blocks of
             //  'xBlockSize' scalars per block, and extraction begins at the
@@ -606,8 +582,7 @@ public:
         const fvMesh& /*mesh*/,
         const solutionLocation& /*location*/ = solutionLocation::CELLS,
         const Switch /*stopOnPetscError*/ = true,
-        const Switch /*initialise*/ = true,
-        const fileName& /*fvSolutionLocation*/ = fileName()
+        const Switch /*initialise*/ = true
     )
     {}
 

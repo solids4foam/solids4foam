@@ -62,9 +62,9 @@ release. For complete commit-level details and contributor information, see the
   `momentumBalanceWallPressure`, in the wall pressure gradient.
 - `newtonIcoFluid` retries a failed time step: it restores the old-time state
   and, with `adjustTimeStep`, repeats the step with a smaller time step
-  (standalone runs only; within a partitioned fluid-solid coupling the run
-  stops). With `adjustTimeStep yes`, `stopOnPetscError false` retries instead
-  of accepting the step.
+  (standalone runs only; within any fluid-solid coupling, two-way or one-way,
+  the run stops). With `adjustTimeStep yes`, `stopOnPetscError false`
+  retries instead of accepting the step.
 - Cardiac elastodynamics benchmark tutorials of Aróstica et al. (2025),
   `tutorials/solids/hyperelasticity/ArosticaEtAl2025`: `benchmark1`, an
   idealised left ventricle (steps 0A, 0B, 1 and the blinded 2A to 2C) on an
@@ -600,10 +600,19 @@ release. For complete commit-level details and contributor information, see the
     no longer used; with a different `interpolate(U)` scheme the convecting
     flux was not divergence-free, which damped vortex shedding;
   - the pressure-reference residual is `pRefValue - p[pRefCell]`;
+  - the Rhie–Chow coefficient `rAUf` of the residual is taken from a
+    momentum operator whose `div(phi,U)` uses the `jacobian-div(phi,U)`
+    scheme, as in the Jacobian, instead of the `div(phi,U)` scheme;
+  - a momentum stabilisation set in `stabilisation/momentum` is applied in
+    the residual; it was ignored in standalone runs (the default
+    `scaleFactor` is 0, so cases that do not set it are unchanged);
   - the Jacobian contains the segregated upwind `fvm::div(phi,U)`, inserted
     by the model; the Newton tensor terms of `div(phi,U)` are added with the
-    new `addNewtonDivPhiU`. With `-snes_mf_operator` the Jacobian changes
-    alter iteration counts, not the converged solution;
+    new `addNewtonDivPhiU`, unless the flux is extrapolated. The Rhie–Chow
+    part of the pressure block has no contribution from non-coupled
+    boundary faces, where the residual's face flux is zero. With
+    `-snes_mf_operator` the Jacobian changes alter iteration counts, not the
+    converged solution;
   - with `leastSquaresS4f`, the boundary values of `grad(p)` and `grad(U)`
     are corrected to the boundary conditions, so the Rhie–Chow flux on
     non-coupled patches, the momentum stabilisation and the viscous patch
@@ -636,17 +645,20 @@ release. For complete commit-level details and contributor information, see the
     coefficient across processor boundaries and the boundary condition's
     value coefficients on boundary faces, and the divergence Jacobian is
     assembled across processor boundaries;
-  - new `InsertFvcDivGradInterpolateIntoPETScMatrix` and
-    `InsertFvmGradPGaussIntoPETScMatrix`; on processor faces the first omits
-    the neighbour-side part and `InsertFvmDivPhiUIntoPETScMatrix` omits the
-    Newton tensor terms (Jacobian approximations; with
+  - new `InsertFvcDivGradInterpolateIntoPETScMatrix`, which inserts nothing
+    on non-coupled boundary faces (there the boundary normal gradient is the
+    boundary snGrad, so the Rhie–Chow face flux is zero); on processor faces
+    it omits the neighbour-side part and `InsertFvmDivPhiUIntoPETScMatrix`
+    omits the Newton tensor terms (Jacobian approximations; with
     `-snes_mf_operator` they change iteration counts only).
 - `foamPetscSnesSolver`: the PETSc options are read on the first solve
-  rather than at construction, optionally from the fvSolution of another
-  location; `solve(true)` returns the negative SNES converged reason for
-  `SNES_DIVERGED_FUNCTION_DOMAIN` too (it returned 0); the solver can reset its
-  retry state (`resetSnesSolverState`); and `-pc_physics_type operator`
-  preconditions with the assembled matrix instead of the model.
+  rather than at construction; `solve(true)` returns the negative SNES
+  converged reason for `SNES_DIVERGED_FUNCTION_DOMAIN` too (it returned 0);
+  the solver can reset its retry state (`resetSnesSolverState`);
+  `-pc_physics_type operator` preconditions with the assembled matrix
+  instead of the model; and the residual callback restores the solution and
+  residual arrays before it returns after a residual error, as SNES may
+  reuse the vectors.
 - `fixedValueCorrected` keeps its `nonOrthogonalCorrections` setting when it
   is copied or mapped.
 - `foamPetscSnesHelper` is split into `petscSnesSystem` (the residual,

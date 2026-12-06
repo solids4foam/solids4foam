@@ -54,7 +54,6 @@ namespace Foam
 
 // Forward declarations
 class foamPetscSnesSolver;
-class IOdictionary;
 
 //- User data "context" given to the PETSc callback functions
 struct foamPetscSnesSolverContext
@@ -99,10 +98,6 @@ class foamPetscSnesSolver
         //- Mesh used for the default fvSolution lookup
         const fvMesh& mesh_;
 
-        //- Optional explicit location of the fvSolution dictionary to use
-        //  when looking up PETSc options. If empty, use the mesh fvSolution
-        const fileName fvSolutionLocation_;
-
         //- Store the options database
         //  We re-set the options database before each call to solve
         PetscOptions options_;
@@ -144,15 +139,9 @@ class foamPetscSnesSolver
 
     // Private Member Functions
 
-        //- Return an explicit fvSolution dictionary override if requested
-        autoPtr<IOdictionary> makeSolutionDictOverride() const;
-
-        //- Populate the PETSc options database from the given fvSolution dict
-        bool populateOptionsFromDict
-        (
-            const dictionary& solutionDict,
-            const fileName& solutionDictPath
-        );
+        //- Populate the PETSc options database from the given fvSolution
+        //  dict; return false if it does not select PETSc for this field
+        bool populateOptionsFromDict(const dictionary& solutionDict);
 
         //- Populate the PETSc options database on first use
         void loadOptions();
@@ -192,17 +181,13 @@ public:
         //    mesh                - Used for the fvSolution solvers dictionary
         //    stopOnPetscError    - Optional: Give a FatalError when PETSc
         //                          returns an error
-        //    fvSolutionLocation  - Optional: explicit location of the
-        //                          fvSolution dictionary used to look up PETSc
-        //                          options. If unset, use the mesh fvSolution
         foamPetscSnesSolver
         (
             petscSnesSystem& system,
             const word& fieldName,
             const fileName& optionsFile,
             const fvMesh& mesh,
-            const Switch stopOnPetscError = true,
-            const fileName& fvSolutionLocation = fileName()
+            const Switch stopOnPetscError = true
         );
 
 
