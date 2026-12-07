@@ -139,6 +139,11 @@ void nonLinGeomTotalLagTotalDispSolid::predict()
     // Update gradient of displacement
     gradD() = fvc::grad(D());
 
+    if (tractionPatchSurfaceGradient_)
+    {
+        correctTractionPatchGradient(D(), gradD());
+    }
+
     // Total deformation gradient
     F_ = I + gradD().T();
 
@@ -534,6 +539,11 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
         // Update gradient of displacement
         gradD() = fvc::grad(D());
 
+        if (tractionPatchSurfaceGradient_)
+        {
+            correctTractionPatchGradient(D(), gradD());
+        }
+
         // Update gradient of displacement increment
         gradDD() = gradD() - gradD().oldTime();
 
@@ -823,6 +833,101 @@ Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::fvOptionsSource() const
 #endif
 
 
+template<class GeoField>
+bool Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::restartFieldFound
+(
+    const word& name
+) const
+{
+    if (!restart() || mesh().time().startTimeIndex() == 0)
+    {
+        return false;
+    }
+
+    IOobject io
+    (
+        name,
+        mesh().time().timeName(),
+        mesh(),
+        IOobject::MUST_READ,
+        IOobject::NO_WRITE
+    );
+
+#ifdef OPENFOAM_NOT_EXTEND
+    return io.typeHeaderOk<GeoField>(true);
+#else
+    return io.headerOk();
+#endif
+}
+
+
+template<class GeoField>
+Foam::tmp<GeoField>
+Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::readRestartField
+(
+    const word& name
+) const
+{
+    if (!restartFieldFound<GeoField>(name))
+    {
+        return tmp<GeoField>();
+    }
+
+    IOobject io
+    (
+        name,
+        mesh().time().timeName(),
+        mesh(),
+        IOobject::MUST_READ,
+        IOobject::NO_WRITE
+    );
+
+    Info<< "Reading " << name << " of the start time" << endl;
+
+    return tmp<GeoField>(new GeoField(io, mesh()));
+}
+
+
+Foam::tmp<Foam::surfaceScalarField>
+Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::makeImpKf() const
+{
+    // The implicit stiffness and its interpolation are frozen at the start
+    // of the run. On a restart of a solid that moves a fluid mesh, the mesh
+    // read is the deformed mesh of the start time, and the interpolation
+    // weights differ from those of the original run: the values of the
+    // original run are read instead, if they were written
+    // The name is that given by fvc::interpolate, which the scheme names of
+    // the terms with impKf are formed from
+    tmp<surfaceScalarField> tImpKf
+    (
+        readRestartField<surfaceScalarField>("interpolate(impK)")
+    );
+
+    if (tImpKf.valid())
+    {
+        // decomposePar of OpenFOAM.org and foam-extend takes every
+        // surfaceScalarField for a flux and negates it on the processor faces
+        // whose orientation it flips (OpenFOAM.com flips only oriented
+        // fields). The implicit stiffness is positive, so its magnitude
+        // restores the values of the original run after a change of
+        // decomposition, on every fork
+        surfaceScalarField& impKf = tmpRef(tImpKf);
+
+        primitiveFieldRef(impKf) = mag(primitiveField(impKf));
+
+        forAll(impKf.boundaryField(), patchI)
+        {
+            scalarField& pImpKf = boundaryFieldRef(impKf)[patchI];
+            pImpKf = mag(pImpKf);
+        }
+
+        return tImpKf;
+    }
+
+    return fvc::interpolate(impK_);
+}
+
+
 Foam::tmp<Foam::volScalarField>
 Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::makeImpK() const
 {
@@ -883,6 +988,22 @@ Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::makeImpK() const
         impK,
         req
     );
+
+    // On a restart, the frozen implicit stiffness of the original run (see
+    // makeImpKf). The tangent query above is made on a restart as well: it
+    // creates the old times of F, Finv and J and the constitutive state of
+    // the law at the start time, which the segregated algorithm, which does
+    // not evaluate the stress here, would otherwise first create in the first
+    // time-step, from the first F of that step and at the new time.
+    // The field computed holds the name impK in the registry, so it is
+    // cleared before the field read takes the name: on foam-extend, the
+    // read field would otherwise be unregistered, and so would impK_
+    if (restartFieldFound<volScalarField>("impK"))
+    {
+        tImpK.clear();
+
+        return readRestartField<volScalarField>("impK");
+    }
 
     return tImpK;
 }
@@ -962,11 +1083,19 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
         fvc::d2dt2(D())
     ),
     impK_(makeImpK()),
-    impKf_(fvc::interpolate(impK_)),
+    impKf_(makeImpKf()),
     rImpK_(1.0/impK_),
     rKappaPtr_(),
     dpdtPtr_(),
     predictor_(solidModelDict().lookupOrDefault<Switch>("predictor", false)),
+    tractionPatchSurfaceGradient_
+    (
+        solidModelDict().lookupOrDefault<Switch>
+        (
+            "tractionPatchSurfaceGradient",
+            false
+        )
+    ),
     blockSize_
     (
         solvePressure()
@@ -1083,6 +1212,10 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
     {
         DD() = D() - D().oldTime();
         gradD() = fvc::grad(D());
+        if (tractionPatchSurfaceGradient_)
+        {
+            correctTractionPatchGradient(D(), gradD());
+        }
         gradDD() = gradD() - gradD().oldTime();
         F_ = I + gradD().T();
         Finv_ = inv(F_);
@@ -1093,6 +1226,12 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
         // The predictor uses the acceleration of the last step: write it, so
         // that a restart predicts the same first step as the original run
         A_.writeOpt() = IOobject::AUTO_WRITE;
+
+        // The implicit stiffness is frozen at the start of the run: write it,
+        // so that a restart uses that of the original run (see makeImpKf)
+        const_cast<volScalarField&>(impK_).writeOpt() = IOobject::AUTO_WRITE;
+        const_cast<surfaceScalarField&>(impKf_).writeOpt() =
+            IOobject::AUTO_WRITE;
 
         // The framework restores its own constitutive state through the
         // registered state fields, so there is nothing to tell it here
@@ -1317,6 +1456,11 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
     {
         // Update gradient of displacement
         gradD() = fvc::grad(D);
+
+        if (tractionPatchSurfaceGradient_)
+        {
+            correctTractionPatchGradient(D, gradD());
+        }
     }
 
     // Increment of displacement
