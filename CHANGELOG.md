@@ -996,20 +996,20 @@ release. For complete commit-level details and contributor information, see the
 ### Fixed
 
 - FSI with the `RBFMeshMotionSolver` fluid mesh motion solver: the fluid
-  interface points now follow the solid interface point motion exactly.
-  The solver interpolated the motion from the interface face centres, or
-  from the subset of control points the coarsening kept, so the fluid and
-  solid interfaces did not match and the coupling iterations could stall:
+  interface points now follow the solid interface point motion exactly. The
+  solver interpolated the motion from the interface face centres, or from the
+  subset of control points the coarsening kept, so the fluid and solid
+  interfaces did not match and the coupling iterations could stall:
   `perpendicularFlap` stopped in its first time step after 100 coupling
-  iterations, with the residual held at 0.029. It now takes 1.3
-  iterations per time step on average. The RBF coupler passes the point motion, and
-  the solver imposes it on the moving patch points, consistently across
-  processors. `faceCellCenters no`, which stopped on an assertion with the
-  coupler, also works. `perpendicularFlap`, `TurekHron2006` and
-  `hessenthalerFsi` gain an `./Allrun rbf` option, and the
-  `perpendicularFlap` regression test an `rbf` arm. Results of cases that use the RBF solver change slightly:
-  the `channelLeaflet` tip displacement at t = 1 s moves by up to 1.1%,
-  and its regression references are updated. Fix by Željko Tuković.
+  iterations, with the residual held at 0.029. It now takes 1.3 iterations per
+  time step on average. The RBF coupler passes the point motion, and the solver
+  imposes it on the moving patch points, consistently across processors.
+  `faceCellCenters no`, which stopped on an assertion with the coupler, also
+  works. `perpendicularFlap`, `TurekHron2006` and `hessenthalerFsi` gain an
+  `./Allrun rbf` option, and the `perpendicularFlap` regression test an `rbf`
+  arm. Results of cases that use the RBF solver change slightly: the
+  `channelLeaflet` tip displacement at t = 1 s moves by up to 1.1%, and its
+  regression references are updated. Fix by Željko Tuković.
 - `newMovingWallVelocity` runs with solvers that do not register `grad(U)`,
   such as OpenFOAM's `pimpleFoam` on a moving mesh, where OpenFOAM.com never
   caches gradients. It stopped on the first step with "failed lookup of
