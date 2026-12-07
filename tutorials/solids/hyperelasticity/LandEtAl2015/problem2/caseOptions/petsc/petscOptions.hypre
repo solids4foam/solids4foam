@@ -12,11 +12,13 @@
 -snes_mf
 -snes_mf_operator
 
-# Linear solver
-# Increase the restart (directions) if it is struggling to converged
--ksp_type lgmres
-#-ksp_gmres_restart 100
-#-ksp_rtol 1e-3
+# Linear solver: GMRES with a long restart, and an inexact Newton step
+# (ksp_rtol 1e-3). The preconditioner is lagged for the whole run, so Krylov
+# iterations, not Newton iterations, dominate the cost: a tighter ksp_rtol
+# saves Newton iterations but costs more Krylov iterations
+-ksp_type gmres
+-ksp_gmres_restart 100
+-ksp_rtol 1e-3
 #-ksp_monitor
 #-ksp_view
 -ksp_converged_reason

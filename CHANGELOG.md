@@ -593,6 +593,11 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- The matrix-free PETSc SNES options of the `wobblyNewton` and
+  `LandEtAl2015/problem2` tutorials (`petscOptions.mf.hypre`,
+  `petscOptions.hypre`) use GMRES with a restart of 100 and an inexact Newton
+  step (`-ksp_rtol 1e-3`) instead of `lgmres` at its defaults. The answers are
+  unchanged; Krylov iterations fall by 19-39% and run times by 6-20%.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,
