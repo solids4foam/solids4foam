@@ -130,8 +130,44 @@ It does not run with foam-extend.
 ```bash
 ./Allrun                    # coarse fluid mesh, serial
 ./Allrun medium parallel    # medium fluid mesh, using the decomposeParDicts
+./Allrun rbf                # coarse fluid mesh, RBF fluid mesh motion
 ./Allclean
 ```
+
+The fluid mesh moves with the finite volume `velocityLaplacian` mesh motion
+solver. With `rbf`, which can be combined with the other options on
+OpenFOAM.com, it moves with the radial basis function `RBFMeshMotionSolver`
+instead: `Allrun` copies `constant/fluid/dynamicMeshDict.rbf` to
+`constant/fluid/dynamicMeshDict` and moves `0/fluid/pointMotionU` aside, and
+restores both when it exits, or `Allclean` does after an interrupted run. The
+`interface` patch points follow the solid interface, and the inlets, the
+outlet and the walls are fixed, so the flap root on the wall stays fixed. The
+validation results below use `velocityLaplacian`. The solver settings are
+described in `src/RBFMeshMotionSolver/README.md`.
+
+The `rbf` option uses the coarsening settings of the other RBF examples
+(at most 200 control points, tolerance 0.05) and the solver's `errorBlending`
+option. The coarsened interpolation does not reproduce the prescribed motion
+of the flap and the walls between its control points. Without the blending,
+the thin cells at the edges of the flap tip (about 0.2 mm) and at the outlet
+pipe wall (about 0.4 mm) fold at t = 0.6-0.7 s, as the flap bends. The blending
+adds the error at the flap and wall points to the points within 10 mm of
+them, in full within 1 mm.
+
+Coarse mesh, `./Allrun coarse parallel [rbf]` with 16 processes, OpenFOAM
+v2512, to t = 1 s, with `checkMesh -region fluid` every 0.1 s:
+
+| | `velocityLaplacian` | `rbf` |
+| --- | --- | --- |
+| Coupling iterations per time step | 3.30 | 3.31 |
+| Maximum non-orthogonality | 61.6-63.4° | 61.6-62.3° |
+| Failed `checkMesh` | one inverted face at t = 0.8 s | none, in two runs |
+| Solver time per time step, t = 0-0.2 s | 2.16 s | 2.72 s, plus 24 s set-up |
+
+The RBF settings of the first version of this option, without the blending,
+folded the mesh at t = 0.6-0.7 s, with the RBF solver of development and with
+that of #820, on this mesh and on the mesh of the original
+`hessenthalerFsi_RBF` case (solids4foam issue #823).
 
 The case is expensive: the default 10 s of simulated time (5000 time steps)
 took 4.7 h on 24 cores for the coarse mesh and 5.8 h on 32 cores for the
