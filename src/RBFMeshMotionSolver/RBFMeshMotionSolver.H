@@ -28,7 +28,18 @@ Author
     The phrase "All rights reserved" above is retained from the original
     source but does not limit the permissions granted by the GPL.
 
-    Point motion of the moving patches: Željko Tuković, FSB Zagreb.
+    Point motion of the moving patches: Željko Tuković, FSB Zagreb
+    (commit cc41ef1c8, PR #820). Changes relative to cc41ef1c8:
+    - Fixed patches take precedence again at points shared with a moving
+      patch, as before cc41ef1c8.
+    - imposeMovingPatchMotion imposes the point motion after the
+      interpolation, synchronised across processors, and drops the motion
+      normal to the mesh plane in 2-D.
+    - The point motion is imposed only when setMotion supplied it for the
+      current update, so that a stale motion is not applied twice.
+    - faceCellCenters no works: the control points take the point motion,
+      and rbfMotionCentersField always takes the face-centre motion.
+    - Style clean-up to the OpenFOAM coding style.
 
 SourceFiles
     RBFMeshMotionSolver.C

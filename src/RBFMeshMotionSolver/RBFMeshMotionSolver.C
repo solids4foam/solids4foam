@@ -490,8 +490,17 @@ void RBFMeshMotionSolver::imposeMovingPatchMotion
 ) const
 {
     // Mark the points of the moving patches (1) and of the fixed patches (2),
-    // and collect the motion of the moving patch points. A point on both
-    // stays fixed, as the fixed patches are reset to zero motion
+    // and collect the motion of the moving patch points.
+    //
+    // A point on both a moving and a fixed patch stays fixed: the fixed
+    // patches win. This is the behaviour before cc41ef1c8, where the fixed
+    // patch points were reset to zero after the interpolation, and it keeps
+    // the "fixedPatches" contract of the dictionary: the mesh there must not
+    // move, e.g. at an inlet or outlet. Such points are where a structure is
+    // attached to a fixed boundary, e.g. a flap clamped to a wall, where the
+    // solid displacement is zero anyway. The larger type wins in the
+    // synchronisation below, so a point that is fixed on any processor is
+    // fixed on all of them
     labelList pointType(mesh().nPoints(), 0);
     vectorField movingPointMotion(mesh().nPoints(), vector::zero);
 
@@ -552,6 +561,7 @@ void RBFMeshMotionSolver::imposeMovingPatchMotion
     {
         if (pointType[pointI] == 2)
         {
+            // Fixed patch point, possibly also on a moving patch: fixed wins
             pointDisplacement[pointI] = vector::zero;
         }
         else if (pointType[pointI] == 1)
