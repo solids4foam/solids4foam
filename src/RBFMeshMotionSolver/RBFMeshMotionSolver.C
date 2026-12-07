@@ -52,7 +52,7 @@ namespace
             }
             else if (magSqrY == magSqrX)
             {
-                for (direction cmpt = 0; cmpt < vector::nComponents; cmpt++)
+                for (direction cmpt = 0; cmpt < vector::nComponents; ++cmpt)
                 {
                     if (y[cmpt] > x[cmpt])
                     {
@@ -541,8 +541,21 @@ void RBFMeshMotionSolver::imposeMovingPatchMotion
 
         forAll(meshPoints, pI)
         {
-            pointType[meshPoints[pI]] = 1;
-            movingPointMotion[meshPoints[pI]] = patchMotion[pI];
+            const label pointI = meshPoints[pI];
+
+            // A point on two moving patches takes the motion that the
+            // processor synchronisation below would also choose, so that the
+            // result depends neither on the patch order nor on the
+            // decomposition
+            if (pointType[pointI] == 1)
+            {
+                maxMagSqrEqOpRBF()(movingPointMotion[pointI], patchMotion[pI]);
+            }
+            else
+            {
+                pointType[pointI] = 1;
+                movingPointMotion[pointI] = patchMotion[pI];
+            }
         }
     }
 
@@ -596,7 +609,7 @@ void RBFMeshMotionSolver::imposeMovingPatchMotion
         {
             vector motion = movingPointMotion[pointI];
 
-            for (direction cmpt = 0; cmpt < vector::nComponents; cmpt++)
+            for (direction cmpt = 0; cmpt < vector::nComponents; ++cmpt)
             {
                 if (geometricD[cmpt] < 0)
                 {
@@ -617,9 +630,14 @@ void RBFMeshMotionSolver::solve()
     if (!motionCentersSet_)
     {
         // Copy the change of motionCentersField to motionCenters. The field
-        // holds the face-centre motion: without faceCellCenters, the control
-        // points are the patch points, so interpolate the motion of the
-        // moving patches to their points
+        // holds the face-centre motion. Without faceCellCenters, the control
+        // points are the patch points, and the face motion cannot be turned
+        // into point motion that is independent of the decomposition: a point
+        // on a processor boundary would see only the faces of its own
+        // processor. An update without setMotion is then accepted only when
+        // the face motion is zero, e.g. a mesh update that moves nothing
+        scalar maxFaceMotion = 0;
+
         forAll(accumulatedMotionCentersField_.boundaryField(), patchI)
         {
             const vectorField faceMotion
@@ -637,20 +655,32 @@ void RBFMeshMotionSolver::solve()
             }
             else
             {
-                const polyPatch& ppatch = mesh().boundaryMesh()[patchI];
-
-                if (isMovingPatch(patchI))
+                if (isMovingPatch(patchI) && faceMotion.size())
                 {
-                    primitivePatchInterpolation interp(ppatch);
+                    maxFaceMotion =
+                        max(maxFaceMotion, max(mag(faceMotion)));
+                }
 
-                    motionCenters[patchI] =
-                        interp.faceToPointInterpolate(faceMotion);
-                }
-                else
-                {
-                    motionCenters[patchI] =
-                        vectorField(ppatch.nPoints(), vector::zero);
-                }
+                motionCenters[patchI] = vectorField
+                (
+                    mesh().boundaryMesh()[patchI].nPoints(),
+                    vector::zero
+                );
+            }
+        }
+
+        if (!faceCellCenters)
+        {
+            reduce(maxFaceMotion, maxOp<scalar>());
+
+            if (maxFaceMotion > 0)
+            {
+                FatalErrorInFunction
+                    << "With faceCellCenters no, the motion must be given"
+                    << " with setMotion, e.g. by the RBF fluid mesh motion"
+                    << " coupler: the face motion of rbfMotionCentersField"
+                    << " (max " << maxFaceMotion << ") cannot be used"
+                    << abort(FatalError);
             }
         }
     }

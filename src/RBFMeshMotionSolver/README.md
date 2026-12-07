@@ -87,7 +87,11 @@ In a fluid-solid interaction case, the fluid mesh motion coupler passes the
 displacement of the fluid interface points to the solver. The face-centre
 motion is interpolated from it when `faceCellCenters` is `yes` (the default),
 and the boundary control points are the patch face centres; with
-`faceCellCenters no` they are the patch points.
+`faceCellCenters no` they are the patch points. With `faceCellCenters no`,
+the motion must come from the coupler: an update that moves the patches only
+through the boundary values of `rbfMotionCentersField` stops with an error, as
+that face motion cannot be turned into point motion independently of the
+decomposition.
 
 The RBF interpolation reproduces the motion of the control points only, and
 the coarsening keeps only a subset of them. The solver therefore sets the
