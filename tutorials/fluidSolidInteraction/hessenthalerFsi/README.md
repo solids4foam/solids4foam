@@ -130,34 +130,8 @@ It does not run with foam-extend.
 ```bash
 ./Allrun                    # coarse fluid mesh, serial
 ./Allrun medium parallel    # medium fluid mesh, using the decomposeParDicts
-./Allrun rbf                # coarse fluid mesh, RBF fluid mesh motion
 ./Allclean
 ```
-
-The fluid mesh moves with the finite volume `velocityLaplacian` mesh motion
-solver. With `rbf`, which can be combined with the other options on
-OpenFOAM.com, it moves with the radial basis function `RBFMeshMotionSolver`
-instead: `Allrun` copies `constant/fluid/dynamicMeshDict.rbf` to
-`constant/fluid/dynamicMeshDict` and moves `0/fluid/pointMotionU` aside, and
-restores both when it exits, or `Allclean` does after an interrupted run. The
-`interface` patch points follow the solid interface, and the inlets, the
-outlet and the walls are fixed, so the flap root on the wall stays fixed. The
-validation results below use `velocityLaplacian`. The solver settings are
-described in `src/RBFMeshMotionSolver/README.md`.
-
-The `rbf` option is a demonstration of the solver on a 3-D case, not a
-validated setup. With these settings, the mesh does not survive the large
-deflection of the flap. On the coarse mesh, run in parallel on 16 processes
-(OpenFOAM v2512), `rbf` takes about as many coupling iterations as
-`velocityLaplacian` up to t = 0.6 s: 3.38 against 3.36 per time step. However,
-the mesh quality degrades as the flap bends. At t = 0.6 s the maximum
-non-orthogonality is 73° (64° with `velocityLaplacian`). By t = 0.7 s it is
-115°, and 25 faces next to the flap are inverted. The run then stops at
-t = 0.746 s. The coarsening interpolates the motion near the 2 mm thick flap
-with an error of up to 5 %, about the size of the cells there, while the flap
-points follow the solid exactly. Tighter coarsening tolerances, or the
-`surfaceCorrection` option, may help, at a much higher cost per time step.
-Use `velocityLaplacian`, the default, for the results of this case.
 
 The case is expensive: the default 10 s of simulated time (5000 time steps)
 took 4.7 h on 24 cores for the coarse mesh and 5.8 h on 32 cores for the
