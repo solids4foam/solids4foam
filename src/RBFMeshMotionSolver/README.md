@@ -210,6 +210,7 @@ removes this error near the patches:
 ```c++
 errorBlending
 {
+    enabled         yes; // optional, default yes
     innerDistance   0.001;
     outerDistance   0.01;
     neighbours      12;  // optional
@@ -225,8 +226,16 @@ error at each patch point. It is added in full within `innerDistance` of the
 patches, so that the cells there follow the patch, and falls smoothly to zero
 at `outerDistance`. Each update corrects the error of its own motion
 increment, so the accumulated correction is that of the accumulated motion.
-The distances are measured on the mesh of the first update, and a point
-shared by processors is corrected in the same way on each of them.
+The blending applies to motion given with `setMotion`, i.e. by the RBF fluid
+mesh motion coupler; other updates skip it, with a warning. The distances
+are measured on the mesh of the first update after the start or a restart,
+so a restarted run does not exactly reproduce an uninterrupted one. A point
+shared by processors is corrected in the same way on each of them. The
+correction is continuous where each point has more than `neighbours` patch
+points within `outerDistance`; where the patch points are sparser, it may
+jump between neighbouring points. Points on static patches, or on patches in
+none of the lists, are corrected like interior points and may leave their
+plane, as the interpolation itself already allows.
 
 Choose `innerDistance` to cover the thinnest cells next to the patches, and
 `outerDistance` several times larger, so that the correction is spread over

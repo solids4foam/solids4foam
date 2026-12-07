@@ -157,6 +157,7 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
     blendingOuterDistance_(0),
     blendingNeighbours_(12),
     blendingReady_(false),
+    blendingWarned_(false),
     blendingOwnedPoints_(),
     blendingPoints_(),
     blendingFactors_(),
@@ -447,7 +448,7 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
         << tolLivePointSelection << endl;
     Info<< "        coarsening two-point selection = "
         << twoPointSelection << endl;
-    Info<< "    boundary error blending = " << blending_ << endl;
+    Info<< "    boundary error blending = " << Switch(blending_) << endl;
 
     if (blending_)
     {
@@ -839,6 +840,16 @@ void RBFMeshMotionSolver::calcBlending()
         const scalar h = blendingOuterDistance_;
         const point origin = min(globalPoints);
         const vector span = max(globalPoints) - origin;
+        // Guard against a bucket grid too fine for a label
+        if (cmptMax(span)/h > 1e6)
+        {
+            FatalErrorInFunction
+                << "errorBlending: outerDistance " << h
+                << " is too small for the extent " << cmptMax(span)
+                << " of the moving and fixed patches"
+                << abort(FatalError);
+        }
+
         const label nx = label(span.x()/h) + 1;
         const label ny = label(span.y()/h) + 1;
         const label nz = label(span.z()/h) + 1;
@@ -1884,6 +1895,16 @@ void RBFMeshMotionSolver::solve()
     if (blending_ && pointMotionSet)
     {
         blendBoundaryError(valuesInterpolationField);
+    }
+    else if (blending_ && !blendingWarned_)
+    {
+        // The blending needs the prescribed point motion of setMotion
+        WarningInFunction
+            << "errorBlending is applied only to motion given with"
+            << " setMotion, e.g. by the RBF fluid mesh motion coupler:"
+            << " it is skipped for this update" << endl;
+
+        blendingWarned_ = true;
     }
 
     /*

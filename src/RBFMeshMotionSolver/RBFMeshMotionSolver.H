@@ -139,6 +139,10 @@ namespace Foam
                 //- True once the blending addressing has been built
                 bool blendingReady_;
 
+                //- True once the warning that the blending needs setMotion
+                //  has been given
+                bool blendingWarned_;
+
                 //- Moving and fixed patch points of which this processor
                 //  holds the global copy, in the order of the global list
                 labelList blendingOwnedPoints_;

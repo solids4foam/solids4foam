@@ -151,8 +151,11 @@ option. The coarsened interpolation does not reproduce the prescribed motion
 of the flap and the walls between its control points. Without the blending,
 the thin cells at the edges of the flap tip (about 0.2 mm) and at the outlet
 pipe wall (about 0.4 mm) fold at t = 0.6-0.7 s, as the flap bends. The blending
-adds the error at the flap and wall points to the points within 10 mm of
-them, in full within 1 mm.
+adds the error at the points of the flap and of the fixed patches (walls,
+inlets and outlet) to the points within 10 mm of them, in full within 1 mm.
+`Allrun` restores the `velocityLaplacian` setup when it exits, so to restart
+an `rbf` run, copy `constant/fluid/dynamicMeshDict.rbf` to `dynamicMeshDict`
+and move `0/fluid/pointMotionU` aside by hand first.
 
 Coarse mesh, `./Allrun coarse parallel [rbf]` with 16 processes, OpenFOAM
 v2512, to t = 1 s, with `checkMesh -region fluid` every 0.1 s:
