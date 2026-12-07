@@ -54,7 +54,9 @@ checks that:
 - every processor copy of a point has the same `pointD`;
 - `pointD` equals the serial value at the prescribed points and the origin,
   in every copy, and the prescribed value below the origin; its normal
-  component is zero on the symmetry plane;
+  component is zero on the symmetry plane, and it is zero at the origin, in
+  serial and in every copy;
+- the block deforms away from the left end;
 - the parallel `pointD` equals the serial one, to the solver tolerance.
 
 Without the synchronisation the processor copies at the origin differ.

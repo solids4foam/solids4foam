@@ -23,7 +23,8 @@ source "${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
 #   - every processor copy of a point has the same pointD;
 #   - pointD equals the serial value at the prescribed points and the origin,
 #     in every copy, and the prescribed value below the origin; u_x is zero
-#     on the symmetry plane;
+#     on the symmetry plane, and pointD is zero at the origin, in serial and
+#     in every copy; the block must deform away from the left end;
 #   - the parallel pointD equals the serial one, to the solver tolerance.
 # ============================================================
 
@@ -171,9 +172,15 @@ for values in copies.values():
         for v in values[1:]:
             copy_diff = max(copy_diff,
                             mag(tuple(a - b for a, b in zip(v, values[0]))))
-if scale < 1e-6:
-    print(f"FAIL: the block did not deform (largest |pointD| {scale:.3e} m)")
+# The loaded block deforms by about 3.4e-5 m away from the left end
+interior = max(mag(v) for i, v in enumerate(d_serial) if i not in left_end)
+if interior < 1e-5:
+    print(f"FAIL: the block did not deform (largest |pointD| away from the "
+          f"left end {interior:.3e} m)")
     sys.exit(1)
+origin = [i for i in left_end if abs(points[i][1]) < 1e-12]
+origin_max = max([mag(d_serial[i]) for i in origin]
+                 + [mag(v) for i in origin for v in copies[i]])
 left_diff = max(mag(tuple(a - b for a, b in zip(v, d_serial[i])))
                 for i in exact for v in copies[i])
 symmetry_ux = max(abs(v[0]) for i in symmetry for v in copies[i])
@@ -197,6 +204,8 @@ check("largest difference between processor copies", copy_diff, copy_tol)
 check("largest difference from serial at the prescribed points and the "
       "origin", left_diff, clamp_tol)
 check("largest |u_x| on the symmetry plane", symmetry_ux, clamp_tol)
+check("largest |pointD| at the origin, serial and parallel", origin_max,
+      clamp_tol)
 check("largest difference from the prescribed value", prescribed_diff,
       clamp_tol)
 check("largest difference from the serial run", serial_diff, serial_tol)
