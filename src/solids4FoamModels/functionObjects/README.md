@@ -594,6 +594,9 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
       2 0 0 0 0.011 0.002 0 ...
       ```
 
+  - With OpenFOAM.org the file also has a row at the start time, because
+    OpenFOAM.org runs function objects at the start time.
+
   - In solids4foam v2.4 and earlier the function object ran only in serial
     and wrote `PointID PointCoord Dx Dy Dz magD`, one line per point and no
     time.
