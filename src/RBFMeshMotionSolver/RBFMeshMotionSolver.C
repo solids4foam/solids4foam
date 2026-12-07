@@ -877,7 +877,21 @@ void RBFMeshMotionSolver::calcBlending()
                 continue;
             }
 
+            // Points beyond the outer distance of the bounding box of the
+            // patch points are not corrected, and their bucket indices
+            // could overflow
             const vector r = points[pointI] - origin;
+
+            if
+            (
+                r.x() < -h || r.x() > span.x() + h
+             || r.y() < -h || r.y() > span.y() + h
+             || r.z() < -h || r.z() > span.z() + h
+            )
+            {
+                continue;
+            }
+
             const label ix = label(std::floor(r.x()/h));
             const label iy = label(std::floor(r.y()/h));
             const label iz = label(std::floor(r.z()/h));
@@ -995,10 +1009,24 @@ void RBFMeshMotionSolver::calcBlending()
             }
             else
             {
-                // All stencil points at the distance of the radius: take the
-                // nearest
-                weights = 0;
-                weights[0] = 1;
+                // All stencil points at the distance of the radius, i.e. the
+                // nearest points are tied: average all candidates at the
+                // nearest distance with equal weights, so that the result
+                // does not depend on the order of the candidates, which
+                // depends on the decomposition
+                DynamicList<label> tied;
+
+                for (label c = 0; c < nCand; ++c)
+                {
+                    if (dist[c] <= dMin)
+                    {
+                        tied.append(candidates[c]);
+                    }
+                }
+
+                stencil.transfer(tied);
+                weights.setSize(stencil.size());
+                weights = 1.0/stencil.size();
             }
 
             blendingPoints.append(pointI);
