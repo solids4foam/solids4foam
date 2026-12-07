@@ -593,6 +593,12 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- `thermalSolid` checks the convergence of its heat equation with the same
+  `rTol`, `aTol` and `sTol` criteria as the total displacement solid models
+  (#606). `solutionTolerance`, `alternativeTolerance` and
+  `absoluteTemperatureTolerance` are no longer read by this model, and a case
+  that still sets them stops with an error naming the new entries. The
+  `thermalCavity` and `flowOverHeatedPlate` tutorials use `rTol`.
 - The matrix-free PETSc SNES options of the `wobblyNewton` and
   `LandEtAl2015/problem2` tutorials (`petscOptions.mf.hypre`,
   `petscOptions.hypre`) use GMRES with a restart of 100 and an inexact Newton
