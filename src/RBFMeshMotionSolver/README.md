@@ -193,3 +193,48 @@ coarse interpolation error at the boundary. `ratioRadiusError` controls the
 correction radius as a multiple of the maximum boundary interpolation error and
 defaults to `10.0` when `surfaceCorrection` is enabled but `ratioRadiusError` is
 not specified.
+
+## Error Blending
+
+The interpolation reproduces the prescribed motion only at the selected
+control points. The moving patch points are then set to their given motion and
+the fixed patch points to zero, but the points next to them keep the
+interpolated motion. Where the cells next to these patches are thinner than
+the interpolation error, e.g. at the sharp edges of a thin structure or at a
+wall, the cells between the corrected patch points and the uncorrected points
+next to them can fold.
+
+The optional `errorBlending` dictionary, in `RBFMeshMotionSolverCoeffs`,
+removes this error near the patches:
+
+```c++
+errorBlending
+{
+    innerDistance   0.001;
+    outerDistance   0.01;
+    neighbours      12;  // optional
+}
+```
+
+At each motion update, the error at the moving and fixed patch points, i.e.
+the prescribed minus the interpolated motion, is added to the points within
+`outerDistance` of these patches. The error at a point is the average of the
+errors at its `neighbours` nearest patch points, with modified Shepard
+(inverse-distance) weights, so the correction is continuous and equals the
+error at each patch point. It is added in full within `innerDistance` of the
+patches, so that the cells there follow the patch, and falls smoothly to zero
+at `outerDistance`. Each update corrects the error of its own motion
+increment, so the accumulated correction is that of the accumulated motion.
+The distances are measured on the mesh of the first update, and a point
+shared by processors is corrected in the same way on each of them.
+
+Choose `innerDistance` to cover the thinnest cells next to the patches, and
+`outerDistance` several times larger, so that the correction is spread over
+many cells. The addressing is built once, for every point within
+`outerDistance` of a moving or fixed patch. Each update then gathers the
+errors at all moving and fixed patch points on every processor, which costs
+little compared with the interpolation.
+
+`hessenthalerFsi` (`./Allrun rbf`) uses `innerDistance 0.001` and
+`outerDistance 0.01`: without them, the thin cells at the edges of its 2 mm
+flap and at the outlet pipe wall fold at t = 0.6-0.7 s.

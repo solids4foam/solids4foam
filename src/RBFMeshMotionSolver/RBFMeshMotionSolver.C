@@ -22,10 +22,14 @@ License
 #include <unordered_map>
 #include <memory>
 #include <vector>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include "FieldSumOp.H"
 
 #include "primitivePatchInterpolation.H"
 #include "syncTools.H"
+#include "ListListOps.H"
 
 using namespace Foam;
 
@@ -148,6 +152,16 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
     cpu(false),
     motionCentersSet_(false),
     fixedMovingPointsWarned_(false),
+    blending_(false),
+    blendingInnerDistance_(0),
+    blendingOuterDistance_(0),
+    blendingNeighbours_(12),
+    blendingReady_(false),
+    blendingOwnedPoints_(),
+    blendingPoints_(),
+    blendingFactors_(),
+    blendingStencils_(),
+    blendingWeights_(),
     corrector(false),
     k(0)
 {
@@ -387,6 +401,41 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
 
     faceCellCenters = coeffDict.lookupOrDefault("faceCellCenters", true);
 
+    // Optional blending of the interpolation error at the moving and fixed
+    // patch points into the nearby points (see blendBoundaryError)
+    if (coeffDict.found("errorBlending"))
+    {
+        const dictionary& blendingDict = coeffDict.subDict("errorBlending");
+
+        blending_ = blendingDict.lookupOrDefault("enabled", true);
+
+        if (blending_)
+        {
+            blendingInnerDistance_ =
+                readScalar(blendingDict.lookup("innerDistance"));
+            blendingOuterDistance_ =
+                readScalar(blendingDict.lookup("outerDistance"));
+            blendingNeighbours_ =
+                blendingDict.lookupOrDefault<label>("neighbours", 12);
+
+            if
+            (
+                blendingInnerDistance_ < 0
+             || blendingOuterDistance_ <= blendingInnerDistance_
+             || blendingNeighbours_ < 1
+            )
+            {
+                FatalErrorInFunction
+                    << "errorBlending requires 0 <= innerDistance"
+                    << " < outerDistance and neighbours >= 1, but"
+                    << " innerDistance = " << blendingInnerDistance_
+                    << ", outerDistance = " << blendingOuterDistance_
+                    << " and neighbours = " << blendingNeighbours_
+                    << abort(FatalError);
+            }
+        }
+    }
+
     Info<< "RBF mesh deformation settings:" << endl;
     Info<< "    interpolation function = " << function << endl;
     Info<< "    interpolation polynomial term = " << polynomialTerm << endl;
@@ -398,6 +447,14 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
         << tolLivePointSelection << endl;
     Info<< "        coarsening two-point selection = "
         << twoPointSelection << endl;
+    Info<< "    boundary error blending = " << blending_ << endl;
+
+    if (blending_)
+    {
+        Info<< "        inner distance = " << blendingInnerDistance_ << endl;
+        Info<< "        outer distance = " << blendingOuterDistance_ << endl;
+        Info<< "        neighbours = " << blendingNeighbours_ << endl;
+    }
 }
 
 
@@ -513,9 +570,10 @@ void RBFMeshMotionSolver::updateMesh(const mapPolyMesh &)
 }
 
 
-void RBFMeshMotionSolver::imposeMovingPatchMotion
+void RBFMeshMotionSolver::collectPatchPointMotion
 (
-    vectorField& pointDisplacement
+    labelList& pointType,
+    vectorField& movingPointMotion
 ) const
 {
     // Mark the points of the moving patches (1) and of the fixed patches (2),
@@ -526,11 +584,12 @@ void RBFMeshMotionSolver::imposeMovingPatchMotion
     // dictionary: the mesh there must not move, e.g. at an inlet or outlet.
     // Such points are where a structure is attached to a fixed boundary,
     // e.g. a flap clamped to a wall, where the solid displacement is zero
-    // anyway. The larger type wins in the
-    // synchronisation below, so a point that is fixed on any processor is
-    // fixed on all of them
-    labelList pointType(mesh().nPoints(), 0);
-    vectorField movingPointMotion(mesh().nPoints(), vector::zero);
+    // anyway. The larger type wins in the synchronisation below, so a point
+    // that is fixed on any processor is fixed on all of them
+    pointType.setSize(mesh().nPoints());
+    pointType = 0;
+    movingPointMotion.setSize(mesh().nPoints());
+    movingPointMotion = vector::zero;
 
     forAll(movingPatchIDs, i)
     {
@@ -593,6 +652,17 @@ void RBFMeshMotionSolver::imposeMovingPatchMotion
         mesh(), movingPointMotion, maxMagSqrEqOpRBF(), vector::zero, false
     );
 #endif
+}
+
+
+void RBFMeshMotionSolver::imposeMovingPatchMotion
+(
+    vectorField& pointDisplacement
+) const
+{
+    labelList pointType;
+    vectorField movingPointMotion;
+    collectPatchPointMotion(pointType, movingPointMotion);
 
     // A moving patch point on a fixed patch is held fixed. That is right
     // where the structure is clamped to the boundary, where the prescribed
@@ -666,6 +736,362 @@ void RBFMeshMotionSolver::imposeMovingPatchMotion
 
             pointDisplacement[pointI] = motion;
         }
+    }
+}
+
+
+void RBFMeshMotionSolver::calcBlending()
+{
+    const pointField& points = mesh().points();
+    const label nPoints = mesh().nPoints();
+
+    // Mark the points of the moving and fixed patches, whose motion is
+    // prescribed, on every processor that holds them
+    labelList isPrescribed(nPoints, 0);
+
+    forAll(movingPatchIDs, i)
+    {
+        const labelList& meshPoints =
+            mesh().boundaryMesh()[movingPatchIDs[i]].meshPoints();
+
+        forAll(meshPoints, pI)
+        {
+            isPrescribed[meshPoints[pI]] = 1;
+        }
+    }
+
+    forAll(fixedPatchIDs, i)
+    {
+        const labelList& meshPoints =
+            mesh().boundaryMesh()[fixedPatchIDs[i]].meshPoints();
+
+        forAll(meshPoints, pI)
+        {
+            isPrescribed[meshPoints[pI]] = 1;
+        }
+    }
+
+    // The lowest-numbered processor that holds a prescribed point puts it in
+    // the global list, so that the list has each point once, whatever the
+    // decomposition
+    labelList holder(nPoints, labelMax);
+
+    forAll(isPrescribed, pointI)
+    {
+        if (isPrescribed[pointI])
+        {
+            holder[pointI] = Pstream::myProcNo();
+        }
+    }
+
+#ifdef OPENFOAM_NOT_EXTEND
+    syncTools::syncPointList
+    (
+        mesh(), isPrescribed, maxEqOp<label>(), label(0)
+    );
+    syncTools::syncPointList(mesh(), holder, minEqOp<label>(), labelMax);
+#else
+    syncTools::syncPointList
+    (
+        mesh(), isPrescribed, maxEqOp<label>(), label(0), false
+    );
+    syncTools::syncPointList
+    (
+        mesh(), holder, minEqOp<label>(), labelMax, false
+    );
+#endif
+
+    DynamicList<label> ownedPoints;
+
+    forAll(isPrescribed, pointI)
+    {
+        if (isPrescribed[pointI] && holder[pointI] == Pstream::myProcNo())
+        {
+            ownedPoints.append(pointI);
+        }
+    }
+
+    blendingOwnedPoints_.transfer(ownedPoints);
+
+    // The positions of all prescribed points, on every processor
+    List<pointField> procPoints(Pstream::nProcs());
+    procPoints[Pstream::myProcNo()] = pointField(points, blendingOwnedPoints_);
+    Pstream::gatherList(procPoints);
+    Pstream::scatterList(procPoints);
+
+    const pointField globalPoints
+    (
+        ListListOps::combine<pointField>(procPoints, accessOp<pointField>())
+    );
+
+    const label nGlobal = globalPoints.size();
+
+    DynamicList<label> blendingPoints;
+    DynamicList<scalar> blendingFactors;
+    DynamicList<labelList> blendingStencils;
+    DynamicList<scalarField> blendingWeights;
+
+    if (nGlobal > 0)
+    {
+        // Sort the prescribed points into cubic buckets of the size of the
+        // outer distance: the prescribed points within the outer distance of
+        // a point are in the 27 buckets around it
+        const scalar h = blendingOuterDistance_;
+        const point origin = min(globalPoints);
+        const vector span = max(globalPoints) - origin;
+        const label nx = label(span.x()/h) + 1;
+        const label ny = label(span.y()/h) + 1;
+        const label nz = label(span.z()/h) + 1;
+
+        std::unordered_map<int64_t, std::vector<label>> buckets;
+
+        forAll(globalPoints, j)
+        {
+            const vector r = globalPoints[j] - origin;
+            const label ix = min(label(r.x()/h), nx - 1);
+            const label iy = min(label(r.y()/h), ny - 1);
+            const label iz = min(label(r.z()/h), nz - 1);
+            buckets[ix + int64_t(nx)*(iy + int64_t(ny)*iz)].push_back(j);
+        }
+
+        std::vector<label> candidates;
+        std::vector<scalar> dist;
+        std::vector<label> order;
+
+        forAll(points, pointI)
+        {
+            // The prescribed points take the prescribed motion anyway
+            if (isPrescribed[pointI])
+            {
+                continue;
+            }
+
+            const vector r = points[pointI] - origin;
+            const label ix = label(std::floor(r.x()/h));
+            const label iy = label(std::floor(r.y()/h));
+            const label iz = label(std::floor(r.z()/h));
+
+            candidates.clear();
+
+            const label kxMin = max(ix - 1, label(0));
+            const label kxMax = min(ix + 1, nx - 1);
+            const label kyMin = max(iy - 1, label(0));
+            const label kyMax = min(iy + 1, ny - 1);
+            const label kzMin = max(iz - 1, label(0));
+            const label kzMax = min(iz + 1, nz - 1);
+
+            for (label kz = kzMin; kz <= kzMax; ++kz)
+            {
+                for (label ky = kyMin; ky <= kyMax; ++ky)
+                {
+                    for (label kx = kxMin; kx <= kxMax; ++kx)
+                    {
+                        const int64_t key =
+                            kx + int64_t(nx)*(ky + int64_t(ny)*kz);
+                        const auto iter = buckets.find(key);
+
+                        if (iter != buckets.end())
+                        {
+                            candidates.insert
+                            (
+                                candidates.end(),
+                                iter->second.begin(),
+                                iter->second.end()
+                            );
+                        }
+                    }
+                }
+            }
+
+            const label nCand = candidates.size();
+
+            if (nCand == 0)
+            {
+                continue;
+            }
+
+            dist.resize(nCand);
+            order.resize(nCand);
+
+            for (label c = 0; c < nCand; ++c)
+            {
+                dist[c] = mag(globalPoints[candidates[c]] - points[pointI]);
+                order[c] = c;
+            }
+
+            // The nNei nearest prescribed points, and one more, whose
+            // distance is the radius of the weights
+            const label nNei = min(blendingNeighbours_, nCand);
+            const label nSort = min(nNei + 1, nCand);
+
+            std::partial_sort
+            (
+                order.begin(),
+                order.begin() + nSort,
+                order.end(),
+                [&dist](const label a, const label b)
+                {
+                    return dist[a] < dist[b];
+                }
+            );
+
+            const scalar dMin = dist[order[0]];
+
+            if (dMin >= blendingOuterDistance_)
+            {
+                continue;
+            }
+
+            // Blending factor: one within the inner distance, then a smooth
+            // step down to zero at the outer distance
+            scalar factor = 1;
+
+            if (dMin > blendingInnerDistance_)
+            {
+                const scalar s =
+                    (dMin - blendingInnerDistance_)
+                   /(blendingOuterDistance_ - blendingInnerDistance_);
+
+                factor = 1 - sqr(s)*(3 - 2*s);
+            }
+
+            // Modified Shepard (Franke-Nielson) weights: the radius is the
+            // distance of the first point outside the stencil, so that a
+            // point entering or leaving the stencil has zero weight, and the
+            // nearest points dominate close to the boundary
+            const scalar radius =
+                (nCand > nNei)
+              ? dist[order[nNei]]
+              : 1.01*dist[order[nCand - 1]] + VSMALL;
+
+            labelList stencil(nNei);
+            scalarField weights(nNei, 0);
+            scalar sumWeights = 0;
+
+            for (label k = 0; k < nNei; ++k)
+            {
+                const label c = order[k];
+                const scalar d = max(dist[c], SMALL*radius + VSMALL);
+
+                stencil[k] = candidates[c];
+                weights[k] = sqr(max(radius - dist[c], scalar(0))/(radius*d));
+                sumWeights += weights[k];
+            }
+
+            if (sumWeights > VSMALL)
+            {
+                weights /= sumWeights;
+            }
+            else
+            {
+                // All stencil points at the distance of the radius: take the
+                // nearest
+                weights = 0;
+                weights[0] = 1;
+            }
+
+            blendingPoints.append(pointI);
+            blendingFactors.append(factor);
+            blendingStencils.append(stencil);
+            blendingWeights.append(weights);
+        }
+    }
+
+    blendingPoints_.transfer(blendingPoints);
+    blendingFactors_.transfer(blendingFactors);
+    blendingStencils_.transfer(blendingStencils);
+    blendingWeights_.transfer(blendingWeights);
+
+    Info<< "RBF boundary error blending: "
+        << returnReduce(blendingPoints_.size(), sumOp<label>())
+        << " points within " << blendingOuterDistance_ << " of "
+        << nGlobal << " moving and fixed patch points" << endl;
+
+    blendingReady_ = true;
+}
+
+
+void RBFMeshMotionSolver::blendBoundaryError
+(
+    vectorField& pointDisplacement
+)
+{
+    // The interpolation reproduces the prescribed motion only at the control
+    // points. The moving and fixed patch points are then set to their
+    // prescribed motion, but the points next to them keep the interpolated
+    // motion. Where the cells next to these patches are thinner than the
+    // interpolation error, e.g. at the sharp edges of a thin structure or at
+    // a wall, they fold. Add the error at the moving and fixed patch points,
+    // i.e. the prescribed minus the interpolated motion, to the nearby
+    // points: in full within the inner distance, so that the cells there
+    // follow the patch, and fading out to zero at the outer distance. The
+    // error is the inverse-distance weighted average of the errors at the
+    // nearest patch points, so the correction is continuous and equals the
+    // error at each patch point. Each update corrects the error of its own
+    // motion increment, so the accumulated correction is that of the
+    // accumulated motion
+
+    if (!blendingReady_)
+    {
+        calcBlending();
+    }
+
+    labelList pointType;
+    vectorField movingPointMotion;
+    collectPatchPointMotion(pointType, movingPointMotion);
+
+    const Vector<label>& geometricD = mesh().geometricD();
+
+    // The error at the prescribed points held by this processor: a moving
+    // patch point takes the prescribed motion, and a fixed patch point,
+    // including one also on a moving patch, does not move
+    List<vectorField> procErrors(Pstream::nProcs());
+    vectorField& ownedErrors = procErrors[Pstream::myProcNo()];
+    ownedErrors.setSize(blendingOwnedPoints_.size());
+
+    forAll(blendingOwnedPoints_, i)
+    {
+        const label pointI = blendingOwnedPoints_[i];
+
+        vector error = -pointDisplacement[pointI];
+
+        if (pointType[pointI] == 1)
+        {
+            error += movingPointMotion[pointI];
+        }
+
+        for (direction cmpt = 0; cmpt < vector::nComponents; ++cmpt)
+        {
+            if (geometricD[cmpt] < 0)
+            {
+                error[cmpt] = 0;
+            }
+        }
+
+        ownedErrors[i] = error;
+    }
+
+    Pstream::gatherList(procErrors);
+    Pstream::scatterList(procErrors);
+
+    const vectorField globalErrors
+    (
+        ListListOps::combine<vectorField>(procErrors, accessOp<vectorField>())
+    );
+
+    forAll(blendingPoints_, i)
+    {
+        const labelList& stencil = blendingStencils_[i];
+        const scalarField& weights = blendingWeights_[i];
+
+        vector error = vector::zero;
+
+        forAll(stencil, k)
+        {
+            error += weights[k]*globalErrors[stencil[k]];
+        }
+
+        pointDisplacement[blendingPoints_[i]] += blendingFactors_[i]*error;
     }
 }
 
@@ -1448,6 +1874,17 @@ void RBFMeshMotionSolver::solve()
     }
 
     twoDCorrector.setShadowSide(valuesInterpolationField);
+
+    /*
+     * Step 4b: Optionally blend the interpolation error at the moving and
+     * fixed patch points into the nearby points, before these patch points
+     * are set below
+     */
+
+    if (blending_ && pointMotionSet)
+    {
+        blendBoundaryError(valuesInterpolationField);
+    }
 
     /*
      * Step 5: Correct the mesh vertices of the fixed patches. Set these

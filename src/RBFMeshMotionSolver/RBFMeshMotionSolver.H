@@ -22,6 +22,10 @@ Class
 Description
     Radial basis function mesh motion solver.
 
+    The optional errorBlending dictionary adds the interpolation error at
+    the moving and fixed patch points to the points near these patches, so
+    that thin cells next to them do not fold (see README.md).
+
 Author
     David Blom, TU Delft. All rights reserved.
     NOTE: This file is distributed under the GNU General Public License (GPL).
@@ -113,6 +117,63 @@ namespace Foam
             //  motion given to setMotion, and of the fixed patch points to
             //  zero, consistently across processors
             void imposeMovingPatchMotion(vectorField& pointDisplacement) const;
+
+            // Blending of the interpolation error at the boundary
+
+                //- Blend the interpolation error at the moving and fixed
+                //  patch points into the points near these patches
+                bool blending_;
+
+                //- Distance from the moving and fixed patches within which
+                //  the error is removed completely
+                scalar blendingInnerDistance_;
+
+                //- Distance from the moving and fixed patches beyond which
+                //  the points are not corrected
+                scalar blendingOuterDistance_;
+
+                //- Number of nearest moving and fixed patch points whose
+                //  errors are averaged at each corrected point
+                label blendingNeighbours_;
+
+                //- True once the blending addressing has been built
+                bool blendingReady_;
+
+                //- Moving and fixed patch points of which this processor
+                //  holds the global copy, in the order of the global list
+                labelList blendingOwnedPoints_;
+
+                //- Local points corrected by the blending
+                labelList blendingPoints_;
+
+                //- Blending factor of each corrected point: one within the
+                //  inner distance, falling smoothly to zero at the outer
+                //  distance
+                scalarField blendingFactors_;
+
+                //- Global moving and fixed patch points averaged at each
+                //  corrected point
+                labelListList blendingStencils_;
+
+                //- Normalised inverse-distance weights of the stencil points
+                List<scalarField> blendingWeights_;
+
+            //- Mark the points of the moving patches (1) and of the fixed
+            //  patches (2), and collect the prescribed motion of the moving
+            //  patch points, consistently across processors
+            void collectPatchPointMotion
+            (
+                labelList& pointType,
+                vectorField& movingPointMotion
+            ) const;
+
+            //- Build the blending addressing from the current mesh
+            void calcBlending();
+
+            //- Add the interpolation error at the moving and fixed patch
+            //  points, averaged with inverse-distance weights and scaled by
+            //  the blending factor, to the points near these patches
+            void blendBoundaryError(vectorField& pointDisplacement);
 
         public:
             // Runtime type information
