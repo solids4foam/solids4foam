@@ -244,12 +244,11 @@ The fluid mesh moves with the finite volume `velocityLaplacian` mesh motion
 solver. With `rbf`, which can be combined with the other options on
 OpenFOAM.com, it moves with the radial basis function `RBFMeshMotionSolver`
 instead: `Allrun` copies `constant/fluid/dynamicMeshDict.rbf` to
-`constant/fluid/dynamicMeshDict` and moves `0/fluid/pointMotionU` aside, and
-restores both when it exits. The `plate` patch points follow the solid
-interface, and the inlet, outlet, cylinder and channel walls are fixed. On
-`FSI3`, the first 0.4 s of coupling take about 3.4 IQN-ILS iterations per time
-step, as with `velocityLaplacian`. The solver settings are described in
-`src/RBFMeshMotionSolver/README.md`.
+`constant/fluid/dynamicMeshDict`, and restores it when it exits. The `plate`
+patch points follow the solid interface, and the inlet, outlet, cylinder and
+channel walls are fixed. On `FSI3`, the first 0.4 s of coupling take about 3.4
+IQN-ILS iterations per time step, as with `velocityLaplacian`. The solver
+settings are described in `src/RBFMeshMotionSolver/README.md`.
 
 ---
 

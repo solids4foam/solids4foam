@@ -43,10 +43,8 @@ manually editing dictionaries.
 ## RBF mesh motion
 
 `./Allrun rbf` copies `constant/fluid/dynamicMeshDict.rbf` to
-`constant/fluid/dynamicMeshDict` and moves `0/fluid/pointMotionU` aside,
-as that field would select the finite volume mesh motion coupling; both
-are restored when the run ends, or by `./Allclean` after an interrupted
-run. The `RBFMeshMotionSolver` interpolates the flap motion from a
+`constant/fluid/dynamicMeshDict`, which is restored when the run ends, or
+by `./Allclean` after an interrupted run. The `RBFMeshMotionSolver` interpolates the flap motion from a
 coarsened set of boundary face centres to the rest of the fluid mesh,
 and sets the `flap` patch points to the solid interface point motion, so
 that the fluid and solid interfaces match. With IQNILS coupling, the

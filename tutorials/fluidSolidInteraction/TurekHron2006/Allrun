@@ -68,8 +68,8 @@ benchmarkFiles="0/fluid/U.dirichletNeumann 0/fluid/U.robin \
 constant/solid/mechanicalProperties system/controlDict \
 constant/fsiProperties.iqnils constant/fsiProperties.robin system/fluid/fvSolution"
 
-# The files that the rbf option moves aside
-rbfFiles="constant/fluid/dynamicMeshDict 0/fluid/pointMotionU"
+# The file that the rbf option replaces
+rbfFiles="constant/fluid/dynamicMeshDict"
 
 restore_benchmark()
 {
@@ -155,17 +155,10 @@ fi
 
 if [[ "$meshMotion" == "RBF" ]]
 then
-    # Select the RBF solver, and move pointMotionU aside: with that field
-    # present, the case would be treated as a finite volume mesh motion case
+    # Select the RBF solver
     trap restore_benchmark EXIT
-    for file in $rbfFiles
-    do
-        # A case without pointMotionU is already set up for the RBF solver
-        if [[ -f "${file}" ]]
-        then
-            mv "${file}" "${file}.stored" || exit 1
-        fi
-    done
+    mv constant/fluid/dynamicMeshDict constant/fluid/dynamicMeshDict.stored \
+        || exit 1
     cp constant/fluid/dynamicMeshDict.rbf constant/fluid/dynamicMeshDict
 fi
 

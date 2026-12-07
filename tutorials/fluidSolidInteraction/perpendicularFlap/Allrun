@@ -36,8 +36,8 @@ Usage:
 EOF
 }
 
-# The files that the rbf option moves aside, restored on exit
-rbfFiles="constant/fluid/dynamicMeshDict 0/fluid/pointMotionU"
+# The file that the rbf option replaces, restored on exit
+rbfFiles="constant/fluid/dynamicMeshDict"
 
 restore_default()
 {
@@ -52,7 +52,7 @@ restore_default()
     done
 }
 
-# A backup left by an interrupted rbf run holds the stored files
+# A backup left by an interrupted rbf run holds the stored file
 for file in $rbfFiles
 do
     if [[ -f "${file}.stored" ]]
@@ -105,16 +105,9 @@ then
     solids4Foam::caseDoesNotRunWithOpenFOAMOrg
     solids4Foam::caseDoesNotRunWithFoamExtend
 
-    # Select the RBF solver, and move pointMotionU aside: with that field
-    # present, the case would be treated as a finite volume mesh motion case
-    for file in $rbfFiles
-    do
-        # A case without pointMotionU is already set up for the RBF solver
-        if [[ -f "${file}" ]]
-        then
-            mv "${file}" "${file}.stored" || exit 1
-        fi
-    done
+    # Select the RBF solver
+    mv constant/fluid/dynamicMeshDict constant/fluid/dynamicMeshDict.stored \
+        || exit 1
     cp constant/fluid/dynamicMeshDict.rbf constant/fluid/dynamicMeshDict
 fi
 
