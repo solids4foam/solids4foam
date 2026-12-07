@@ -523,9 +523,10 @@ void RBFMeshMotionSolver::imposeMovingPatchMotion
     //
     // A point on both a moving and a fixed patch stays fixed: the fixed
     // patches win. This keeps the "fixedPatches" contract of the
-    // dictionary: the mesh there must not move, e.g. at an inlet or outlet. Such points are where a structure is
-    // attached to a fixed boundary, e.g. a flap clamped to a wall, where the
-    // solid displacement is zero anyway. The larger type wins in the
+    // dictionary: the mesh there must not move, e.g. at an inlet or outlet.
+    // Such points are where a structure is attached to a fixed boundary,
+    // e.g. a flap clamped to a wall, where the solid displacement is zero
+    // anyway. The larger type wins in the
     // synchronisation below, so a point that is fixed on any processor is
     // fixed on all of them
     labelList pointType(mesh().nPoints(), 0);
