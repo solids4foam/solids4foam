@@ -531,6 +531,12 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- The `solidPointDisplacementAlongLine` function object now runs in
+  parallel, sorts the points by their distance from `startPoint`, and writes
+  one row per time-step: the time, then `Dx Dy Dz` at each point in turn,
+  with the point coordinates in the file header. Before, it stopped in
+  parallel and wrote one line per point (`PointID PointCoord Dx Dy Dz magD`)
+  with no time, so files written by earlier versions have another format.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,

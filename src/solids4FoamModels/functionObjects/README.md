@@ -534,16 +534,17 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
 ## `solidPointDisplacementAlongLine`
 
 - **Function object purpose**
-  Reports reports displacement value along a line specified by the user. The
-  displacement field (defined at cell centres) is interpolated to mesh points
-  using the least squares interpolation.
+  Reports the point displacement field `pointD` at the mesh points on a line
+  specified by the user, sorted by their distance from the start point, as
+  one row per time-step. Works in serial and in parallel; a point shared by
+  processors is reported once.
 
 - **Example of usage**
 
   ```c++
   functions
   {
-      pointStress
+      lineDisp
       {
           type    solidPointDisplacementAlongLine;
           startPoint   (0 0 0);
@@ -552,13 +553,13 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
           // Optional
           minDist  1e-5;
           region  "solid";
+
+          // Optional, OpenFOAM.com and OpenFOAM.org: every 10 time-steps
+          executeControl  timeStep;
+          executeInterval 10;
       }
   }
   ```
-
-```warning
-This function object is currently only implemented for serial run!
-```
 
 - **Arguments**
 
@@ -567,24 +568,34 @@ This function object is currently only implemented for serial run!
 
 - **Optional arguments**
 
-  - `minDist` maximum distance at which mesh point will be included in line
-    plot;
+  - `minDist` maximum distance from the line of the mesh points that are
+    reported, default `1e-6`;
   - `region` name; in the case of structural analysis, the default value is set
     to `solid` otherwise it is `region0`.
 
 - **Outputs**
 
   - Output file:
-    `postProcessing/0/solidPointDisplacementAlongLine<functionObjectName>.dat` ;
+    `postProcessing/<startTime>/solidPointDisplacementAlongLine_<functionObjectName>.dat`;
 
-  - Output file format:
+  - Output file format: the point coordinates in the header, then the time
+    and `Dx Dy Dz` at each point in turn:
 
       ```c++
-      # PointID PointCoord Dx Dy Dz mag
-      152 (0.2 0.3 0.5) 0.1 0.2 0.1 0.2449
-      258 (0.4 0.3 0.5) 0.1 0.2 0.2 0.3
+      # Mesh points on the line from (0 0 0) to (2 0 0),
+      # sorted by distance from the start point
+      # Point x y z
+      # 0 0 0 0
+      # 1 0.5 0 0
       ...
+      # Time, then Dx Dy Dz at each point in turn
+      1 0 0 0 0.01 0.002 0 ...
+      2 0 0 0 0.011 0.002 0 ...
       ```
+
+  - In solids4foam v2.4 and earlier the function object ran only in serial
+    and wrote `PointID PointCoord Dx Dy Dz magD`, one line per point and no
+    time.
 
 - **Tutorial case in which it is used:**
   None.
