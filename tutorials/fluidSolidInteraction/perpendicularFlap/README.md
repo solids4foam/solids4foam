@@ -43,12 +43,12 @@ manually editing dictionaries.
 ## RBF mesh motion
 
 `./Allrun rbf` copies `constant/fluid/dynamicMeshDict.rbf` to
-`constant/fluid/dynamicMeshDict`, which is restored when the run ends, or
-by `./Allclean` after an interrupted run. The `RBFMeshMotionSolver` interpolates the flap motion from a
-coarsened set of boundary face centres to the rest of the fluid mesh,
-and sets the `flap` patch points to the solid interface point motion, so
-that the fluid and solid interfaces match. With IQNILS coupling, the
-first second takes 1.3 coupling iterations per time step on average. The
+`constant/fluid/dynamicMeshDict`, which is restored when the run ends, or by
+`./Allclean` after an interrupted run. The `RBFMeshMotionSolver` interpolates
+the flap motion from a coarsened set of boundary face centres to the rest of
+the fluid mesh, and sets the `flap` patch points to the solid interface point
+motion, so that the fluid and solid interfaces match. With IQNILS coupling,
+the first second takes 1.3 coupling iterations per time step on average. The
 `rbf` arm of `regressionTest.sh` checks this. The solver settings are
 described in `src/RBFMeshMotionSolver/README.md`.
 
