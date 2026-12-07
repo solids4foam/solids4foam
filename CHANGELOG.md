@@ -46,7 +46,9 @@ release. For complete commit-level details and contributor information, see the
   (`solidJacobian`). The fluid mesh is moved by a solid model
   (`solids4foamSolidModel`, solved with PETSc SNES) or by a velocity- or
   displacement-based OpenFOAM motion solver such as `velocityLaplacian` or
-  `displacementLaplacian`. The coupling refuses `separatePressureTransfer`.
+  `displacementLaplacian`. `fvOptions` momentum sources are applied in both
+  regions on OpenFOAM.com (#746). The coupling refuses
+  `separatePressureTransfer`.
   `./Allrun monolithic` runs it in the `ringAddedMass`, `blobInTreacle` and
   `cavityFlexibleBottom` tutorials, whose files are stored as `*.monolithic`
   variants selected with the new `solids4Foam::selectCaseVariant` (and undone
@@ -234,9 +236,9 @@ release. For complete commit-level details and contributor information, see the
   `solids4foamSolidModel` mesh motion solver uses it on the fluid mesh in the
   partitioned couplings, and calculates the `stiffnessScaleFactor` field from
   an optional mesh motion `diffusivity`, on the current mesh before each
-  solution. With the other solid models, as in the quasi-monolithic coupling,
-  the factor is calculated once, from the mesh at construction; the optional
-  `updateStiffnessScaleFactor` entry overrides the default. A solid model on
+  solution. With the other solid models, which the quasi-monolithic coupling
+  accepts, the factor is calculated once, from the mesh at construction; the
+  optional `updateStiffnessScaleFactor` entry overrides the default. A solid model on
   a mesh owned by another model (`solidModel::sharedMesh()`) does not clear
   the mesh's moving flag or the owner's solver performance records, and its
   `U`, `p`, `rho`, `g`, `rAUf` and `useBoundaryFaceValues_p` fields are
@@ -768,14 +770,16 @@ release. For complete commit-level details and contributor information, see the
   patch, a processor that holds none of the patch's faces at a point kept the
   value interpolated from the cells, so the copies differed and a mesh moved
   with the field no longer matched across the processor boundary. Every copy
-  now takes the value of the copies with the strongest constraint: a fixed
-  value overrides a symmetry plane, which overrides the interpolated value.
-  Results of parallel solid and FSI runs can change at such points; the new
+  now takes the value of a serial run: the fixed value where any copy has
+  one, otherwise the value of a copy on a symmetry plane, with the
+  components of every symmetry plane through the point set to zero. Results
+  of parallel solid and FSI runs can change at such points; the new
   `clampedSymmetryEdge` tutorial tests it.
 - The fluid model's `U` and `p` take back their names in the registry from a
   mesh-motion solid model that read the same files first on a restart
   (`fluidModel`), so that function objects and boundary conditions find the
-  fluid's fields and the fluid's `U` is written.
+  fluid's fields and the fluid's `U` is written. This is a safeguard: a solid
+  model on the fluid mesh creates these fields unregistered.
 - `foamPetscSnesSolver` takes an optional directory of the fvSolution in which
   its PETSc options are looked up (`fvSolutionLocation`), for a system that
   spans several regions: the quasi-monolithic coupling reads them from
@@ -1250,14 +1254,6 @@ release. For complete commit-level details and contributor information, see the
   `subField` that `polyPatch::faceCentres()` or `polyPatch::faceAreas()`
   returns, so the reference outlived the object it pointed to. They now copy
   the field. GCC 13 reports this as `-Wdangling-reference` (#779).
-- The quasi-monolithic coupling applies `fvOptions` sources on OpenFOAM.com
-  (#746). Before, they were read but ignored. `newtonIcoFluid` adds them, per
-  unit mass, to the momentum residual and to the wall-normal momentum balance
-  that sets the `fixedGradient` wall and interface pressure gradient, and
-  `nonLinearGeometryTotalLagrangianVelocity` adds them, per unit reference
-  volume, to the solid momentum residual. The new `quasiMonolithicBodyForce`
-  tutorial checks the exact hydrostatic pressure under a fluid body force and
-  solid gravity given as an `fvOptions` body force.
 - `solids4Foam` stops with an error when a run continues from a written time
   that holds the old-time fields of a restart but not its time state
   (`<time>/uniform/time`), as after decomposing a time region by region

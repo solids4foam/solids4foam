@@ -441,7 +441,7 @@ void newtonQuasiMonolithicCouplingInterface::storeMeshMotionState()
 {
     meshMotionStateBackup_.clear();
 
-    for (const word& name : {"cellMotionU", "cellDisplacement"})
+    for (const word name : {"cellMotionU", "cellDisplacement"})
     {
         const volVectorField* fieldPtr =
             fluidMesh().findObject<volVectorField>(name);
@@ -452,7 +452,7 @@ void newtonQuasiMonolithicCouplingInterface::storeMeshMotionState()
         }
     }
 
-    for (const word& name : {"pointMotionU", "pointDisplacement"})
+    for (const word name : {"pointMotionU", "pointDisplacement"})
     {
         const pointVectorField* fieldPtr =
             fluidMesh().findObject<pointVectorField>(name);

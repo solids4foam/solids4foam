@@ -26,7 +26,7 @@ boundaryField
     left
     {
         type            uniformFixedValue;
-        uniformValue    (0 0 0);
+        uniformValue    (1e-6 0 0);
     }
     leftSymmetry
     {

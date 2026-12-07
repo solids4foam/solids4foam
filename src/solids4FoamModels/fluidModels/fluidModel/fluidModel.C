@@ -60,7 +60,10 @@ namespace Foam
         // fluid's U then fails to register. Function objects (e.g. forces)
         // and boundary conditions that look up "U" then see the mesh motion
         // velocity, and the fluid's U is no longer written: the "U" of later
-        // times holds the mesh motion velocity
+        // times holds the mesh motion velocity. A solid model on the fluid
+        // mesh now creates these fields unregistered
+        // (solidModel::sharedMeshIOobject), so this is a safeguard: nothing
+        // is taken back in the ringAddedMass restart test
         template<class GeoField>
         void takeRegistryNames(const GeoField& field)
         {

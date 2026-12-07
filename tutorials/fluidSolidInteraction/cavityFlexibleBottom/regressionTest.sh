@@ -148,6 +148,35 @@ run_and_check() {
     )
 
     # ------------------------------------------------------------
+    # The solver must have run to completion, to endTime
+    # ------------------------------------------------------------
+
+    local solver_log="${CASE_DIR}/log.solids4Foam"
+    if [[ ! -f "${solver_log}" ]] \
+        || grep -q "FOAM FATAL" "${solver_log}" \
+        || ! grep -q "^End" "${solver_log}"
+    then
+        echo "FAIL [${ARM}]: the solver did not run to completion"
+        echo "      (see ${CASE_DIR}/${ALLRUN_LOGFILE})"
+        failures=$((failures + 1))
+        return
+    fi
+
+    local end_time last_time
+    end_time=$(awk '$1 == "endTime" {sub(/;.*/, "", $2); print $2}' \
+        "${CASE_DIR}/system/controlDict")
+    last_time=$(awk '($1 + 0) == $1 {t = $1} END {if (t != "") print t}' \
+        "${CASE_DIR}/${DISP_FILE}" 2> /dev/null || true)
+    if [[ -z "${end_time}" || -z "${last_time}" ]] \
+        || ! awk "BEGIN {exit !(${last_time} + 1e-9 >= ${end_time})}"
+    then
+        echo "FAIL [${ARM}]: the displacement history stops at" \
+            "t = ${last_time:-none}, short of endTime ${end_time:-unknown}"
+        failures=$((failures + 1))
+        return
+    fi
+
+    # ------------------------------------------------------------
     # Extract values
     # ------------------------------------------------------------
 
