@@ -4068,6 +4068,20 @@ label newtonQuasiMonolithicCouplingInterface::formJacobian
                         )
                     )
                     {
+                        // directionalCheckError returns GREAT when the check
+                        // cannot be evaluated (the cause is in its warning)
+                        if (relErr == GREAT)
+                        {
+                            FatalErrorInFunction
+                                << "The directional check of the coloured "
+                                << "finite-difference solid block could not "
+                                << "be evaluated (see the warning above): a "
+                                << "norm is not finite, or the solid residual "
+                                << "does not change along the check "
+                                << "direction. Use solidJacobian compact"
+                                << exit(FatalError);
+                        }
+
                         FatalErrorInFunction
                             << "The coloured finite-difference solid block "
                             << "differs from a directional derivative of the "

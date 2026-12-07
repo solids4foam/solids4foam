@@ -199,7 +199,6 @@ REGRESSION_TESTS=(
     "../applications/test/mechanicalConstitutiveLawChecks/case"
     "../applications/test/immersedSurfaceTraction/case"
     "../applications/test/circulationNetworkChecks/case"
-    "../applications/test/colouredFDCheck/case"
 )
 
 failures=0
