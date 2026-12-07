@@ -18,9 +18,9 @@ FoamFile
 
 scale 1;
 
-// A 2-D beam in two blocks, below and above y = 0. The left end is clamped
-// below y = 0 (left) and a symmetry plane above it (leftSymmetry), so that the
-// point at the origin, where the two patches meet, is clamped
+// A 2-D block in two blocks, below and above y = 0. The left end has a
+// prescribed displacement below y = 0 (left) and is a symmetry plane above it
+// (leftSymmetry); the two patches meet at the origin
 vertices
 (
     (0 -0.1 0)

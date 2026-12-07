@@ -102,6 +102,12 @@ prepare_case() {
         cp -a "${item}" "${case_dir}/"
     done
 
+    # Copy the record of a selected case variant too, so that the Allclean of
+    # the copy can restore the default variant
+    if [[ -f "${SCRIPT_DIR}/.solids4FoamCaseVariant" ]]; then
+        cp -a "${SCRIPT_DIR}/.solids4FoamCaseVariant" "${case_dir}/"
+    fi
+
     "${SOLIDS4FOAM_SED}" -i \
         "s/^\(endTime[[:space:]]*\).*/\1${REG_END_TIME};/" \
         "${case_dir}/system/controlDict"
@@ -466,7 +472,7 @@ if [[ "${WM_PROJECT_VERSION:-}" == v* && -n "${PETSC_DIR:-}" ]]; then
                 failures=$((failures + 1))
             fi
             diff_par=$(history_difference "${nc_dir}/${DISP_FILE}" \
-                "${par_dir}/${DISP_FILE}")
+                "${par_dir}/${DISP_FILE}" 2> /dev/null || true)
             if [[ -n "${diff_par}" ]] \
                 && awk "BEGIN {exit !(${diff_par} < ${MONO_PARALLEL_TOL})}"
             then
@@ -522,7 +528,7 @@ if [[ "${WM_PROJECT_VERSION:-}" == v* && -n "${PETSC_DIR:-}" ]]; then
             failures=$((failures + 1))
         else
             diff_rst=$(history_difference "${rst_dir}/${DISP_FILE}" \
-                "${restart_file}")
+                "${restart_file}" 2> /dev/null || true)
             if [[ -n "${diff_rst}" ]] \
                 && awk "BEGIN {exit !(${diff_rst} < ${MONO_RESTART_TOL})}"
             then

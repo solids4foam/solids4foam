@@ -783,26 +783,37 @@ void Foam::solidModel::correctPointDisplacement
     const polyMesh& pMesh = pointD.mesh().mesh();
     vectorField& pointDI = pointD;
 
-    // How each point's displacement is set: 2 where a boundary condition
-    // fixes it, 1 on a symmetry plane, and 0 where it is interpolated from
-    // the cells
-    labelList constraintLevel(pMesh.nPoints(), 0);
-
 #ifdef OPENFOAM_NOT_EXTEND
-    forAll(pointD.boundaryField(), patchI)
-    {
-        if (pointD.boundaryField()[patchI].fixesValue())
-        {
-            const labelList& meshPoints =
-                pointD.boundaryField()[patchI].patch().meshPoints();
+    // For the parallel synchronisation below: the points whose displacement
+    // a boundary condition fixes, and the values before the symmetry planes
+    // are applied
+    labelList fixedPoint;
+    vectorField valueBeforeSymmetry;
 
-            forAll(meshPoints, pointI)
+    if (Pstream::parRun())
+    {
+        fixedPoint.setSize(pMesh.nPoints(), 0);
+
+        forAll(pointD.boundaryField(), patchI)
+        {
+            if (pointD.boundaryField()[patchI].fixesValue())
             {
-                constraintLevel[meshPoints[pointI]] = 2;
+                const labelList& meshPoints =
+                    pointD.boundaryField()[patchI].patch().meshPoints();
+
+                forAll(meshPoints, pointI)
+                {
+                    fixedPoint[meshPoints[pointI]] = 1;
+                }
             }
         }
+
+        valueBeforeSymmetry = pointDI;
     }
 #endif
+
+    // The components set to zero on symmetry planes, marked by 1
+    vectorField symmetryMask(pMesh.nPoints(), vector::zero);
 
     forAll(pMesh.boundaryMesh(), patchI)
     {
@@ -820,22 +831,23 @@ void Foam::solidModel::correctPointDisplacement
 
             forAll(meshPoints, pointI)
             {
-                label& level = constraintLevel[meshPoints[pointI]];
-                level = max(level, 1);
-
                 vector& pointValue = pointDI[meshPoints[pointI]];
+                vector& mask = symmetryMask[meshPoints[pointI]];
 
                 if (mag(avgN.x()) > 0.95)
                 {
                     pointValue.x() = 0;
+                    mask.x() = 1;
                 }
                 else if (mag(avgN.y()) > 0.95)
                 {
                     pointValue.y() = 0;
+                    mask.y() = 1;
                 }
                 else if (mag(avgN.z()) > 0.95)
                 {
                     pointValue.z() = 0;
+                    mask.z() = 1;
                 }
             }
         }
@@ -845,33 +857,35 @@ void Foam::solidModel::correctPointDisplacement
     // In parallel, a point on a fixed-value or symmetry patch can be shared
     // with a processor that holds none of that patch's faces at the point,
     // e.g. where a processor boundary meets the edge of a patch. That
-    // processor keeps the value interpolated from the cells (or only the
-    // symmetry constraint), so the copies of the point differ, and a mesh
-    // moved with this field no longer matches across the processor boundary.
-    // Every copy takes the value of the copies with the strongest constraint:
-    // a fixed value overrides a symmetry plane, which overrides the
-    // interpolated value
+    // processor keeps the value interpolated from the cells, so the copies of
+    // the point differ, and a mesh moved with this field no longer matches
+    // across the processor boundary. Every copy is given the value of a
+    // serial run: the fixed value where any copy has one, otherwise the
+    // interpolated value of a copy on a symmetry plane, with the components
+    // of every symmetry plane through the point set to zero
     if (Pstream::parRun())
     {
-        labelList globalLevel(constraintLevel);
+        labelList anyFixed(fixedPoint);
         pointConstraints::syncUntransformedData
         (
-            pMesh, globalLevel, maxEqOp<label>()
+            pMesh, anyFixed, maxEqOp<label>()
         );
 
-        // Only the copies with the strongest constraint contribute; the
-        // others contribute zero, which the maximum magnitude ignores unless
-        // the constrained value is itself zero, e.g. a clamp
+        // The value before the symmetry planes: the fixed value, from the
+        // copies that have it, or else the value of the copies on a symmetry
+        // plane. The other copies contribute zero, which the maximum
+        // magnitude ignores unless the value is itself zero, e.g. a clamp
         vectorField constrainedValue(pMesh.nPoints(), vector::zero);
-        forAll(globalLevel, pointI)
+        forAll(constrainedValue, pointI)
         {
             if
             (
-                globalLevel[pointI] > 0
-             && constraintLevel[pointI] == globalLevel[pointI]
+                anyFixed[pointI]
+              ? fixedPoint[pointI] != 0
+              : symmetryMask[pointI] != vector::zero
             )
             {
-                constrainedValue[pointI] = pointDI[pointI];
+                constrainedValue[pointI] = valueBeforeSymmetry[pointI];
             }
         }
 
@@ -879,12 +893,33 @@ void Foam::solidModel::correctPointDisplacement
         (
             pMesh, constrainedValue, maxMagSqrEqOp<vector>()
         );
+        pointConstraints::syncUntransformedData
+        (
+            pMesh, symmetryMask, maxEqOp<vector>()
+        );
 
-        forAll(globalLevel, pointI)
+        forAll(pointDI, pointI)
         {
-            if (globalLevel[pointI] > 0)
+            const vector& mask = symmetryMask[pointI];
+
+            if (anyFixed[pointI] || mask != vector::zero)
             {
-                pointDI[pointI] = constrainedValue[pointI];
+                vector value = constrainedValue[pointI];
+
+                if (mask.x() > 0.5)
+                {
+                    value.x() = 0;
+                }
+                if (mask.y() > 0.5)
+                {
+                    value.y() = 0;
+                }
+                if (mask.z() > 0.5)
+                {
+                    value.z() = 0;
+                }
+
+                pointDI[pointI] = value;
             }
         }
     }

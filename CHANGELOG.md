@@ -230,9 +230,9 @@ release. For complete commit-level details and contributor information, see the
   `solids4foamSolidModel` mesh motion solver uses it on the fluid mesh in the
   partitioned couplings, and calculates the `stiffnessScaleFactor` field from
   an optional mesh motion `diffusivity`, on the current mesh before each
-  solution. With the other solid models, as in the quasi-monolithic coupling,
-  the factor is calculated once, from the mesh at construction; the optional
-  `updateStiffnessScaleFactor` entry overrides the default. A solid model on
+  solution. With the other solid models, which the quasi-monolithic coupling
+  accepts, the factor is calculated once, from the mesh at construction; the
+  optional `updateStiffnessScaleFactor` entry overrides the default. A solid model on
   a mesh owned by another model (`solidModel::sharedMesh()`) does not clear
   the mesh's moving flag or the owner's solver performance records, and its
   `U`, `p`, `rho`, `g`, `rAUf` and `useBoundaryFaceValues_p` fields are
@@ -764,14 +764,16 @@ release. For complete commit-level details and contributor information, see the
   patch, a processor that holds none of the patch's faces at a point kept the
   value interpolated from the cells, so the copies differed and a mesh moved
   with the field no longer matched across the processor boundary. Every copy
-  now takes the value of the copies with the strongest constraint: a fixed
-  value overrides a symmetry plane, which overrides the interpolated value.
-  Results of parallel solid and FSI runs can change at such points; the new
+  now takes the value of a serial run: the fixed value where any copy has
+  one, otherwise the value of a copy on a symmetry plane, with the
+  components of every symmetry plane through the point set to zero. Results
+  of parallel solid and FSI runs can change at such points; the new
   `clampedSymmetryEdge` tutorial tests it.
 - The fluid model's `U` and `p` take back their names in the registry from a
   mesh-motion solid model that read the same files first on a restart
   (`fluidModel`), so that function objects and boundary conditions find the
-  fluid's fields and the fluid's `U` is written.
+  fluid's fields and the fluid's `U` is written. This is a safeguard: a solid
+  model on the fluid mesh creates these fields unregistered.
 - `foamPetscSnesSolver` takes an optional directory of the fvSolution in which
   its PETSc options are looked up (`fvSolutionLocation`), for a system that
   spans several regions: the quasi-monolithic coupling reads them from

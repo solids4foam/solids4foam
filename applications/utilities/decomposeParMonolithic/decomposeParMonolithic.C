@@ -229,6 +229,17 @@ List<labelPair> matchInterface
     // Non-conformal interface: pair each face of either patch with the face
     // of the other patch with the nearest face centre. The pairs only add
     // graph edges, so they need not be one-to-one
+    if (cfA.size() == cfB.size())
+    {
+        // Patches of the same size whose faces do not coincide: a
+        // non-conformal interface, or the wrong pair of patches
+        WarningInFunction
+            << "Interface patches " << patchNameA << " and " << patchNameB
+            << " have the same number of faces, " << cfA.size()
+            << ", but their face centres do not match: check that they are "
+            << "the two sides of the same interface" << endl;
+    }
+
     Info<< "  Interface patches " << patchNameA << " and " << patchNameB
         << " are not conformal: each face is paired with the nearest face "
         << "centre on the other patch" << endl;

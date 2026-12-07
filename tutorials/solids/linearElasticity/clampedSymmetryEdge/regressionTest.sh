@@ -12,18 +12,23 @@ source "${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
 # clampedSymmetryEdge regression test
 #
 # The parallel synchronisation of the constrained point displacements
-# (solidModel::correctPointDisplacement). The case is run in serial and on two
-# processors split at y = 0, so that the clamped point at the origin is shared
-# by processor 0, which holds the clamp (left), and processor 1, which holds
-# only the symmetry plane (leftSymmetry) there. Checks:
+# (solidModel::correctPointDisplacement). The left end has a prescribed
+# displacement (1e-6 0 0) below y = 0 (left), normal to the symmetry plane
+# above it (leftSymmetry). The case is run in serial and on two processors
+# split at y = 0, so that the point at the origin, where the two patches meet,
+# is shared by processor 0, which holds only the prescribed patch there, and
+# processor 1, which holds only the symmetry plane. In serial, that point
+# takes the prescribed value with its normal component set to zero by the
+# symmetry plane, i.e. zero. Checks:
 #   - every processor copy of a point has the same pointD;
-#   - pointD is zero at every clamped point, in every copy: the clamp is not
-#     overridden by the symmetry plane;
+#   - pointD equals the serial value at the prescribed points and the origin,
+#     in every copy, and the prescribed value below the origin; u_x is zero
+#     on the symmetry plane;
 #   - the parallel pointD equals the serial one, to the solver tolerance.
 # ============================================================
 
 COPY_TOL=1e-12      # copies of a point, relative to the largest |pointD|
-CLAMP_TOL=1e-14     # clamped points, relative to the largest |pointD|
+CLAMP_TOL=1e-14     # left end, relative to the largest |pointD|
 SERIAL_TOL=1e-6     # parallel against serial, relative to the largest |pointD|
 
 ALLRUN_LOGFILE="log.Allrun"
@@ -142,10 +147,14 @@ serial = root / "serial"
 points = vectors(serial / "constant/polyMesh/points")
 d_serial = point_field(serial)
 scale = max(mag(v) for v in d_serial)
-clamped = [i for i, p in enumerate(points)
-           if abs(p[0]) < 1e-12 and p[1] < 1e-12]
-print(f"Largest |pointD| (serial): {scale:.6e} m; clamped points: "
-      f"{len(clamped)}")
+left_end = [i for i, p in enumerate(points) if abs(p[0]) < 1e-12]
+prescribed = [i for i in left_end if points[i][1] < -1e-12]
+symmetry = [i for i in left_end if points[i][1] > 1e-12]
+# The prescribed points and the origin, whose values do not depend on the
+# solution
+exact = [i for i in left_end if i not in symmetry]
+print(f"Largest |pointD| (serial): {scale:.6e} m; points on the left end: "
+      f"{len(left_end)}, with the prescribed value: {len(prescribed)}")
 
 copies = {}
 for proc in sorted((root / "parallel").glob("processor*")):
@@ -162,7 +171,14 @@ for values in copies.values():
         for v in values[1:]:
             copy_diff = max(copy_diff,
                             mag(tuple(a - b for a, b in zip(v, values[0]))))
-clamp_max = max(mag(v) for i in clamped for v in copies[i])
+if scale < 1e-6:
+    print(f"FAIL: the block did not deform (largest |pointD| {scale:.3e} m)")
+    sys.exit(1)
+left_diff = max(mag(tuple(a - b for a, b in zip(v, d_serial[i])))
+                for i in exact for v in copies[i])
+symmetry_ux = max(abs(v[0]) for i in symmetry for v in copies[i])
+prescribed_diff = max(mag(tuple(a - b for a, b in zip(v, (1e-6, 0, 0))))
+                      for i in prescribed for v in copies[i])
 serial_diff = max(mag(tuple(a - b for a, b in zip(v, d_serial[i])))
                   for i, values in copies.items() for v in values)
 
@@ -178,7 +194,11 @@ def check(name, value, tolerance):
 
 print(f"Points shared by the processors: {shared}")
 check("largest difference between processor copies", copy_diff, copy_tol)
-check("largest |pointD| at a clamped point", clamp_max, clamp_tol)
+check("largest difference from serial at the prescribed points and the "
+      "origin", left_diff, clamp_tol)
+check("largest |u_x| on the symmetry plane", symmetry_ux, clamp_tol)
+check("largest difference from the prescribed value", prescribed_diff,
+      clamp_tol)
 check("largest difference from the serial run", serial_diff, serial_tol)
 sys.exit(1 if failures else 0)
 PYEOF
