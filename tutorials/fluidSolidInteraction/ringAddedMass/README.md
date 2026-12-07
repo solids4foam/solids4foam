@@ -113,7 +113,13 @@ added mass applies; the exact viscous correction to the frequency is 0.03%.
   the diagonal, where the n = 2 pressure vanishes.
 - **Coupling.** IQN-ILS with the predictor (`constant/fsiProperties.iqnils`),
   or Robin-Neumann with `elasticWallPressure`, `elasticWallVelocity` and a
-  fixed relaxation factor of 1 (`./Allrun robin`).
+  fixed relaxation factor of 1 (`./Allrun robin`), or the quasi-monolithic
+  Newton coupling (`./Allrun monolithic`, OpenFOAM.com with PETSc), whose
+  files are stored as `*.monolithic` variants. The quasi-monolithic coupling
+  solves the fluid velocity and pressure and the solid velocity together, with
+  the `linearGeometryVelocity` solid model, which has the standard residual
+  only, and moves the fluid mesh with a solid model
+  (`constant/fluid/solidProperties.monolithic`).
 - **Time integration.** Second-order backward differencing (`backward`) in both
   regions, with 100 time-steps per wet period. The Euler scheme would damp the
   free vibration heavily.
@@ -128,6 +134,8 @@ added mass applies; the exact viscous correction to the frequency is 0.03%.
 ./Allrun movingWallPressure  # IQN-ILS, movingWallPressure at the interface
 ./Allrun standard     # standard (second-order) solid residual
 ./Allrun robin parallel
+./Allrun monolithic   # quasi-monolithic Newton coupling (OpenFOAM.com)
+./Allrun monolithic parallel  # decomposed with decomposeParMonolithic
 ```
 
 The tutorial runs four wet periods in about 75 s in serial and requires
@@ -155,6 +163,20 @@ essentially undamped.
 ![Figure 2: Ovalling displacement against time](./images/ringAddedMass-displacement.png)
 
 **Figure 2: Ovalling displacement against time.**
+
+The quasi-monolithic coupling has the standard solid residual only, so on
+the tutorial mesh it shares the 20% stiffness error of `./Allrun standard`:
+its half period over the regression horizon is 1.44295 s, against 1.44178 s
+for IQN-ILS with the standard solid. The verification study below compares it
+with IQN-ILS under time-step and mesh refinement (`--study monolithic`) and
+on non-conformal interfaces (`--study nonconformal`).
+
+`./regressionTest.sh` runs the partitioned variants and, on OpenFOAM.com with
+PETSc, the quasi-monolithic coupling on the conformal interface, on a
+non-conformal interface (32 instead of 48 solid faces, with `AMI`), in
+parallel (two processors, `decomposeParMonolithic`) against serial, restarted
+from half-way against the uninterrupted run, and with
+`separatePressureTransfer yes`, which the coupling must refuse.
 
 The `verification` directory contains an opt-in study with mesh and time-step
 refinement for three added-mass levels, which compares the dry and wet

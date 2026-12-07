@@ -202,6 +202,7 @@ REGRESSION_TESTS=(
     "fluidSolidInteraction/manufacturedSolutionFSI"
     "fluidSolidInteraction/membraneRoof"
     "fluidSolidInteraction/ringAddedMass"
+    "fluidSolidInteraction/quasiMonolithicBodyForce"
     "fluidSolidInteraction/womersleyTube"
     "fluids/circulationModels/pipeWindkessel"
     "fluids/circulationModels/healthyHuman"
