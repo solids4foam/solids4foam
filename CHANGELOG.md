@@ -232,8 +232,8 @@ release. For complete commit-level details and contributor information, see the
   an optional mesh motion `diffusivity`, on the current mesh before each
   solution. With the other solid models, which the quasi-monolithic coupling
   accepts, the factor is calculated once, from the mesh at construction; the
-  optional `updateStiffnessScaleFactor` entry overrides the default. A solid model on
-  a mesh owned by another model (`solidModel::sharedMesh()`) does not clear
+  optional `updateStiffnessScaleFactor` entry overrides the default. A solid
+  model on a mesh owned by another model (`solidModel::sharedMesh()`) does not clear
   the mesh's moving flag or the owner's solver performance records, and its
   `U`, `p`, `rho`, `g`, `rAUf` and `useBoundaryFaceValues_p` fields are
   private to it.
