@@ -560,20 +560,6 @@ void RBFMeshMotionSolver::imposeMovingPatchMotion
         }
     }
 
-    // The largest prescribed motion of the moving patches, and of the moving
-    // patch points that a fixed patch holds
-    scalar maxMovingMotion = 0;
-    forAll(pointType, pointI)
-    {
-        if (pointType[pointI] == 1)
-        {
-            maxMovingMotion =
-                max(maxMovingMotion, mag(movingPointMotion[pointI]));
-        }
-    }
-
-    scalar maxHeldMotion = 0;
-
     forAll(fixedPatchIDs, i)
     {
         const labelList& meshPoints =
@@ -581,43 +567,7 @@ void RBFMeshMotionSolver::imposeMovingPatchMotion
 
         forAll(meshPoints, pI)
         {
-            const label pointI = meshPoints[pI];
-
-            if (pointType[pointI] == 1)
-            {
-                maxHeldMotion =
-                    max(maxHeldMotion, mag(movingPointMotion[pointI]));
-            }
-
-            pointType[pointI] = 2;
-        }
-    }
-
-    // A moving patch point on a fixed patch is held fixed. That is right
-    // where the structure is clamped to the boundary, where the prescribed
-    // motion is zero. Where the prescribed motion is not small, e.g. where
-    // the interface slides along the fixed patch, the fluid interface cannot
-    // follow the solid interface there, and the coupling may stall: warn
-    // once
-    if (!fixedMovingPointsWarned_)
-    {
-        reduce(maxMovingMotion, maxOp<scalar>());
-        reduce(maxHeldMotion, maxOp<scalar>());
-
-        if (maxHeldMotion > 1e-3*maxMovingMotion && maxHeldMotion > VSMALL)
-        {
-            fixedMovingPointsWarned_ = true;
-
-            WarningInFunction
-                << "Points of the moving patches " << movingPatches
-                << " that are also on the fixed patches " << fixedPatches
-                << " are held fixed, although their prescribed motion is up"
-                << " to " << maxHeldMotion << " (the largest prescribed"
-                << " motion is " << maxMovingMotion << ")." << nl
-                << "    The fluid interface cannot follow the solid there."
-                << " A patch that the interface slides along, e.g. a"
-                << " symmetry plane, belongs in staticPatches, not in"
-                << " fixedPatches." << endl;
+            pointType[meshPoints[pI]] = 2;
         }
     }
 
@@ -644,6 +594,53 @@ void RBFMeshMotionSolver::imposeMovingPatchMotion
         mesh(), movingPointMotion, maxMagSqrEqOpRBF(), vector::zero, false
     );
 #endif
+
+    // A moving patch point on a fixed patch is held fixed. That is right
+    // where the structure is clamped to the boundary, where the prescribed
+    // motion is zero. Where the prescribed motion is not small, e.g. where
+    // the interface slides along the fixed patch, the fluid interface cannot
+    // follow the solid interface there, and the coupling may stall: warn
+    // once. After the synchronisation, movingPointMotion holds the
+    // prescribed motion of every moving patch point, also where the moving
+    // and the fixed patch are on different processors
+    if (!fixedMovingPointsWarned_)
+    {
+        scalar maxMovingMotion = 0;
+        scalar maxHeldMotion = 0;
+
+        forAll(pointType, pointI)
+        {
+            const scalar magMotion = mag(movingPointMotion[pointI]);
+
+            if (pointType[pointI] == 1)
+            {
+                maxMovingMotion = max(maxMovingMotion, magMotion);
+            }
+            else if (pointType[pointI] == 2)
+            {
+                maxHeldMotion = max(maxHeldMotion, magMotion);
+            }
+        }
+
+        reduce(maxMovingMotion, maxOp<scalar>());
+        reduce(maxHeldMotion, maxOp<scalar>());
+
+        if (maxHeldMotion > 1e-3*maxMovingMotion && maxHeldMotion > VSMALL)
+        {
+            fixedMovingPointsWarned_ = true;
+
+            WarningInFunction
+                << "Points of the moving patches " << movingPatches
+                << " that are also on the fixed patches " << fixedPatches
+                << " are held fixed, although their prescribed motion is up"
+                << " to " << maxHeldMotion << " (the largest prescribed"
+                << " motion is " << maxMovingMotion << ")." << nl
+                << "    The fluid interface cannot follow the solid there."
+                << " A patch that the interface slides along, e.g. a"
+                << " symmetry plane, belongs in staticPatches, not in"
+                << " fixedPatches." << endl;
+        }
+    }
 
     // In 2-D, keep the motion in the plane of the mesh, as the interpolation
     // does
