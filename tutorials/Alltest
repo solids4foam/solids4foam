@@ -16,6 +16,13 @@
 #     needs the converged results of an earlier run, can provide an Alltest
 #     script, which is run in place of Allrun on the modified case.
 #
+#     With -skip-regression-cases, the cases that tutorials/Alltest-regression
+#     runs are skipped, so that a CI job that runs both scripts runs each case
+#     once. A listed case is skipped only if its regressionTest.sh runs the
+#     case's Allrun, with or without arguments: see regressionRunsAllrun
+#     below. A case whose regression test runs only other checks, such as
+#     wobblyNewton, is still smoke-tested here.
+#
 #------------------------------------------------------------------------------
 cd "${0%/*}" || exit  # Run from this directory
 
@@ -32,6 +39,8 @@ function usage()
 usage: ${0##*/} [OPTION]
 
 options:
+  -skip-regression-cases
+                Skip the cases listed by 'Alltest-regression -list'
   -help         Print the usage
 
 Quickly tests the tutorials and writes out the scheme/solver information.
@@ -91,6 +100,21 @@ function logReport()
     fi
 }
 
+# regressionRunsAllrun <case>
+# Succeeds if the regressionTest.sh of a tutorial case, comments aside, runs
+# the case's Allrun script, as "./Allrun" or ".../Allrun", with or without
+# arguments. Only such a case is skipped by -skip-regression-cases: its
+# regression test runs the solver through the same script as this smoke
+# test, possibly selecting variants with arguments. A regression test that
+# runs only other checks leaves the case to this smoke test.
+function regressionRunsAllrun()
+{
+    local script="$1/regressionTest.sh"
+    [ -f "$script" ] || return 1
+    sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]#.*//' "$script" \
+        | grep -Eq '/Allrun([^[:alnum:]_.]|$)'
+}
+
 # Run cases (similar to foamRunTutorials)
 function runCases()
 {
@@ -98,6 +122,16 @@ function runCases()
     if [ "/${thisScript#/}" != "$thisScript" ]
     then
         thisScript="$PWD/$thisScript"
+    fi
+
+    # Skip the cases covered by Alltest-regression, when asked to. Each skip
+    # is recorded, so that the summary counts the cases actually skipped
+    if [ -n "$skipCases" ] \
+    && echo "$skipCases" | grep -Fxq -- "${PWD#"$testRootDir"/}"
+    then
+        echo; echo "skip ${PWD#"$testRootDir"/}: run by Alltest-regression"
+        echo "${PWD#"$testRootDir"/}" >> "$testRootDir/skippedCases"
+        return 0
     fi
 
     # If an argument is supplied do not execute ./Alltest or ./Allrun to avoid
@@ -141,6 +175,8 @@ function runCases()
 #
 
 rootDir="./"
+skipCases=""
+keptCases=""
 
 # Parse options
 while [ "$#" -gt 0 ]
@@ -148,6 +184,26 @@ do
     case "$1" in
     -h | -help)
         usage
+        ;;
+    -skip-regression-cases | --skip-regression-cases)
+        # The tutorial cases only: the regression tests outside tutorials are
+        # not Alltest cases
+        listedCases=$(./Alltest-regression -list | grep -v '^\.\./') \
+            || die "Cannot read the case list of Alltest-regression"
+        [ -n "$listedCases" ] || die "Alltest-regression lists no cases"
+        # Of those, the cases whose regression test runs their Allrun
+        skipCases=""
+        keptCases=""
+        while IFS= read -r listedCase
+        do
+            if regressionRunsAllrun "$listedCase"
+            then
+                skipCases="${skipCases:+$skipCases$'\n'}$listedCase"
+            else
+                keptCases="${keptCases:+$keptCases$'\n'}$listedCase"
+            fi
+        done <<< "$listedCases"
+        [ -n "$skipCases" ] || die "No regression test runs its case's Allrun"
         ;;
     *)
         die "Unknown option/argument: '$1'"
@@ -179,6 +235,7 @@ cp -a "$rootDir" "$TEST_RUN_DIR"
 
 # Enter test directory
 cd "$TEST_RUN_DIR" || exit
+testRootDir="$PWD"
 
 # Modify controlDicts
 echo "Modifying the case controlDicts to run only one time step"
@@ -192,10 +249,16 @@ do
         "${CD}.orig" > "${CD}"
 done
 
+# The solver settings to modify: fvSolution and solidProperties, and their
+# variants, e.g. solidProperties.segregated, which an Allrun may copy over
+# them after this modification. Symbolic links are left alone: they point to
+# a variant, which is modified, and would otherwise be modified twice
+#
 # Modify fvSolution
 # Set maxIter to 1 for linear solvers and nOuterCorrectors to 1 for PIMPLE
 echo "Modifying the fvSolution to run only one iteration"
-for FVS in $(find . -name "fvSolution")
+for FVS in $(find . -type f \( -name "fvSolution" -o -name "fvSolution.*" \) \
+    ! -name "*.org" ! -name "*.orig")
 do
     mv ${FVS} ${FVS}.org
     sed -e "s|maxIter.*;|maxIter 1;|g" ${FVS}.org > ${FVS}
@@ -206,7 +269,9 @@ done
 # set nCorrectors to 1 for solids4foam solvers and set the stopOnError flag to
 # off
 echo "Modifying the solidProperties to run only one iteration"
-for SP in $(find . -name "solidProperties")
+for SP in $(find . -type f \
+    \( -name "solidProperties" -o -name "solidProperties.*" \) \
+    ! -name "*.org" ! -name "*.orig")
 do
     mv "${SP}" "${SP}.org"
 
@@ -261,6 +326,14 @@ done
 rm Allrun* Alltest*
 
 # Run cases recursively
+if [ -n "$keptCases" ]
+then
+    echo "Smoke-testing these cases of Alltest-regression, as their" \
+         "regression tests do not run their Allrun:"
+    while IFS= read -r keptCase; do echo "    $keptCase"; done <<< "$keptCases"
+    echo
+fi
+rm -f skippedCases
 echo "Running cases "; echo "    $PWD"; echo
 runCases
 
@@ -295,6 +368,26 @@ N_FAILED_OTHER=$((N_FAILED_COMMANDS-N_FAILED_SOLVER))
 echo "    Number of cases where a run was attempted: ${N_RUN_CASES}"
 echo "    Number of cases where the solver failed: ${N_FAILED_SOLVER}"
 echo "    Number of cases where another command failed: ${N_FAILED_OTHER}"
+if [ -n "$skipCases" ]
+then
+    nSkipped=0
+    [ -f skippedCases ] && nSkipped=$(sort -u skippedCases | wc -l)
+    echo "    Number of cases skipped, as Alltest-regression runs them:" \
+         "${nSkipped}"
+    # A listed case that was not reached, e.g. because the Allrun of a parent
+    # directory ran it, was smoke-tested rather than skipped
+    notReached="$skipCases"
+    if [ -f skippedCases ]
+    then
+        notReached=$(echo "$skipCases" | grep -Fxv -f skippedCases || true)
+    fi
+    if [ -n "$notReached" ]
+    then
+        echo "    Listed by Alltest-regression but not skipped, as they were" \
+             "not reached:"
+        while IFS= read -r c; do echo "        $c"; done <<< "$notReached"
+    fi
+fi
 echo
 
 if [[ $N_FAILED_SOLVER -gt 0 || $N_FAILED_OTHER -gt 0 ]]

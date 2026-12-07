@@ -99,11 +99,27 @@ prepare_case() {
     # history is measured against. This law happens not to need it, being
     # written in total strain, but an incremental one does, and a restart arm
     # that does not ask for it is testing a half restart. The main arm asks
-    # too, so that the restarts below are compared with a run set up the same
-    "${SOLIDS4FOAM_SED}" -i.bak \
-        's/^    predictor yes;/    restart yes;\n    predictor yes;/' \
-        "${CASE_DIR}/constant/solidProperties"
-    rm -f "${CASE_DIR}/constant/solidProperties.bak"
+    # too, so that the restarts below are compared with a run set up the same.
+    # constant/solidProperties links to one of the solidProperties.<approach>
+    # files, which ./Allrun <approach> selects, so each of those files is
+    # edited, and the link is kept; the petscSnes arm is then set up as the
+    # main arm is
+    local file
+    for file in "${CASE_DIR}"/constant/solidProperties*; do
+        if [[ -L "${file}" ]]; then
+            continue
+        fi
+
+        "${SOLIDS4FOAM_SED}" -i.bak \
+            's/^    predictor yes;/    restart yes;\n    predictor yes;/' \
+            "${file}"
+        rm -f "${file}.bak"
+
+        if ! grep -q 'restart yes' "${file}"; then
+            echo "FAIL: could not set restart in ${file##*/}"
+            exit 1
+        fi
+    done
 
     if ! grep -q 'restart yes' "${CASE_DIR}/constant/solidProperties"; then
         echo "FAIL: could not set restart in solidProperties"
@@ -261,6 +277,161 @@ if [[ -n "${result_eps}" ]]; then
     done
 else
     echo "FAIL: the main arm produced no result to compare with the reference"
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
+# PETSc SNES
+# ------------------------------------------------------------
+# The same case solved by Newton-Krylov (./Allrun petscSnes): the residual,
+# including the plastic return mapping, is evaluated matrix-free and the compact
+# approximate Jacobian only preconditions it. The answer must be the segregated
+# one, to the same reference tolerance, and the solve must be Newton-like: the
+# limits below sit above the measured counts (at most 4 Newton iterations in a
+# time step, about 14 Krylov iterations per Newton iteration) and far below
+# those of a run without -snes_mf_operator, which converges only linearly
+PETSC_SNES_MAX_NEWTON=6
+PETSC_SNES_MAX_KRYLOV_PER_NEWTON=25
+
+run_petsc_snes_test() {
+    prepare_case "petscSnes"
+
+    local log="${CASE_DIR}/${SOLVER_LOGFILE}"
+    local arm_failures=0
+    local status=0
+    ( cd "${CASE_DIR}" && ./Allrun petscSnes > "${ALLRUN_LOGFILE}" 2>&1 ) \
+        || status=$?
+
+    # Allrun decides whether PETSc is installed, and says so when it skips
+    if solids4Foam::regressionCaseSkipped "${CASE_DIR}/${ALLRUN_LOGFILE}"
+    then
+        echo "SKIP: petscSnes (PETSc is not installed)"
+        return 0
+    fi
+
+    # PETSC_DIR is set, but solids4foam was built without PETSc: a skip in a
+    # local build, and a failure in CI, whose images all have PETSc
+    if grep -qs "To use PETSc with solids4foam" "${log}"; then
+        if [[ "${CI:-}" == "true" || "${GITHUB_ACTIONS:-}" == "true" ]]
+        then
+            echo "FAIL: petscSnes: solids4foam was built without PETSc"
+            return 1
+        fi
+
+        echo "SKIP: petscSnes (solids4foam was built without PETSc)"
+        return 0
+    fi
+
+    if (( status != 0 )); then
+        echo "FAIL: petscSnes: the run did not finish"
+        grep -m1 "FOAM FATAL" -A4 "${log}" || true
+        return 1
+    fi
+
+    if grep -q "using PETSc SNES" "${log}"; then
+        echo "PASS: petscSnes: solved with PETSc SNES"
+    else
+        echo "FAIL: petscSnes: did not use PETSc SNES"
+        return 1
+    fi
+
+    if grep -q "Nonlinear solve did not converge" "${log}"; then
+        echo "FAIL: petscSnes: a Newton solve did not converge"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    # Newton iterations: the largest in a time step, and their total, from
+    # "Nonlinear solve converged due to <reason> iterations <n>"; Krylov
+    # iterations from "Linear solve converged due to <reason> iterations <n>"
+    # and "Linear solve did not converge due to <reason> iterations <n>", as
+    # an unconverged Krylov solve costs its iterations too. The inexact Newton
+    # step tolerates one only if Newton still converges, but none is expected
+    # here, so one is a failure
+    local stats nSolves maxNewton totNewton totKrylov nKrylovFailed
+    stats=$(awk '
+        /Nonlinear solve converged/ {
+            n = $NF + 0; s++; t += n; if (n > m) m = n
+        }
+        /Linear solve converged/ { k += $NF }
+        /Linear solve did not converge/ { k += $NF; f++ }
+        END { printf "%d %d %d %d %d\n", s, m, t, k, f }
+    ' "${log}")
+    # The script splits on newlines and tabs only (IFS above), so set it here
+    IFS=' ' read -r nSolves maxNewton totNewton totKrylov nKrylovFailed \
+        <<< "${stats}"
+
+    if (( nKrylovFailed > 0 )); then
+        echo "FAIL: petscSnes: ${nKrylovFailed} Krylov solves did not converge"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    if [[ -z "${totKrylov}" ]] || (( nSolves == 0 || totNewton == 0 )); then
+        echo "FAIL: petscSnes: no Newton iterations in the log"
+        return 1
+    fi
+
+    if (( maxNewton <= PETSC_SNES_MAX_NEWTON )); then
+        echo "PASS: petscSnes: at most ${maxNewton} Newton iterations in a" \
+            "time step (${totNewton} in ${nSolves} steps)"
+    else
+        echo "FAIL: petscSnes: ${maxNewton} Newton iterations in a time step" \
+            "(limit ${PETSC_SNES_MAX_NEWTON})"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    if awk "BEGIN {exit !(${totKrylov} <= \
+        ${PETSC_SNES_MAX_KRYLOV_PER_NEWTON}*${totNewton})}"
+    then
+        printf "PASS: petscSnes: %.1f Krylov iterations per Newton iteration\n" \
+            "$(awk "BEGIN {print ${totKrylov}/${totNewton}}")"
+    else
+        printf "FAIL: petscSnes: %.1f Krylov iterations per Newton iteration" \
+            "$(awk "BEGIN {print ${totKrylov}/${totNewton}}")"
+        echo " (limit ${PETSC_SNES_MAX_KRYLOV_PER_NEWTON})"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    local eps sig yielding
+    eps=$(extract_max_epsilon)
+    sig=$(extract_max_sigma)
+    yielding=$(extract_yielding_points)
+
+    if [[ -z "${eps}" || -z "${sig}" || -z "${yielding}" ]]; then
+        echo "FAIL: petscSnes: could not extract one or more quantities"
+        return 1
+    fi
+
+    if (( yielding >= YIELD_MIN && yielding <= YIELD_MAX )); then
+        printf "PASS: petscSnes: yielding = %d\n" "${yielding}"
+    else
+        printf "FAIL: petscSnes: yielding = %d\n" "${yielding}"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    local q a b n
+    for q in eps sig; do
+        if [[ "${q}" == "eps" ]]; then
+            a="${REF_EPS}"; b="${eps}"; n="epsilonEq"
+        else
+            a="${REF_SIG}"; b="${sig}"; n="sigmaEq"
+        fi
+
+        if awk "BEGIN {exit !(($a - $b)^2 <= (${REF_REL_TOL}*$a)^2)}"; then
+            printf "PASS: petscSnes: %s matches the reference (%.8g vs %.8g)\n" \
+                "$n" "$b" "$a"
+        else
+            printf "FAIL: petscSnes: %s differs from the reference (%.8g vs %.8g)\n" \
+                "$n" "$b" "$a"
+            arm_failures=$((arm_failures + 1))
+        fi
+    done
+
+    ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+
+    (( arm_failures == 0 ))
+}
+
+if ! run_petsc_snes_test; then
     failures=$((failures + 1))
 fi
 
@@ -690,6 +861,221 @@ EOD
 }
 
 if ! run_reconstructed_restart_test; then
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
+# Total-Lagrangian restarts
+# ------------------------------------------------------------
+# nonLinearGeometryTotalLagrangianTotalDisplacement with restart yes reads the
+# implicit stiffness of the original run, impK and interpolate(impK), on a
+# restart instead of computing it (#797). Two things are checked here, with a
+# finite-strain plastic law whose increment is measured from the old-time
+# deformation gradient, run with the segregated algorithm and the predictor:
+#
+#   1. A serial restart reproduces the uninterrupted run. The old times of F,
+#      Finv and J were created by the calculation of impK, which a restart
+#      skips, so the first step after it took its increment from the
+#      predicted F instead of from the F of the restart time.
+#
+#   2. A restart decomposed with decomposePar reproduces it as well, and keeps
+#      interpolate(impK) positive. decomposePar of OpenFOAM.org and foam-extend
+#      negates every surfaceScalarField on the processor faces it flips, as it
+#      takes it for a flux.
+#
+# One uninterrupted run is the reference, and its time 10 is where both
+# restarts start from. The quantity compared is the maximum equivalent stress
+# at t = 20, after unloading: the residual stress of the plastic history
+# (this model does not report epsilonEq). A correct restart reproduces it to
+# about 1e-9 here
+prepare_total_lagrangian_case() {
+    prepare_case "$1"
+
+    "${SOLIDS4FOAM_SED}" -i.bak \
+        -e 's/^solidModel     linearGeometryTotalDisplacement;/solidModel     nonLinearGeometryTotalLagrangianTotalDisplacement;/' \
+        -e 's/^linearGeometryTotalDisplacementCoeffs/nonLinearGeometryTotalLagrangianTotalDisplacementCoeffs/' \
+        "${CASE_DIR}/constant/solidProperties.segregated"
+    "${SOLIDS4FOAM_SED}" -i.bak \
+        's/^\( *type *\)linearElasticMisesPlastic;/\1neoHookeanElasticMisesPlastic;/' \
+        "${CASE_DIR}/constant/mechanicalProperties"
+    "${SOLIDS4FOAM_SED}" -i.bak 's/^writePrecision  6;/writePrecision  14;/' \
+        "${CASE_DIR}/system/controlDict"
+    rm -f "${CASE_DIR}"/constant/*.bak "${CASE_DIR}"/system/*.bak
+
+    if ! grep -q "^solidModel *nonLinearGeometryTotalLagrangianTotalDisplacement;" \
+            "${CASE_DIR}/constant/solidProperties" \
+        || ! grep -q "neoHookeanElasticMisesPlastic;" \
+            "${CASE_DIR}/constant/mechanicalProperties"
+    then
+        echo "FAIL: total Lagrangian: could not set up the case"
+        exit 1
+    fi
+}
+
+# A copy of the reference case, set to continue from its time 10: the times
+# written after it are removed, and those before it, which a restart does not
+# read
+copy_total_lagrangian_restart() {
+    local from="$1" to="$2" t
+
+    rm -rf "${to}"
+    cp -a "${from}" "${to}"
+    rm -rf "${to}"/log.*
+    for t in "${to}"/[1-9]*; do
+        if [[ "${t##*/}" != 10 ]]; then
+            rm -rf "${t}"
+        fi
+    done
+    "${SOLIDS4FOAM_SED}" -i.bak \
+        's/^startFrom       startTime;/startFrom       latestTime;/' \
+        "${to}/system/controlDict"
+    rm -f "${to}/system/controlDict.bak"
+}
+
+compare_with_reference() {
+    local name="$1" a="$2" b="$3"
+
+    if [[ -z "${b}" ]]; then
+        echo "FAIL: total Lagrangian: ${name}: no result"
+        return 1
+    fi
+
+    if awk "BEGIN {exit !(($a - $b)^2 <= (1e-6*$a)^2)}"; then
+        printf "PASS: total Lagrangian: %s reproduces the uninterrupted run (%.8g vs %.8g)\n" \
+            "${name}" "$a" "$b"
+    else
+        printf "FAIL: total Lagrangian: %s differs from the uninterrupted run (%.8g vs %.8g)\n" \
+            "${name}" "$a" "$b"
+        return 1
+    fi
+}
+
+run_total_lagrangian_restart_test() {
+    local ref="${REGRESSION_ROOT}/totalLagrangian"
+    local arm_failures=0
+
+    prepare_total_lagrangian_case "totalLagrangian"
+
+    if ! ( cd "${ref}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) \
+        || [[ ! -d "${ref}/20" ]]
+    then
+        echo "FAIL: total Lagrangian: the uninterrupted run did not finish"
+        grep -m1 "FOAM FATAL" -A4 "${ref}/${SOLVER_LOGFILE}" || true
+        return 1
+    fi
+    prepare_written_traction_series_for_restart "${ref}/10"
+
+    local a
+    a=$(grep "Max sigmaEq (von Mises stress)" "${ref}/${SOLVER_LOGFILE}" | awk '{print $NF}' \
+        | tail -n 1)
+
+    if [[ ! -f "${ref}/10/impK" || ! -f "${ref}/10/interpolate(impK)" ]]
+    then
+        echo "FAIL: total Lagrangian: impK was not written at t = 10, so the"
+        echo "      restarts below would not read it"
+        return 1
+    fi
+
+    # 1. serial
+    local d="${REGRESSION_ROOT}/totalLagrangianRestart"
+    copy_total_lagrangian_restart "${ref}" "${d}"
+
+    if ( cd "${d}" && solids4Foam > "${SOLVER_LOGFILE}" 2>&1 ); then
+        if ! grep -q "Reading interpolate(impK) of the start time" \
+            "${d}/${SOLVER_LOGFILE}"
+        then
+            echo "FAIL: total Lagrangian: the restart did not read impK"
+            arm_failures=$((arm_failures + 1))
+        fi
+
+        # The impK read is registered, and so written again for the next
+        # restart
+        if [[ ! -f "${d}/20/impK" ]]; then
+            echo "FAIL: total Lagrangian: the restart did not write impK"
+            arm_failures=$((arm_failures + 1))
+        fi
+
+        compare_with_reference "restart" "$a" \
+            "$(grep "Max sigmaEq (von Mises stress)" "${d}/${SOLVER_LOGFILE}" \
+                | awk '{print $NF}' | tail -n 1)" \
+            || arm_failures=$((arm_failures + 1))
+    else
+        echo "FAIL: total Lagrangian: the restart did not finish"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    # 2. decomposed
+    if ! command -v mpirun > /dev/null 2>&1; then
+        echo "SKIP: total Lagrangian: parallel restart (no mpirun)"
+        (( arm_failures == 0 ))
+        return
+    fi
+
+    d="${REGRESSION_ROOT}/totalLagrangianParallel"
+    copy_total_lagrangian_restart "${ref}" "${d}"
+
+    cat > "${d}/system/decomposeParDict" << EOD
+FoamFile { version 2.0; format ascii; class dictionary; object decomposeParDict; }
+numberOfSubdomains ${PARALLEL_N_PROCS};
+method scotch;
+EOD
+
+    local decompose_args=(-time 10)
+    if [[ "${WM_PROJECT:-}" == "foam" ]]; then
+        decompose_args=()
+    fi
+
+    if ! ( cd "${d}" \
+        && decomposePar ${decompose_args[@]+"${decompose_args[@]}"} \
+            > log.decomposePar 2>&1 )
+    then
+        echo "FAIL: total Lagrangian: decomposePar failed"
+        echo "      (see ${d}/log.decomposePar)"
+        return 1
+    fi
+
+    if ! ( cd "${d}" && mpirun -np "${PARALLEL_N_PROCS}" solids4Foam -parallel \
+        > log.par 2>&1 )
+    then
+        echo "FAIL: total Lagrangian: the parallel restart did not finish"
+        grep -m1 "FOAM FATAL" -A4 "${d}/log.par" || true
+        return 1
+    fi
+
+    # The frozen field is written as it was read, so a negative value written
+    # at t = 20 is one that was read at t = 10
+    local f negative=0
+    for f in "${d}"/processor*/20/"interpolate(impK)"; do
+        if [[ ! -f "${f}" ]]; then
+            echo "FAIL: total Lagrangian: ${f#"${d}/"} was not written"
+            return 1
+        fi
+        # The dimensions are the only negative numbers of a correct file
+        if awk '!/^dimensions/ && /(^|[ (])-[0-9]/ {found = 1}
+            END {exit !found}' "${f}"
+        then
+            negative=1
+        fi
+    done
+
+    if (( negative == 0 )); then
+        echo "PASS: total Lagrangian: interpolate(impK) is positive after"
+        echo "      decomposePar"
+    else
+        echo "FAIL: total Lagrangian: interpolate(impK) has negative values"
+        echo "      after decomposePar"
+        arm_failures=$((arm_failures + 1))
+    fi
+
+    compare_with_reference "restart on ${PARALLEL_N_PROCS} processors" "$a" \
+        "$(grep "Max sigmaEq (von Mises stress)" "${d}/log.par" | awk '{print $NF}' \
+            | tail -n 1)" \
+        || arm_failures=$((arm_failures + 1))
+
+    (( arm_failures == 0 ))
+}
+
+if ! run_total_lagrangian_restart_test; then
     failures=$((failures + 1))
 fi
 

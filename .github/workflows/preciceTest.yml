@@ -22,6 +22,16 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
 
+# A new push to a pull request cancels the run for the previous push. Adding
+# any other label starts a run of its own, whose job is skipped, so that it
+# does not cancel a test in progress
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref
+    }}${{ github.event.action == 'labeled' && github.event.label.name != 'test-precice'
+    && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # The GITHUB_TOKEN is only needed to read the repository
 permissions:
   contents: read
@@ -32,10 +42,13 @@ jobs:
     # Do not filter the trigger above with "branches:": that would stop the
     # workflow firing at all on pull requests into development, which would
     # disable the label route.
+    # Adding a label other than test-precice does not re-run it.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.base_ref == 'master' ||
-      contains(github.event.pull_request.labels.*.name, 'test-precice')
+      (github.event.action != 'labeled' ||
+       github.event.label.name == 'test-precice') &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.base_ref == 'master' ||
+       contains(github.event.pull_request.labels.*.name, 'test-precice'))
 
     runs-on: ubuntu-22.04
 
