@@ -1,0 +1,46 @@
+{
+  "title": "solids4foam: A toolbox for performing solid mechanics and fluid-solid interaction simulations in OpenFOAM",
+  "upload_type": "software",
+  "license": "gpl-3.0-or-later",
+  "creators": [
+    {
+      "name": "Cardiff, Philip",
+      "affiliation": "University College Dublin",
+      "orcid": "0000-0002-4824-427X"
+    },
+    {
+      "name": "Tuković, Željko",
+      "affiliation": "University of Zagreb",
+      "orcid": "0000-0001-8719-0983"
+    },
+    {
+      "name": "Batistić, Ivan",
+      "affiliation": "University of Zagreb",
+      "orcid": "0000-0002-6104-0415"
+    }
+  ],
+  "keywords": [
+    "solid mechanics",
+    "fluid-solid interaction",
+    "OpenFOAM",
+    "finite volume method"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "10.21105/joss.07407",
+      "relation": "isDocumentedBy",
+      "resource_type": "publication-article",
+      "scheme": "doi"
+    }
+  ],
+  "grants": [
+    {
+      "id": "10.13039/501100000780::101088740"
+    }
+  ],
+  "communities": [
+    {
+      "identifier": "xenosim"
+    }
+  ]
+}
