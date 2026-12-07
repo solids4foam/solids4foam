@@ -165,6 +165,18 @@ prepare_case "${CLAMPED_DIR}"
 sed 's/solidTraction;/fixedDisplacement;/' "${CLAMPED_DIR}/0/D" \
     > "${CLAMPED_DIR}/0/D.clamped"
 mv "${CLAMPED_DIR}/0/D.clamped" "${CLAMPED_DIR}/0/D"
+
+# The clamped plate does not move and its temperature is uniform, so the
+# residuals of D and T are round-off and no convergence tolerance can be met.
+# Warn at nCorrectors and carry on, as the solid models did before #606,
+# rather than stop: sigma is exact regardless
+awk '
+    { print }
+    /^[[:space:]]*nCorrectors[[:space:]]/ { print "    stopOnError     no;" }
+' "${CLAMPED_DIR}/constant/solidProperties" \
+    > "${CLAMPED_DIR}/constant/solidProperties.clamped"
+mv "${CLAMPED_DIR}/constant/solidProperties.clamped" \
+    "${CLAMPED_DIR}/constant/solidProperties"
 run_case "${CLAMPED_DIR}"
 
 if t=$(latest_time "${CLAMPED_DIR}"); then

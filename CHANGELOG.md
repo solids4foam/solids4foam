@@ -606,6 +606,19 @@ release. For complete commit-level details and contributor information, see the
   `petscOptions.hypre`) use GMRES with a restart of 100 and an inexact Newton
   step (`-ksp_rtol 1e-3`) instead of `lgmres` at its defaults. The answers are
   unchanged; Krylov iterations fall by 19-39% and run times by 6-20%.
+- `thermalLinGeomSolid` checks the convergence of its temperature and
+  displacement with the same `rTol`, `aTol` and `sTol` criteria as the total
+  displacement solid models, each field on its own (#606).
+  `solutionTolerance`, `alternativeTolerance` and
+  `absoluteTemperatureTolerance` are no longer read by this model, and a case
+  that still sets them stops with an error naming the new entries. Its
+  tutorials (`hotCylinder`, `hotTJunction`, `heatedPlatePlaneStress`,
+  `hotSphere`, `slabCooling`) use `rTol`. The stress is now also updated after
+  the temperature solve, so the displacement equation sees the thermal load in
+  the same iteration; without this, the new check stopped
+  `heatedPlatePlaneStress` after one iteration with `D = 0`. The `hotSphere`
+  and `hotTJunction` regression references were re-recorded: the old check
+  stopped early, and the old code converged tightly gives the new answers.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,

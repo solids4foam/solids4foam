@@ -145,9 +145,17 @@ COMPARISON_END_TIME=5
 # OpenFOAM.org it had been zero, and this mesh is non-orthogonal on the
 # symmetry planes. The max of D moved by 7.9e-5 relative and the mean by
 # 7.7e-6 (0.00015474908009917 and 7.75003220351214e-05 before, which v2412
-# and v2512 both gave)
-REF_D_MAX=0.0001547612387615
-REF_D_MEAN=7.74997248241152e-05
+# and v2512 both gave). Re-recorded on v2412 when thermalLinGeomSolid moved
+# to rTol (#606), with the comparison run at rTol 1e-8: the answer before was
+# converged only to about 7e-6 relative, as the old code itself showed at
+# solutionTolerance 1e-10, which gives the new answer to 3e-8. The max of D
+# moved by 7.2e-6 relative and the mean by 5.5e-7 (0.0001547612387615 and
+# 7.74997248241152e-05 before)
+REF_D_MAX=0.00015476013114352
+REF_D_MEAN=7.74996818064561e-05
+# The tutorial's rTol 1e-6 leaves D about 5e-6 from the converged answer,
+# above FRAMEWORK_D_REL_TOL, so the comparison converges further
+COMPARISON_RTOL=1e-8
 
 run_reference_comparison() {
     # Not on foam-extend, where the framework and the legacy model differed by
@@ -195,6 +203,17 @@ run_reference_comparison() {
             "${dir}/system/controlDict"
     else
         echo "writePrecision  14;" >> "${dir}/system/controlDict"
+    fi
+
+    "${SOLIDS4FOAM_SED}" -i \
+        "s|^\([[:space:]]*rTol[[:space:]]\+\).*|\1${COMPARISON_RTOL};|" \
+        "${dir}/constant/solidProperties"
+
+    if ! grep -qE "^[[:space:]]*rTol[[:space:]]+${COMPARISON_RTOL};" \
+        "${dir}/constant/solidProperties"
+    then
+        echo "FAIL: could not set rTol ${COMPARISON_RTOL} for the comparison"
+        return 1
     fi
 
     ( cd "${dir}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || {

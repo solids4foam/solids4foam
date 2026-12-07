@@ -289,13 +289,11 @@ solidModel thermalLinearGeometry;
 
 thermalLinearGeometryCoeffs
 {
-    nCorrectors          10000;
+    nCorrectors     10000;
 
-    solutionTolerance    1e-6;
+    rTol            1e-6;
 
-    alternativeTolerance 1e-7;
-
-    infoFrequency        100;
+    infoFrequency   100;
 }
 ```
 
@@ -313,10 +311,11 @@ A **linear geometry** approach is also known as a “small strain” or “small
 - `nCorrectors`: this is the maximum number of outer correctors per time-step.
   If `nCorrectors` is reached, this means the equations have not converged to
   the required tolerance.
-- `solutionTolerance` and `alternativeTolerance`: these are solution tolerances
-  for the outer corrector loop. Further details are given below.
-- Iterations will continue until either the D (and T) have converged to the
-  specific **tolerances** or the maximum number of correctors has been reached.
+- `rTol`: this is the relative tolerance for the outer corrector loop. A field
+  has converged when its residual is below `rTol` times its value in the
+  first corrector. Further details are given below.
+- Iterations will continue until both D and T have converged or the maximum
+  number of correctors has been reached.
 - `infoFrequency`: this is the frequency that the outer loop residuals are
   printed to the standard output.
 
@@ -389,33 +388,40 @@ thermal
 
 Let us examine the output from the `solids4Foam` solver for this case:
 
+<!-- markdownlint-disable MD013 -->
 ```plaintext
 Time = 1
 
 Evolving thermal solid solver
 Solving coupled energy and displacements equation for T and D
-    Corr, res (T & D), relRes (T & D), iters (T & D)
-    100, 3.37856e-10, 9.48897e-06, 0, 3.1907e-05, 0, 12
-    200, 1.97288e-10, 2.07022e-06, 0, 7.17093e-06, 0, 10
-    300, 9.26738e-10, 4.86841e-07, 0, 1.6726e-06, 0, 10
-    The residuals have converged
-    337, 1.64639e-10, 2.83573e-07, 0, 9.86025e-07, 0, 12
-
+setCellDisplacements: reading cellDisplacements
+Initial Residual Norm (T, D) = 1, 1.73205
+Initial Solution Norm (T, D) = 29804.7, 3.34127e-05
+ Iteration   Residual Norm (T)       Step Norm (T)   Residual Norm (D)       Step Norm (D)
+       100         1.57459e-09         5.83022e-06         9.37311e-05         1.33361e-07
+       200         1.08366e-09         4.79591e-06         1.47944e-05         1.80629e-08
+       300         5.41031e-10                   0         2.87528e-06         3.01442e-09
+       335: Converged - T and D tolerances met.
 Max T = 340
-Min T = 301.118
-Max magnitude of heat flux = 321505
-Max epsilonEq = 0.000254994
-Max sigmaEq (von Mises stress) = 5.56883e+07
-ExecutionTime = 8.73 s  ClockTime = 9 s
+Min T = 301.121
+Max magnitude of heat flux = 321516
+Max epsilonEq = 0.00023979
+Max sigmaEq (von Mises stress) = 5.23678e+07
+ExecutionTime = 4.07 s  ClockTime = 4 s
 ```
+<!-- markdownlint-enable MD013 -->
 
-For solid analyses, the `solids4Foam` solver checks two types of residuals:
+For each of `T` and `D`, the `solids4Foam` solver writes:
 
-- `res`: linear solver residual
-- `relRes`: relative residual - change of the primitive variable
+- `Residual Norm`: the initial residual of the field's linear solver;
+- `Step Norm`: the L2 norm of the change in the field since the previous
+  corrector.
 
-where the tolerances are specified in the `solidProperties` dictionary. In this
-case, there are residuals for `T` and `D`.
+A field has converged when its residual norm is below `rTol` times the initial
+residual norm or below `aTol`, or when its step norm is below `sTol` times its
+solution norm. `aTol` and `sTol` are not set here, so their
+defaults (`1e-50` and `1e-10`) apply. The loop stops when `T` and `D` have both
+converged.
 
 ---
 
@@ -481,9 +487,11 @@ bool thermalLinGeomSolid::evolve()
     Info<< "Evolving thermal solid solver" << endl;
 
     int iCorr = 0;
-    lduSolverPerformance solverPerfD;
-    lduSolverPerformance solverPerfT;
-    blockLduMatrix::debug = 0;
+    bool stop = false;
+    ...
+    const convergenceParameters convParam =
+        readConvergenceParameters(solidModelDict());
+    ...
 
     Info<< "Solving coupled energy and displacements equation for T and D"
         << endl;
@@ -516,14 +524,18 @@ $$
         // Under-relaxation the linear system
         TEqn.relax();
 
-        // Solve the linear system
-        solverPerfT = TEqn.solve();
+        // Solve the linear system and store the residual
+        residualNormT = mag(TEqn.solve().initialResidual());
+        ...
 
         // Under-relax the field
         T_.relax();
 
         // Update gradient of temperature
         gradT_ = fvc::grad(T_);
+
+        // Update the stress with the new temperature
+        correctStress();
 
         // Store fields for under-relaxation and residual calculation
         D().storePrevIter();
@@ -565,14 +577,18 @@ $$
         // Under-relaxation the linear system
         TEqn.relax();
 
-        // Solve the linear system
-        solverPerfT = TEqn.solve();
+        // Solve the linear system and store the residual
+        residualNormT = mag(TEqn.solve().initialResidual());
+        ...
 
         // Under-relax the field
         T_.relax();
 
         // Update gradient of temperature
         gradT_ = fvc::grad(T_);
+
+        // Update the stress with the new temperature
+        correctStress();
 
         // Store fields for under-relaxation and residual calculation
         D().storePrevIter();
@@ -602,8 +618,9 @@ $$
         // Under-relaxation the linear system
         DEqn.relax();
 
-        // Solve the linear system
-        solverPerfD = DEqn.solve();
+        // Solve the linear system and store the residual
+        residualNormD = mag(DEqn.solve().initialResidual());
+        ...
 
         // Under-relax the field
         relaxField(D(), iCorr);
@@ -622,12 +639,36 @@ $$
 
         // Calculate the stress using run-time selectable mechanical law
         correctStress();
+        ...
+
+        ++iCorr;
+        ...
+
+        // Check the convergence of T and D, each on its own
+        const bool stopT =
+            checkConvergence
+            (
+                residualNormT,
+                initialResidualNormT,
+                deltaXNormT,
+                xNormT,
+                iCorr,
+                fieldConvParam
+            );
+        const bool stopD =
+            checkConvergence
+            (
+                residualNormD,
+                initialResidualNormD,
+                deltaXNormD,
+                xNormD,
+                iCorr,
+                fieldConvParam
+            );
+        stop = stopT && stopD;
+        ...
     }
-    while
-    (
-        !converged(iCorr, solverPerfD, solverPerfT, D(), T_)
-     && ++iCorr < nCorr()
-    ); // loop around TEqn and DEqn
+    while (!stop);
 
     // Interpolate cell displacements to vertices
     interpolatePointDisplacement(D(), gradD(), pointD());
