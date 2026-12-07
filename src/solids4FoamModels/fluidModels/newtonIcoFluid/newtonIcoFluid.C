@@ -1051,7 +1051,8 @@ label newtonIcoFluid::formResidual
     // CHECK
     //constrainPressure(p, U, phiHbyA, rAtU());
 
-    // Update gradp
+    // Update gradp, and replace gradU by the least-squares gradient in the
+    // high-order residual
     if (highOrderResidual_)
     {
         if (mesh.moving())
@@ -1067,7 +1068,6 @@ label newtonIcoFluid::formResidual
     else
     {
         gradp() = fvc::grad(p);
-        gradU() = fvc::grad(U);
     }
 
     // Correct the transport and turbulence models
