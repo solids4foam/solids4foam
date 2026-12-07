@@ -174,13 +174,27 @@ void foamPetscSnesHelper::applyFiniteDifferenceJacobian(Mat B, const Vec x)
             << "direction. Use jacobian compact" << exit(FatalError);
     }
 
-    FatalErrorInFunction
-        << "The finite-difference Jacobian differs from a directional "
-        << "derivative of the residual by " << relErr
-        << " (jacobianCheckTolerance " << fdJacobianCheckTolerance_
-        << "). The residual depends on cells beyond the two-layer "
-        << "stencil or is not differentiable: use jacobian compact"
-        << exit(FatalError);
+    if (firstBuild)
+    {
+        FatalErrorInFunction
+            << "The finite-difference Jacobian differs from a directional "
+            << "derivative of the residual by " << relErr
+            << " (jacobianCheckTolerance " << fdJacobianCheckTolerance_
+            << "). The residual depends on cells beyond the two-layer "
+            << "stencil or is not differentiable: use jacobian compact"
+            << exit(FatalError);
+    }
+
+    // A later build (jacobianCheck yes) can fail where the residual has a
+    // kink, e.g. where a plastic law crosses the yield surface between x and
+    // x + h v, although the finite-difference Jacobian is still a good
+    // approximation: warn instead of stopping
+    WarningInFunction
+        << "The finite-difference Jacobian (build " << fdJacobian.nBuilds()
+        << ") differs from a directional derivative of the residual by "
+        << relErr << " (jacobianCheckTolerance " << fdJacobianCheckTolerance_
+        << "). This is expected where the residual is not differentiable, "
+        << "e.g. at the yield surface of a plastic law" << endl;
 }
 
 

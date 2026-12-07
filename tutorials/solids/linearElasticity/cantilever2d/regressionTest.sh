@@ -535,7 +535,7 @@ select_run_approach() {
 check_fd_jacobian() {
     local log="${CASE_DIR}/${SOLVER_LOGFILE}"
     local failures=0
-    local t norms refMax refMean stats
+    local t stats
 
     if ! grep -q "directional check" "${log}"; then
         echo "FAIL: petscSnes-colouredFiniteDifference did not build the" \
@@ -545,17 +545,9 @@ check_fd_jacobian() {
 
     t=$(solids4Foam::latestTime "${CASE_DIR}")
 
-    if ! norms=$(solids4Foam::internalFieldNorms \
-        "${REGRESSION_ROOT}/D.petscSnes")
-    then
-        echo "FAIL: no petscSnes D field to compare the finite-difference" \
-            "Jacobian with"
-        return 1
-    fi
-    read -r refMax refMean <<< "${norms}"
-
-    if ! solids4Foam::checkFieldNorms "colouredFiniteDifference D" \
-        "${CASE_DIR}/${t}/D" "${refMax}" "${refMean}" \
+    # Cell by cell and component by component
+    if ! solids4Foam::compareFieldFiles "colouredFiniteDifference D" \
+        "${REGRESSION_ROOT}/D.petscSnes" "${CASE_DIR}/${t}/D" \
         "${FD_JACOBIAN_DISP_REL_TOL}"
     then
         failures=$((failures + 1))
