@@ -8,8 +8,8 @@ source "${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
 
 # Check one full oscillation for BDF2, trapezoidal Newmark and Bossak-Newmark.
 # The coarse-mesh peak is close to 2.725 m for all three schemes on v2512.
-# The BDF2 peaks on foam-extend-4.1 (CI, December 2026) and OpenFOAM-9 are
-# 2.7212 and 2.7556 m.
+# The BDF2 peaks are 2.72472 m on OpenFOAM-v2512, 2.7212 m on foam-extend-4.1
+# and 2.72121 m on OpenFOAM-9 (CI images, December 2026).
 # Keep the existing cross-version amplitude band; the operator check also
 # verifies the selected scheme and its physical/weighted accelerations.
 PEAK_MIN=2.70
@@ -233,7 +233,8 @@ run_velocity_test() {
         return 1
     fi
 
-    local disp_file="${case_dir}/postProcessing/0/solidPointDisplacement_pointDisp.dat"
+    local disp_file="${case_dir}/postProcessing/0"
+    disp_file="${disp_file}/solidPointDisplacement_pointDisp.dat"
     if [[ ! -s "$disp_file" ]]; then
         echo "FAIL: velocity: missing point displacement output"
         return 1
@@ -260,10 +261,11 @@ run_velocity_test() {
     fi
 
     # Compare with the bdf2 peak recorded in the loop above. On
-    # foam-extend-4.1 the two histories agree to all printed digits (2.7212 m),
-    # as there the backward d2dt2 of the displacement formulation and the
-    # BDF2 velocity-displacement update give the same discrete scheme; on
-    # OpenFOAM-v2512 they differ by 0.13% (2.72121 vs 2.72472 m)
+    # foam-extend-4.1 and OpenFOAM-9 the two peaks agree to all printed
+    # digits (2.7212 and 2.72121 m), as there the backward d2dt2 of the
+    # displacement formulation and the BDF2 velocity-displacement update give
+    # the same discrete scheme; on OpenFOAM-v2512 they differ by 0.13%
+    # (2.72121 vs 2.72472 m)
     if [[ -z "$bdf2_peak" ]]; then
         echo "FAIL: velocity: no bdf2 peak to compare with"
         return 1
@@ -271,9 +273,11 @@ run_velocity_test() {
     if awk -v a="$peak" -v b="$bdf2_peak" -v tol="$VELOCITY_REL_TOL" \
         'BEGIN {exit !((a - b)^2 <= (tol*b)^2)}'
     then
-        echo "PASS: velocity: peak within ${VELOCITY_REL_TOL} of bdf2 (${peak} vs ${bdf2_peak} m)"
+        echo "PASS: velocity: peak within ${VELOCITY_REL_TOL} of bdf2" \
+            "(${peak} vs ${bdf2_peak} m)"
     else
-        echo "FAIL: velocity: peak differs from bdf2 (${peak} vs ${bdf2_peak} m)"
+        echo "FAIL: velocity: peak differs from bdf2" \
+            "(${peak} vs ${bdf2_peak} m)"
         return 1
     fi
 
@@ -285,25 +289,35 @@ if ! run_velocity_test; then
 fi
 
 # ------------------------------------------------------------
-# The velocity-based solid model: time refinement, parallel and restart
+# The velocity-based solid model: start-up, time refinement, parallel and
+# restart
 # ------------------------------------------------------------
 # Short runs from the velocity arm's set-up, all with ASCII output at 14
 # digits:
-# - time refinement: the tip displacement at VELOCITY_REFINE_END from the
-#   velocity and the bdf2 displacement formulations, with VELOCITY_DT and
-#   half of it. Both converge to the same solution, so the gap between them
-#   must shrink by at least VELOCITY_GAP_RATIO when the time-step is halved.
-#   With the load applied suddenly, the tip at this time converges at about
-#   first order on these steps for both formulations (v2512: gaps of 0.039
-#   and 0.018 m), so this does not measure the order of the scheme;
+# - first step: after one step from rest, D = deltaT*U in every cell, to
+#   VELOCITY_FIRST_STEP_TOL: the first step is a backward Euler step of the
+#   whole time-step, on every fork. Read from the serial run of the restart
+#   check, which writes every step;
+# - time refinement: the tip displacement at VELOCITY_REFINE_END under the
+#   tutorial traction ramped linearly from zero to its value at that time,
+#   with VELOCITY_REFINE_DT, half and a quarter of it. The observed order,
+#   from the ratio of the two successive differences, must be at least
+#   VELOCITY_MIN_ORDER (v2512: 1.81; BDF2 is second order). With the sudden
+#   load of the tutorial the tip converges at about first order on these
+#   steps for both the velocity and the displacement formulations, so that
+#   load cannot show the order of the scheme. With the ramp the velocity of
+#   the first steps is small, so the start-up is checked by the first-step
+#   check instead;
 # - parallel: two subdomains must give the serial D to VELOCITY_FIELD_TOL;
 # - restart: a run continued from VELOCITY_RESTART_TIME with 'restart yes'
 #   must resume after it, read back the implicit stiffness the uninterrupted
 #   run was frozen with, start its first step from the same initial SNES
 #   residual and end with the same D, to VELOCITY_FIELD_TOL
 VELOCITY_DT=0.005
+VELOCITY_FIRST_STEP_TOL=1e-8
+VELOCITY_REFINE_DT=0.0025
 VELOCITY_REFINE_END=0.1
-VELOCITY_GAP_RATIO=1.5
+VELOCITY_MIN_ORDER=1.6
 VELOCITY_SHORT_END=0.04
 VELOCITY_RESTART_TIME=0.02
 VELOCITY_RESTART_FIRST_STEP=0.025
@@ -354,14 +368,41 @@ set_entry() {
     cat "$tmp" > "$file" && rm -f "$tmp"
 }
 
-# Run the velocity arm, or with a fifth argument the petscSnes (bdf2) arm,
-# to the given end time with the given time-step, with 'restart yes' and the
-# predictor off
+# Replace the constant traction of the loaded end in 0/D by the same traction
+# ramped linearly from zero at 0 s to its value at the given time
+ramp_traction() {
+    local case_dir="$1" end="$2" tmp
+    tmp=$(mktemp) || return 1
+    if ! awk '
+        /^[ \t]*traction[ \t]+uniform \(50e3 50e3 0\);/ && !done {
+            print "        tractionSeries"
+            print "        {"
+            print "            \"fileName|file\" " \
+                "\"$FOAM_CASE/constant/timeVsTraction\";"
+            print "            outOfBounds     clamp;"
+            print "        }"
+            done = 1
+            next
+        }
+        {print}
+        END {exit !done}' "${case_dir}/0/D" > "$tmp"
+    then
+        rm -f "$tmp"
+        echo "FAIL: could not ramp the traction in ${case_dir}/0/D"
+        return 1
+    fi
+    cat "$tmp" > "${case_dir}/0/D" && rm -f "$tmp"
+    printf '(\n    (0 (0 0 0))\n    (%s (50e3 50e3 0))\n)\n' "$end" \
+        > "${case_dir}/constant/timeVsTraction"
+}
+
+# Run the velocity arm to the given end time with the given time-step, with
+# 'restart yes' and the predictor off; with a fifth argument "ramp", under
+# the ramped traction
 run_velocity_short() {
-    local case_dir="$1" end="$2" dt="$3" write="$4"
-    local approach="${5:-velocity}"
+    local case_dir="$1" end="$2" dt="$3" write="$4" load="${5:-}"
     local dict="${case_dir}/system/controlDict"
-    local props="${case_dir}/constant/solidProperties.${approach}"
+    local props="${case_dir}/constant/solidProperties.velocity"
 
     prepare_case "$case_dir" || return 1
     set_entry "$dict" endTime "$end" \
@@ -372,12 +413,15 @@ run_velocity_short() {
         && set_entry "$props" restart yes solutionAlgorithm \
         && set_entry "$props" predictor no solutionAlgorithm \
         || return 1
+    if [[ "$load" == ramp ]]; then
+        ramp_traction "$case_dir" "$end" || return 1
+    fi
 
     if ! (cd "$case_dir" && ./Allclean > /dev/null 2>&1 \
-        && ./Allrun "$approach" bdf2 > log.Allrun 2>&1) \
+        && ./Allrun velocity bdf2 > log.Allrun 2>&1) \
         || ! grep -q '^End' "${case_dir}/log.solids4Foam" 2>/dev/null
     then
-        echo "FAIL: ${approach} run failed; see ${case_dir}/log.Allrun"
+        echo "FAIL: velocity run failed; see ${case_dir}/log.Allrun"
         return 1
     fi
 }
@@ -428,60 +472,107 @@ first_snes_norm() {
 }
 
 run_velocity_refinement() {
-    local root="${REGRESSION_ROOT}/velocityRefinement" dt i approach
+    local root="${REGRESSION_ROOT}/velocityRefinement" dt i file
     local -a tips=()
 
-    for i in 0 1; do
-        dt=$(awk -v d="$VELOCITY_DT" -v i="$i" 'BEGIN {printf "%.10g", d/2^i}')
-        for approach in velocity petscSnes; do
-            if [ "$CHECK_ONLY" = false ]; then
-                run_velocity_short "${root}/${approach}${i}" \
-                    "$VELOCITY_REFINE_END" "$dt" "$VELOCITY_REFINE_END" \
-                    "$approach" || return 1
-            fi
-            # The tip at the last sample, which must be at the end time
-            tips+=("$(awk -v end="$VELOCITY_REFINE_END" '
-                !/^#/ && NF >= 5 {t = $1; m = $5}
-                END {if ((t - end)^2 <= 1e-18) print m}' \
-                "${root}/${approach}${i}/postProcessing/0/solidPointDisplacement_pointDisp.dat" \
-                2>/dev/null)")
-        done
+    for i in 0 1 2; do
+        dt=$(awk -v d="$VELOCITY_REFINE_DT" -v i="$i" \
+            'BEGIN {printf "%.10g", d/2^i}')
+        if [ "$CHECK_ONLY" = false ]; then
+            run_velocity_short "${root}/ramp${i}" "$VELOCITY_REFINE_END" \
+                "$dt" "$VELOCITY_REFINE_END" ramp || return 1
+        fi
+        # The tip at the last sample, which must be at the end time
+        file="${root}/ramp${i}/postProcessing/0"
+        file="${file}/solidPointDisplacement_pointDisp.dat"
+        tips+=("$(awk -v end="$VELOCITY_REFINE_END" '
+            !/^#/ && NF >= 5 {t = $1; m = $5}
+            END {if ((t - end)^2 <= 1e-18) print m}' "$file" 2>/dev/null)")
     done
 
-    # The gaps between the formulations with VELOCITY_DT and half of it
-    local gaps
-    gaps=$(awk -v a="${tips[0]}" -v b="${tips[1]}" -v c="${tips[2]}" \
-        -v d="${tips[3]}" '
+    # The observed order from the two successive differences
+    # Each sample must be a finite number, and so must the order
+    local order tipList
+    tipList="${tips[0]:-} ${tips[1]:-} ${tips[2]:-}"
+    order=$(awk -v a="${tips[0]}" -v b="${tips[1]}" -v c="${tips[2]}" '
+        function isNumber(v) {
+            return v ~ /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/
+        }
         BEGIN {
-            g0 = a - b; g1 = c - d
-            if (g0 < 0) g0 = -g0; if (g1 < 0) g1 = -g1
-            if (a != "" && b != "" && c != "" && d != "") print g0, g1
+            if (!isNumber(a) || !isNumber(b) || !isNumber(c)) exit
+            d0 = a - b; d1 = b - c
+            if (d0 < 0) d0 = -d0; if (d1 < 0) d1 = -d1
+            if (d0 > 0 && d1 > 0) printf "%.4g", log(d0/d1)/log(2)
         }')
-    if [[ -z "$gaps" ]]; then
-        echo "FAIL: velocity refinement: tip displacements '${tips[*]}'"
+    if [[ -n "$order" ]] && ! awk -v p="$order" 'BEGIN {
+            exit !(p ~ /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/)
+        }'
+    then
+        order=""
+    fi
+    if [[ -z "$order" ]]; then
+        echo "FAIL: velocity refinement: tip displacements '${tipList}'"
         return 1
     fi
-    local gap0 gap1
-    IFS=' ' read -r gap0 gap1 <<< "$gaps"
 
-    # On foam-extend-4.1 the two formulations give the same discrete scheme
-    # (see the velocity arm above), so there is no gap to shrink
-    if awk -v g0="$gap0" -v g1="$gap1" -v a="${tips[0]}" \
-        'BEGIN {t = 1e-8*(a < 0 ? -a : a); exit !(g0 <= t && g1 <= t)}'
+    if awk -v p="$order" -v pMin="$VELOCITY_MIN_ORDER" \
+        'BEGIN {exit !(p >= pMin)}'
     then
-        echo "PASS: velocity refinement: the formulations agree at both" \
-            "time-steps (gaps ${gap0} and ${gap1} m)"
-        return 0
-    fi
-
-    if awk -v g0="$gap0" -v g1="$gap1" -v r="$VELOCITY_GAP_RATIO" \
-        'BEGIN {exit !(g0 > 0 && g1*r <= g0)}'
-    then
-        echo "PASS: velocity refinement: the gap to bdf2 shrinks from" \
-            "${gap0} to ${gap1} m when the time-step is halved"
+        echo "PASS: velocity refinement: observed order ${order} (tips" \
+            "${tipList} m)"
     else
-        echo "FAIL: velocity refinement: the gap to bdf2 goes from" \
-            "${gap0} to ${gap1} m when the time-step is halved"
+        echo "FAIL: velocity refinement: observed order ${order}, below" \
+            "${VELOCITY_MIN_ORDER} (tips ${tipList} m)"
+        return 1
+    fi
+}
+
+# After the first step from rest, D = deltaT*U, component by component, in
+# every cell whose velocity is not negligible
+run_velocity_first_step() {
+    local dir="${REGRESSION_ROOT}/velocitySerial/${VELOCITY_DT}"
+    local vd vu result
+    if [[ ! -f "${dir}/D" || ! -f "${dir}/U" ]] \
+        || ! vd=$(solids4Foam::internalFieldValues "${dir}/D") \
+        || ! vu=$(solids4Foam::internalFieldValues "${dir}/U")
+    then
+        echo "FAIL: velocity first step: missing D or U in ${dir}"
+        return 1
+    fi
+    # Both fields must hold the same number of finite values
+    result=$(paste <(echo "$vd") <(echo "$vu") | awk -F '\t' \
+        -v dt="$VELOCITY_DT" '
+        function isNumber(v) {
+            return v ~ /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/
+        }
+        NF != 2 || !isNumber($1) || !isNumber($2) {bad = 1}
+        {d[NR] = $1; u[NR] = $2; a = ($2 < 0 ? -$2 : $2); if (a > m) m = a}
+        END {
+            if (bad || NR == 0 || m == 0) exit
+            for (i = 1; i <= NR; i++) {
+                a = (u[i] < 0 ? -u[i] : u[i])
+                if (a < 1e-6*m) continue
+                r = d[i]/(dt*u[i]) - 1; if (r < 0) r = -r
+                if (r > e) e = r
+                n++
+            }
+            if (n) printf "%.6g %d", e, n
+        }')
+    if [[ -z "$result" ]]; then
+        echo "FAIL: velocity first step: D and U in ${dir} differ in size," \
+            "are zero or hold a value that is not a finite number"
+        return 1
+    fi
+    local err n
+    IFS=' ' read -r err n <<< "$result"
+    if awk -v e="$err" -v tol="$VELOCITY_FIRST_STEP_TOL" \
+        'BEGIN {exit !(e <= tol)}'
+    then
+        echo "PASS: velocity first step: D = deltaT*U to ${err} over ${n}" \
+            "components"
+    else
+        echo "FAIL: velocity first step: D/(deltaT*U) differs from 1 by" \
+            "${err}; the first step is not a backward Euler step of deltaT"
         return 1
     fi
 }
@@ -611,10 +702,11 @@ run_velocity_restart() {
 if solids4Foam::regressionCaseSkipped \
     "${REGRESSION_ROOT}/velocity/log.Allrun"
 then
-    echo "SKIP: velocity refinement, parallel and restart"
+    echo "SKIP: velocity refinement, restart, first step and parallel"
 else
     run_velocity_refinement || failures=$((failures + 1))
     run_velocity_restart || failures=$((failures + 1))
+    run_velocity_first_step || failures=$((failures + 1))
     run_velocity_parallel || failures=$((failures + 1))
 fi
 

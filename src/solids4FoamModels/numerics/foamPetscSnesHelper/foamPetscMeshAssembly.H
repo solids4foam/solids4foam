@@ -216,16 +216,17 @@ public:
             (
                 Vec& x,
                 const label blockSize,
-                const bool createVec = true  // VecCreate or similar should be called
+                // Should VecCreate or similar be called?
+                const bool createVec = true
             ) const;
 
             //- Inserts the OpenFOAM fvMatrix 'fvM' into the PETSc matrix 'jac'.
             //  Converts the finite volume matrix into block coefficients using
             //  the specified row and column offsets (rowOffset, colOffset)
             //  within each block.
-            //  nScalarEqns indicates the number of scalar equations to add, e.g.
-            //  3 for a 3-D vector equation, 2 for 2-D vector equation, 1 for a
-            //  scalar equation
+            //  nScalarEqns indicates the number of scalar equations to add,
+            //  e.g. 3 for a 3-D vector equation, 2 for 2-D vector equation, 1
+            //  for a scalar equation
             //  A non-zero return value indicates an error.
             //  Note: fvM should be const but OF9 does not have required const
             //  access functions
@@ -267,8 +268,12 @@ public:
             ) const = delete;
 
             //- Insert V*div(gamma*Sf & interpolate(grad(p))) into a PETSc
-            //  matrix. This is the least-squares gradient-interpolation part of
-            //  the diff-stencil pressure stabilisation.
+            //  matrix. This is the least-squares gradient-interpolation part
+            //  of the diff-stencil pressure stabilisation. Nothing is
+            //  inserted on non-coupled boundary faces, where the stabilisation
+            //  flux is zero because the normal component of the boundary
+            //  grad(p) is the boundary snGrad; the caller removes the
+            //  boundary coefficients of the Laplacian part to match
             label InsertFvcDivGradInterpolateIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -338,23 +343,6 @@ public:
                 const bool flipSign
             ) const = delete;
 
-            //- Insert the Gauss-style grad(p) into the vector D equation
-            //  of a PETSc matrix, with the sign convention of
-            //  InsertFvmDivUIntoPETScMatrix. This is the structural
-            //  transpose of `InsertFvmDivUIntoPETScMatrix` (same per-face
-            //  coefficient pattern, inserted at block position
-            //  (rowOffset + cmptI, colOffset) instead of
-            //  (rowOffset, colOffset + cmptI)).
-            label InsertFvmGradPGaussIntoPETScMatrix
-            (
-                const volScalarField& p,
-                Mat jac,
-                const label rowOffset,
-                const label colOffset,
-                const label nScalarEqns,
-                const scalar scale = 1.0
-            ) const;
-
             //- Extract a subset of components a raw scalar array 'x' into the
             //  OpenFOAM field 'vf'. The array 'x' is organized in blocks of
             //  'xBlockSize' scalars per block, and extraction begins at the
@@ -376,7 +364,8 @@ public:
             //                  block in 'x' (i.e., the stride).
             //    compIndices - (Optional) List of component indices specifying
             //                  which scalars from each element of 'vf' should
-            //                  be inserted. If empty, all components are copied.
+            //                  be inserted. If empty, all components are
+            //                  copied.
             template <class Type>
             void ExtractFieldComponents
             (
@@ -404,7 +393,7 @@ public:
 
             //- Inserts a subset of components from the OpenFOAM field 'vf' into
             //  a raw scalar array 'x'. The array 'x' is organized in blocks of
-            //  'blockSize' scalars per cell, and insertion begins at the
+            //  'xBlockSize' scalars per block, and insertion begins at the
             //  specified 'offset'. For each element in 'vf', the function
             //  copies the components specified in 'compIndices'. If
             //  'compIndices' is empty, it copies all available components

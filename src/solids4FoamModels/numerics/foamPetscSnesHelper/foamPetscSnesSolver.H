@@ -54,7 +54,6 @@ namespace Foam
 
 // Forward declarations
 class foamPetscSnesSolver;
-class IOdictionary;
 
 //- User data "context" given to the PETSc callback functions
 struct foamPetscSnesSolverContext
@@ -99,8 +98,9 @@ class foamPetscSnesSolver
         //- Mesh used for the default fvSolution lookup
         const fvMesh& mesh_;
 
-        //- Optional explicit location of the fvSolution dictionary to use
-        //  when looking up PETSc options. If empty, use the mesh fvSolution
+        //- Optional directory of the fvSolution dictionary in which the PETSc
+        //  options are looked up, e.g. system for a system that spans several
+        //  regions; if empty, the mesh's fvSolution is used
         const fileName fvSolutionLocation_;
 
         //- Store the options database
@@ -144,10 +144,9 @@ class foamPetscSnesSolver
 
     // Private Member Functions
 
-        //- Return an explicit fvSolution dictionary override if requested
-        autoPtr<IOdictionary> makeSolutionDictOverride() const;
-
-        //- Populate the PETSc options database from the given fvSolution dict
+        //- Populate the PETSc options database from the given fvSolution
+        //  dict, read from solutionDictPath; return false if it does not
+        //  select PETSc for this field
         bool populateOptionsFromDict
         (
             const dictionary& solutionDict,
@@ -192,9 +191,10 @@ public:
         //    mesh                - Used for the fvSolution solvers dictionary
         //    stopOnPetscError    - Optional: Give a FatalError when PETSc
         //                          returns an error
-        //    fvSolutionLocation  - Optional: explicit location of the
-        //                          fvSolution dictionary used to look up PETSc
-        //                          options. If unset, use the mesh fvSolution
+        //    fvSolutionLocation  - Optional: directory of the fvSolution
+        //                          dictionary to use instead of the mesh's,
+        //                          e.g. system for a system that spans
+        //                          several regions
         foamPetscSnesSolver
         (
             petscSnesSystem& system,
@@ -302,7 +302,8 @@ public:
             }
 
             //- Rebuild the SNES object, the solution vector and the Jacobian
-            //  The system is told first, through resetCustomSolverState().
+            //  The system's resetCustomSolverState() is called after the old
+            //  objects are destroyed and before the new ones are built.
             //  The solution backup is kept
             void resetSnes();
 

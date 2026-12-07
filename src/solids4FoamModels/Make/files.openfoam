@@ -171,6 +171,7 @@ $(fluidFvPatchFields)/extrapolated/extrapolatedFvPatchFields.C
 $(fluidFvPatchFields)/extrapolatedPressure/extrapolatedPressureFvPatchScalarField.C
 $(fluidFvPatchFields)/fixedVelocityPressure/fixedVelocityPressureFvPatchScalarField.C
 $(fluidFvPatchFields)/movingWallPressure/movingWallPressureFvPatchScalarField.C
+$(fluidFvPatchFields)/wallNormalMomentum/wallNormalMomentum.C
 $(fluidFvPatchFields)/newMovingWallVelocity/newMovingWallVelocityFvPatchVectorField.C
 $(fluidFvPatchFields)/normalInletVelocity/normalInletVelocityFvPatchVectorField.C
 $(fluidFvPatchFields)/outflowPressure/outflowPressureFvPatchScalarField.C
@@ -205,7 +206,6 @@ functionObjects/stressTriaxiality/stressTriaxiality.C
 functionObjects/transformStressToCylindrical/transformStressToCylindrical.C
 functionObjects/volumetricStrain/volumetricStrain.C
 functionObjects/fsiConvergenceData/fsiConvergenceData.C
-functionObjects/fsiSteadyStateControl/fsiSteadyStateControl.C
 numerics/amiZoneInterpolation/amiZoneInterpolation.C
 numerics/AMIInterpolationS4F/AMIInterpolationS4F.C
 numerics/AMIInterpolationS4F/AMIInterpolationS4FNew.C
@@ -267,7 +267,6 @@ numerics/stabilisationModels/multipleStabilisationModels/multipleStabilisationMo
 numerics/stabilisationModels/volStrainRateStab/volStrainRateStab.C
 numerics/SymmTensor4thOrder/labelSymmTensor4thOrder/labelSymmTensor4thOrder.C
 numerics/SymmTensor4thOrder/symmTensor4thOrder/symmTensor4thOrder.C
-numerics/twoDPointCorrectorS4f/twoDPointCorrectorS4f.C
 numerics/vfvCellPoint/vfvcCellPoint.C
 numerics/vfvCellPoint/vfvmCellPoint.C
 

@@ -9,6 +9,7 @@ source solids4FoamScripts.sh
 # Example usage
 # ./Allrun            # default behaviour is IQNILS coupling
 # ./Allrun robin      # Robin-Neumann coupling
+# ./Allrun movingWallPressure  # IQN-ILS, movingWallPressure at the interface
 # ./Allrun standard   # standard (second-order) solid residual
 # ./Allrun robin standard parallel
 # ./Allrun monolithic # quasi-monolithic Newton coupling (OpenFOAM.com)
@@ -24,6 +25,7 @@ fi
 
 coupling=iqnils
 interfaceCondition=dirichletNeumann
+pressureCondition=
 runMode=serial
 solidModel=highOrder
 monolithic=no
@@ -34,10 +36,19 @@ do
         iqnils|IQNILS)
             coupling=iqnils
             interfaceCondition=dirichletNeumann
+            pressureCondition=
             ;;
         robin|Robin)
             coupling=robin
             interfaceCondition=robin
+            pressureCondition=
+            ;;
+        movingWallPressure)
+            # IQN-ILS with movingWallPressure instead of zeroGradient on the
+            # fluid interface pressure, in this enclosed fluid domain
+            coupling=iqnils
+            interfaceCondition=dirichletNeumann
+            pressureCondition=movingWallPressure
             ;;
         monolithic|Monolithic)
             monolithic=yes
@@ -53,7 +64,8 @@ do
             ;;
         *)
             echo "Unknown option: $arg"
-            echo "Usage: ./Allrun [iqnils|robin|monolithic] [highOrder|standard] [parallel]"
+            echo "Usage: ./Allrun [iqnils|robin|movingWallPressure|monolithic]" \
+                "[highOrder|standard] [parallel]"
             exit 1
             ;;
     esac
@@ -85,7 +97,7 @@ rm -f 0/solid/U
 ln -vnsf "fsiProperties.${coupling}" constant/fsiProperties
 ln -vnsf "solidProperties.${solidModel}" constant/solid/solidProperties
 ln -vnsf "U.${interfaceCondition}" 0/fluid/U
-ln -vnsf "p.${interfaceCondition}" 0/fluid/p
+ln -vnsf "p.${pressureCondition:-${interfaceCondition}}" 0/fluid/p
 
 if [[ "${monolithic}" == "yes" ]]; then
     solids4Foam::selectCaseVariant . monolithic

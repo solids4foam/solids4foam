@@ -48,7 +48,6 @@ License
 #include "syncTools.H"
 #ifdef OPENFOAM_NOT_EXTEND
     #include "enhancedVolPointInterpolation.H"
-    #include "pointConstraints.H"
 #endif
 
 // * * * * * * * * * * * * * * Static Data Members * * * * * * * * * * * * * //
@@ -783,26 +782,6 @@ void Foam::solidModel::correctPointDisplacement
     const polyMesh& pMesh = pointD.mesh().mesh();
     vectorField& pointDI = pointD;
 
-    // Points whose displacement is set here by a boundary condition or a
-    // symmetry plane, rather than interpolated from the cells
-    boolList constrainedPoint(pMesh.nPoints(), false);
-
-#ifdef OPENFOAM_NOT_EXTEND
-    forAll(pointD.boundaryField(), patchI)
-    {
-        if (pointD.boundaryField()[patchI].fixesValue())
-        {
-            const labelList& meshPoints =
-                pointD.boundaryField()[patchI].patch().meshPoints();
-
-            forAll(meshPoints, pointI)
-            {
-                constrainedPoint[meshPoints[pointI]] = true;
-            }
-        }
-    }
-#endif
-
     forAll(pMesh.boundaryMesh(), patchI)
     {
         if (isA<symmetryPolyPatch>(pMesh.boundaryMesh()[patchI]))
@@ -819,8 +798,6 @@ void Foam::solidModel::correctPointDisplacement
 
             forAll(meshPoints, pointI)
             {
-                constrainedPoint[meshPoints[pointI]] = true;
-
                 vector& pointValue = pointDI[meshPoints[pointI]];
 
                 if (mag(avgN.x()) > 0.95)
@@ -838,43 +815,6 @@ void Foam::solidModel::correctPointDisplacement
             }
         }
     }
-
-#ifdef OPENFOAM_NOT_EXTEND
-    // In parallel, a point on a fixed-value or symmetry patch can be shared
-    // with a processor that holds none of that patch's faces at the point,
-    // e.g. where a processor boundary meets the edge of a patch. That
-    // processor keeps the value interpolated from the cells, so the two copies
-    // of the point differ, and a mesh moved with this field no longer matches
-    // across the processor boundary. Give every copy the constrained value
-    if (Pstream::parRun())
-    {
-        vectorField constrainedValue(pMesh.nPoints(), vector::zero);
-        forAll(constrainedPoint, pointI)
-        {
-            if (constrainedPoint[pointI])
-            {
-                constrainedValue[pointI] = pointDI[pointI];
-            }
-        }
-
-        pointConstraints::syncUntransformedData
-        (
-            pMesh, constrainedPoint, orEqOp<bool>()
-        );
-        pointConstraints::syncUntransformedData
-        (
-            pMesh, constrainedValue, maxMagSqrEqOp<vector>()
-        );
-
-        forAll(constrainedPoint, pointI)
-        {
-            if (constrainedPoint[pointI])
-            {
-                pointDI[pointI] = constrainedValue[pointI];
-            }
-        }
-    }
-#endif
 
     twoDCorrectPoints(pointDI);
 }
@@ -3696,23 +3636,9 @@ void Foam::solidModel::writeFields(const Time& runTime)
 
 void Foam::solidModel::twoDCorrectPoints(vectorField& points) const
 {
-#ifdef OPENFOAM_COM
-    // twoDPointCorrectorS4f works on a processor holding no points of this
-    // region, and its correction is collective (it shares the plane normal
-    // and evaluates the mesh directions on every processor), so every
-    // processor must call it
+    // Collective: every processor calls it, including those holding no
+    // points of this region
     twoDCorrector_.correctPoints(points);
-#else
-    // Not on a processor holding no points of this region: in a 2-D case
-    // twoDPointCorrector finds the plane normal from the local empty or wedge
-    // faces, and fails if there are none. It has nothing to correct there
-    // anyway, and it holds no collective operations, so the processors need
-    // not agree
-    if (points.size())
-    {
-        twoDCorrector_.correctPoints(points);
-    }
-#endif
 }
 
 

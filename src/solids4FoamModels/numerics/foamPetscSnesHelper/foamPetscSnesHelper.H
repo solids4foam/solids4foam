@@ -65,6 +65,8 @@ SourceFiles
 namespace Foam
 {
 
+class colouredFiniteDifferenceJacobian;
+
 /*---------------------------------------------------------------------------*\
                      Class foamPetscSnesHelper Declaration
 \*---------------------------------------------------------------------------*/
@@ -108,10 +110,6 @@ private:
         //  this solver
         const fileName optionsFile_;
 
-        //- Optional explicit location of the fvSolution dictionary to use
-        //  when looking up PETSc options. If empty, use the mesh fvSolution
-        const fileName fvSolutionLocation_;
-
         //- Flag to set whether the solver stops when PETSc SNES returns an
         //  error
         const Switch stopOnPetscError_;
@@ -122,14 +120,57 @@ private:
         //- Solver, created at construction if the helper is initialised
         autoPtr<foamPetscSnesSolver> solverPtr_;
 
-        //- Diverged flag and SNES handle of a helper without a solver
-        //  (initialise = false), which, as before the split into
-        //  components, can be read and written
+        //- Diverged flag of a helper without a solver (initialise = false),
+        //  which, as before the split into components, can be read and
+        //  written
         bool divergedNoSolver_;
+
+        //- Null SNES handle returned by snes() for a helper without a solver
         SNES snesNoSolver_;
+
+        //- Replace the compact approximate Jacobian by a coloured
+        //  finite-difference Jacobian of the residual
+        //  ("jacobian colouredFiniteDifference")
+        Switch fdJacobian_;
+
+        //- Check every finite-difference Jacobian build against a
+        //  directional derivative of the residual, not only the first
+        Switch fdJacobianCheck_;
+
+        //- Largest relative difference accepted by the directional check
+        scalar fdJacobianCheckTolerance_;
+
+        //- Coloured finite-difference Jacobian, created on the first
+        //  Jacobian evaluation and cleared when the SNES object is rebuilt
+        autoPtr<colouredFiniteDifferenceJacobian> fdJacobianPtr_;
+
+        //- The solver's Jacobian callback and its context, which
+        //  customiseSolver wraps when the finite-difference Jacobian is
+        //  selected
+        PetscErrorCode (*solverJacobianFn_)(SNES, Vec, Mat, Mat, void*);
+        void* solverJacobianCtx_;
 
 
     // Private Member Functions
+
+        //- Jacobian callback set by customiseSolver when the
+        //  finite-difference Jacobian is selected: calls the solver's
+        //  callback, which assembles the compact Jacobian into B, and then
+        //  replaces B by the finite-difference Jacobian at x
+        static PetscErrorCode formJacobianFiniteDifference
+        (
+            SNES snes,
+            Vec x,
+            Mat jac,
+            Mat B,
+            void* ctx
+        );
+
+        //- Replace the assembled compact Jacobian B by the coloured
+        //  finite-difference Jacobian at x, and check it against a
+        //  directional derivative of the residual: always on the first
+        //  build, and on every build with jacobianCheck
+        void applyFiniteDifferenceJacobian(Mat B, const Vec x);
 
         //- Disallow default bitwise copy construct
         foamPetscSnesHelper(const foamPetscSnesHelper&);
@@ -162,9 +203,9 @@ public:
         //                          returns an error
         //    initialise          - Optional: Initialise PETSc so that the
         //                          system can be solved with solve()
-        //    fvSolutionLocation  - Optional: explicit location of the
-        //                          fvSolution dictionary used to look up PETSc
-        //                          options. If unset, use the mesh fvSolution
+        //    dict                - Optional: Jacobian settings ("jacobian",
+        //                          "jacobianCheck",
+        //                          "jacobianCheckTolerance")
         foamPetscSnesHelper
         (
             const word& fieldName,
@@ -173,7 +214,7 @@ public:
             const solutionLocation& location = solutionLocation::CELLS,
             const Switch stopOnPetscError = true,
             const Switch initialise = true,
-            const fileName& fvSolutionLocation = fileName()
+            const dictionary& dict = dictionary::null
         );
 
 
@@ -287,6 +328,21 @@ public:
                 return solver().solve(returnOnSnesError);
             }
 
+            //- With the finite-difference Jacobian, wrap the solver's
+            //  Jacobian callback so that it replaces the assembled compact
+            //  Jacobian by the finite-difference one (see
+            //  petscSnesSystem::customiseSolver). How often the Jacobian is
+            //  evaluated, and so rebuilt, follows the PETSc options
+            //  snes_lag_jacobian and snes_lag_jacobian_persists. A derived
+            //  class that overrides this function must call it
+            virtual void customiseSolver(SNES snes);
+
+            //- Clear the finite-difference Jacobian, whose pattern and
+            //  colouring belong to the previous SNES Jacobian (see
+            //  petscSnesSystem::resetCustomSolverState). A derived class that
+            //  overrides this function must call it
+            virtual void resetCustomSolverState();
+
             // The petscSnesSystem functions initialiseJacobian(Mat&),
             // initialiseSolution(Vec&), formResidual and formJacobian are
             // defined by the derived class
@@ -320,8 +376,17 @@ public:
 
 
         // Assembly
-        // See foamPetscMeshAssembly for the descriptions of these functions
+        // These forward to foamPetscMeshAssembly, where the arguments are
+        // described in full
 
+            //- Inserts the OpenFOAM fvMatrix 'fvM' into the PETSc matrix 'jac'.
+            //  Converts the finite volume matrix into block coefficients using
+            //  the specified row and column offsets (rowOffset, colOffset)
+            //  within each block.
+            //  nScalarEqns indicates the number of scalar equations to add,
+            //  e.g. 3 for a 3-D vector equation, 2 for 2-D vector equation, 1
+            //  for a scalar equation
+            //  A non-zero return value indicates an error.
             template<class Type>
             label InsertFvMatrixIntoPETScMatrix
             (
@@ -338,6 +403,11 @@ public:
                 );
             }
 
+            //- Inserts least squares gradient into a PETSc matrix at location
+            //  (rowOffset, colOffset) within the block
+            //  Only implemented for the gradient of a scalar, e.g. grad(p)
+            //  The coefficients are scaled by scale; the default -1 inserts
+            //  -grad(p), as the former default flipSign = true did
             label InsertFvmGradIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -366,6 +436,9 @@ public:
                 const bool flipSign
             ) const = delete;
 
+            //- Insert V*div(gamma*Sf & interpolate(grad(p))) into a PETSc
+            //  matrix: the gradient-interpolation part of the pressure
+            //  stabilisation
             label InsertFvcDivGradInterpolateIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -382,6 +455,10 @@ public:
                 );
             }
 
+            //- Insert the missing tensor part of the linearisation of
+            //  div(phi,U) into a PETSc matrix, where phi = Sf & Uf.
+            //  The caller inserts the segregated fvm::div(phi,U) itself.
+            //  An upwind discretisation is assumed
             label InsertFvmDivPhiUIntoPETScMatrix
             (
                 const volVectorField& U,
@@ -412,6 +489,10 @@ public:
                 const bool flipSign
             ) const = delete;
 
+            //- Insert div(U) into the scalar p equation of a PETSc matrix.
+            //  The coefficients are scale times those of -V*div(U); the
+            //  default scale = 1 gives those of the former default
+            //  flipSign = false
             label InsertFvmDivUIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -442,22 +523,11 @@ public:
                 const bool flipSign
             ) const = delete;
 
-            label InsertFvmGradPGaussIntoPETScMatrix
-            (
-                const volScalarField& p,
-                Mat jac,
-                const label rowOffset,
-                const label colOffset,
-                const label nScalarEqns,
-                const scalar scale = 1.0
-            ) const
-            {
-                return assembly_.InsertFvmGradPGaussIntoPETScMatrix
-                (
-                    p, jac, rowOffset, colOffset, nScalarEqns, scale
-                );
-            }
-
+            //- Extract a subset of components a raw scalar array 'x' into the
+            //  OpenFOAM field 'vf'. The array 'x' is organized in blocks of
+            //  'xBlockSize' scalars per block, and extraction begins at the
+            //  specified 'offset'. If 'compIndices' is empty, all components
+            //  are copied.
             template<class Type>
             void ExtractFieldComponents
             (
@@ -474,6 +544,10 @@ public:
                 );
             }
 
+            //- Same as above, but takes a PETSc "Vec x" instead of a raw
+            //  PetscScalar array pointer. The xBlockSize is looked up
+            //  from "Vec x"
+            //  Do NOT use this function if x has a non-constant block size
             template<class Type>
             void ExtractFieldComponents
             (
@@ -486,6 +560,11 @@ public:
                 assembly_.ExtractFieldComponents(x, vf, offset, compIndices);
             }
 
+            //- Inserts a subset of components from the OpenFOAM field 'vf' into
+            //  a raw scalar array 'x'. The array 'x' is organized in blocks of
+            //  'xBlockSize' scalars per block, and insertion begins at the
+            //  specified 'offset'. If 'compIndices' is empty, all components
+            //  are copied.
             template<class Type>
             void InsertFieldComponents
             (
@@ -502,6 +581,10 @@ public:
                 );
             }
 
+            //- Same as above, but takes a PETSc "Vec x" instead of a raw
+            //  PetscScalar array pointer. The xBlockSize is looked up
+            //  from "Vec x"
+            //  Do NOT use this function if x has a non-constant block size
             template<class Type>
             void InsertFieldComponents
             (
@@ -562,7 +645,7 @@ public:
         const solutionLocation& /*location*/ = solutionLocation::CELLS,
         const Switch /*stopOnPetscError*/ = true,
         const Switch /*initialise*/ = true,
-        const fileName& /*fvSolutionLocation*/ = fileName()
+        const dictionary& /*dict*/ = dictionary::null
     )
     {}
 

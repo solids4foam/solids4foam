@@ -639,7 +639,7 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveSnes()
         (
             p(),
             foamPetscSnesHelper::solution(),
-            blockSize_ -1 // Location of first component
+            blockSize_ - 1 // Location of first component
         );
     }
 
@@ -834,15 +834,14 @@ Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::fvOptionsSource() const
 
 
 template<class GeoField>
-Foam::tmp<GeoField>
-Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::readRestartField
+bool Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::restartFieldFound
 (
     const word& name
 ) const
 {
     if (!restart() || mesh().time().startTimeIndex() == 0)
     {
-        return tmp<GeoField>();
+        return false;
     }
 
     IOobject io
@@ -855,13 +854,33 @@ Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::readRestartField
     );
 
 #ifdef OPENFOAM_NOT_EXTEND
-    if (!io.typeHeaderOk<GeoField>(true))
+    return io.typeHeaderOk<GeoField>(true);
 #else
-    if (!io.headerOk())
+    return io.headerOk();
 #endif
+}
+
+
+template<class GeoField>
+Foam::tmp<GeoField>
+Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::readRestartField
+(
+    const word& name
+) const
+{
+    if (!restartFieldFound<GeoField>(name))
     {
         return tmp<GeoField>();
     }
+
+    IOobject io
+    (
+        name,
+        mesh().time().timeName(),
+        mesh(),
+        IOobject::MUST_READ,
+        IOobject::NO_WRITE
+    );
 
     Info<< "Reading " << name << " of the start time" << endl;
 
@@ -886,6 +905,22 @@ Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::makeImpKf() const
 
     if (tImpKf.valid())
     {
+        // decomposePar of OpenFOAM.org and foam-extend takes every
+        // surfaceScalarField for a flux and negates it on the processor faces
+        // whose orientation it flips (OpenFOAM.com flips only oriented
+        // fields). The implicit stiffness is positive, so its magnitude
+        // restores the values of the original run after a change of
+        // decomposition, on every fork
+        surfaceScalarField& impKf = tmpRef(tImpKf);
+
+        primitiveFieldRef(impKf) = mag(primitiveField(impKf));
+
+        forAll(impKf.boundaryField(), patchI)
+        {
+            scalarField& pImpKf = boundaryFieldRef(impKf)[patchI];
+            pImpKf = mag(pImpKf);
+        }
+
         return tImpKf;
     }
 
@@ -896,17 +931,6 @@ Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::makeImpKf() const
 Foam::tmp<Foam::volScalarField>
 Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::makeImpK() const
 {
-    // On a restart, the frozen implicit stiffness of the original run (see
-    // makeImpKf)
-    {
-        tmp<volScalarField> tImpK(readRestartField<volScalarField>("impK"));
-
-        if (tImpK.valid())
-        {
-            return tImpK;
-        }
-    }
-
     // With the mixed displacement-pressure formulation the implicit stiffness
     // is the scalar Laplacian surrogate for div(dev(sigma)), which is
     // mu*lap(D) + (1/3)*mu*grad(div(D)), i.e. (4/3)*mu, as in
@@ -965,6 +989,22 @@ Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::makeImpK() const
         req
     );
 
+    // On a restart, the frozen implicit stiffness of the original run (see
+    // makeImpKf). The tangent query above is made on a restart as well: it
+    // creates the old times of F, Finv and J and the constitutive state of
+    // the law at the start time, which the segregated algorithm, which does
+    // not evaluate the stress here, would otherwise first create in the first
+    // time-step, from the first F of that step and at the new time.
+    // The field computed holds the name impK in the registry, so it is
+    // cleared before the field read takes the name: on foam-extend, the
+    // read field would otherwise be unregistered, and so would impK_
+    if (restartFieldFound<volScalarField>("impK"))
+    {
+        tImpK.clear();
+
+        return readRestartField<volScalarField>("impK");
+    }
+
     return tImpK;
 }
 
@@ -991,7 +1031,8 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
         mesh(),
         solutionLocation::CELLS,
         solidModelDict().lookupOrDefault<Switch>("stopOnPetscError", true),
-        bool(solutionAlg() == solutionAlgorithm::PETSC_SNES)
+        bool(solutionAlg() == solutionAlgorithm::PETSC_SNES),
+        solidModelDict()
     ),
     F_
     (

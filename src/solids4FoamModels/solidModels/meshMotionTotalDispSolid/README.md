@@ -83,7 +83,9 @@ Limitations of `PETScSNES`:
 - a trial state of the line search or of the matrix-free differencing that
   inverts the mesh stops the run, as in the segregated loop, rather than
   making the line search backtrack;
-- `cellDisplacements` are not supported (the run stops).
+- `cellDisplacements` are not supported (the run stops);
+- on a 2-D mesh, the unknowns are the x and y components of `D`, so z must
+  be the empty direction (the run stops otherwise).
 
 ### Incremental form
 

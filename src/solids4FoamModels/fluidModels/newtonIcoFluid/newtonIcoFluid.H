@@ -283,10 +283,19 @@ class newtonIcoFluid
         //  evaluation communicates across processor boundaries
         void updateViscousCache() const;
 
-        //- Cached fields for the current velocity state
+        //- Cached transpose part of the viscous stress,
+        //  nuEff*dev2(T(grad(U))), for the current velocity state
         const volTensorField& cachedViscousStressTranspose() const;
+
+        //- Cached divergence of the transpose part of the viscous stress,
+        //  div(nuEff*dev2(T(grad(U)))), for the current velocity state
         const volVectorField& cachedDivViscousStressTranspose() const;
+
+        //- Cached viscous Laplacian, laplacian(nuEff, U), for the current
+        //  velocity state
         const volVectorField& cachedLaplacianU() const;
+
+        //- Cached time derivative, ddt(U), for the current velocity state
         const volVectorField& cachedDdtU() const;
 
         //- Restore the flow fields and mesh after a failed PETSc solve

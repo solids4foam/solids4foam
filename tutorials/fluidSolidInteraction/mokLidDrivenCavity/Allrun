@@ -57,6 +57,14 @@ solids4Foam::restoreCaseVariant .
 ln -vnsf "fsiProperties.${coupling}" constant/fsiProperties
 ln -vnsf "solidProperties.${solid}" constant/solid/solidProperties
 
+# foam-extend keeps the unrelaxed PIMPLE outer correctors until pimpleFluid
+# there selects the pFinal and UFinal relaxation factors (#795)
+if [[ "$(solids4Foam::foamFlavour)" == "foamextend" ]]; then
+    ln -vnsf fvSolution.unrelaxed system/fluid/fvSolution
+else
+    ln -vnsf fvSolution.relaxed system/fluid/fvSolution
+fi
+
 if [[ "${variant}" == "monolithic" ]]; then
     # The quasi-monolithic Newton approach is only implemented for
     # OpenFOAM.com; its files are stored as *.monolithic variants, which

@@ -741,6 +741,7 @@ Foam::fluidSolidInterface::fluidSolidInterface
     );
 
     fluid_ = fluidModel::New(runTime, fluidRegion);
+    fluid_->fsiCoupled() = true;
     solid_ = solidModel::New(runTime, solidRegion);
 
     Info<< "additionalMeshCorrection: " << additionalMeshCorrection_ << endl;

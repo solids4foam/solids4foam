@@ -14,102 +14,49 @@ License
 
     You should have received a copy of the GNU General Public License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
-
 Class
     Foam::twoDPointCorrectorS4f
 
 Description
-    Class applies a two-dimensional correction to mesh motion point field.
+    Applies OpenFOAM's twoDPointCorrector, the 2-D correction of a mesh
+    motion point field, in a way that works in parallel when some processors
+    hold no cells of the mesh, e.g. with a coupled fluid-solid decomposition.
 
-    The correction guarantees that the mesh does not get twisted during motion
-    and thus introduce a third dimension into a 2-D problem.
+    OpenFOAM's corrector finds the plane normal from the local empty or wedge
+    faces and stops if there are none, so it is applied only on processors
+    holding cells; the others have nothing to correct. Every processor
+    evaluates polyMesh::geometricD() first: its lazy evaluation is collective
+    and, on OpenFOAM.com, is repeated after mesh motion, so it would otherwise
+    be reached only by the processors that correct points and deadlock.
 
-    The operation is performed by looping through all edges approximately
-    normal to the plane and enforcing their orthogonality onto the plane by
-    adjusting points on their ends.
-
-    A copy of OpenFOAM-v2512's twoDPointCorrector (src/meshTools; OpenFOAM
-    Foundation and OpenCFD Ltd), changed to work in parallel when some
-    processors hold no cells of the mesh, e.g. with a coupled fluid-solid
-    decomposition: the plane normal is found from the processors that have
-    the empty or wedge patches and shared with the others, and every
-    processor evaluates polyMesh::geometricD() before the edge loops, whose
-    lazy evaluation after mesh motion is collective and otherwise deadlocks.
-    On OpenFOAM.org and foam-extend, twoDPointCorrectorS4f is their own
-    twoDPointCorrector.
-
-SourceFiles
-    twoDPointCorrectorS4f.C
+    correctPoints must therefore be called on every processor.
 
 \*---------------------------------------------------------------------------*/
 
-#ifndef Foam_twoDPointCorrectorS4f_H
-#define Foam_twoDPointCorrectorS4f_H
+#ifndef twoDPointCorrectorS4f_H
+#define twoDPointCorrectorS4f_H
 
-#ifndef OPENFOAM_COM
-
-// The parallel fix is only needed, and only implemented, for OpenFOAM.com;
-// the other forks use their own twoDPointCorrector
 #include "twoDPointCorrector.H"
-
-namespace Foam
-{
-    typedef twoDPointCorrector twoDPointCorrectorS4f;
-}
-
-#else
-
-#include "MeshObject.H"
-#include "pointField.H"
-#include "labelList.H"
-#include "vector.H"
-#include <memory>
+#include "polyMesh.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 namespace Foam
 {
 
-// Forward Declarations
-class polyMesh;
-
 /*---------------------------------------------------------------------------*\
                    Class twoDPointCorrectorS4f Declaration
 \*---------------------------------------------------------------------------*/
 
 class twoDPointCorrectorS4f
-:
-    public MeshObject<polyMesh, UpdateableMeshObject, twoDPointCorrectorS4f>
 {
-    // Private Typedefs
-
-        typedef MeshObject
-        <
-            polyMesh,
-            UpdateableMeshObject,
-            twoDPointCorrectorS4f
-        > MeshObject_type;
-
-
     // Private Data
 
-        //- Is 2D correction required, i.e. is the mesh
-        bool required_;
+        //- Reference to the mesh
+        const polyMesh& mesh_;
 
-        //- Flag to indicate a wedge geometry
-        mutable bool isWedge_;
-
-        //- 2-D plane unit normal
-        mutable std::unique_ptr<vector> planeNormalPtr_;
-
-        //- Indices of edges normal to plane
-        mutable std::unique_ptr<labelList> normalEdgeIndicesPtr_;
-
-        //- Wedge axis (if wedge geometry)
-        mutable vector wedgeAxis_;
-
-        //- Wedge angle (if wedge geometry)
-        mutable scalar wedgeAngle_;
+        //- OpenFOAM's corrector, applied on processors holding cells
+        const twoDPointCorrector corrector_;
 
 
     // Private Member Functions
@@ -121,66 +68,48 @@ class twoDPointCorrectorS4f
         void operator=(const twoDPointCorrectorS4f&) = delete;
 
 
-        //- Calculate addressing
-        void calcAddressing() const;
-
-        //- Clear addressing
-        void clearAddressing() const;
-
-        //- Snap a point to the wedge patch(es)
-        void snapToWedge(const vector& n, const point& A, point& p) const;
-
-
-    // Static data members
-
-        //- Edge orthogonality tolerance
-        static const scalar edgeOrthogonalityTol;
-
-
 public:
-
-    // Declare name of the class and its debug switch
-    ClassName("twoDPointCorrectorS4f");
-
 
     // Constructors
 
-        //- Construct from components
-        twoDPointCorrectorS4f(const polyMesh& mesh);
+        //- Construct from mesh
+        explicit twoDPointCorrectorS4f(const polyMesh& mesh)
+        :
+            mesh_(mesh),
+            corrector_(mesh)
+        {}
 
 
     //- Destructor
-    ~twoDPointCorrectorS4f();
+    ~twoDPointCorrectorS4f() = default;
 
 
     // Member Functions
 
-        //- Is 2D correction required, i.e. is the mesh a wedge or slab
+        //- Is 2-D correction required, i.e. is the mesh a wedge or slab
         bool required() const
         {
-            return required_;
+            return corrector_.required();
         }
 
-        //- Return plane normal
-        const vector& planeNormal() const;
+        //- Correct the motion points; collective, so it must be called on
+        //  every processor
+        void correctPoints(pointField& p) const
+        {
+            // Evaluate the mesh directions on every processor: the
+            // evaluation is collective and OpenFOAM's corrector first reaches
+            // it inside its loop over the edges normal to the plane, which a
+            // processor with no cells never enters
+            (void) mesh_.geometricD();
 
-        //- Return indices of normal edges.
-        const labelList& normalEdgeIndices() const;
-
-        //- Return direction normal to plane
-        direction normalDir() const;
-
-        //- Correct motion points
-        void correctPoints(pointField& p) const;
-
-        //- Correct motion displacements
-        void correctDisplacement(const pointField& p, vectorField& disp) const;
-
-        //- Update topology
-        void updateMesh(const mapPolyMesh&);
-
-        //- Correct weighting factors for moving mesh.
-        bool movePoints();
+            // OpenFOAM's corrector stops on a processor with no empty or
+            // wedge faces ("Cannot determine normal vector from patches"),
+            // and such a processor has no points to correct
+            if (mesh_.nCells())
+            {
+                corrector_.correctPoints(p);
+            }
+        }
 };
 
 
@@ -189,8 +118,6 @@ public:
 } // End namespace Foam
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
-
-#endif // OPENFOAM_COM
 
 #endif
 

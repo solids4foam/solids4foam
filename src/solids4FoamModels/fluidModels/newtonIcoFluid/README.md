@@ -244,6 +244,9 @@ The following entries are read from `newtonIcoFluidCoeffs`:
 - `addNewtonDivPhiU`: if enabled, the Jacobian also contains the Newton
   linearisation of `div(phi,U)` with respect to the flux (the tensor terms);
   by default only the segregated upwind `fvm::div(phi,U)` is inserted.
+  They are not added when the flux is extrapolated (unless
+  `forceImplicitFlux` is set), as that flux does not depend on the current
+  velocity.
   With `-snes_mf_operator` the Jacobian is only the preconditioner, so the
   option changes the iteration counts, not the converged solution.
 - `addDivPhiUDamping`: adds a semi-implicit damping term based on
@@ -251,6 +254,15 @@ The following entries are read from `newtonIcoFluidCoeffs`:
   the negative-diagonal momentum-block sign is added implicitly.
 - `pressureScaleFactor`: scales the pressure-continuity residual and pressure
   Jacobian rows relative to the momentum rows.
+- `scaleMixedPetScFields`: if `yes`, the PETSc pressure unknown is the scaled
+  pressure `pHat = p/s`, which scales the pressure columns of the Jacobian.
+  The scale `s` is set by `pressureUnknownScale` at the start of the run.
+  Defaults to `no` (`s = 1`).
+- `pressureUnknownScale`: with `scaleMixedPetScFields yes`, how `s` is set:
+  `none` (the default, `s = 1`), `user` or `scalar` (`s` is
+  `pressureUnknownScaleValue`, which must then be given), or `dynamicHead`
+  (`s = 0.5*max|U|^2` of the initial velocity, or 1 if it is zero
+  everywhere, with a warning).
 - The transpose part of the viscous stress, `div(nuEff*dev2(T(grad(U))))`,
   is always included, explicitly in the momentum residual as in the
   `divDevReff` of `pimpleFluid`, in the wall pressure gradient (see Wall
@@ -259,7 +271,9 @@ The following entries are read from `newtonIcoFluidCoeffs`:
   `divSchemes`. The former `viscousStressTranspose` switch is ignored, with
   a warning.
 - `maxTimeStepRetries`: maximum failed-PETSc-solve retry count when
-  `adjustTimeStep` is enabled.
+  `adjustTimeStep` is enabled. A retry rolls back the shared `Time`, so it
+  is only done for a standalone fluid: within any fluid-solid coupling
+  (two-way or one-way) a failed solve stops the run.
 - `stopOnPetscError`: passed to `foamPetscSnesHelper` to control whether PETSc
   errors abort immediately.
 - `tolerateSnesNonConvergence`: if `yes`, accept SNES outcomes of
@@ -267,7 +281,9 @@ The following entries are read from `newtonIcoFluidCoeffs`:
   and advance time. Intended for Picard-style runs that perform a small
   fixed number of nonlinear sweeps per step. Genuine numerical failures
   (NaN, function-domain, KSP divergence, dtol) still trigger the
-  time-step-reduction retry path. Defaults to `no`.
+  time-step-reduction retry path. With `adjustTimeStep`, the time step after
+  an accepted step of this kind is set from its iteration count, as after a
+  converged step. Defaults to `no`.
 - `optionsFile`: optional PETSc options file name, defaulting to
   `petscOptions`.
 
@@ -444,13 +460,20 @@ The option needs OpenFOAM.com, PETSc, and the `RhieChow` (or
 the preconditioning matrix:
 
 - inserts the momentum block from an `fvVectorMatrix`;
-- inserts implicit advection contributions when the flux is not extrapolated;
+- inserts the segregated upwind `fvm::div(phi,U)`, and, with
+  `addNewtonDivPhiU`, its Newton tensor terms when the flux is not
+  extrapolated;
 - computes `rAUf` from the momentum diagonal using the sign convention expected
   by the pressure block;
 - inserts the pressure-stabilisation matrix;
 - adds the wider `div(interpolate(grad(p)))` pressure-stabilisation
   contribution for `RhieChow` and `diffStencilLaplacian` pressure
-  stabilisation;
+  stabilisation. On non-coupled boundary faces the stabilisation flux of the
+  residual, `snGrad(p) - (n & grad(p)_b)`, is zero, because the normal
+  component of the boundary `grad(p)` is the boundary `snGrad`; neither part
+  of its Jacobian (the Laplacian and the gradient interpolation) has
+  boundary-face coefficients there, so the pressure block matches the
+  residual's derivative on boundary cells;
 - inserts the continuity coupling from velocity to pressure;
 - inserts the pressure-gradient coupling from pressure to momentum.
 
@@ -621,7 +644,8 @@ stops at start-up (`leastSquares` reads the value at the projected point, which
 is inconsistent and makes the residual depend on the previous iterate). The
 recipe has been verified on OpenFOAM.com; on the other forks
 `leastSquaresS4f` shares one set of least-squares vectors between fields
-(their boundary masks differ for `U` and `p`), which needs fixing first.
+(their boundary masks differ for `U` and `p`), which needs fixing first, so
+there `momentumBalanceWallPressure yes` stops the run at start-up.
 
 On a manufactured FSI solution whose interface tilts by up to 13°, the recipe
 makes the fluid's interface traction second order (fluid alone with

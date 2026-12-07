@@ -50,7 +50,14 @@ PetscErrorCode formResidualFoamPetscSnesSolver
     CHKERRQ(VecGetArray(f, &ff));
 
     // Compute the residual
-    if (user->system_.formResidual(f, x) != 0)
+    const Foam::label residualError = user->system_.formResidual(f, x);
+
+    // Restore the solution and residual vectors, also before a soft exit
+    // below, after which SNES may reuse them (e.g. in a retry)
+    CHKERRQ(VecRestoreArrayRead(x, &xx));
+    CHKERRQ(VecRestoreArray(f, &ff));
+
+    if (residualError != 0)
     {
         if (user->solver_.stopOnPetscError())
         {
@@ -72,10 +79,6 @@ PetscErrorCode formResidualFoamPetscSnesSolver
         // Exit without an error code so SNES can exit "softly"
         PetscFunctionReturn(0);
     }
-
-    // Restore the solution and residual vectors
-    CHKERRQ(VecRestoreArrayRead(x, &xx));
-    CHKERRQ(VecRestoreArray(f, &ff));
 
     PetscFunctionReturn(0);
 }
@@ -99,7 +102,8 @@ PetscErrorCode formJacobianFoamPetscSnesSolver
     CHKERRQ(VecGetArrayRead(x, &xx));
 
     // Access the OpenFOAM data
-    Foam::foamPetscSnesSolverContext *user = (Foam::foamPetscSnesSolverContext *)ctx;
+    Foam::foamPetscSnesSolverContext *user =
+        (Foam::foamPetscSnesSolverContext *)ctx;
 
     // Zero the matrix but do not reallocate the space
     // For a nested matrix, this will zero all sub-matrices
@@ -141,23 +145,26 @@ PetscErrorCode convergenceCheckFoamPetscSnesSolver
     void *ctx
 )
 {
-  Foam::foamPetscSnesSolverContext *user =
+    Foam::foamPetscSnesSolverContext *user =
         (Foam::foamPetscSnesSolverContext *)ctx;
 
-  // PETSc default check
-  PetscCall(SNESConvergedDefault(snes, it, xnorm, gnorm, fnorm, reason, NULL));
-  if (*reason)
-  {
-      return 0;
-  }
+    // PETSc default check
+    PetscCall
+    (
+        SNESConvergedDefault(snes, it, xnorm, gnorm, fnorm, reason, NULL)
+    );
+    if (*reason)
+    {
+        return 0;
+    }
 
-  if (user->solver_.diverged())
-  {
-      *reason = SNES_DIVERGED_FUNCTION_DOMAIN;
-      user->solver_.diverged() = false;
-  }
+    if (user->solver_.diverged())
+    {
+        *reason = SNES_DIVERGED_FUNCTION_DOMAIN;
+        user->solver_.diverged() = false;
+    }
 
-  return 0;
+    return 0;
 }
 
 
@@ -266,7 +273,8 @@ static PetscErrorCode PCSetUpPhysics(PC pc)
             (
                 PetscObjectComm((PetscObject)pc),
                 PETSC_ERR_ARG_NULL,
-                "No preconditioning matrix available for pc_physics_type operator"
+                "No preconditioning matrix available for "
+                "pc_physics_type operator"
             );
         }
 
@@ -381,37 +389,6 @@ void foamPetscSnesSolver::initialisePetsc()
 
 // * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
 
-autoPtr<IOdictionary> foamPetscSnesSolver::makeSolutionDictOverride() const
-{
-    if (fvSolutionLocation_.empty())
-    {
-        return autoPtr<IOdictionary>();
-    }
-
-    autoPtr<IOdictionary> solutionDictPtr
-    (
-        new IOdictionary
-        (
-            IOobject
-            (
-                "fvSolution",
-                fvSolutionLocation_,
-                mesh_.time(),
-                IOobject::READ_IF_PRESENT,
-                IOobject::NO_WRITE
-            )
-        )
-    );
-
-    if (!solutionDictPtr().headerOk())
-    {
-        solutionDictPtr.clear();
-    }
-
-    return solutionDictPtr;
-}
-
-
 bool foamPetscSnesSolver::populateOptionsFromDict
 (
     const dictionary& solutionDict,
@@ -442,8 +419,8 @@ bool foamPetscSnesSolver::populateOptionsFromDict
         return false;
     }
 
-    Info<< "Reading the PETSc options from " << solutionDictPath
-        << " for " << fieldName_ << endl;
+    Info<< "Reading the PETSc options from " << solutionDictPath << " for "
+        << fieldName_ << endl;
 
     const dictionary& optionsDict = solverDict.subDict("options");
 
@@ -481,11 +458,12 @@ void foamPetscSnesSolver::loadOptions()
         AssertPETSc(PetscOptionsCreate(&options_));
     }
 
-    bool useDict = false;
     const fileName fvSolutionPath =
         fvSolutionLocation_.empty()
       ? fileName("fvSolution")
       : fvSolutionLocation_/"fvSolution";
+
+    bool useDict = false;
 
     if (fvSolutionLocation_.empty())
     {
@@ -493,12 +471,22 @@ void foamPetscSnesSolver::loadOptions()
     }
     else
     {
-        autoPtr<IOdictionary> solutionDictPtr = makeSolutionDictOverride();
+        // Read the given fvSolution, if present; it is not registered, so
+        // that it cannot clash with a region's fvSolution
+        const IOdictionary solutionDict
+        (
+            IOobject
+            (
+                "fvSolution",
+                fvSolutionLocation_,
+                mesh_.time(),
+                IOobject::READ_IF_PRESENT,
+                IOobject::NO_WRITE,
+                false
+            )
+        );
 
-        if (solutionDictPtr.valid())
-        {
-            useDict = populateOptionsFromDict(solutionDictPtr(), fvSolutionPath);
-        }
+        useDict = populateOptionsFromDict(solutionDict, fvSolutionPath);
     }
 
     if (!useDict)
@@ -518,7 +506,7 @@ void foamPetscSnesSolver::loadOptions()
             FatalErrorInFunction
                 << "Cannot find the PETSc options file: " << optionsFile
                 << ". Either provide an option file or add 'solver petsc;' "
-                << "to " << fvSolutionPath << "/solvers/" << fieldName_
+                << "to the " << fvSolutionPath << " solvers/" << fieldName_
                 << " dictionary"
                 << exit(FatalError);
         }

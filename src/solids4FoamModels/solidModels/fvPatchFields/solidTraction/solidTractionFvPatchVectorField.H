@@ -41,7 +41,6 @@ SourceFiles
 #include "CompactListList.H"
 #include "Switch.H"
 #include "interpolationTable.H"
-#include "fieldWithHistory.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -67,11 +66,8 @@ class solidTractionFvPatchVectorField
         //  responsibility of the solid model to lookup and use this
         const Switch useUndeformedArea_;
 
-        //- Traction field and, optionally, old-time traction fields
-        mutable fieldWithHistory traction_;
-
-        //- Optional: traction-rate field and old-time traction rate fields
-        mutable autoPtr<fieldWithHistory> tractionRatePtr_;
+        //- Traction
+        mutable vectorField traction_;
 
         //- Traction component at the face quadrature points
         mutable autoPtr<CompactListList<vector>> tractionQuadraturePtr_;
@@ -194,42 +190,6 @@ public:
             {
                 tractionQuadraturePtr_.clear();
                 return traction_;
-            }
-
-            virtual const fieldWithHistory& tractionHistory() const
-            {
-                return traction_;
-            }
-
-            virtual fieldWithHistory& tractionHistory()
-            {
-                return traction_;
-            }
-
-            virtual const fieldWithHistory& tractionRateHistory() const
-            {
-                if (!tractionRatePtr_.valid())
-                {
-                    tractionRatePtr_.reset
-                    (
-                        new fieldWithHistory(traction_.size())
-                    );
-                }
-
-                return tractionRatePtr_();
-            }
-
-            virtual fieldWithHistory& tractionRateHistory()
-            {
-                if (!tractionRatePtr_.valid())
-                {
-                    tractionRatePtr_.reset
-                    (
-                        new fieldWithHistory(traction_.size())
-                    );
-                }
-
-                return tractionRatePtr_();
             }
 
             //- Set face traction and use it as a constant quadrature value

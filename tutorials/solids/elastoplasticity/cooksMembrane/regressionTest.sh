@@ -13,8 +13,8 @@ solids4Foam::requireGnuSed
 # ============================================================
 # cooksMembrane regression test
 # Checks the top-right corner displacement in the elastoplastic case, and,
-# on OpenFOAM.com with mpirun, a parallel run in which one processor holds
-# no cells (the 2-D point correction, twoDPointCorrectorS4f).
+# with mpirun, a parallel run in which one processor holds no cells (the
+# 2-D point correction, twoDPointCorrectorS4f).
 # ============================================================
 
 # The mesh-converged value is about 7.4 mm
@@ -91,8 +91,7 @@ fi
 # perturbMeshPoints, which moves the points, must run, and the updated
 # Lagrangian solid model, which moves the mesh each time step, must give the
 # serial answer. OpenFOAM's twoDPointCorrector stops on the empty processor
-# ("Cannot determine normal vector from patches"); twoDPointCorrectorS4f is
-# used on OpenFOAM.com only, so the arm is skipped elsewhere
+# ("Cannot determine normal vector from patches")
 EMPTY_END_TIME=5
 
 # A deadlock fails the test instead of blocking the suite (where timeout
@@ -110,13 +109,16 @@ run_bounded() {
 }
 
 run_empty_processor_test() {
-    if [[ "$(solids4Foam::foamFlavour)" != "com" ]]; then
-        echo "SKIP: empty processor (OpenFOAM.com only)"
+    if ! command -v mpirun > /dev/null 2>&1; then
+        echo "SKIP: empty processor (no mpirun)"
         return 0
     fi
 
-    if ! command -v mpirun > /dev/null 2>&1; then
-        echo "SKIP: empty processor (no mpirun)"
+    # foam-extend cannot build a 2-D mesh on a processor with no cells:
+    # polyMesh::calcDirections stops ("Some processors detect different
+    # empty (2-D) directions") before any solids4foam code runs
+    if [[ "${WM_PROJECT:-}" == "foam" ]]; then
+        echo "SKIP: empty processor (foam-extend's polyMesh::calcDirections)"
         return 0
     fi
 
@@ -130,6 +132,15 @@ run_empty_processor_test() {
     for item in 0 constant system; do
         cp -a "${SCRIPT_DIR}/${item}" "${d}/" || return 1
     done
+
+    # As in Allrun: e.g. foam-extend reads the blockMeshDict from
+    # constant/polyMesh
+    if ! ( cd "${d}" && solids4Foam::convertCaseFormat . \
+        > log.convertCaseFormat 2>&1 )
+    then
+        echo "FAIL: empty processor: could not convert the case format"
+        return 1
+    fi
 
     "${SOLIDS4FOAM_SED}" -i.bak \
         "s/^endTime .*/endTime         ${EMPTY_END_TIME};/; s/^writeInterval .*/writeInterval   ${EMPTY_END_TIME};/" \
@@ -168,6 +179,7 @@ FoamFile { version 2.0; format ascii; class dictionary; object decomposeParDict;
 numberOfSubdomains 2;
 method manual;
 coeffs { dataFile "cellDecomposition"; }
+manualCoeffs { dataFile "cellDecomposition"; }
 EOD
     [[ $? -eq 0 ]] || return 1
 
