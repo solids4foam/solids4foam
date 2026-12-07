@@ -31,16 +31,39 @@ using namespace Foam;
 
 namespace
 {
-    //- Combine operator that keeps the value of the larger magnitude
+    //- Combine operator that keeps the larger of two vectors, ordered by
+    //  their magnitude and then by their components. This is a total order,
+    //  so the result does not depend on the order in which the processors
+    //  combine their values: every copy of a shared point gets the same
+    //  value, even when two processors prescribe different motions of the
+    //  same magnitude
     class maxMagSqrEqOpRBF
     {
     public:
 
         void operator()(vector& x, const vector& y) const
         {
-            if (magSqr(y) > magSqr(x))
+            const scalar magSqrX = magSqr(x);
+            const scalar magSqrY = magSqr(y);
+
+            if (magSqrY > magSqrX)
             {
                 x = y;
+            }
+            else if (magSqrY == magSqrX)
+            {
+                for (direction cmpt = 0; cmpt < vector::nComponents; cmpt++)
+                {
+                    if (y[cmpt] > x[cmpt])
+                    {
+                        x = y;
+                        break;
+                    }
+                    else if (y[cmpt] < x[cmpt])
+                    {
+                        break;
+                    }
+                }
             }
         }
     };
@@ -54,6 +77,7 @@ addToRunTimeSelectionTable
     RBFMeshMotionSolver,
     dictionary
 );
+
 
 RBFMeshMotionSolver::RBFMeshMotionSolver
 (
@@ -375,8 +399,10 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
         << twoPointSelection << endl;
 }
 
+
 RBFMeshMotionSolver::~RBFMeshMotionSolver()
 {}
+
 
 tmp<pointField> RBFMeshMotionSolver::curPoints() const
 {
@@ -399,6 +425,7 @@ tmp<pointField> RBFMeshMotionSolver::curPoints() const
 
     return tnewPoints;
 }
+
 
 bool RBFMeshMotionSolver::isMovingPatch(const label patchI) const
 {
@@ -483,6 +510,7 @@ void RBFMeshMotionSolver::updateMesh(const mapPolyMesh &)
 {
     assert(false);
 }
+
 
 void RBFMeshMotionSolver::imposeMovingPatchMotion
 (
@@ -588,15 +616,42 @@ void RBFMeshMotionSolver::solve()
 
     if (!motionCentersSet_)
     {
-        // Copy motionCentersField to motionCenters
+        // Copy the change of motionCentersField to motionCenters. The field
+        // holds the face-centre motion: without faceCellCenters, the control
+        // points are the patch points, so interpolate the motion of the
+        // moving patches to their points
         forAll(accumulatedMotionCentersField_.boundaryField(), patchI)
         {
-            motionCenters[patchI] =
+            const vectorField faceMotion
+            (
                 accumulatedMotionCentersField_.boundaryField()[patchI]
               - accumulatedMotionCentersField_.prevIter().boundaryField()
                 [
                     patchI
-                ];
+                ]
+            );
+
+            if (faceCellCenters)
+            {
+                motionCenters[patchI] = faceMotion;
+            }
+            else
+            {
+                const polyPatch& ppatch = mesh().boundaryMesh()[patchI];
+
+                if (isMovingPatch(patchI))
+                {
+                    primitivePatchInterpolation interp(ppatch);
+
+                    motionCenters[patchI] =
+                        interp.faceToPointInterpolate(faceMotion);
+                }
+                else
+                {
+                    motionCenters[patchI] =
+                        vectorField(ppatch.nPoints(), vector::zero);
+                }
+            }
         }
     }
 

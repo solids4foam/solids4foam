@@ -33,12 +33,14 @@ Author
     - Fixed patches take precedence again at points shared with a moving
       patch, as before cc41ef1c8.
     - imposeMovingPatchMotion imposes the point motion after the
-      interpolation, synchronised across processors, and drops the motion
-      normal to the mesh plane in 2-D.
+      interpolation, synchronised across processors with an
+      order-independent rule, and drops the motion normal to the mesh plane
+      in 2-D.
     - The point motion is imposed only when setMotion supplied it for the
       current update, so that a stale motion is not applied twice.
     - faceCellCenters no works: the control points take the point motion,
-      and rbfMotionCentersField always takes the face-centre motion.
+      and rbfMotionCentersField always takes the face-centre motion, which
+      an update without setMotion interpolates to the patch points.
     - Style clean-up to the OpenFOAM coding style.
 
 SourceFiles
