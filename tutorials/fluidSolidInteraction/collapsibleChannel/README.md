@@ -224,7 +224,7 @@ complete, Robin and IQN-ILS agree to 0.1-0.25% of the peak deflection.
 ./Allrun linear        # IQN-ILS, second-order (linear) solid, about 4 minutes
 ./Allrun robin         # Robin-Neumann, cubic solid, about 8 minutes
 ./Allrun robin linear  # Robin-Neumann, linear solid, about 5 minutes
-./Allrun monolithic    # quasi-monolithic Newton, second-order solid, about 5 minutes
+./Allrun monolithic    # quasi-monolithic Newton, second-order solid, about 1 minute
 ```
 
 The quasi-monolithic variant (OpenFOAM.com only, files `*.monolithic`) solves
@@ -234,6 +234,16 @@ collapses about as little as `./Allrun linear` (first trough within 1.4%).
 Unlike the partitioned couplings, it does not need the regularising wall
 density: it also runs the massless wall of the published problem, and at the
 smallest time steps (see `verification/README.md`).
+
+The quasi-monolithic variant sets `solidJacobian colouredFiniteDifference` in
+`constant/fsiProperties.monolithic`: the solid block of its preconditioner is
+the Jacobian of the solid residual, computed by coloured finite differences.
+The default compact block represents bending poorly, and on this thin wall it
+needs about 190 Krylov iterations per Newton iteration, against about 20 with
+the finite-difference block; the run takes about 4 minutes instead of under
+one. Only the preconditioner changes: the wall-midpoint displacements of the
+two runs differ by at most 2e-6 m (see the
+`newtonQuasiMonolithicCouplingInterface` README).
 
 The case runs in serial: the assembled high-order Jacobian
 (`highOrderJacobian`) that preconditions the solid is serial-only for now, as

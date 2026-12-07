@@ -27,6 +27,12 @@ NewtonQuasiMonolithicCoeffs
     // Enable coupling
     coupled         yes;
 
+    // Solid block of the preconditioner: the Jacobian of the solid residual
+    // by coloured finite differences. The thin, bending wall needs it: about
+    // 20 Krylov iterations per Newton iteration, against about 190 with the
+    // default compact block. Only the preconditioner changes, not the solution
+    solidJacobian   colouredFiniteDifference;
+
     // Mapping data across the solid-fluid interface
     interfaceTransferMethod directMap;
 

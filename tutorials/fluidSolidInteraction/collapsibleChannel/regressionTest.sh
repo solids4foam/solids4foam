@@ -159,7 +159,8 @@ END {
 # Quasi-monolithic coupling with the coloured finite-difference solid block
 # ------------------------------------------------------------
 # A short run (t = 0.15 s, 24 steps of 0.00625 s) of the quasi-monolithic
-# coupling with "solidJacobian colouredFiniteDifference": the wall-midpoint
+# coupling, whose fsiProperties.monolithic selects
+# "solidJacobian colouredFiniteDifference": the wall-midpoint
 # displacement must match the reference (the converged solution does not
 # depend on the solid block), and the mean number of Krylov iterations per
 # Newton iteration of the coupled system must stay small (about 20 with the
@@ -187,9 +188,6 @@ if [ "$CHECK_ONLY" = false ]; then
         -e "s/^deltaT .*/deltaT          ${QM_DELTA_T};/" \
         -e "s/^writeInterval .*/writeInterval   ${QM_END_TIME};/" \
         "${QM_CASE_DIR}/system/controlDict"
-    sed -i.bak \
-        "s/^\([[:space:]]*coupled[[:space:]]*yes;\)/\1\n    solidJacobian colouredFiniteDifference;/" \
-        "${QM_CASE_DIR}/constant/fsiProperties.monolithic"
     ( cd "${QM_CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
     ( cd "${QM_CASE_DIR}" && ./Allrun monolithic > "${ALLRUN_LOGFILE}" 2>&1 ) || true
 fi
