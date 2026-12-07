@@ -16,8 +16,9 @@ release. For complete commit-level details and contributor information, see the
   high-order form, and the second-order Jacobian is kept as the
   preconditioner. It needs `convection no`, a new switch that drops the
   convection term on static meshes (the default keeps it), a static mesh, a
-  serial run, the same `polynomialOrder` for U and p, and no symmetry, wedge
-  or slip velocity conditions.
+  serial run, the same `polynomialOrder` for U and p, a velocity condition
+  that fixes the value on every patch that is not empty, and
+  `snes_mf_operator`.
   `newtonIcoFluid` also reads an optional `momentumSource` field, and the
   `leastSquaresReconstruction` registry gains a `velocity` role. The
   `decayingTaylorGreenVortex` verification has steady (forced) and unsteady

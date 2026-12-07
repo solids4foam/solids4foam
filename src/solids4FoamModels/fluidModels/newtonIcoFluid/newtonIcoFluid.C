@@ -24,7 +24,7 @@ License
 #include "findRefCell.H"
 #include "compatibilityFunctions.H"
 #include "hofvc.H"
-#include "transformFvPatchFields.H"
+#include "emptyFvPatchFields.H"
 
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -481,19 +481,20 @@ newtonIcoFluid::newtonIcoFluid
                 << pLs.polynomialOrder() << exit(FatalError);
         }
 
-        // The boundary fluxes take the owner reconstruction on patches that
-        // do not fix the velocity, which would ignore the normal constraint
-        // of a symmetry, wedge or slip condition
+        // Where the velocity is not fixed, the boundary fluxes take the
+        // velocity and its gradient from the owner reconstruction, so the
+        // condition, e.g. a zero gradient or the normal constraint of a
+        // symmetry, wedge or slip condition, would not be applied
         forAll(U().boundaryField(), patchI)
         {
             const fvPatchVectorField& pU = U().boundaryField()[patchI];
 
-            if (isA<transformFvPatchVectorField>(pU))
+            if (!pU.fixesValue() && !isA<emptyFvPatchVectorField>(pU))
             {
                 FatalErrorInFunction
-                    << "The high-order residual does not support the "
-                    << pU.type() << " velocity condition on patch "
-                    << pU.patch().name() << exit(FatalError);
+                    << "The high-order residual needs a velocity condition "
+                    << "that fixes the value, but patch " << pU.patch().name()
+                    << " has " << pU.type() << exit(FatalError);
             }
         }
 
@@ -1486,6 +1487,30 @@ label newtonIcoFluid::formResidual
     );
 
     return 0;
+}
+
+
+void newtonIcoFluid::customiseSolver(SNES snes)
+{
+    if (!highOrderResidual_)
+    {
+        return;
+    }
+
+    // The assembled Jacobian is the second-order one, so with the
+    // high-order residual it is only consistent as the preconditioner of a
+    // matrix-free operator
+    PetscBool mfOperator = PETSC_FALSE;
+    PetscBool mf = PETSC_FALSE;
+    SNESGetUseMatrixFree(snes, &mfOperator, &mf);
+
+    if (!mfOperator && !mf)
+    {
+        FatalErrorInFunction
+            << "The high-order residual needs snes_mf_operator (or snes_mf) "
+            << "in the PETSc options, because the assembled Jacobian is "
+            << "second order" << exit(FatalError);
+    }
 }
 
 
