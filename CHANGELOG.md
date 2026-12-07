@@ -81,8 +81,9 @@ release. For complete commit-level details and contributor information, see the
   `velocityBasedMomentumStabilisation`) `grad(U)`, and `restart yes` to be
   restarted; the run stops otherwise, as it does with `solvePressure`. With
   `restart yes` they write the implicit stiffness (`impK`,
-  `interpolate(impK)`) and read it back on a restart, as
-  `nonLinearGeometryTotalLagrangianTotalDisplacement` does, so that a
+  `interpolate(impK)`) and read it back on a restart (the latter as its
+  magnitude), as `nonLinearGeometryTotalLagrangianTotalDisplacement` does,
+  so that a
   restarted run solves the same equations as an uninterrupted one. The
   `cantileverVibration` tutorial runs one with `./Allrun velocity`, and its
   regression test checks it against the displacement formulation, checks
@@ -716,7 +717,14 @@ release. For complete commit-level details and contributor information, see the
   `interpolate(impK)`) and reads them on a restart, if they were written,
   instead of recomputing them from the mesh read, which for a solid that
   moves a fluid mesh is the deformed mesh. They are read as written, so a
-  change of the material between the runs is not taken into account.
+  change of the material between the runs is not taken into account, except
+  that the magnitude of `interpolate(impK)` is taken: `decomposePar` of
+  OpenFOAM.org and foam-extend negates every `surfaceScalarField` on the
+  processor faces it flips. The implicit stiffness is still evaluated on a
+  restart, before the read values replace it, since that creates the old
+  times of the deformation gradient and the constitutive state of the law at
+  the start time: a restarted segregated run takes its first increment from
+  the deformation of the start time, and finds the state written there.
 - `solidModel` creates its momentum and pressure stabilisation through
   `resetMomentumStabilisation` and `resetPressureStabilisation`, so models
   that solve for another field (e.g. velocity) can set the stabilisation

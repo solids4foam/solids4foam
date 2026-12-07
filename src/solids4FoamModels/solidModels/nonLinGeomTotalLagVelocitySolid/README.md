@@ -205,7 +205,10 @@ from a time index above 0 without it stops with an error. With
 `restart yes`, the model also writes the implicit stiffness and its
 interpolation (`impK`, `interpolate(impK)`), which are frozen at the start of
 the run, and reads them back on a restart, as
-`nonLinGeomTotalLagTotalDispSolid` does. The first step of a restart is a
+`nonLinGeomTotalLagTotalDispSolid` does. `interpolate(impK)` is read as its
+magnitude, since `decomposePar` of OpenFOAM.org and foam-extend negates
+every `surfaceScalarField` on the processor faces it flips, so a restart may
+change the decomposition. The first step of a restart is a
 BDF2 step, so a restarted run repeats the steps of an uninterrupted one.
 Keep `deltaT` unchanged on a restart: the first step after it takes the
 previous time-step from the time controls, which by then hold the new value,

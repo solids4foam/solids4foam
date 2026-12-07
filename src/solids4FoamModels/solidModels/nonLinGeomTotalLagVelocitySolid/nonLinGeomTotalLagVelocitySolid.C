@@ -319,6 +319,22 @@ tmp<surfaceScalarField> nonLinGeomTotalLagVelocitySolid::makeImpKf() const
 
     if (tImpKf.valid())
     {
+        // decomposePar of OpenFOAM.org and foam-extend takes every
+        // surfaceScalarField for a flux and negates it on the processor faces
+        // whose orientation it flips (OpenFOAM.com flips only oriented
+        // fields). The implicit stiffness is positive, so its magnitude
+        // restores the values of the original run after a change of
+        // decomposition, on every fork
+        surfaceScalarField& impKf = tmpRef(tImpKf);
+
+        primitiveFieldRef(impKf) = mag(primitiveField(impKf));
+
+        forAll(impKf.boundaryField(), patchI)
+        {
+            scalarField& pImpKf = boundaryFieldRef(impKf)[patchI];
+            pImpKf = mag(pImpKf);
+        }
+
         return tImpKf;
     }
 

@@ -155,6 +155,11 @@ class nonLinGeomTotalLagTotalDispSolid
         //- Construct the implicit stiffness surface field
         tmp<surfaceScalarField> makeImpKf() const;
 
+        //- Whether a field of the time a restart starts from can be read:
+        //  this model writes what a restart needs and the field was written
+        template<class GeoField>
+        bool restartFieldFound(const word& name) const;
+
         //- Read a field of the time a restart starts from, if this model
         //  writes what a restart needs and the field was written
         template<class GeoField>
