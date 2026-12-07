@@ -19,11 +19,14 @@ Class
     solidPointDisplacementAlongLine
 
 Description
-    FunctionObject reports displacement value along a line specified by the
-    user.
+    FunctionObject reports the point displacement field pointD at the mesh
+    points on a line from startPoint to endPoint, sorted by their distance
+    from startPoint.
 
-    The displacement volField is interpolated to a pointField using the
-    least squares vol-to-point interpolator.
+    The point coordinates are written in the header of the file, and each
+    write adds one row: the time, then Dx, Dy and Dz at each point in turn.
+    It writes every time-step by default; with OpenFOAM, writeControl and
+    writeInterval change this. Works in serial and in parallel.
 
 Author
     Philip Cardiff UCD
@@ -70,11 +73,16 @@ class solidPointDisplacementAlongLine
         //  to preserve backwards compatibility
         word region_;
 
-        //- Point ID
-        DynamicList<label> pointID_;
+        //- Labels of the mesh points on the line on this processor
+        labelList pointID_;
 
-        //- Point coordinates
-        DynamicList<vector> pointCoord_;
+        //- Number of points on the line, with points shared by processors
+        //  counted once
+        label nLinePoints_;
+
+        //- On the master: for the points of each processor, the position of
+        //  the point on the line
+        labelListList procPointIndex_;
 
         //- History file ptr
         autoPtr<OFstream> historyFilePtr_;
@@ -113,14 +121,6 @@ public:
 
     // Member Functions
 
-        //- Sort array by component
-        void sortByComp
-        (
-            DynamicList<vector>& pointCoord_,
-            DynamicList<label>& pointID_,
-            const label cmptI
-        );
-
         //- start is called at the start of the time-loop
         virtual bool start();
 
@@ -141,7 +141,7 @@ public:
         virtual bool read(const dictionary& dict);
 
 #ifdef OPENFOAM_NOT_EXTEND
-        //- Write
+        //- Write the displacement at the points on the line
         virtual bool write();
 #endif
 
