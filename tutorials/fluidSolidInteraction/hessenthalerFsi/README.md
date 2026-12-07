@@ -130,8 +130,20 @@ It does not run with foam-extend.
 ```bash
 ./Allrun                    # coarse fluid mesh, serial
 ./Allrun medium parallel    # medium fluid mesh, using the decomposeParDicts
+./Allrun rbf                # coarse fluid mesh, RBF fluid mesh motion
 ./Allclean
 ```
+
+The fluid mesh moves with the finite volume `velocityLaplacian` mesh motion
+solver. With `rbf`, which can be combined with the other options on
+OpenFOAM.com, it moves with the radial basis function `RBFMeshMotionSolver`
+instead: `Allrun` copies `constant/fluid/dynamicMeshDict.rbf` to
+`constant/fluid/dynamicMeshDict` and moves `0/fluid/pointMotionU` aside, and
+restores both when it exits, or `Allclean` does after an interrupted run. The
+`interface` patch points follow the solid interface, and the inlets, the
+outlet and the walls are fixed, so the flap root on the wall stays fixed. The
+validation results below use `velocityLaplacian`. The solver settings are
+described in `src/RBFMeshMotionSolver/README.md`.
 
 The case is expensive: the default 10 s of simulated time (5000 time steps)
 took 4.7 h on 24 cores for the coarse mesh and 5.8 h on 32 cores for the

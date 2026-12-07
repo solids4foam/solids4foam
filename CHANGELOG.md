@@ -1005,9 +1005,9 @@ release. For complete commit-level details and contributor information, see the
   iterations per time step on average. The RBF coupler passes the point motion, and
   the solver imposes it on the moving patch points, consistently across
   processors. `faceCellCenters no`, which stopped on an assertion with the
-  coupler, also works. `perpendicularFlap` and `TurekHron2006` gain an
-  `./Allrun rbf` option, and the `perpendicularFlap` regression test an
-  `rbf` arm. Results of cases that use the RBF solver change slightly:
+  coupler, also works. `perpendicularFlap`, `TurekHron2006` and
+  `hessenthalerFsi` gain an `./Allrun rbf` option, and the
+  `perpendicularFlap` regression test an `rbf` arm. Results of cases that use the RBF solver change slightly:
   the `channelLeaflet` tip displacement at t = 1 s moves by up to 1.1%,
   and its regression references are updated. Fix by Željko Tuković.
 - `newMovingWallVelocity` runs with solvers that do not register `grad(U)`,
