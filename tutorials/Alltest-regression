@@ -155,6 +155,7 @@ REGRESSION_TESTS=(
     "solids/linearElasticity/narrowTmember"
     "solids/linearElasticity/flatEndedRigidIndenter"
     "solids/linearElasticity/patchTest"
+    "solids/linearElasticity/clampedSymmetryEdge"
     "solids/linearElasticity/pressurisedCylinder"
     "solids/linearElasticity/slidingFrictionBall"
     "solids/linearElasticity/sphericalCavity"
