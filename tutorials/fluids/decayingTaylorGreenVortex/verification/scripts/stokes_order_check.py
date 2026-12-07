@@ -322,6 +322,10 @@ def errors(
 def observed_orders(n_cells: list[int], values: list[float]) -> list[float]:
     orders = []
     for i in range(1, len(values)):
+        # A zero or non-finite error gives no order, and so a failure
+        if not (values[i - 1] > 0 and values[i] > 0):
+            orders.append(math.nan)
+            continue
         orders.append(
             math.log(values[i - 1]/values[i])
             /(0.5*math.log(n_cells[i]/n_cells[i - 1]))

@@ -23,8 +23,9 @@ release. For complete commit-level details and contributor information, see the
   high-order form, and the second-order Jacobian is kept as the
   preconditioner. It needs `convection no`, a new switch that drops the
   convection term on static meshes (the default keeps it), a static mesh, a
-  serial run, the same `polynomialOrder` for U and p, and no symmetry, wedge
-  or slip velocity conditions.
+  serial run, the same `polynomialOrder` for U and p, a velocity condition
+  that fixes the value on every patch that is not empty, and
+  `snes_mf_operator`.
   `newtonIcoFluid` also reads an optional `momentumSource` field, and the
   `leastSquaresReconstruction` registry gains a `velocity` role. The
   `decayingTaylorGreenVortex` verification has steady (forced) and unsteady
@@ -45,6 +46,22 @@ release. For complete commit-level details and contributor information, see the
   utility take the viscosity from `constant/transportProperties` instead of a
   fixed Re = 10.
   The solver results are unchanged.
+- The `perforatedPlate` elastoplastic tutorial can be solved with PETSc SNES,
+  `./Allrun petscSnes`, which uses the matrix-free Jacobian action
+  (`-snes_mf_operator`) with the compact approximate Jacobian as the
+  preconditioner. Its regression test gains a `petscSnes` arm, the first
+  regression coverage of a plastic law on the PETSc SNES path. The arm
+  requires the segregated answer and caps the Newton and Krylov iterations.
+- `TurekHron2006` verification: `./Allverify --mesh-family gmsh` runs the
+  FSI3 study of the solids4foam verification paper on its unstructured,
+  quadrilateral-dominant Gmsh fluid mesh family (levels 1-3, 96 712 to
+  387 219 cells) with IQN-ILS or Robin-Neumann coupling. The Gmsh generator,
+  the case, the analysis (five-period benchmark quantities, window
+  sensitivity, observed orders) and the recorded results of the paper are
+  included. It needs Gmsh 4.11.1, `numpy` and the PETSc SNES solution of
+  `meshMotionTotalDisplacement` from #798 (which builds on #794); options
+  `--prepare-only` and `--reuse` prepare the cases and run or continue them,
+  e.g. on a cluster.
 - Added the `pointLeastSquares` high-order reconstruction scheme: the stored
   cell values are point values at the cell centres, one polynomial per cell
   is fitted to them and evaluated at the face quadrature points. It is
@@ -94,7 +111,9 @@ release. For complete commit-level details and contributor information, see the
   Hessenthaler et al. 2017 benchmark), for outlets with a fixed pressure
   that see backflow. It is zero gradient on outflow faces and works with
   `pimpleFluid` and `newtonIcoFluid`; it assumes laminar flow with a
-  constant viscosity and stops with an error otherwise.
+  constant viscosity and stops with an error otherwise. On OpenFOAM.com and
+  OpenFOAM.org it reads `nu` from `transportProperties` in the plain form
+  (`nu 1e-06;`) as well as the dimensioned form.
   `cylinderInChannel` gains `./Allrun shortOutlet`, which exercises it.
 - A method of manufactured solutions tutorial for transient ALE fluid-solid
   interaction, `tutorials/fluidSolidInteraction/manufacturedSolutionFSI`
@@ -226,18 +245,51 @@ release. For complete commit-level details and contributor information, see the
 - Added the `BDF` ddt scheme, `default BDF 3;` in `ddtSchemes`, which applies
   the backward differentiation formula of order 1 to 6 to `fvm::ddt` and
   `fvc::ddt`, including the `ddtCorr` flux corrections used by the
-  pressure-velocity coupling. It requires a static mesh, and it reduces the
-  order during start-up. `BDF 1` and `BDF 2` support a variable time-step
-  (`adjustTimeStep yes`), with `BDF 2` using the same variable-step
-  coefficients as `backward`; orders 3 and above require a constant
-  time-step, so `adjustTimeStep` cannot be used with them. They are also not
-  A-stable, and a warning is printed when one is selected. It is the
-  first-derivative counterpart of the `BDF` d2dt2 scheme, for fluids, and is
-  currently only available for OpenFOAM.com (#638). `Test-fvcDdt`, run by
-  the `decayingTaylorGreenVortex` regression test, checks the start-up order
+  pressure-velocity coupling. It reduces the order during start-up. `BDF 1`
+  and `BDF 2` support a variable time-step (`adjustTimeStep yes`), with
+  `BDF 2` using the same variable-step coefficients as `backward`; orders 3
+  and above require a constant time-step, so `adjustTimeStep` cannot be used
+  with them. They are also not A-stable, and a warning is printed when one is
+  selected. A restart on a static mesh resumes at full order, also from a
+  time written after an earlier restart. It is the first-derivative
+  counterpart of the `BDF` d2dt2 scheme, for fluids, and is currently only
+  available for OpenFOAM.com (#638). `Test-fvcDdt`, run by the
+  `decayingTaylorGreenVortex` regression test, checks the start-up order
   ramp, exactness for time polynomials and the observed order of accuracy
-  for orders 1 to 6, restart, and a density or flux without stored old-time
-  levels.
+  for orders 1 to 6, restart, also twice, and a density or flux without
+  stored old-time levels.
+- The `BDF` ddt scheme works on moving meshes: the formula is applied to the
+  cell integrals with the volumes of the previous steps, which the scheme
+  keeps itself (fvMesh stores only two), and its mesh flux is the combination
+  of the stored mesh fluxes that satisfies the geometric conservation law
+  exactly, reducing to `backward`'s at order 2. The volume history holds the
+  volumes each step ended with, also when the mesh moves again after the last
+  ddt call of a step (`additionalMeshCorrection`). The mesh-flux history
+  starts with the volume history, and the order of the mesh flux, and of the
+  ddt terms once the mesh has moved on the step, is limited by its genuine
+  old levels, so the conservation law also holds when `meshPhi` is first
+  called late. On a moving mesh a restart ramps the order up from Euler
+  again. The Robin-Neumann FSI coupling and the FSI wall conditions select
+  their form by the names `Euler` and `backward`, so they now stop with a
+  fatal error if the fluid ddt, `ddt(U)` or `ddt(rho,U)`, is `BDF`, rather
+  than quietly taking their Euler form. `fieldWeights(vf)` returns the
+  weights the scheme applies to `vf` on the current step, for code that must
+  use the same ones. `newMovingWallVelocity` takes its wall velocity and
+  acceleration from these weights, keeping as many old face-centre levels as
+  the order needs, so it can be used with `BDF`, e.g. for a prescribed wall
+  motion; it stops if only `ddt(rho,U)` is `BDF`. The
+  `newMovingWallVelocity` regression test
+  (`applications/test/newMovingWallVelocity/case`) checks its velocity and
+  acceleration orders with `Euler`, `backward` and `BDF 1` to `4`, and a
+  restart on a static mesh. The `bdfDdtMovingMesh` regression test
+  (`applications/test/bdfDdtMovingMesh/case`) runs `Test-bdfDdtMovingMesh`,
+  which checks the observed orders 1 to 6, the conservation law, the
+  agreement of the implicit and explicit forms and exactness for time
+  polynomials on a prescribed mesh motion, against the exact rate of change
+  of the cell integrals, the conservation law with the mesh moved after the
+  last ddt call of each step, with ddt terms evaluated before the mesh moves
+  and with `meshPhi` first called late, and the
+  weights returned by `fieldWeights`.
 - A method of manufactured solutions tutorial for finite strains,
   `tutorials/solids/hyperelasticity/manufacturedSolution`, with a
   compressible neo-Hookean solid and the total Lagrangian solid model. A
@@ -493,6 +545,16 @@ release. For complete commit-level details and contributor information, see the
   velocity flux by a term proportional to the time-step, which limits a
   fixed-mesh time-step study to first order; with the entry the flux is
   consistent to O(Δt h). It is empty by default, so no other case changes.
+- Added the `layeredPipeShear` tutorial (under `solids/multiMaterial`): the
+  bi-material thick-walled cylinder of `layeredPipe` with a fixed bore and a
+  tangential traction on its outer surface, after Tuković, Ivanković and
+  Karač (2013). `./Allrun <E2/E1>` selects the ratio of the Young's moduli,
+  `./Allrun petscSnes` the PETSc SNES solution algorithm in place of the
+  segregated one and `./Allrun parallel` a run on two processors; the shear
+  stress and the circumferential displacement are plotted against the
+  analytical solution. The traction is written for each face of the outer
+  surface by a case-local `writeTangentialTraction` utility. It has a
+  `regressionTest.sh`.
 - Added the `multiMaterialPlate` tutorial (under `solids/multiMaterial`): the
   free-edge stress singularity in a plate of two materials bonded through a
   thin mid-layer of a third, after Tuković, Ivanković and Karač (2013).
@@ -507,6 +569,16 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- `tutorials/Alltest-regression -j` now runs one case per core, as intended:
+  it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
+  the CI ran the cases one at a time. The known slow cases now start first,
+  and a case that runs MPI processes takes one job slot per process. The new
+  `-list` option prints the cases, and the new `tutorials/Alltest
+  -skip-regression-cases` option skips those whose regression test runs their
+  `Allrun`, for a job that runs both. The CI regression jobs use these, and
+  the CI builds OpenFOAM-v2412 and v2312 only for pull requests labelled
+  `test-openfoamv2412` or `test-openfoamv2312`, for pull requests into
+  master, and when run manually.
 - `pimpleFluid` (OpenFOAM.com) `fluxConsistentPatches` also accepts
   fixed-pressure patches with a `fixedGradient` velocity condition, or one
   derived from it, such as `uniformFixedGradient`. There the boundary flux
@@ -524,6 +596,37 @@ release. For complete commit-level details and contributor information, see the
   `kExactLeastSquaresCellConditionNumber` or
   `pointLeastSquaresCellConditionNumber`, in place of
   `kExactCellConditionNumber`.
+- `mokLidDrivenCavity`: the non-final PIMPLE outer correctors are now
+  under-relaxed (p 0.3, U 0.7) and repeated, up to 30 times, until the
+  residualControl tolerances are met (p 1e-4, U 1e-6); the final corrector is
+  not relaxed. foam-extend keeps the four unrelaxed outer correctors
+  (`fvSolution.unrelaxed`) until its `pimpleFluid` selects the `pFinal` and
+  `UFinal` factors (#795). Before, four unrelaxed outer correctors were used,
+  with which IQN-ILS stagnated above its tolerance in some time steps on
+  several meshes of the verification study when `requireAllResidualMeasures`
+  was set. The midpoint peak, trough and mean of the tutorial change by at
+  most 0.21%; the regression references and the recorded verification results
+  are updated.
+- `foamPetscSnesHelper` is split into `petscSnesSystem` (the residual,
+  Jacobian and solver hooks of a nonlinear system), `foamPetscSnesSolver`
+  (the SNES object, vectors and options) and `foamPetscMeshAssembly` (the
+  numbering and matrix assembly for one mesh). The helper keeps its public
+  interface and its behaviour, so the models in solids4foam that use it are
+  unchanged. Classes outside solids4foam that derive from it may need
+  changes:
+  - the private virtual `initialiseSnes()` is gone; the SNES object is now
+    built by `foamPetscSnesSolver`. A class that overrode it to set up the
+    SNES, KSP or PC should override `customiseSolver(SNES)` instead, which
+    is called before every `SNESSolve()`, after the PETSc options are
+    applied (not once, when the SNES is created), so it should be
+    idempotent; set-up of the Jacobian or the solution vector belongs in
+    `initialiseJacobian(Mat&)` and `initialiseSolution(Vec&)`, which are
+    called when the SNES object is built;
+  - `initialiseJacobian(jac, mesh, ...)`, `initialiseSolution(x, mesh, ...)`
+    and the assembly operators stop with an error if given a mesh other than
+    the helper's own;
+  - `resetCustomSolverState()` is a new hook, called by `resetSnes()` between
+    destroying the old SNES objects and building the new ones.
 - `womersleyTube` verification (`verification/Allverify --reuse`): a stored
   run is now reused only if, in addition to the case and tutorial files, the
   time schedule, the case inputs as the driver writes them and the content of
@@ -536,6 +639,10 @@ release. For complete commit-level details and contributor information, see the
   ends in April 2027). The Dockerfiles of these base images, with OpenFOAM,
   PETSc and Gmsh, are now kept in `.docker/base`, with a workflow that builds
   them (#767).
+- `movingWallPressure` and `elasticWallPressure` include the viscous term
+  of the wall-normal momentum equation by default (`viscousTerm yes`), which
+  changes the results of existing cases with either condition; set
+  `viscousTerm no` to reproduce earlier results (see Fixed, #721).
 - The `beamInCrossFlow` tutorial now follows the stationary 3-D benchmark of
   Richter (2012), section 7.2: the plate moves to x = 0.4-0.5 m, the solid is
   St Venant-Kirchhoff with E = 1.4 MPa (was 10 kPa) and nu = 0.4, and the
@@ -926,6 +1033,24 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `newMovingWallVelocity` runs with solvers that do not register `grad(U)`,
+  such as OpenFOAM's `pimpleFoam` on a moving mesh, where OpenFOAM.com never
+  caches gradients. It stopped on the first step with "failed lookup of
+  grad(U)"; it now calculates the gradient itself when none is registered.
+  Results with the solids4foam fluid models, which register `grad(U)`, are
+  unchanged.
+- The `tutorials/Alltest` smoke test also limits the solver settings in the
+  variants of `fvSolution` and `solidProperties`, such as
+  `solidProperties.segregated`. A case whose `Allrun` copied a variant over
+  the modified file ran to full convergence: `multiMaterialPlate` took about
+  three minutes for its one time step, half of the whole smoke test on
+  OpenFOAM-v2512 without PETSc. It now takes 4 s.
+- The `addTinyPatch` and `splitPatch` utilities, and the halo-depth estimate of
+  the high-order least-squares stencil in parallel runs, no longer read
+  destroyed memory. Each bound a `const vectorField&` to the temporary
+  `subField` that `polyPatch::faceCentres()` or `polyPatch::faceAreas()`
+  returns, so the reference outlived the object it pointed to. They now copy
+  the field. GCC 13 reports this as `-Wdangling-reference` (#779).
 - `solids4Foam` stops with an error when a run continues from a written time
   that holds the old-time fields of a restart but not its time state
   (`<time>/uniform/time`), as after decomposing a time region by region
@@ -937,6 +1062,24 @@ release. For complete commit-level details and contributor information, see the
   `decomposePar -regions '(fluid solid)' -copyUniform -time <time>`. The
   `perforatedPlate` regression test checks that a serial or parallel restart
   without the time state is refused.
+- Two-dimensional cases in parallel where a processor holds no cells of a
+  region, e.g. of the solid in a coupled fluid-solid decomposition: the 2-D
+  point correction of the solid models, the fluid-solid interface and the
+  `perturbMeshPoints` and `smoothlyDistortMeshPoints` utilities stopped there
+  ("Cannot determine normal vector") or, on OpenFOAM.com, deadlocked after
+  mesh motion. They now use `twoDPointCorrectorS4f`, which evaluates the mesh
+  directions on every processor and applies OpenFOAM's `twoDPointCorrector`
+  only on processors holding cells. `perturbMeshPoints` also takes the same
+  number of correction iterations on every processor; it still does not
+  synchronise points shared between processors, so of its parallel runs only
+  those in which one processor holds all the cells are supported. Serial runs
+  and decompositions in which every processor holds cells are unchanged.
+- The PETSc SNES solution vector of `linearGeometryTotalDisplacement` and
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` is seeded from the
+  displacement (and pressure) on every time step, not only after a
+  predictor, so that initial conditions, restarts and fields set from
+  outside (e.g. fluid-solid mesh motion) are no longer overwritten by a stale
+  solution vector; on a restart the vector was zero.
 - `womersleyTube`: the initial solid displacement on the `interface` and
   `outer` patches read the face centres through a dangling reference to a
   temporary, which intermittently gave NaN or wrong values and stopped the
@@ -951,6 +1094,42 @@ release. For complete commit-level details and contributor information, see the
   extrapolated interface force 0.054% from independent solutions (SU2 with
   CalculiX, FEniCSx); with skew correction they agree to 0.003%. Other
   partitioned FSI cases on strongly deformed meshes may need the same entry.
+- `movingWallPressure` (#721):
+  - It now works in enclosed fluid domains, where no boundary fixes the
+    pressure; it stopped in `adjustPhi` ("Continuity error cannot be
+    removed"). `pimpleFluid` now adds the flux of the prescribed gradient
+    to the predicted flux after `adjustPhi`, whose check needs a vanishing
+    net boundary flux, and updates the condition just before, so that this
+    flux and the pressure equation use the same gradient. With
+    `movingWallPressure` instead of `zeroGradient` on the interface,
+    the IQN-ILS amplitude loss of `ringAddedMass` (2.1% per period on the
+    coarsest mesh at the strong level) disappears, as with Robin-Neumann
+    coupling.
+  - `ringAddedMass` gains `./Allrun movingWallPressure` (IQN-ILS with
+    `movingWallPressure` on the interface of its enclosed fluid domain),
+    which its regression test runs: it must finish without an `adjustPhi`
+    error, and the ratio of the second to the first displacement peak must
+    be one to 1e-3 (with `zeroGradient` IQN-ILS loses 0.57% in this half
+    period).
+  - It includes the viscous term of the wall-normal momentum equation,
+    `n & (laplacian(nuEff, U) + div(nuEff*dev2(T(grad(U)))))` in the wall
+    cells, and on OpenFOAM.com the normal fvOptions momentum source, by
+    default. **This changes the results of existing cases.**
+    `viscousTerm no` restores the earlier condition, which prescribes only
+    the acceleration term; with a fixed-pressure boundary it reproduces the
+    earlier results exactly.
+  - Any velocity condition can be used with it: the acceleration is that of
+    `newMovingWallVelocity`, or else the time derivative of the boundary
+    velocity. The density comes from the `rho` field or the fluid's
+    `transportProperties`, which are no longer read from disk at every
+    update.
+- `elasticWallPressure` (Robin-Neumann coupling) includes the same viscous
+  and source terms by default: the Robin condition uses the solid normal
+  acceleration minus these terms, and `pimpleFluid` and `interFluid` add the
+  corresponding flux, so that the converged interface flux still equals the
+  mesh flux. **This changes the results of existing Robin-Neumann cases.**
+  `viscousTerm no` restores the earlier condition exactly. The terms are
+  evaluated for both conditions by the new `wallNormalMomentum`.
 - A high-order (face-quadrature) parallel run no longer stops at the end of the
   first time step when a processor holds no cells. The constitutive law manager
   decided from the row count whether a compact integration-point layout was

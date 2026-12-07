@@ -35,9 +35,11 @@ Description
         // the second-order Jacobian is kept as the preconditioner. It needs
         // convection off, a static mesh, a serial run, a pressure
         // stabilisation that supports it, e.g. alpha, the same
-        // polynomialOrder for velocity and pressure, and no symmetry, wedge
-        // or slip velocity conditions. The written phi is the second-order
-        // flux, not the high-order volume flux that the residual uses
+        // polynomialOrder for velocity and pressure, a velocity condition
+        // that fixes the value on every patch that is not empty, and
+        // snes_mf_operator, as the assembled Jacobian stays second order. The
+        // written phi is the second-order flux, not the high-order volume
+        // flux that the residual uses
         highOrderCoeffs
         {
             highOrderResidual yes;
@@ -352,6 +354,10 @@ public:
                 Mat jac,       // Jacobian
                 const Vec x    // Solution
             );
+
+            //- Stop if the high-order residual is used without a
+            //  matrix-free operator
+            virtual void customiseSolver(SNES snes);
 #endif // USE_PETSC
 };
 
