@@ -571,7 +571,8 @@ release. For complete commit-level details and contributor information, see the
 - The inertia term of the `kirchhoffPlate` solid model takes the old velocity
   over the previous time step, also in the first time step after a restart.
   It used the current time step, which gave a wrong acceleration after the
-  time step changed. Runs with a constant time step are unchanged.
+  time step changed. Runs with a constant time step, and with the
+  `steadyState` scheme, are unchanged.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,

@@ -1393,6 +1393,14 @@ void kirchhoffPlateSolid::solveCoupled()
         }
     }
 
+    // Evaluate the edge conditions once, which also clears their updated
+    // flags, set when the Laplacians were built: conditions that vary in
+    // time would otherwise keep their values of the first time step. The
+    // flags are still set here, so the plate conditions are not recalculated
+    // and return the coupled solution
+    M_.correctBoundaryConditions();
+    w_.correctBoundaryConditions();
+
     if (!converged)
     {
         maxIterReached()++;
@@ -1672,17 +1680,17 @@ bool kirchhoffPlateSolid::evolve()
                 M_.storePrevIter();
 
                 // Solve M equation
-                // d2dt2 not implemented so calculate it manually using ddt,
-                // with the old velocity over the previous time step, which
-                // may differ from the current one
+                // d2dt2 not implemented so calculate it manually using ddt.
+                // The old velocity is scaled to the previous time step,
+                // which may differ from the current one that ddt divides by
                 // Also, "==" complains so we will move all terms to left
                 faScalarMatrix MEqn
                 (
                     rho_*h_
                    *(
                        fac::ddt(w_)
-                     - (w_.oldTime() - w_.oldTime().oldTime())
-                      /dimensionedScalar("deltaT0", dimTime, deltaT0())
+                     - fac::ddt(w_.oldTime())
+                      *(runTime().deltaTValue()/deltaT0())
                     )/runTime().deltaT()
                   - fam::laplacian(M_) - p_
                 );
