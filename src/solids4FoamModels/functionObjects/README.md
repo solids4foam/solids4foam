@@ -536,7 +536,8 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
 - **Function object purpose**
   Reports the point displacement field `pointD` at the mesh points on a line
   specified by the user, sorted by their distance from the start point, as
-  one row per time-step. Works in serial and in parallel; a point shared by
+  one row per write: every time-step, unless `writeControl` and
+  `writeInterval` are set. Works in serial and in parallel; a point shared by
   processors is reported once.
 
 - **Example of usage**
@@ -555,8 +556,8 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
           region  "solid";
 
           // Optional, OpenFOAM.com and OpenFOAM.org: every 10 time-steps
-          executeControl  timeStep;
-          executeInterval 10;
+          writeControl  timeStep;
+          writeInterval 10;
       }
   }
   ```

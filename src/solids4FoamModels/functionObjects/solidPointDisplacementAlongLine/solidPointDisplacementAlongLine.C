@@ -339,12 +339,18 @@ bool Foam::solidPointDisplacementAlongLine::start()
 
 #if FOAMEXTEND
 bool Foam::solidPointDisplacementAlongLine::execute(const bool forceWrite)
-#else
-bool Foam::solidPointDisplacementAlongLine::execute()
-#endif
 {
     return writeData();
 }
+#else
+bool Foam::solidPointDisplacementAlongLine::execute()
+{
+    // The data is written by write(), so that writeControl and writeInterval
+    // set how often it is written. Writing here would write every time-step:
+    // the time control of OpenFOAM calls execute() before each write
+    return true;
+}
+#endif
 
 
 bool Foam::solidPointDisplacementAlongLine::read(const dictionary& dict)
@@ -356,7 +362,7 @@ bool Foam::solidPointDisplacementAlongLine::read(const dictionary& dict)
 #ifdef OPENFOAM_NOT_EXTEND
 bool Foam::solidPointDisplacementAlongLine::write()
 {
-    return false;
+    return writeData();
 }
 #endif
 

@@ -24,8 +24,9 @@ Description
     from startPoint.
 
     The point coordinates are written in the header of the file, and each
-    time-step adds one row: the time, then Dx, Dy and Dz at each point in
-    turn. Works in serial and in parallel.
+    write adds one row: the time, then Dx, Dy and Dz at each point in turn.
+    It writes every time-step by default; with OpenFOAM, writeControl and
+    writeInterval change this. Works in serial and in parallel.
 
 Author
     Philip Cardiff UCD
@@ -140,7 +141,7 @@ public:
         virtual bool read(const dictionary& dict);
 
 #ifdef OPENFOAM_NOT_EXTEND
-        //- Write
+        //- Write the displacement at the points on the line
         virtual bool write();
 #endif
 
