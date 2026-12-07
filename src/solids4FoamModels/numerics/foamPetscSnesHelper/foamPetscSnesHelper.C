@@ -54,10 +54,7 @@ foamPetscSnesHelper::foamPetscSnesHelper
 {
     if (initialise)
     {
-        // Initialise PETSc and create the solver, which reads the PETSc
-        // options now, as before the split into components
         foamPetscSnesSolver::initialisePetsc();
-        solver();
     }
 }
 
@@ -65,14 +62,7 @@ foamPetscSnesHelper::foamPetscSnesHelper
 // * * * * * * * * * * * * * * * * Destructor  * * * * * * * * * * * * * * * //
 
 foamPetscSnesHelper::~foamPetscSnesHelper()
-{
-    if (initialised_)
-    {
-        WarningInFunction
-            << "Find a neat solution to finalise PETSc only once"
-            << endl;
-    }
-}
+{}
 
 
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //
@@ -111,7 +101,8 @@ label foamPetscSnesHelper::initialiseJacobian
     Mat& jac,
     const fvMesh& mesh,
     const label blockSize,
-    const bool createMat
+    const bool createMat,
+    const bool wideStencil
 ) const
 {
     if (&mesh != &assembly_.mesh())
@@ -121,7 +112,10 @@ label foamPetscSnesHelper::initialiseJacobian
             << "helper: use the helper of the mesh" << abort(FatalError);
     }
 
-    return assembly_.initialiseJacobian(jac, blockSize, createMat);
+    return assembly_.initialiseJacobian
+    (
+        jac, blockSize, createMat, wideStencil
+    );
 }
 
 
