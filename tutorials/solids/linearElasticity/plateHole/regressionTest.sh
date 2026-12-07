@@ -392,6 +392,106 @@ for case_args in "${PRESSURE_DISPLACEMENT_CASES[@]}"; do
 done
 
 # ------------------------------------------------------------
+# Restarts: petscSnesPressure in serial, petscSnes in parallel
+# ------------------------------------------------------------
+# linearGeometryTotalDisplacement, run for two steps and continued from the
+# first with the predictor off, so it restarts from a non-zero displacement
+# and, with solvePressure, pressure. The load does not change between the
+# steps, so the second step starts from the converged first one: its initial
+# residual is small, and one with the pressure or the displacement left at
+# zero is not. The mixed formulation does not run in parallel (its Jacobian
+# has no processor-patch coupling yet), so the parallel restart is that of
+# the displacement formulation. See solids4Foam::checkSnesRestart for what
+# is compared
+RESTART_WRITE_TIME=1
+RESTART_END_TIME=2
+RESTART_NORM_TOL=1e-3
+# The fields may differ by what the nonlinear solve leaves. This case uses
+# the PETSc default snes_rtol (1e-8); RESTART_FIELD_TOL is that of the other
+# restart arms, ten times the loosest SNES relative tolerance among them
+# (1e-6). A restart that starts from the wrong state differs by O(1e-2)
+RESTART_FIELD_TOL=1e-5
+RESTART_ARMS=(
+    "petscSnesPressure serial"
+    "petscSnes parallel"
+)
+
+run_restart_arm() {
+    local approach="$1"
+    local mode="$2"
+    local full="${REGRESSION_ROOT}/${approach}-restartFull-${mode}"
+    local rest="${REGRESSION_ROOT}/${approach}-restart-${mode}"
+    local dict="${full}/system/controlDict"
+    local props="${full}/constant/solidProperties.${approach}"
+    local nprocs=""
+
+    # Cleaned first, as run_case does: a copied solver log would stop the
+    # solver from being run
+    prepare_case "${full}" || return 1
+    ( cd "${full}" && ./Allclean > /dev/null 2>&1 ) || true
+
+    solids4Foam::setDictEntry "${dict}" endTime "${RESTART_END_TIME}" \
+        && solids4Foam::setDictEntry "${dict}" writeInterval 1 \
+        && solids4Foam::setDictEntry "${dict}" writeFormat ascii \
+        && solids4Foam::setDictEntry "${dict}" writePrecision 14 \
+        && solids4Foam::setDictEntry "${props}" restart yes \
+            solutionAlgorithm \
+        && solids4Foam::setDictEntry "${props}" predictor no \
+            solutionAlgorithm \
+        || return 1
+
+    if [[ "${mode}" == "parallel" ]]; then
+        nprocs="${PARALLEL_N_PROCS}"
+        ( cd "${full}" && ./Allrun "${approach}" parallel \
+            > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+    else
+        ( cd "${full}" && ./Allrun "${approach}" \
+            > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+    fi
+
+    if solids4Foam::regressionCaseSkipped "${full}/${ALLRUN_LOGFILE}"; then
+        return 0
+    fi
+
+    if ! grep -q "^End" "${full}/${SOLVER_LOGFILE}" 2>/dev/null; then
+        echo "FAIL: ${approach} restart ${mode}: the uninterrupted run" \
+            "failed"
+        return 1
+    fi
+
+    solids4Foam::restartCase "${full}" "${rest}" "${RESTART_WRITE_TIME}" \
+        ${nprocs}
+}
+
+for arm in "${RESTART_ARMS[@]}"; do
+    IFS=' ' read -r approach mode <<< "${arm}"
+    full="${REGRESSION_ROOT}/${approach}-restartFull-${mode}"
+    rest="${REGRESSION_ROOT}/${approach}-restart-${mode}"
+    fields=(D)
+    if [[ "${approach}" == "petscSnesPressure" ]]; then
+        fields=(D p)
+    fi
+
+    if [ "$CHECK_ONLY" = false ] && ! run_restart_arm "${approach}" "${mode}"
+    then
+        failures=$((failures + 1))
+        continue
+    fi
+
+    if solids4Foam::regressionCaseSkipped "${full}/${ALLRUN_LOGFILE}"; then
+        echo "SKIP: ${approach} restart ${mode}"
+        continue
+    fi
+
+    nfailed=0
+    solids4Foam::checkSnesRestart "${approach} restart ${mode}" \
+        "${full}" "${rest}" "${RESTART_WRITE_TIME}" "${RESTART_END_TIME}" \
+        "${RESTART_END_TIME}" "${RESTART_NORM_TOL}" "${RESTART_FIELD_TOL}" \
+        "${fields[@]}" || nfailed=$?
+    failures=$((failures + nfailed))
+done
+
+# ------------------------------------------------------------
 # Parallel high-order alpha-stabilisation Jacobian
 # ------------------------------------------------------------
 # The analytical alpha-stabilisation Jacobian has terms on processor faces

@@ -34,7 +34,7 @@ $$
 $$
 p(x, y, t) =
     e^{-4\pi^2 t/\text{Re}} \frac{1}{4}
-    \left[\cos(2\pi x) + \sin(2\pi y)\right] + C
+    \left[\cos(2\pi x) + \cos(2\pi y)\right] + C
 $$
 
 where $$u$$ is the non-dimensional $$x$$ component of velocity, $$v$$ is the

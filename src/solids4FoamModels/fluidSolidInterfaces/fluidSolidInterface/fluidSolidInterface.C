@@ -21,7 +21,7 @@ License
 #include "volFields.H"
 #include "fixedValueFvPatchFields.H"
 #include "polyPatchID.H"
-#include "twoDPointCorrector.H"
+#include "twoDPointCorrectorS4f.H"
 #include "ZoneIDs.H"
 #include "elasticWallPressureFvPatchScalarField.H"
 #include "addToRunTimeSelectionTable.H"
@@ -1734,7 +1734,7 @@ void Foam::fluidSolidInterface::moveFluidMesh()
                   - fluidPatchesPointsDisplsPrev[interfaceI][pointI];
             }
 
-            twoDPointCorrector twoDCorrector(fluidMesh());
+            twoDPointCorrectorS4f twoDCorrector(fluidMesh());
             twoDCorrector.correctPoints(newPoints);
 
             fluidMesh().movePoints(newPoints);
@@ -1807,7 +1807,7 @@ void Foam::fluidSolidInterface::moveFluidMesh()
     //               - fluidZonePointsDisplPrev()[pointI];
     //         }
     //     }
-    //     twoDPointCorrector twoDCorrector(fluidMesh());
+    //     twoDPointCorrectorS4f twoDCorrector(fluidMesh());
     //     twoDCorrector.correctPoints(newPoints);
     //     fluidMesh().movePoints(newPoints);
     // }

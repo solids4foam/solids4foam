@@ -96,7 +96,8 @@ At the boundary-face quadrature points the orders are
 They reach the k-exact orders too, for the pressure as well, although its
 reconstruction is one-sided there. The graded k = 2 velocity values are the
 closest to the limit, at 2.85 against 2.8. The decayed family gives the same
-orders as the uniform one.
+orders as the uniform one, to two decimals, and its errors are smaller by the
+decay factors of the exact solution, 0.906 for U and 0.821 for p.
 
 ### Stencil size
 

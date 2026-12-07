@@ -5,7 +5,7 @@ published midpoint displacement histories of the lid-driven cavity with a
 flexible bottom. It is separate from `regressionTest.sh`: the regression test
 checks that the tutorial is numerically stable, whereas this study checks mesh
 and time-step convergence, compares the high-order and the standard solid
-discretisations, and compares the converged histories with the literature.
+discretisations, and compares the computed histories with the literature.
 Nothing here is run by `tutorials/Alltest` or `tutorials/Alltest-regression`.
 
 ## Running
@@ -29,8 +29,9 @@ per study, `verification_summary.md`, and, when `gnuplot` is available, a
 `<study>_histories.png` plot against the published curves. `Allverify` returns
 zero only when every check passes. Each completed member records its settings,
 rank count and a fingerprint of the tutorial inputs in
-`verification_member.json`; `--reuse` reuses a member only when these match
-and its solver log ends normally, and reruns it otherwise.
+`verification_member.json`; `--reuse` reuses a member only when its settings
+and fingerprint match and its solver log ends normally, and reruns it
+otherwise. A reused member keeps, and reports, the rank count it ran with.
 
 ## Benchmark definition and reference quality
 
@@ -52,12 +53,20 @@ the published curves fall into two groups (see the figure below).
   mesh, and the group is not self-consistent: Wall's 64 x 64 solution has a
   peak of 0.177 m, Mok's 32 x 32 solution 0.215 m. Mok's thesis does not give a
   better-defined alternative to group B.
-- **Group B**: Valdés (2007, Fig. 5.12), the Kratos Multiphysics example and
-  Tiba et al. (2026, Table 3). They prescribe a linear inflow
+- **Group B**: Valdés (2007, Fig. 5.12), Tiba et al. (2026, Table 3) and an
+  independent Kratos Multiphysics solution with the openings fixed (Taran
+  2026, below). They prescribe a linear inflow
   $$v_x = \bar{v}(8y - 7)$$ over a fixed 0.125 m opening on the left and
   $$p = 0$$ on the right opening, which fully specifies the problem. Valdés
   notes that his solution differs from Mok's because not all of Mok's boundary
   conditions are available. This study uses the group B definition.
+- The Kratos Multiphysics example (Zorrilla) was previously counted in group B.
+  It fixes only the horizontal mesh displacement of the side walls, so its
+  inlet and outlet nodes slide up the walls with the mesh, and at the peak
+  both openings are about 15% smaller than 0.125 m. It therefore does not solve
+  the group B problem: on each mesh from 16 x 16 to 96 x 96 its peak lies
+  9.0-9.5% below that of the fixed-opening Kratos solution on the same mesh
+  and time step. It is kept for context only.
 - Kassiotis et al. (2011, Fig. 7a) use OpenFOAM with two unconstrained faces on
   each side wall and $$p = 0$$ at the outlet; their curve lies between the
   groups. They also note that imposing the pressure at both the inlet and the
@@ -80,38 +89,58 @@ The curves are stored in `reference/`, each with a header recording its
 source, figure and extraction method. The Valdés, Mok, Wall, Gerbeau and
 Vidrascu, and Kassiotis curves are extracted exactly from the vector paths of
 the PDF figures and calibrated against each figure's axis ticks or labels. The
-Kratos curve is digitised from the example's 2400 x 1800 PNG, to about 0.5% of
-the peak. The Valdés and Mok extractions agree with the independent
+Kratos example curve is digitised from the example's 2400 x 1800 PNG, to
+about 0.5% of the peak. The Valdés and Mok extractions agree with the independent
 digitisations shipped with the CoCoNuT example to 1 mm and 2.3 mm (RMS). Over
 the periodic window $$t = 20$$-$$70$$ s the references give:
 
 | Reference | Group | Peak (m) | Trough (m) | Mean (m) |
 |---|---|---|---|---|
 | Valdés (2007) | B | 0.2695 | 0.1967 | 0.2321 |
-| Kratos (Zorrilla) | B | 0.2619 | 0.2033 | 0.2316 |
+| Kratos, openings fixed (Taran 2026), 128 x 128 | B | 0.2835 | 0.2057 | 0.2439 |
 | Tiba et al. (2026), Table 3 only | B | 0.2769 | - | 0.2466 |
+| Kratos example (Zorrilla), moving openings | - | 0.2619 | 0.2033 | 0.2316 |
 | Kassiotis et al. (2011) | - | 0.2433 | 0.2066 | 0.2255 |
 | Mok (2001) | A | 0.2149 | 0.1426 | 0.1773 |
-| Gerbeau and Vidrascu (2003) | A | 0.2132 | 0.1545 | 0.1828 |
+| Gerbeau and Vidrascu (2003) | A | 0.2133 | 0.1545 | 0.1828 |
 | Wall (1999), to 50 s | A | 0.1770 | 0.1474 | 0.1610 |
 
-Within group B the peak spreads by 5.7% (Kratos to Tiba), the mean by 6.5%
-and the peak-to-peak amplitude by 20% (Kratos 0.059 m, Valdés 0.073 m); the
-largest history difference between Valdés and Kratos after $$t = 20$$ s is 6%
-of the peak. None of the sources reports a mesh or time-step study. The
-periods agree (5 s), and in every curve the membrane rises into the cavity.
+Within group B the peak spreads by 5.2% (Valdés to Kratos), the trough by
+4.6% and the mean by 6.3%. None of the published sources reports a mesh or
+time-step study. The periods agree (5 s), and in every curve the membrane
+rises into the cavity.
+
+The fixed-opening Kratos solution is the only group B reference with its own
+convergence evidence. It was computed with Kratos Multiphysics 10.3.0, which
+shares no code with solids4foam: a P1/P1 VMS-stabilised fluid with Bossak time
+integration, a Q1 total Lagrangian St Venant-Kirchhoff solid, and
+Dirichlet-Neumann coupling with MVQN at a tolerance of $$10^{-6}$$ m, met in
+every step. The side-wall mesh nodes with $$y \ge 0.875$$ are fixed in both
+directions, so the openings keep their size. On fluid meshes from 16 x 16 to
+128 x 128 at $$\Delta t = 0.0125$$ s the trough converges at order 1.9 and the
+mean at 1.35, but the peak, monotone only from 32 x 32, at order 0.4: the
+peak extrapolates to about 0.280 m, below the 128 x 128 value of 0.2835 m.
+The time step, the coupling tolerance and the solid resolution through the
+thickness each change the response by less than $$10^{-5}$$ m or 0.03%. The
+one model-form difference from solids4foam is the outlet: Kratos leaves the
+outlet velocity to its natural condition, whereas solids4foam imposes a zero
+gradient, and imposing $$u_y = 0$$ at the Kratos outlet changes the peak,
+trough and mean by 0.5%, 1.7% and 1.0%. The stored curve is the 128 x 128
+solution, written every fourth time step; the runs, inputs and scripts are in
+the `paper-fsi-verification` repository,
+`paper-data/kratos_mok_lid_driven_cavity/` (commit `fda144a`).
 
 ## Studies
 
 All members use the IQN-ILS coupling with the interface predictor, the FSI
-tolerance $$10^{-5}$$, `pimpleFluid` with the second-order backward scheme, and
-a uniform mesh-motion diffusivity, as the tutorial does. The comparison window
+tolerance $$10^{-5}$$, `pimpleFluid` with the second-order backward scheme and
+the tutorial's under-relaxed non-final PIMPLE outer correctors, and a uniform
+mesh-motion diffusivity, as the tutorial does. The comparison window
 is $$t = 20$$-$$70$$ s, after the start-up transient. For each member the driver
 records the mean peak and trough per lid period, the time-mean, their distance
 outside the group B envelope, and the largest distance of the history from the
-band between the Valdés and Kratos curves. In the tables below, "FSI its" is the
-mean/maximum number of coupling iterations per time step, and "Time" the
-wall-clock time in seconds.
+band between the Valdés and fixed-opening Kratos curves. In the tables below,
+"FSI its" is the mean/maximum number of coupling iterations per time step.
 
 - `mesh`: the fluid and solid meshes are refined together (16, 32, 64 and 96
   cells across the cavity and along the membrane, eight cells through the
@@ -125,56 +154,66 @@ wall-clock time in seconds.
 
 ### Mesh study (high-order solid, eight cells through the membrane, 2 ranks)
 
-| Mesh | $$\Delta t$$ (s) | Peak (m) | Trough (m) | Mean (m) | FSI its | Time |
-|---|---|---|---|---|---|---|
-| 16 x 16 | 0.2 | 0.2934 | 0.1942 | 0.2426 | 5.6/15 | 83 |
-| 32 x 32 | 0.1 | 0.2890 | 0.1986 | 0.2427 | 4.3/11 | 239 |
-| 64 x 64 | 0.05 | 0.2870 | 0.2022 | 0.2437 | 3.1/7 | 827 |
-| 96 x 96 | 0.025 | 0.2861 | 0.2044 | 0.2445 | 2.5/6 | 3729 |
+| Mesh | $$\Delta t$$ (s) | Peak (m) | Trough (m) | Mean (m) | FSI its |
+|---|---|---|---|---|---|
+| 16 x 16 | 0.2 | 0.2932 | 0.1939 | 0.2423 | 3.8/8 |
+| 32 x 32 | 0.1 | 0.2886 | 0.1982 | 0.2423 | 2.5/6 |
+| 64 x 64 | 0.05 | 0.2868 | 0.2019 | 0.2435 | 2.2/6 |
+| 96 x 96 | 0.025 | 0.2860 | 0.2041 | 0.2443 | 1.9/5 |
 
-The response changes by 1.56%, 1.26% and 0.78% of the peak between successive
-levels. The mean is mesh-independent to 0.8%, and the peak converges at an
-observed order of about 1.2 (from the 16, 32 and 64 levels) towards about
-0.285 m. The trough converges more slowly, at an observed order below 0.5, and
-is still rising by 0.8% of the peak at the finest level; it is uncertain by
-about 1-2% of the peak. The time step matters much less than the mesh (see
-below), so halving it with each mesh level only removes a small contribution.
+The 96 x 96 member ran on four ranks.
 
-A 128 x 128 level was attempted and could not be completed. With both the
-standard and the high-order solid, with $$\Delta t = 0.1$$ and 0.025 s, with an
-initial relaxation factor of 0.02 and with eight PIMPLE outer correctors, the
-coupled iteration diverges within a single time step and the solid PETSc SNES
-solve then fails: at $$t = 4.3$$ s with $$\Delta t = 0.1$$ s, and at
-$$t = 13.925$$ s in all three runs with $$\Delta t = 0.025$$ s. The 96 x 96
-level therefore stands in for it. The cause was not isolated, and the
-divergence is recorded as a known limitation.
+The response changes by 1.61%, 1.29% and 0.77% of the peak between successive
+levels. The mean varies by 0.8% over the four levels. The 16, 32 and 64 levels
+give the peak an observed order of about 1.4 and an extrapolated value of
+about 0.286 m, which the 128 level below falls under. The trough changes more
+slowly, at an observed order below 0.5, and is still rising by 0.8% of the
+peak at the finest level. Neither sequence is shown to be in the asymptotic
+range, so the remaining discretisation error is not estimated. The time step
+matters much less than the mesh (see below), so halving it with each mesh
+level only removes a small contribution.
+
+A 128 x 128 level at $$\Delta t = 0.025$$ s, run separately on four ranks
+(3.5 hours, on UCD Sonic with the same settings) and not part of the study,
+completes: peak 0.2848 m, trough 0.2058 m and mean 0.2446 m, with 1.9/6
+coupling iterations, within 0.5% of the fixed-opening Kratos solution on the
+same mesh (Kratos lower by 0.46%, 0.03% and 0.28%). The response
+changes by 0.59% of the peak from the 96 level, continuing the decrease, but
+the peak falls by 0.42%, more than between the 64 and 96 levels and below the
+0.286 m extrapolated from the coarser levels: the peak, too, is still changing
+by about 0.4% per refinement. Before the non-final PIMPLE outer correctors
+were relaxed, this level could not be completed: with both solids, with
+$$\Delta t = 0.1$$ and 0.025 s, with an initial relaxation factor of 0.02 and
+with eight unrelaxed outer correctors, the coupled iteration diverged within
+a single time step and the solid PETSc SNES solve then failed.
 
 ### Time-step study (64 mesh, high-order solid, 2 ranks)
 
-| $$\Delta t$$ (s) | Peak (m) | Trough (m) | Mean (m) | FSI its | Time |
-|---|---|---|---|---|---|
-| 0.1 | 0.2871 | 0.2027 | 0.2440 | 4.8/23 | 654 |
-| 0.05 | 0.2870 | 0.2022 | 0.2437 | 3.1/7 | 829 |
-| 0.025 | 0.2870 | 0.2021 | 0.2437 | 2.4/6 | 1225 |
+| $$\Delta t$$ (s) | Peak (m) | Trough (m) | Mean (m) | FSI its |
+|---|---|---|---|---|
+| 0.1 | 0.2869 | 0.2024 | 0.2438 | 2.5/7 |
+| 0.05 | 0.2868 | 0.2019 | 0.2435 | 2.2/6 |
+| 0.025 | 0.2868 | 0.2018 | 0.2435 | 1.9/5 |
 
-The response changes by 0.17% and then 0.04% of the peak: the benchmark time
-step of 0.1 s is already converged to well within the reference spread.
+The response changes by 0.18% and then 0.05% of the peak, much less than the
+spread of the references and than the changes between meshes.
 
 ### Solid discretisation study (64 mesh, $$\Delta t = 0.1$$ s, serial)
 
-| Solid | Cells in $$h$$ | Peak (m) | Trough (m) | Mean (m) | FSI its | Time |
+| Solid | Cells in $$h$$ | Peak (m) | Trough (m) | Mean (m) | FSI its | Clock |
 |---|---|---|---|---|---|---|
-| standard | 2 | 0.2870 | 0.2028 | 0.2441 | 4.8/32 | 828 |
-| standard | 8 | 0.2870 | 0.2028 | 0.2441 | 4.8/18 | 845 |
-| high-order | 8 | 0.2871 | 0.2027 | 0.2440 | 4.8/19 | 1268 |
+| standard | 2 | 0.2868 | 0.2025 | 0.2438 | 2.5/6 | 2477 |
+| standard | 8 | 0.2868 | 0.2025 | 0.2439 | 2.5/6 | 2499 |
+| high-order | 8 | 0.2869 | 0.2024 | 0.2438 | 2.5/7 | 3629 |
 
-The standard and the high-order solids give the same response to 0.04% of the
+The standard and the high-order solids give the same response to 0.03% of the
 peak, and the standard solid needs only two cells through the thickness. The
 membrane carries the pressure almost entirely through tension (its bending
 stiffness is $$h^2 / (12 L^2) \approx 3 \times 10^{-7}$$ of $$EA L^2$$), so the
 second-order finite volume solid does not suffer the slow convergence seen for
 bending-dominated slender structures. The high-order solid gives no accuracy
-benefit here and costs 1.5 times as much. It is also more demanding of the
+benefit here and costs 1.5 times as much in this run (1.2 times in an earlier
+run on UCD Sonic). It is also more demanding of the
 mesh: on the 32 mesh, with two or four cells through the thickness its PETSc
 SNES solve stalls within the first second, whereas eight cells work, so the
 tutorial and the studies use eight. The high-order solid is the tutorial default
@@ -183,12 +222,13 @@ with the same result.
 
 ### FSI iterations
 
-With IQN-ILS and the predictor, a time step needs 4.3 coupling iterations on
-average on the 32 mesh at $$\Delta t = 0.1$$ s (at most 11), and 4.8 on the 64
-mesh at $$\Delta t = 0.1$$ s; halving the time step reduces this to 3.1 and
-2.4. Aitken relaxation
-(`./Allrun aitken`) gives the same response with 9.9 iterations per step on the
-32 mesh. For comparison, at $$\Delta t = 0.1$$ s Mok (2001) reports 15
+With IQN-ILS and the predictor, a time step needs 2.5 coupling iterations on
+average on the 32 mesh at $$\Delta t = 0.1$$ s (at most 6), and 2.5 on the 64
+mesh at $$\Delta t = 0.1$$ s; halving the time step reduces this to 2.2 and
+1.9. Aitken relaxation
+(`./Allrun aitken`) gives the same response with 5.1 iterations per step on the
+32 mesh.
+For comparison, at $$\Delta t = 0.1$$ s Mok (2001) reports 15
 iterations in the first step without relaxation and 8 with the best fixed
 relaxation factor 0.825, with Aitken and steepest-descent relaxation 1-2
 iterations cheaper than that over the run; Küttler and Wall (2008, Fig. 4,
@@ -198,7 +238,41 @@ a mean of 17 for Aitken at tolerance $$10^{-7}$$; Valdés (2007) reports 6-8
 for Aitken at $$\Delta t = 0.01$$ s. Bogaers et al. (2014) do not use this
 case. The residual definitions and tolerances differ, so the comparison is
 indicative only: IQN-ILS needs fewer iterations than the published
-relaxation methods, whereas the solids4foam Aitken implementation needs more.
+relaxation methods, and the solids4foam Aitken implementation about as many.
+
+The relaxed PIMPLE outer correctors make each fluid solve more expensive: the
+tutorial (32 mesh, serial) takes 1.5 times as long as with four unrelaxed outer
+correctors, and on the 64 and 96 meshes about one fluid solve per time step
+reaches the limit of 30 outer correctors. In exchange the coupling converges
+also when every residual measure must meet the tolerance
+(`requireAllResidualMeasures`): with four unrelaxed correctors, IQN-ILS then
+stagnates above the tolerance in some time steps on the 16, 96 and 128 meshes
+and on the 64 mesh at $$\Delta t = 0.1$$ s, whereas with the relaxed
+correctors these runs meet it in every time step to $$t = 70$$ s. The
+relaxation changes the peak, trough and mean of the tutorial by 0.10%, 0.21%
+and 0.14%.
+
+A fluid solve that reaches the limit of 30 is accepted without confirmed
+convergence (PIMPLE does not check the residuals at its last permitted
+corrector). In the solve of the last coupling iteration, which gives the
+accepted solution, this happens in 3.6% of the time steps on the 64 mesh, 27%
+on the 96 mesh and 0.1% on the 64 mesh at $$\Delta t = 0.1$$ s, with pre-final
+velocity residuals up to 8.6 times the tolerance. To measure the effect, these
+three members were rerun (OpenFOAM v2512, two ranks) with a limit of 100, which
+no fluid solve reaches (at most 74 outer correctors), and with a limit of 100
+together with ten times tighter residual tolerances (pressure $$10^{-5}$$,
+velocity $$10^{-7}$$) and linear solver tolerances of $$10^{-10}$$ (at most
+91). The peak, trough and mean change by at most 0.002%, and the midpoint
+history by at most $$2.2 \times 10^{-5}$$ m (0.008% of the peak) at any time,
+against changes of 0.4-1.6% of the peak between mesh levels. For these three
+members the sensitivity of the midpoint displacement to the limit of 30 is
+therefore negligible against the changes between meshes, and the limit is kept.
+The periodic peak and trough of the vertical force on the membrane change by up
+to 0.25% and 0.43% (96 mesh), against 2.5% and 1.5% between the 64 and 96
+meshes. On the 96 mesh the instantaneous force fluctuates from step to step by
+up to 7% of its peak; the two runs with a limit of 100 differ from each other
+in this fluctuation about as much as from the run with 30, so tighter fluid
+convergence does not remove it.
 
 ## Acceptance criteria
 
@@ -213,19 +287,19 @@ relaxation methods, whereas the solids4foam Aitken implementation needs more.
   result is compared with the group B references rather than with any single
   one of them:
   - the peak, trough and mean must lie within 5% of the envelope spanned by
-    Valdés, Kratos and Tiba et al. (Tiba gives only the peak and the mean):
-    at most 5% above its maximum and at most 5% below its minimum. The
-    envelopes are 0.2619-0.2769 m for the peak, 0.1967-0.2033 m for the trough
-    and 0.2316-0.2466 m for the mean;
+    Valdés, the fixed-opening Kratos solution and Tiba et al. (Tiba gives
+    only the peak and the mean): at most 5% above its maximum and at most 5%
+    below its minimum. The envelopes are 0.2695-0.2835 m for the peak,
+    0.1967-0.2057 m for the trough and 0.2321-0.2466 m for the mean;
   - after $$t = 20$$ s, the history must stay within 10% of the peak of the
-    band between the Valdés and Kratos curves, which at each time runs from
-    the lower to the higher of the two. The peak used is the smaller of the
-    two curve peaks.
+    band between the Valdés and fixed-opening Kratos curves, which at each
+    time runs from the lower to the higher of the two. The peak used is the
+    smaller of the two curve peaks.
 
-Neither the published references nor this study can say which group B
-solution is the most accurate, so the checks accept any result within the
-spread of the independent group B codes plus a 5% allowance, and reject
-results that leave it.
+The published group B values are single-mesh results, so the checks accept any
+result within the spread of the independent group B codes plus a 5% allowance,
+and reject results that leave it. The fixed-opening Kratos solution is the
+only one of them with its own convergence study.
 
 A `--quick` run exercises the two coarsest members of each study to
 $$t = 10$$ s, before the periodic state, and checks only that they complete.
@@ -234,68 +308,99 @@ $$t = 10$$ s, before the periodic state, and checks only that they complete.
 
 - None of the published references demonstrates mesh or time-step
   insensitivity: each gives one solution on one mesh (32 x 32 fluid elements
-  in Mok, Valdés, Kratos and Kassiotis et al., 64 x 64 in Wall) at one time
-  step.
-- The solids4foam solution is mesh- and time-step-converged: the peak changes
-  by 0.3% of itself between the 64 and 96 meshes (the whole response by
-  0.8% of the peak), and by 0.04% of the peak between
+  in Mok, Valdés, the Kratos example and Kassiotis et al., 64 x 64 in Wall) at
+  one time step. The fixed-opening Kratos solution is the exception.
+- The measured changes of the solids4foam solution with the mesh and the
+  time step are small: the peak changes by 0.3% of itself between the 64 and
+  96 meshes (the whole response by 0.8% of the peak) and by a further 0.4% on
+  the separate 128 mesh, and by 0.05% of the peak between
   $$\Delta t = 0.05$$ and 0.025 s. The standard and the high-order solids
-  agree to 0.04%.
-- The peak therefore lies 6-9% above the Valdés and Kratos peaks for reasons
-  that cannot be attributed to the solids4foam discretisation. The trough and
-  the mean lie inside the group B envelope, and the peak lies 3.3% above its
-  upper end (the Tiba et al. value). The solids4foam result may be the more
-  accurate one, since the published solutions use numerically dissipative
-  time integrators (generalised-alpha and Bossak schemes, backward Euler in
-  Mok) on single, coarse meshes, but this cannot be decided from the
-  published data.
-- An independent solution from a commercial finite element code (COMSOL,
-  LS-DYNA or ANSYS) has been requested. It will be added to `reference/` and
-  to the group B envelope when it is available.
+  agree to 0.03%. These changes do not bound the remaining discretisation
+  error, which has not been estimated: the peak and the trough have not been
+  shown to be in the asymptotic range.
+- The fixed-opening Kratos solution agrees closely with solids4foam. On the
+  same combined sequence (16 x 16 at 0.2 s to 96 x 96 at 0.025 s) the peak
+  differs by -1.9%, -0.14%, -0.64% and -0.71%, the trough by +5.8%, +4.8%,
+  +2.2% and +0.86%, and the mean by +1.5%, +2.1%, +0.57% and -0.04% (Kratos
+  relative to solids4foam). The trough difference shrinks with every
+  refinement and the mean difference from 32 x 32 on, the peak difference
+  stays below 1% from 32 x 32 on, and the largest difference between the
+  96 x 96 histories after $$t = 20$$ s is 2.3 mm, 0.8% of the peak. On the
+  128 x 128 mesh the peaks differ by 0.46%. This is within the resolution of
+  about 1% set by the different outlet conditions.
+- Both codes therefore place the peak on their finest meshes above the
+  published group B values of Valdés and Tiba et al., and the trough above
+  that of Valdés (Tiba et al. give no trough), with the mean inside their
+  range. The published solutions use numerically dissipative
+  time integrators (generalised-alpha and Bossak schemes) on single, coarse
+  meshes, but whether that explains the difference has not been established.
+- The peak is still changing with refinement in both codes: in solids4foam by
+  0.3% from the 64 to the 96 mesh and by 0.42% from the 96 to the 128 mesh;
+  in Kratos at a fixed time step at an observed order of about 0.4, towards an
+  extrapolated 0.280 m. The outlet condition alone changes the Kratos peak by
+  about 0.5%. The remaining peak difference between the codes is therefore
+  not attributed to the discretisation error of either code.
 
 ## Recorded results
 
-Recorded with OpenFOAM v2412 on an Apple Silicon Mac Studio shared with other
-jobs. The three studies were run concurrently with
-`./Allverify --study mesh --cores 2`, `./Allverify --study timestep --cores 2`
-and `./Allverify --study solid`, and the combined summary was then written by
-`./Allverify --reuse`, which passes every check. (These runs predate the
-`verification_member.json` records, which were written for them afterwards
-from the same settings.) The margins of the finest members to the acceptance
-limits are:
+Recorded on 3-4 December 2026 on xenosim, a UCD Slurm node with two AMD EPYC
+9684X processors, with the Linux OpenFOAM v2512 package, PETSc 3.24, and
+solids4foam built natively from this branch (source identical to
+`development` at `d98596197`; only this case's documentation and verification
+inputs differ). Each of the ten members ran as its own Slurm job with the
+driver's own case set-up, on two ranks for `mesh` and `timestep` (four for the
+96 x 96 member) and serially for `solid`, so no member is affected by the
+small-partition fault of solids4foam issue #696, which appears on eight ranks
+for the 16 x 16 and 32 x 32 meshes.
+The combined summary was then written by `./Allverify --reuse`, which passes
+every check. The peak, trough and mean reproduce the values recorded earlier
+on UCD Sonic with the same settings to the four digits of the tables, and
+those of the 64 x 64 and 96 x 96 members to $$10^{-6}$$ m. The case
+regression test (`regressionTest.sh`) passes with the OpenFOAM.com references
+unchanged.
+
+The margins of the finest members to the acceptance limits are:
 
 | Member | Check | Value | Outside envelope | Margin to limit |
 |---|---|---|---|---|
-| mesh96 | peak | 0.2861 m | +3.32% | 1.68% |
-| mesh96 | trough | 0.2044 m | +0.56% | 4.44% |
-| mesh96 | mean | 0.2445 m | inside | 5.85% |
-| mesh96 | history band | 8.42% of peak | - | 1.58% |
-| dt0.025 | peak | 0.2870 m | +3.64% | 1.36% |
-| dt0.025 | trough | 0.2021 m | inside | 5.60% |
-| dt0.025 | mean | 0.2437 m | inside | 6.18% |
-| dt0.025 | history band | 8.70% of peak | - | 1.30% |
-| highOrder_ny8 | peak | 0.2871 m | +3.68% | 1.32% |
-| highOrder_ny8 | trough | 0.2027 m | inside | 5.30% |
-| highOrder_ny8 | mean | 0.2440 m | inside | 6.06% |
-| highOrder_ny8 | history band | 8.95% of peak | - | 1.05% |
+| mesh96 | peak | 0.2860 m | +0.88% | 4.12% |
+| mesh96 | trough | 0.2041 m | inside | 5.79% |
+| mesh96 | mean | 0.2443 m | inside | 5.93% |
+| mesh96 | history band | 1.07% of peak | - | 8.93% |
+| dt0.025 | peak | 0.2868 m | +1.17% | 3.83% |
+| dt0.025 | trough | 0.2018 m | inside | 6.93% |
+| dt0.025 | mean | 0.2435 m | inside | 6.27% |
+| dt0.025 | history band | 1.36% of peak | - | 8.64% |
+| highOrder_ny8 | peak | 0.2869 m | +1.19% | 3.81% |
+| highOrder_ny8 | trough | 0.2024 m | inside | 6.62% |
+| highOrder_ny8 | mean | 0.2438 m | inside | 6.14% |
+| highOrder_ny8 | history band | 1.31% of peak | - | 8.69% |
 
-The peak and the history are the binding checks; the trough and the mean lie
-inside, or within 0.6% of, the group B envelope.
+Every result lies inside, or within 1.2% of, the group B envelope; the peak
+is the binding check. The mesh and time-step tables give no clock times. The
+xenosim node was shared with other users' jobs, and there the 64 x 64 member
+took 4211 s on two ranks, 2.8 times as long as in the earlier Sonic run, so
+the xenosim times, including the solver clock times in seconds in the solid
+table, indicate the relative, not the absolute, cost. The 96 x 96 member took
+10461 s on four ranks.
 
 With `--quick` the driver runs the two coarsest members of each study to
-$$t = 10$$ s, which took about 7 minutes on two ranks.
+$$t = 10$$ s, which took about 12 minutes on two ranks in the earlier Sonic
+run (not repeated on xenosim).
 
 ## Known limitations
 
-- A 128 x 128 mesh level could not be completed (see the mesh study), so the
-  finest mesh level is 96 x 96.
+- The finest level of the mesh study is 96 x 96; a separate 128 x 128 run
+  (see the mesh study) is not part of it.
 - The study was run on OpenFOAM.com only. The tutorial also runs on
   OpenFOAM.org and foam-extend, but their results differ (see the tutorial
-  README): on foam-extend the midpoint displacement at t = 5 s is 3% smaller
-  and the vertical force on the membrane about a tenth.
-- Only one group B reference (Valdés) gives the full history from vector data;
-  the Kratos curve is digitised from a raster image and Tiba et al. give scalar
-  values only.
+  README): on foam-extend, which runs with four unrelaxed PIMPLE outer
+  correctors until #795 is fixed, the midpoint displacement at t = 5 s is 3%
+  smaller and the vertical force on the membrane about a tenth.
+- Two group B references give the full history: Valdés, extracted from
+  vector data, and the fixed-opening Kratos solution, as computed. Tiba et al.
+  give scalar values only. The Kratos and solids4foam outlet conditions
+  differ, which limits their comparison to about 1%.
 
 `verification/Allclean` removes the generated `work/` and `postProcessing/`
 directories, as does `./Allclean all` in the case directory; the plain case
@@ -323,6 +428,9 @@ directories, as does `./Allclean all` in the case directory; the plain case
   algorithm, nonlinear stability proof and validation examples. Comput. Mech.
   47:305-323.
 - Kratos Multiphysics Examples, FSI lid driven cavity (R. Zorrilla).
+- Taran, A. (2026). Kratos Multiphysics 10.3.0 solution of the group B lid
+  driven cavity with fixed openings. paper-fsi-verification,
+  `paper-data/kratos_mok_lid_driven_cavity/`.
 - Tiba, A. et al. (2026). Online adaptive non-intrusive model reduction via
   manifold interpolation and subspace updates: application to FSI convergence
   acceleration. arXiv:2609.16876.
