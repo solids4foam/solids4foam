@@ -573,17 +573,17 @@ public:
         // Edit
 
             //- Update the size of the time-step
-            virtual void setDeltaT(Time& runTime);
+            virtual void setDeltaT(Time& runTime) override;
 
             //- The solid velocity is imposed on the fluid interface as part
             //  of the monolithic system
-            virtual bool imposesFluidInterfaceVelocity() const
+            virtual bool imposesFluidInterfaceVelocity() const override
             {
                 return true;
             }
 
             //- Evolve the interface
-            virtual bool evolve();
+            virtual bool evolve() override;
 
             //- Initialise the Jacobian matrix
             //  This procedure should set the size and non-zero structure of

@@ -2491,6 +2491,24 @@ newtonQuasiMonolithicCouplingInterface::newtonQuasiMonolithicCouplingInterface
     solidJacobianNextTrial_(2),
     solidJacobianTrialTime_{-1, -1}
 {
+    // The coupling builds the interface traction itself, from the fluid
+    // pressure and viscous stress, in the residual and the Jacobian; the
+    // separate transfer of the pressure of the partitioned couplings is not
+    // implemented
+    if
+    (
+        fsiProperties().lookupOrDefault<Switch>
+        (
+            "separatePressureTransfer", false
+        )
+    )
+    {
+        FatalIOErrorInFunction(fsiProperties())
+            << "separatePressureTransfer is not supported by the "
+            << typeName << " coupling: remove it or set it to no"
+            << exit(FatalIOError);
+    }
+
     if
     (
         solidJacobian_ != "compact"
