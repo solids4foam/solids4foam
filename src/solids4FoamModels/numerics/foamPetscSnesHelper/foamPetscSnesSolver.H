@@ -102,12 +102,18 @@ class foamPetscSnesSolver
         //  We re-set the options database before each call to solve
         PetscOptions options_;
 
+        //- Flag indicating if the PETSc options database has been populated
+        bool optionsLoaded_;
+
         //- Flag to set whether the solver stops when PETSc SNES returns an
         //  error
         const Switch stopOnPetscError_;
 
         //- Flag to track if SNES diverged
         bool diverged_;
+
+        //- Force stale lagged Jacobian/preconditioner state to rebuild
+        bool forceSnesSolverStateRebuild_;
 
         //- Pointer to the PETSc SNES object
         //  Note that SNES is a pointer type
@@ -133,8 +139,11 @@ class foamPetscSnesSolver
 
     // Private Member Functions
 
-        //- Create the PETSc options database and populate it from
-        //  fvSolution or the options file
+        //- Populate the PETSc options database from the given fvSolution
+        //  dict; return false if it does not select PETSc for this field
+        bool populateOptionsFromDict(const dictionary& solutionDict);
+
+        //- Populate the PETSc options database on first use
         void loadOptions();
 
         //- Initialise the snes object
@@ -283,12 +292,18 @@ public:
             //  The solution backup is kept
             void resetSnes();
 
+            //- Reset retry-sensitive SNES/KSP state while preserving the
+            //  solution vector
+            void resetSnesSolverState();
+
             //- Call the PETSc SNES solve function and check its convergence
             //  Give a warning or fatal error if convergence was not reached
             //  If returnOnSnesError = true, the negative SNESConvergedReason
-            //  of a failed solve is returned; otherwise, a fatal error is
-            //  thrown within this function when the SNES solver fails, unless
-            //  stopOnPetscError is false
+            //  of a failed solve is returned (also for
+            //  SNES_DIVERGED_FUNCTION_DOMAIN, for which 0 was returned
+            //  before); otherwise, a fatal error is thrown within this
+            //  function when the SNES solver fails, unless stopOnPetscError
+            //  is false. The PETSc options are loaded on the first call
             int solve(const bool returnOnSnesError = false);
 };
 
