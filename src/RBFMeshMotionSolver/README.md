@@ -69,10 +69,9 @@ RBFMeshMotionSolverCoeffs
 }
 ```
 
-When switching a case to `RBFMeshMotionSolver`, remove or rename
-`0/fluid/pointMotionU`, as `./Allrun rbf` does. If that field is present, the
-FSI mesh-motion code treats the case as a finite-volume mesh-motion case and
-does not pass the interface motion to the RBF solver.
+The FSI mesh-motion code selects the RBF coupler from the mesh motion solver:
+a `0/fluid/pointMotionU` file left in the case is not read, and does not need
+to be removed.
 
 For foam-extend builds, the entries inside `RBFMeshMotionSolverCoeffs` are read
 directly from `dynamicMeshDict`, so omit the wrapper dictionary.
@@ -104,6 +103,14 @@ and solid interfaces do not match, and the FSI coupling iterations stall:
 100 coupling iterations, with the residual held at 0.029 against the tolerance
 of 0.001, and now takes 1.3 iterations per time step on average.
 
+The first layer of cells next to a moving patch takes up the difference between
+the exact motion of the patch points and the interpolated motion of the
+interior points. With coarsening, that difference is about `tol` times the
+displacement, so it must stay well below the height of the first cell layer:
+for large displacements and thin near-wall cells, tighten `tol` and raise
+`maxPoints`, and check the mesh quality (e.g. with `checkMesh`) at the largest
+deflection. Otherwise the first cell layer can fold.
+
 ## Patch Lists
 
 `movingPatches` are the boundary patches whose displacement drives the mesh
@@ -117,6 +124,13 @@ boundaries such as inlet and outlet patches where the mesh must remain fixed.
 
 Do not put the same patch in more than one of these lists. Empty, wedge, and
 processor patches should normally be omitted.
+
+A point on both a moving and a fixed patch stays fixed. That is right where the
+structure is clamped to the boundary, e.g. a flap on a wall. A patch that the
+moving patch slides along, e.g. a symmetry plane, belongs in `staticPatches`,
+not `fixedPatches`: in `fixedPatches` it holds the shared points, so the fluid
+interface cannot follow the solid there and the coupling can stall. The solver
+warns once when a held point has a prescribed motion that is not small.
 
 ## Interpolation Options
 

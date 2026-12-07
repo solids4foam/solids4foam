@@ -28,20 +28,7 @@ Author
     The phrase "All rights reserved" above is retained from the original
     source but does not limit the permissions granted by the GPL.
 
-    Point motion of the moving patches: Željko Tuković, FSB Zagreb
-    (commit cc41ef1c8, PR #820). Changes relative to cc41ef1c8:
-    - Fixed patches take precedence again at points shared with a moving
-      patch, as before cc41ef1c8.
-    - imposeMovingPatchMotion imposes the point motion after the
-      interpolation, combined at points shared by patches or processors
-      with one order-independent rule, and drops the motion normal to the
-      mesh plane in 2-D.
-    - The point motion is imposed only when setMotion supplied it for the
-      current update, so that a stale motion is not applied twice.
-    - faceCellCenters no works: the control points take the point motion,
-      and rbfMotionCentersField always takes the face-centre motion. An
-      update without setMotion must then not move the patches.
-    - Style clean-up to the OpenFOAM coding style.
+    Point motion of the moving patches: Željko Tuković, FSB Zagreb.
 
 SourceFiles
     RBFMeshMotionSolver.C
@@ -115,6 +102,18 @@ namespace Foam
             //- True when setMotion has supplied the current incremental motion
             bool motionCentersSet_;
 
+            //- True once the warning about moving points held by fixed
+            //  patches has been given
+            mutable bool fixedMovingPointsWarned_;
+
+            //- Return true if the patch is one of the moving patches
+            bool isMovingPatch(const label patchI) const;
+
+            //- Set the displacement of the moving patch points to the point
+            //  motion given to setMotion, and of the fixed patch points to
+            //  zero, consistently across processors
+            void imposeMovingPatchMotion(vectorField& pointDisplacement) const;
+
         public:
             // Runtime type information
             TypeName("RBFMeshMotionSolver");
@@ -137,14 +136,6 @@ namespace Foam
 
             // Destructor
             virtual ~RBFMeshMotionSolver();
-
-            //- Return true if the patch is one of the moving patches
-            bool isMovingPatch(const label patchI) const;
-
-            //- Set the displacement of the moving patch points to the point
-            //  motion given to setMotion, and of the fixed patch points to
-            //  zero, consistently across processors
-            void imposeMovingPatchMotion(vectorField& pointDisplacement) const;
 
             //- Set the motion of the boundary patches: one vectorField per
             //  patch, holding the motion of the patch points for the moving
