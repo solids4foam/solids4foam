@@ -20,11 +20,9 @@ FoamFile
 dynamicFvMesh   dynamicMotionSolverFvMesh;
 
 // The radial basis function (RBF) mesh motion solver, selected by
-// ./Allrun rbf, which copies this file to dynamicMeshDict and moves
-// 0/fluid/pointMotionU aside: with that field present, the case would be
-// treated as a finite volume mesh motion case. The error blending below
-// keeps the thin cells at the flap edges and the walls valid as the flap
-// bends (see README.md)
+// ./Allrun rbf, which copies this file to dynamicMeshDict. The error
+// blending below keeps the thin cells at the flap edges and the walls valid
+// as the flap bends (see README.md)
 "solver|motionSolver" RBFMeshMotionSolver;
 motionSolverLibs ("libRBFMeshMotionSolver.so");
 

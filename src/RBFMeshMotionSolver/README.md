@@ -109,7 +109,10 @@ interior points. With coarsening, that difference is about `tol` times the
 displacement, so it must stay well below the height of the first cell layer:
 for large displacements and thin near-wall cells, tighten `tol` and raise
 `maxPoints`, and check the mesh quality (e.g. with `checkMesh`) at the largest
-deflection. Otherwise the first cell layer can fold.
+deflection. Otherwise the first cell layer can fold. The same holds next to the
+fixed patches, which are reset to zero after the interpolation. Where tightening
+the coarsening is too expensive, `errorBlending` (below) spreads the difference
+over the cells near the moving and fixed patches instead.
 
 ## Patch Lists
 
@@ -234,8 +237,9 @@ shared by processors is corrected in the same way on each of them. The
 correction is continuous where each point has more than `neighbours` patch
 points within `outerDistance`; where the patch points are sparser, it may
 jump between neighbouring points. Points on static patches, or on patches in
-none of the lists, are corrected like interior points and may leave their
-plane, as the interpolation itself already allows.
+none of the lists, are not held by the solver: they are corrected like
+interior points and may leave their plane, as the interpolation itself
+already allows. Only the moving and fixed patch points give errors.
 
 Choose `innerDistance` to cover the thinnest cells next to the patches, and
 `outerDistance` several times larger, so that the correction is spread over

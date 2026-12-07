@@ -88,47 +88,33 @@ do
     fi
 done
 
-# The files that the rbf option moves aside, restored on exit
-rbfFiles=(constant/fluid/dynamicMeshDict 0/fluid/pointMotionU)
+# The file that the rbf option replaces, restored on exit
+rbfFile=constant/fluid/dynamicMeshDict
 
 restore_rbf()
 {
-    for file in "${rbfFiles[@]}"
-    do
-        if [[ -f "${file}.stored" ]]
-        then
-            mv -f "${file}.stored" "${file}"
-        fi
-    done
+    if [[ -f "${rbfFile}.stored" ]]
+    then
+        mv -f "${rbfFile}.stored" "${rbfFile}"
+    fi
 }
 
-# A backup left by an interrupted rbf run holds the stored files
-for file in "${rbfFiles[@]}"
-do
-    if [[ -f "${file}.stored" ]]
-    then
-        echo "${file}.stored exists from an interrupted run:" >&2
-        echo "run ./Allclean to restore the stored case first" >&2
-        exit 1
-    fi
-done
+# A backup left by an interrupted rbf run holds the stored file
+if [[ -f "${rbfFile}.stored" ]]
+then
+    echo "${rbfFile}.stored exists from an interrupted run:" >&2
+    echo "run ./Allclean to restore the stored case first" >&2
+    exit 1
+fi
 
 echo "Using the ${meshMotion} fluid mesh motion solver"
 
 if [[ "$meshMotion" == "RBF" ]]
 then
-    # Select the RBF solver, and move pointMotionU aside: with that field
-    # present, the case would be treated as a finite volume mesh motion case
+    # Select the RBF solver
     trap restore_rbf EXIT
-    for file in "${rbfFiles[@]}"
-    do
-        # A case without pointMotionU is already set up for the RBF solver
-        if [[ -f "${file}" ]]
-        then
-            mv "${file}" "${file}.stored"
-        fi
-    done
-    cp constant/fluid/dynamicMeshDict.rbf constant/fluid/dynamicMeshDict
+    mv "${rbfFile}" "${rbfFile}.stored"
+    cp constant/fluid/dynamicMeshDict.rbf "${rbfFile}"
 fi
 
 # Fluid mesh from constant/triSurface/fluidDomain.stl.gz, the published

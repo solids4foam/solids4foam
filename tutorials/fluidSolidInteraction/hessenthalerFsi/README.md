@@ -138,12 +138,12 @@ The fluid mesh moves with the finite volume `velocityLaplacian` mesh motion
 solver. With `rbf`, which can be combined with the other options on
 OpenFOAM.com, it moves with the radial basis function `RBFMeshMotionSolver`
 instead: `Allrun` copies `constant/fluid/dynamicMeshDict.rbf` to
-`constant/fluid/dynamicMeshDict` and moves `0/fluid/pointMotionU` aside, and
-restores both when it exits, or `Allclean` does after an interrupted run. The
-`interface` patch points follow the solid interface, and the inlets, the
-outlet and the walls are fixed, so the flap root on the wall stays fixed. The
-validation results below use `velocityLaplacian`. The solver settings are
-described in `src/RBFMeshMotionSolver/README.md`.
+`constant/fluid/dynamicMeshDict`, and restores it when it exits, or `Allclean`
+does after an interrupted run. The `interface` patch points follow the solid
+interface, and the inlets, the outlet and the walls are fixed, so the flap
+root on the wall stays fixed. The validation results below use
+`velocityLaplacian`. The solver settings are described in
+`src/RBFMeshMotionSolver/README.md`.
 
 The `rbf` option uses the coarsening settings of the other RBF examples
 (at most 200 control points, tolerance 0.05) and the solver's `errorBlending`
@@ -155,7 +155,7 @@ adds the error at the points of the flap and of the fixed patches (walls,
 inlets and outlet) to the points within 10 mm of them, in full within 1 mm.
 `Allrun` restores the `velocityLaplacian` setup when it exits, so to restart
 an `rbf` run, copy `constant/fluid/dynamicMeshDict.rbf` to `dynamicMeshDict`
-and move `0/fluid/pointMotionU` aside by hand first.
+by hand first.
 
 Coarse mesh, `./Allrun coarse parallel [rbf]` with 16 processes, OpenFOAM
 v2512, to t = 1 s, with `checkMesh -region fluid` every 0.1 s:
