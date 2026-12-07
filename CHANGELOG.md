@@ -100,11 +100,12 @@ release. For complete commit-level details and contributor information, see the
   (`solutionAlgorithm PETScSNES`; the segregated corrector loop stays the
   default), with the same residual on the current mesh and the implicit
   stiffness Laplacian as the preconditioner; cell displacement constraints
-  are not supported with it, and the run stops if any are given. The
-  experimental `incremental yes;` evaluates the small-strain law from the
-  displacement increment of the time step (see the model README for its
-  limitations). The `beamInCrossFlow` tutorial runs the SNES form with
-  `./Allrun diffusionElasticSnes`.
+  are not supported with it, and the run stops if any are given. On a 2-D
+  mesh it solves the x and y components, so it stops unless z is the empty
+  direction. The experimental `incremental yes;` evaluates the small-strain
+  law from the displacement increment of the time step (see the model README
+  for its limitations). The `beamInCrossFlow` tutorial runs the SNES form
+  with `./Allrun diffusionElasticSnes`.
 - Cardiac elastodynamics benchmark tutorials of Aróstica et al. (2025),
   `tutorials/solids/hyperelasticity/ArosticaEtAl2025`: `benchmark1`, an
   idealised left ventricle (steps 0A, 0B, 1 and the blinded 2A to 2C) on an
@@ -702,9 +703,8 @@ release. For complete commit-level details and contributor information, see the
 - `fixedValueCorrected` keeps its `nonOrthogonalCorrections` setting when it
   is copied or mapped.
 - `meshMotionTotalDisplacement` accepts only the `implicitSegregated` and
-  `PETScSNES` solution algorithms and stores the old-time `pointD`. The
-  keyword was ignored before, so a case that sets `solutionAlgorithm
-  PETScSNES` for it now uses PETSc SNES.
+  `PETScSNES` solution algorithms. The keyword was ignored before, so a case
+  that sets `solutionAlgorithm PETScSNES` for it now uses PETSc SNES.
 - `foamPetscSnesHelper` is split into `petscSnesSystem` (the residual,
   Jacobian and solver hooks of a nonlinear system), `foamPetscSnesSolver`
   (the SNES object, vectors and options) and `foamPetscMeshAssembly` (the
@@ -1149,6 +1149,10 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `linGeomTotalDispSolid` with `solutionAlgorithm PETScSNES` stops on a 2-D
+  mesh whose empty direction is not z. Its SNES unknowns are the x and y
+  components of `D`, so on, e.g., an x-z mesh it solved the empty y
+  component and never the z component.
 - `newMovingWallVelocity` runs with solvers that do not register `grad(U)`,
   such as OpenFOAM's `pimpleFoam` on a moving mesh, where OpenFOAM.com never
   caches gradients. It stopped on the first step with "failed lookup of

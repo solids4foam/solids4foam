@@ -587,6 +587,23 @@ meshMotionTotalDispSolid::meshMotionTotalDispSolid
             << typeName << "; use implicitSegregated" << exit(FatalError);
     }
 
+    // In 2-D, the SNES unknowns are the x and y components of D (block size
+    // 2), so the empty direction must be z
+    if
+    (
+        solutionAlg() == solutionAlgorithm::PETSC_SNES
+     && solidModel::twoD()
+     && mesh().geometricD()[vector::Z] >= 0
+    )
+    {
+        FatalErrorInFunction
+            << "With solutionAlgorithm PETScSNES, the " << typeName
+            << " solid model solves the x and y components of D on a 2-D "
+            << "mesh, so z must be the empty direction; the geometric "
+            << "directions of this mesh are " << mesh().geometricD()
+            << " (-1 = empty)" << exit(FatalError);
+    }
+
     if (highOrderResidual() || highOrderJacobian())
     {
         FatalErrorInFunction
@@ -600,10 +617,6 @@ meshMotionTotalDispSolid::meshMotionTotalDispSolid
             << "incremental is only available with finiteStrain no, in "
             << "the " << typeName << " solid model" << exit(FatalError);
     }
-
-    // The incremental form measures the increment from the old-time fields
-    D().oldTime();
-    pointD().oldTime();
 
     Info<< "finiteStrain = " << finiteStrain_ << nl
         << "incremental = " << incremental_ << nl
