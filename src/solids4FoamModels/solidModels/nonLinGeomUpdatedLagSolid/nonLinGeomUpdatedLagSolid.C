@@ -252,6 +252,13 @@ void nonLinGeomUpdatedLagSolid::enforceTractionBoundaries
                     tracP[faceI] *=
                         (1.0/(magSf.boundaryField()[patchI][faceI]));
                 }
+
+                // The quadrature values hold the pressure along the patch
+                // normal, which here is the normal at the start of the time
+                // step. Apply the pressure along the deformed normal instead,
+                // as the low-order branch and the total-Lagrangian models do
+                const vectorField nOld(mesh().boundary()[patchI].nf());
+                tracP += (nOld - nPatch)*tracPatch.pressure();
             }
             else
             {

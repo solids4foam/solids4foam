@@ -1162,6 +1162,18 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `nonLinearGeometryUpdatedLagrangian` with `highOrderResidual` applies the
+  pressure of a `solidTraction` boundary along the deformed face normal. It
+  applied it along the normal at the start of the time step, so the load
+  direction lagged one time step behind the deformation. The low-order
+  residual and the total-Lagrangian models were not affected. With the
+  `blockPunch` `highOrder` settings, `polynomialOrder 3`, on the tetrahedral
+  mesh and switched to this model, the lag made the solution unstable at the
+  punch, and the run stopped with a negative Jacobian at t = 0.9 s. It now
+  runs to t = 1 s. Results with a pressure on a boundary that rotates change:
+  with `polynomialOrder 2` the `blockPunch` punch displacement at t = 1 s
+  moves from 0.3770 to 0.3809, against 0.3793 with
+  `nonLinearGeometryTotalLagrangianTotalDisplacement`.
 - FSI with the `RBFMeshMotionSolver` fluid mesh motion solver: the fluid
   interface points now follow the solid interface point motion exactly. The
   solver interpolated the motion from the interface face centres, or from the
