@@ -60,7 +60,7 @@ SourceFiles
 #include "fvMatricesFwd.H"
 #include "PackedBoolList.H"
 #include "meshDual.H"
-#include "twoDPointCorrector.H"
+#include "twoDPointCorrectorS4f.H"
 #include "checkConvergence.H"
 #include "boolIOList.H"
 #include "compatibilityFunctions.H"
@@ -329,7 +329,7 @@ private:
         mutable autoPtr<volVectorField> rhoD2dt2DPtr_;
 
         //- TwoD point corrector object
-        twoDPointCorrector twoDCorrector_;
+        twoDPointCorrectorS4f twoDCorrector_;
 
         //- Flag indicating if the case is 2-D or 3-D
         const bool twoD_;
@@ -425,6 +425,9 @@ private:
         //- Return high-order coefficients for pressure
         const dictionary& pressureHighOrderCoeffs() const;
 
+        //- Return stabilisation dictionary, creating default entries if needed
+        dictionary& stabilisationDict();
+
         //- For calculating the position of the patch/face zone in the deformed
         //  configuration, we need to move the mesh by the point displacement
         //  field. For moving mesh approach (updated Lagrangian) we need the
@@ -473,14 +476,6 @@ protected:
         //  interpolation has to finish it the same way. It also applies the
         //  two-dimensional correction
         void correctPointDisplacement(pointVectorField& pointD) const;
-
-        //- Interpolate displacement to points on the primary mesh
-        void interpolatePointDisplacement
-        (
-            const volVectorField& D,
-            const volTensorField& gradD,
-            pointVectorField& pointD
-        );
 
         //- Enforce small-strain traction boundary conditions on the complete
         //  mechanical face traction
@@ -598,7 +593,8 @@ protected:
         tmp<volScalarField> lawImpK
         (
             mechanicalConstitutiveLawManager& manager,
-            const tangentRequest req
+            const tangentRequest req,
+            const word& fieldName = "impK"
         ) const;
 
         //- Deformation gradient at the quadrature points, F = I + gradD.T(),
@@ -620,8 +616,39 @@ protected:
             autoPtr<CompactListList<scalar>>& JPtr
         );
 
+        //- Set the tangential rows of the displacement gradient on the
+        //  solidTraction patches (the patch types are those of D()) to the
+        //  surface gradient of the displacement over each face, keeping the
+        //  normal row of the adjacent cell. The boundary gradient is
+        //  otherwise the adjacent cell value, half a cell from the face, so
+        //  the deformed face area and normal with which the traction is
+        //  applied are only first-order accurate; they depend on the
+        //  tangential rows alone. The displacement at the patch points is
+        //  extrapolated with the cell gradients from the adjacent fixed-value
+        //  faces where there are any, else from the cells next to the
+        //  adjacent traction faces. On wedge meshes the hoop row keeps the
+        //  cell value
+        void correctTractionPatchGradient
+        (
+            const volVectorField& D,
+            volTensorField& gradD
+        ) const;
+
 
     // Protected member functions
+
+        //- Create a stabilisation model from the given stabilisation sub-dict
+        autoPtr<stabilisationModel> createStabilisation
+        (
+            const word& name,
+            const dimensionSet& dims
+        );
+
+        //- Reset the momentum stabilisation model with the given dimensions
+        void resetMomentumStabilisation(const dimensionSet& dims);
+
+        //- Reset the pressure stabilisation model with the given dimensions
+        void resetPressureStabilisation(const dimensionSet& dims);
 
         //- Make the dual mesh from the mesh
         void makeDualMesh() const;
@@ -1097,13 +1124,14 @@ public:
             virtual volVectorField& solutionD() = 0;
 
             //- Const-reference to the twoD point corrector object
-            const twoDPointCorrector& twoDCorrector() const
+            const twoDPointCorrectorS4f& twoDCorrector() const
             {
                 return twoDCorrector_;
             }
 
-            //- Apply the 2-D point correction to the given points, unless
-            //  this processor holds no points of this region
+            //- Apply the 2-D point correction to the given points; collective,
+            //  so it must be called on every processor, including those
+            //  holding no points of this region
             void twoDCorrectPoints(vectorField& points) const;
 
             //- Is the model two-dimensional
@@ -1244,6 +1272,22 @@ public:
             void syncGlobalPatches() const;
 
         // Edit
+
+            //- Return the initial shear modulus from the
+            //  mechanicalConstitutiveLaw framework, i.e. 3/4 of the
+            //  deviatoric scalar tangent at zero strain
+            tmp<volScalarField> shearModulus() const;
+
+            //- Interpolate displacement to points on the primary mesh
+            //  Public so that coupling algorithms which update the solid
+            //  displacement directly, e.g. monolithic FSI, can keep the
+            //  point displacement consistent
+            void interpolatePointDisplacement
+            (
+                const volVectorField& D,
+                const volTensorField& gradD,
+                pointVectorField& pointD
+            );
 
             //- Set traction at specified patch
             virtual void setTraction

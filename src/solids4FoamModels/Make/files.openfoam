@@ -9,9 +9,11 @@ solidModels/coupledUnsLinGeomLinearElasticSolid/coupledUnsLinGeomLinearElasticSo
 solidModels/kirchhoffPlateSolid/kirchhoffPlateSolid.C
 solidModels/kirchhoffPlateSolid/clampedMoment/clampedMomentFaPatchScalarField.C
 solidModels/kirchhoffPlateSolid/freeEdgeDisplacement/freeEdgeDisplacementFaPatchScalarField.C
+solidModels/linGeomVelocitySolid/linGeomVelocitySolid.C
 solidModels/linGeomTotalDispSolid/linGeomTotalDispSolid.C
 solidModels/nonLinGeomUpdatedLagSolid/nonLinGeomUpdatedLagSolid.C
 solidModels/nonLinGeomTotalLagTotalDispSolid/nonLinGeomTotalLagTotalDispSolid.C
+solidModels/nonLinGeomTotalLagVelocitySolid/nonLinGeomTotalLagVelocitySolid.C
 solidModels/meshMotionTotalDispSolid/meshMotionTotalDispSolid.C
 solidModels/poroLinGeomSolid/poroLinGeomSolid.C
 solidModels/thermalLinGeomSolid/thermalLinGeomSolid.C
@@ -168,6 +170,7 @@ $(fluidFvPatchFields)/extrapolated/extrapolatedFvPatchFields.C
 $(fluidFvPatchFields)/extrapolatedPressure/extrapolatedPressureFvPatchScalarField.C
 $(fluidFvPatchFields)/fixedVelocityPressure/fixedVelocityPressureFvPatchScalarField.C
 $(fluidFvPatchFields)/movingWallPressure/movingWallPressureFvPatchScalarField.C
+$(fluidFvPatchFields)/wallNormalMomentum/wallNormalMomentum.C
 $(fluidFvPatchFields)/newMovingWallVelocity/newMovingWallVelocityFvPatchVectorField.C
 $(fluidFvPatchFields)/normalInletVelocity/normalInletVelocityFvPatchVectorField.C
 $(fluidFvPatchFields)/outflowPressure/outflowPressureFvPatchScalarField.C
@@ -215,7 +218,10 @@ numerics/NewmarkBetaD2dt2Scheme/NewmarkBetaD2dt2Schemes.C
 numerics/boolIOList/boolIOList.C
 numerics/cellPointLeastSquaresVectors/cellPointLeastSquaresVectors.C
 numerics/deltaVectors/deltaVectors.C
+numerics/foamPetscSnesHelper/foamPetscMeshAssembly.C
+numerics/foamPetscSnesHelper/foamPetscSnesSolver.C
 numerics/foamPetscSnesHelper/foamPetscSnesHelper.C
+numerics/foamPetscSnesHelper/colouredFiniteDifferenceJacobian/colouredFiniteDifferenceJacobian.C
 numerics/foamPetscSnesHelper/foamPetscSnesHelperEnums.C
 numerics/foamPetscSnesHelper/petscUtils.C
 numerics/foamPetscSnesHelper/petscErrorHandling.C
@@ -275,6 +281,8 @@ higherOrderHelpers/SymmTensor3rdOrder/symmTensor3rdOrder/symmTensor3rdOrder.C
 higherOrderHelpers/leastSquaresScheme/leastSquaresScheme.C
 higherOrderHelpers/leastSquaresReconstruction/leastSquaresReconstruction.C
 higherOrderHelpers/movingLeastSquares/movingLeastSquares.C
+higherOrderHelpers/cellLeastSquares/cellLeastSquares.C
+higherOrderHelpers/pointLeastSquares/pointLeastSquares.C
 higherOrderHelpers/kExactLeastSquares/kExactLeastSquares.C
 higherOrderHelpers/hofv/hofvm.C
 higherOrderHelpers/hofv/hofvc.C

@@ -29,6 +29,7 @@ Description
 #include "fluidSolidInterface.H"
 #include "compatibilityFunctions.H"
 #include "backwardDdtScheme.H"
+#include "bdfFsiCheck.H"
 #include "emptyPolyPatch.H"
 #include "wedgePolyPatch.H"
 #include "processorPolyPatch.H"
@@ -236,6 +237,13 @@ scalar elasticWallPressureFvPatchScalarField::effectiveDeltaT() const
 #else
         mesh.schemesDict().ddtScheme("ddt(U)");
 #endif
+
+    bdfFsiCheck
+    (
+        mesh,
+        "U",
+        "elasticWallPressureFvPatchScalarField::effectiveDeltaT"
+    );
 
     if
     (
@@ -795,6 +803,9 @@ elasticWallPressureFvPatchScalarField::fluidNormalAcceleration() const
             tmpRef(tacc) /= rhoFluid.value();
         }
     }
+
+    // With the viscous term, dp/dn = rho_f*(V - a_n)
+    tmpRef(tacc) += viscousNormal_;
 
     return tacc;
 }

@@ -22,7 +22,7 @@ License
 #include "volFields.H"
 #include "surfaceFields.H"
 #include "symmetryPolyPatch.H"
-#include "twoDPointCorrector.H"
+#include "twoDPointCorrectorS4f.H"
 #include "solidTractionFvPatchVectorField.H"
 #include "fixedDisplacementZeroShearFvPatchVectorField.H"
 #include "normalDisplacementZeroShearFvPatchVectorField.H"
@@ -44,6 +44,8 @@ License
 #include "fvc.H"
 #include "fvMatrices.H"
 #include "zeroGradientFvPatchFields.H"
+#include "fixedValueFvPatchFields.H"
+#include "syncTools.H"
 #ifdef OPENFOAM_NOT_EXTEND
     #include "enhancedVolPointInterpolation.H"
 #endif
@@ -563,6 +565,49 @@ const Foam::dictionary& Foam::solidModel::pressureHighOrderCoeffs() const
 }
 
 
+Foam::dictionary& Foam::solidModel::stabilisationDict()
+{
+    dictionary defaultStabSubDict;
+    defaultStabSubDict.add("type", "diffStencilLaplacian");
+    defaultStabSubDict.add("scaleFactor", 0.1);
+
+    if (!solidModelDict().found("stabilisation"))
+    {
+        // If the stabilisation sub-dict is not found, we will add it with
+        // default settings
+        dictionary stabDict;
+        stabDict.add("momentum", defaultStabSubDict);
+        stabDict.add("pressure", defaultStabSubDict);
+
+        // Add stabilisation dict
+        solidModelDict().add("stabilisation", stabDict);
+    }
+
+    dictionary& stabDict = solidModelDict().subDict("stabilisation");
+
+    // Check for previous stabilisation definition
+    if (stabDict.found("type") || stabDict.found("scaleFactor"))
+    {
+        FatalErrorInFunction
+            << "Found 'type' or 'scaleFactor' in stabilisation subDict of "
+            << "solidProperties: this is the old format. Instead, define a "
+            << "stabilisation/momentum sub-dict" << exit(FatalError);
+    }
+
+    if (!stabDict.found("momentum"))
+    {
+        stabDict.add("momentum", defaultStabSubDict);
+    }
+
+    if (!stabDict.found("pressure"))
+    {
+        stabDict.add("pressure", defaultStabSubDict);
+    }
+
+    return stabDict;
+}
+
+
 const Foam::leastSquaresScheme&
 Foam::solidModel::displacementLeastSquares() const
 {
@@ -832,6 +877,48 @@ const Foam::setCellDisplacements& Foam::solidModel::setCellDisps() const
 
 
 // * * * * * * * * * * Protected Member Function * * * * * * * * * * * * * * //
+
+Foam::autoPtr<Foam::stabilisationModel> Foam::solidModel::createStabilisation
+(
+    const word& name,
+    const dimensionSet& dims
+)
+{
+    return stabilisationModel::New
+    (
+        mesh(),
+        stabilisationDict().subDict(name),
+        dims
+    );
+}
+
+
+void Foam::solidModel::resetMomentumStabilisation(const dimensionSet& dims)
+{
+    momentumStabilisationPtr_ = createStabilisation("momentum", dims);
+
+    // Only stabilisation models that support high-order residual/Jacobian
+    // calculation are allowed when high-order is enabled
+    if
+    (
+        (highOrderResidual() || highOrderJacobian())
+     && !momentumStabilisationPtr_->supportsHighOrderResidual()
+    )
+    {
+        FatalErrorInFunction
+            << "Momentum stabilisation type "
+            << momentumStabilisationPtr_->type()
+            << " does not support high-order residual or Jacobian "
+            << "calculation" << abort(FatalError);
+    }
+}
+
+
+void Foam::solidModel::resetPressureStabilisation(const dimensionSet& dims)
+{
+    pressureStabilisationPtr_ = createStabilisation("pressure", dims);
+}
+
 
 Foam::IOobject Foam::solidModel::sharedMeshIOobject
 (
@@ -1692,75 +1779,9 @@ Foam::solidModel::solidModel
         }
     }
 
-    // Create momentum stabilisation
-
-    dictionary defaultStabSubDict;
-    defaultStabSubDict.add("type", "diffStencilLaplacian");
-    defaultStabSubDict.add("scaleFactor", 0.1);
-
-    if (!solidModelDict().found("stabilisation"))
-    {
-        // If the stabilisation sub-dict is not found, we will add it with
-        // default settings
-        dictionary stabDict;
-        stabDict.add("momentum", defaultStabSubDict);
-        stabDict.add("pressure", defaultStabSubDict);
-
-        // Add stabilisation dict
-        solidModelDict().add("stabilisation", stabDict);
-    }
-
-    dictionary& stabDict = solidModelDict().subDict("stabilisation");
-
-    // Check for previous stabilisation definition
-    if (stabDict.found("type") || stabDict.found("scaleFactor"))
-    {
-        FatalErrorInFunction
-            << "Found 'type' or 'scaleFactor' in stabilisation subDict of "
-            << "solidProperties: this is the old format. Instead, define a "
-            << "stabilisation/momentum sub-dict" << exit(FatalError);
-    }
-
-    if (!stabDict.found("momentum"))
-    {
-        stabDict.add("momentum", defaultStabSubDict);
-    }
-
-    if (!stabDict.found("pressure"))
-    {
-        stabDict.add("pressure", defaultStabSubDict);
-    }
-
-    momentumStabilisationPtr_ =
-        stabilisationModel::New
-        (
-            mesh(),
-            stabDict.subDict("momentum"),
-            dimless
-        );
-
-    // Only stabilisation models that support high-order residual/Jacobian
-    // calculation are allowed when high-order is enabled
-    if
-    (
-        (highOrderResidual() || highOrderJacobian())
-     && !momentumStabilisationPtr_->supportsHighOrderResidual()
-    )
-    {
-        FatalErrorInFunction
-            << "Momentum stabilisation type "
-            << momentumStabilisationPtr_->type()
-            << " does not support high-order residual or Jacobian "
-            << "calculation" << abort(FatalError);
-    }
-
-    pressureStabilisationPtr_ =
-        stabilisationModel::New
-        (
-            mesh(),
-            stabDict.subDict("pressure"),
-            dimPressure/dimLength
-        );
+    // Create momentum and pressure stabilisation
+    resetMomentumStabilisation(dimless);
+    resetPressureStabilisation(dimPressure/dimLength);
 
 #ifdef OPENFOAM_COM
     if (!fvOptions_.optionList::size())
@@ -2694,6 +2715,191 @@ void Foam::solidModel::quadInverseAndJacobian
 }
 
 
+void Foam::solidModel::correctTractionPatchGradient
+(
+    const volVectorField& D,
+    volTensorField& gradD
+) const
+{
+    const fvMesh& mesh = this->mesh();
+
+    bool foundTractionPatch = false;
+    forAll(D_.boundaryField(), patchI)
+    {
+        if (isA<solidTractionFvPatchVectorField>(D_.boundaryField()[patchI]))
+        {
+            foundTractionPatch = true;
+        }
+    }
+
+    // The point values are synchronised, so all processors must take part
+    if (!returnReduce(foundTractionPatch, orOp<bool>()))
+    {
+        return;
+    }
+
+    const pointField& points = mesh.points();
+    const faceList& faces = mesh.faces();
+    const vectorField& C = mesh.C();
+
+    // Weighted sums of the displacement at the points: from the adjacent
+    // fixed-value faces, whose values are the prescribed displacements, and
+    // from the cells next to the adjacent traction faces, each extrapolated to
+    // the point with the gradient of the cell next to the face, so that an
+    // affine displacement is reproduced exactly. Only fixedValue patches count
+    // as prescribed: the free components of partially fixed patches, e.g.
+    // fixedDisplacementZeroShear, depend on the previous stress evaluation,
+    // and the residual must be a function of the current unknowns alone
+    vectorField fixedSum(mesh.nPoints(), vector::zero);
+    scalarField fixedWeight(mesh.nPoints(), 0.0);
+    vectorField tractionSum(mesh.nPoints(), vector::zero);
+    scalarField tractionWeight(mesh.nPoints(), 0.0);
+
+    forAll(D_.boundaryField(), patchI)
+    {
+        const fvPatch& fp = mesh.boundary()[patchI];
+
+        if (fp.coupled())
+        {
+            continue;
+        }
+
+        const bool tractionPatch =
+            isA<solidTractionFvPatchVectorField>(D_.boundaryField()[patchI]);
+
+        if
+        (
+            !tractionPatch
+         && !isA<fixedValueFvPatchVectorField>(D_.boundaryField()[patchI])
+        )
+        {
+            continue;
+        }
+
+        const label start = fp.patch().start();
+        const vectorField& Cf = fp.Cf();
+        const labelUList& faceCells = fp.faceCells();
+        const vectorField& DPatch = D.boundaryField()[patchI];
+
+        forAll(fp, faceI)
+        {
+            const face& curFace = faces[start + faceI];
+            const label cellI = faceCells[faceI];
+
+            forAll(curFace, fpI)
+            {
+                const label pointI = curFace[fpI];
+                const scalar w =
+                    1.0/max(mag(points[pointI] - Cf[faceI]), SMALL);
+
+                if (tractionPatch)
+                {
+                    tractionSum[pointI] +=
+                        w
+                       *(
+                            D[cellI]
+                          + ((points[pointI] - C[cellI]) & gradD[cellI])
+                        );
+                    tractionWeight[pointI] += w;
+                }
+                else
+                {
+                    fixedSum[pointI] +=
+                        w
+                       *(
+                            DPatch[faceI]
+                          + ((points[pointI] - Cf[faceI]) & gradD[cellI])
+                        );
+                    fixedWeight[pointI] += w;
+                }
+            }
+        }
+    }
+
+#ifdef OPENFOAM_NOT_EXTEND
+    syncTools::syncPointList
+    (
+        mesh, fixedSum, plusEqOp<vector>(), vector::zero
+    );
+    syncTools::syncPointList
+    (
+        mesh, fixedWeight, plusEqOp<scalar>(), scalar(0)
+    );
+    syncTools::syncPointList
+    (
+        mesh, tractionSum, plusEqOp<vector>(), vector::zero
+    );
+    syncTools::syncPointList
+    (
+        mesh, tractionWeight, plusEqOp<scalar>(), scalar(0)
+    );
+#else
+    // The point sums are not synchronised across processor or cyclic patches
+    forAll(mesh.boundary(), patchI)
+    {
+        if (mesh.boundary()[patchI].coupled())
+        {
+            FatalErrorInFunction
+                << "correctTractionPatchGradient is not implemented on "
+                << "foam-extend for meshes with coupled (processor or cyclic) "
+                << "patches" << exit(FatalError);
+        }
+    }
+#endif
+
+    // Surface gradient over each traction face from the point values, by the
+    // Gauss theorem over the face edges (exact for a linear field on a planar
+    // face), and the normal row of the adjacent cell
+    forAll(D_.boundaryField(), patchI)
+    {
+        if (!isA<solidTractionFvPatchVectorField>(D_.boundaryField()[patchI]))
+        {
+            continue;
+        }
+
+        const fvPatch& fp = mesh.boundary()[patchI];
+        const label start = fp.patch().start();
+        const vectorField nf(fp.nf());
+        const scalarField& magSf = fp.magSf();
+        const labelUList& faceCells = fp.faceCells();
+        tensorField& gradDPatch = boundaryFieldRef(gradD)[patchI];
+
+        forAll(fp, faceI)
+        {
+            const face& curFace = faces[start + faceI];
+            const vector& n = nf[faceI];
+
+            tensor surfaceGradD(tensor::zero);
+
+            forAll(curFace, fpI)
+            {
+                const label p0 = curFace[fpI];
+                const label p1 = curFace.nextLabel(fpI);
+
+                const vector D0
+                (
+                    fixedWeight[p0] > 0
+                  ? fixedSum[p0]/fixedWeight[p0]
+                  : tractionSum[p0]/tractionWeight[p0]
+                );
+                const vector D1
+                (
+                    fixedWeight[p1] > 0
+                  ? fixedSum[p1]/fixedWeight[p1]
+                  : tractionSum[p1]/tractionWeight[p1]
+                );
+
+                // Outward in-plane edge normal times the edge length
+                surfaceGradD += ((points[p1] - points[p0]) ^ n)*0.5*(D0 + D1);
+            }
+
+            gradDPatch[faceI] =
+                n*(n & gradD[faceCells[faceI]]) + surfaceGradD/magSf[faceI];
+        }
+    }
+}
+
+
 Foam::mechanicalConstitutiveLawManager&
 Foam::solidModel::mechanicalManager() const
 {
@@ -2821,7 +3027,8 @@ void Foam::solidModel::checkFrameworkGradScheme(const word& fieldName) const
 Foam::tmp<Foam::volScalarField> Foam::solidModel::lawImpK
 (
     mechanicalConstitutiveLawManager& manager,
-    const tangentRequest req
+    const tangentRequest req,
+    const word& fieldName
 ) const
 {
     tmp<volScalarField> tImpK
@@ -2830,7 +3037,7 @@ Foam::tmp<Foam::volScalarField> Foam::solidModel::lawImpK
         (
             IOobject
             (
-                "impK",
+                fieldName,
                 mesh().time().timeName(),
                 mesh(),
                 IOobject::NO_READ,
@@ -2877,6 +3084,100 @@ Foam::tmp<Foam::volScalarField> Foam::solidModel::lawImpK
     );
 
     return tImpK;
+}
+
+
+Foam::tmp<Foam::volScalarField> Foam::solidModel::shearModulus() const
+{
+    // The deviatoric scalar tangent is (4/3)*mu
+    tmp<volScalarField> tmu;
+
+    if (nonLinGeom() == nonLinearGeometry::LINEAR_GEOMETRY)
+    {
+        tmu =
+            lawImpK
+            (
+                mechanicalManager(),
+                tangentRequest::scalarDeviatoric,
+                "shearModulus"
+            );
+    }
+    else
+    {
+        // Finite-strain laws may not implement the small-strain tangent, so
+        // evaluate the finite-strain tangent in the undeformed configuration
+        tmu =
+            tmp<volScalarField>
+            (
+                new volScalarField
+                (
+                    IOobject
+                    (
+                        "shearModulus",
+                        mesh().time().timeName(),
+                        mesh(),
+                        IOobject::NO_READ,
+                        IOobject::NO_WRITE
+                    ),
+                    mesh(),
+                    dimensionedScalar("zero", dimForce/dimArea, 0),
+                    calculatedFvPatchScalarField::typeName
+                )
+            );
+
+        const volTensorField identity
+        (
+            IOobject
+            (
+                "identityF",
+                mesh().time().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE
+            ),
+            mesh(),
+            dimensionedTensor("I", dimless, tensor::I)
+        );
+
+        const volScalarField one
+        (
+            IOobject
+            (
+                "identityJ",
+                mesh().time().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE
+            ),
+            mesh(),
+            dimensionedScalar("one", dimless, 1.0)
+        );
+
+        mechanicalManager().updateScalarTangentFiniteStrain
+        (
+            identity,
+            identity,
+            identity,
+            identity,
+            one,
+            one,
+            mesh().time().deltaTValue(),
+#ifdef OPENFOAM_NOT_EXTEND
+            tmu.ref(),
+#else
+            tmu(),
+#endif
+            tangentRequest::scalarDeviatoric
+        );
+    }
+
+#ifdef OPENFOAM_NOT_EXTEND
+    tmu.ref() *= 0.75;
+#else
+    tmu() *= 0.75;
+#endif
+
+    return tmu;
 }
 
 
@@ -3335,14 +3636,9 @@ void Foam::solidModel::writeFields(const Time& runTime)
 
 void Foam::solidModel::twoDCorrectPoints(vectorField& points) const
 {
-    // Not on a processor holding no points of this region: in a 2-D case the
-    // corrector finds the plane normal from the local empty or wedge faces,
-    // and fails if there are none. It has nothing to correct there anyway,
-    // and it holds no collective operations, so the ranks need not agree
-    if (points.size())
-    {
-        twoDCorrector_.correctPoints(points);
-    }
+    // Collective: every processor calls it, including those holding no
+    // points of this region
+    twoDCorrector_.correctPoints(points);
 }
 
 
