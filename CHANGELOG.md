@@ -14,13 +14,14 @@ release. For complete commit-level details and contributor information, see the
   averages of U and p (the default output is unchanged), the
   `decayingTaylorGreenVortexVelocity` condition gives the exact velocity at
   the face quadrature points (`quadratureValuePatchField`), and the new
-  `checkTaylorGreenVortexReconstruction` utility measures the errors of the
-  `kExactLeastSquares` reconstruction of U and p from the exact averages.
+  `checkTaylorGreenVortexReconstruction` utility in `verification/`
+  measures the errors of the `kExactLeastSquares` reconstruction of U and p
+  from the exact averages.
   The opt-in `verification/Allverify` study checks the observed orders on the
   uniform and graded meshes, and that the condition's values at the wall
-  quadrature points are exact to round-off. The condition and the check
-  utility take the viscosity from `constant/transportProperties` instead of a
-  fixed Re = 10.
+  quadrature points are exact to round-off. The condition, the check
+  utility and the error function object take the viscosity from
+  `constant/transportProperties` instead of a fixed Re = 10.
   The solver results are unchanged.
 - The `perforatedPlate` elastoplastic tutorial can be solved with PETSc SNES,
   `./Allrun petscSnes`, which uses the matrix-free Jacobian action

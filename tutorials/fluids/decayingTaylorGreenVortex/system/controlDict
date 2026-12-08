@@ -65,9 +65,27 @@ functions
 
         codeEnd
         #{
-            // Define the exact U. Re = 1/nu: keep it in step with nu in
-            // constant/transportProperties, which the wall condition reads
-            const scalar Re = 10;
+            // Define the exact U, with Re = 1/nu and nu from
+            // constant/transportProperties, as in the wall condition
+            const IOdictionary transportProperties
+            (
+                IOobject
+                (
+                    "transportProperties",
+                    time().constant(),
+                    mesh(),
+                    IOobject::MUST_READ,
+                    IOobject::NO_WRITE,
+                    false
+                )
+            );
+            const scalar Re =
+                1/dimensionedScalar
+                (
+                    "nu",
+                    dimViscosity,
+                    transportProperties
+                ).value();
             const scalar t = time().value();
             const scalar pi = constant::mathematical::pi;
             const scalar A = Foam::exp(-2.0*sqr(pi)*t/Re);

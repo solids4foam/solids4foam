@@ -19,7 +19,7 @@ It is separate from `regressionTest.sh`, and nothing here is run by
 `checkTaylorGreenVortexReconstruction` sets U and p to the exact cell averages
 of the Taylor-Green solution, computed with a cell quadrature that is exact
 for polynomials of degree 6. It reconstructs both fields with the
-`kExactLeastSquares` scheme in `system/reconstructionCheckDict`, for
+`kExactLeastSquares` scheme in `reconstructionCheckDict`, for
 `polynomialOrder` 1, 2 and 3, and prints the L2 and maximum errors of
 
 - the values and gradients at the cell centres,
@@ -53,7 +53,8 @@ gradients, at the cell centres and at the internal and boundary faces.
 ```
 
 `Allverify` builds the utility and the boundary condition library, runs the
-meshes in `work/`, and writes all errors to
+meshes in `work/`, with `reconstructionCheckDict` copied into their `system`,
+and writes all errors to
 `postProcessing/reconstruction_errors.csv`. It exits with 1 if a check fails.
 The full study takes under a minute.
 

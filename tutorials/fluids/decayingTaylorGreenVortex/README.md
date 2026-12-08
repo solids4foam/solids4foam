@@ -43,10 +43,10 @@ where $$u$$ is the non-dimensional $$x$$ component of velocity, $$v$$ is the
  and $$C$$ is an arbitrary constant.
 
 With unit velocity and length scales, $$Re = 1/\nu$$. The
-`decayingTaylorGreenVortexVelocity` condition and the verification utilities
-take $$\nu$$ from `constant/transportProperties` ($$\nu = 0.1$$), but the
-error function object in `system/controlDict` and the `codedFixedValue`
-example below set $$Re = 10$$ directly: change them too if $$\nu$$ is changed.
+`decayingTaylorGreenVortexVelocity` condition, the error function object in
+`system/controlDict` and the verification utilities take $$\nu$$ from
+`constant/transportProperties` ($$\nu = 0.1$$), but the `codedFixedValue`
+example below sets $$Re = 10$$ directly: change it too if $$\nu$$ is changed.
 
 The time-varying analytical solution for velocity is prescribed as a boundary
  condition using a custom boundary condition called `decayingTaylorGreenVortexVelocity`
@@ -282,9 +282,27 @@ functions
 
         codeEnd
         #{
-            // Define the exact U. Re = 1/nu: keep it in step with nu in
-            // constant/transportProperties, which the wall condition reads
-            const scalar Re = 10;
+            // Define the exact U, with Re = 1/nu and nu from
+            // constant/transportProperties, as in the wall condition
+            const IOdictionary transportProperties
+            (
+                IOobject
+                (
+                    "transportProperties",
+                    time().constant(),
+                    mesh(),
+                    IOobject::MUST_READ,
+                    IOobject::NO_WRITE,
+                    false
+                )
+            );
+            const scalar Re =
+                1/dimensionedScalar
+                (
+                    "nu",
+                    dimViscosity,
+                    transportProperties
+                ).value();
             const scalar t = time().value();
             const scalar pi = constant::mathematical::pi;
             const scalar A = Foam::exp(-2.0*sqr(pi)*t/Re);
@@ -550,11 +568,11 @@ default case uses neither the averages nor the quadrature values, so its
 results are unchanged.
 
 The opt-in `verification/Allverify` study runs the
-`checkTaylorGreenVortexReconstruction` utility on the uniform and graded
-meshes. The utility reconstructs U and p from their exact cell averages with
-`kExactLeastSquares` for polynomial orders 1 to 3, and the study checks that
-the values converge at order k + 1 and the gradients at order k. See
-`verification/README.md` for the method and results.
+`checkTaylorGreenVortexReconstruction` utility in `verification/` on the
+uniform and graded meshes. The utility reconstructs U and p from their exact
+cell averages with `kExactLeastSquares` for polynomial orders 1 to 3, and the
+study checks that the values converge at order k + 1 and the gradients at
+order k. See `verification/README.md` for the method and results.
 
 ## References
 
