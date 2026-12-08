@@ -5,11 +5,12 @@ IFS=$'\n\t'
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
 
-# Source solids4Foam scripts
-source "${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
+# Source solids4Foam scripts. From PATH, as a tutorial's Allrun does, since
+# this case is run both in place and from a copy at a different depth
+source solids4FoamScripts.sh
 
 # ============================================================
-# clampedSymmetryEdge regression test
+# parallelPointDisplacement test
 #
 # The parallel synchronisation of the constrained point displacements
 # (solidModel::correctPointDisplacement). The left end has a prescribed
@@ -35,7 +36,7 @@ SERIAL_TOL=1e-6     # parallel against serial, relative to the largest |pointD|
 ALLRUN_LOGFILE="log.Allrun"
 
 echo "============================================================"
-echo "clampedSymmetryEdge regression test"
+echo "parallelPointDisplacement test: constrained pointD in parallel"
 echo "============================================================"
 echo
 

@@ -1,20 +1,12 @@
----
-sort: 16
----
+# Constrained point displacements in parallel
 
-# Clamp Meeting a Symmetry Plane in Parallel: `clampedSymmetryEdge`
+This case checks the parallel synchronisation of the constrained point
+displacements (`pointD`) of the cell-centred solid models
+(`solidModel::correctPointDisplacement`), where a processor boundary meets
+the edge of a fixed-value or symmetry patch. No tutorial regression test
+checks it.
 
-Prepared by Philip Cardiff
-
----
-
-## Tutorial Aims
-
-- Test the parallel synchronisation of the constrained point displacements
-  (`pointD`) of the cell-centred solid models, where a processor boundary
-  meets the edge of a constrained patch.
-
-## Case Overview
+## The case
 
 A 2-D linear elastic block, 0.4 m by 0.2 m, is loaded by a downward traction
 on its right end. Its left end has a prescribed displacement of
@@ -39,14 +31,14 @@ otherwise the value of a copy on a symmetry plane, with the components of
 every symmetry plane through the point set to zero. This is done on
 OpenFOAM.com and OpenFOAM.org; the case does not run with foam-extend.
 
-## Running the Case
+## Running the case
 
 ```bash
 ./Allrun            # serial
 ./Allrun parallel   # two processors
 ```
 
-## Regression Test
+## The checks
 
 `./regressionTest.sh` runs the case in serial and on two processors and
 checks that:
@@ -63,3 +55,5 @@ Without the synchronisation the processor copies at the origin differ.
 Synchronisations that took the copy of the largest magnitude, or that let a
 fixed value override a symmetry plane, gave the origin the prescribed value;
 in serial it does not move.
+
+`tutorials/Alltest-regression` runs it with the tutorial regression tests.

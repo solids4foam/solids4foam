@@ -1,17 +1,12 @@
----
-sort: 16
----
+# Body forces in the quasi-monolithic coupling
 
-# Body forces in the quasi-monolithic coupling: `quasiMonolithicBodyForce`
+This case checks that the quasi-monolithic (QM) fluid-solid coupling applies
+body forces given as finite-volume options (`fvOptions`) in the fluid and in
+the solid. No other test covers that path: the `manufacturedSolutionFSI`
+tutorial applies its sources with the partitioned couplings only, and the
+QM tutorials have no body force.
 
----
-
-## Tutorial Aims
-
-- Checks that the quasi-monolithic (QM) coupling applies body forces given
-  as finite-volume options (`fvOptions`) in the fluid and in the solid.
-
-## Case Overview
+## The case
 
 - **Fluid:** an enclosed unit box of fluid (`newtonIcoFluid`, 8 x 8 cells),
   with no-slip walls on three sides.
@@ -19,7 +14,7 @@ sort: 16
   (`nonLinearGeometryTotalLagrangianVelocity`, 8 x 2 cells).
 - **Coupling:** the fluid and the solid meet at a flat interface at y = 1.
 
-`./Allrun` runs one of three variants:
+`./Allrun [hydrostatic|gravity|bodyForce]` runs one of three variants:
 
 - `hydrostatic` (default): a uniform fluid body force `g = (0 -10 0)`
   (`vectorSemiImplicitSource` in `constant/fluid/fvOptions`). The fluid stays
@@ -40,7 +35,7 @@ the body force enters both:
 
 The case needs PETSc and OpenFOAM.com.
 
-## Regression Test
+## The checks
 
 `./regressionTest.sh` runs the three variants for three time steps and checks:
 
@@ -48,3 +43,12 @@ The case needs PETSc and OpenFOAM.com.
   differs from `10 (1 - y)` by less than 1e-8, and the solid displacement is
   below 1e-12;
 - `gravity` and `bodyForce`: the solid displacements agree to 1e-8 relative.
+
+Run it with:
+
+```bash
+./regressionTest.sh
+```
+
+`tutorials/Alltest-regression` runs it with the tutorial regression tests.
+It is skipped without PETSc and on OpenFOAM.org and foam-extend.
