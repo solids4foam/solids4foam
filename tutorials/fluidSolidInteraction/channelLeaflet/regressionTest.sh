@@ -22,13 +22,10 @@ source "${SCRIPT_DIR}/../../../applications/scripts/solids4FoamScripts.sh"
 END_TIME=1
 DELTA_T=0.01
 
-# Tip displacement at t = 0.5 s and t = 1 s (OpenFOAM-v2512, Linux, with the
-# continuity-based wall-normal velocity gradient, #670, and with the fluid
-# interface points following the solid interface points exactly, #820, and
-# with the default boundary error blending of the RBF solver, #826).
-# Before #820, the RBF solver interpolated the interface point motion from
-# the face centres, and the case gave (0.207575, 0.382473, -0.217484); with
-# #820 but without the blending, it gave (0.205945, 0.381099, -0.215159)
+# Tip displacement at t = 0.5 s and t = 1 s (OpenFOAM-v2512, Linux). The
+# values depend on the RBF mesh motion: the fluid interface points follow the
+# solid interface points exactly, and the solver's default boundary error
+# blending is on. The wall-normal velocity gradient is continuity-based
 REF_DX_HALF=0.205950
 REF_DX_END=0.380948
 REF_DY_END=-0.214891
