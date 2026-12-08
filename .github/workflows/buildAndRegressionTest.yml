@@ -1,12 +1,12 @@
 # Build and regression test solids4foam using Docker containers
 #
-# Each job builds solids4foam with PETSc, runs the regression tests
-# (tutorials/Alltest-regression) on all the runner's cores, and then runs the
-# one-time-step smoke test (tutorials/Alltest) of the other tutorials. The
-# smoke test skips a regression case only if its regressionTest.sh runs the
-# case's Allrun, so every tutorial's Allrun runs in one of the two steps, and
-# buildAndTest.yml does not build these versions again. A regression test may
-# run Allrun with arguments that select other variants than the smoke test's
+# Each job builds solids4foam with PETSc and runs ./Alltest on all the
+# runner's cores: the regression tests, and the one-time-step smoke test of
+# the other tutorials, in one concurrent run. The smoke test skips a
+# regression case only if its regressionTest.sh runs the case's Allrun, so
+# every tutorial's Allrun runs on these versions with PETSc, and
+# buildAndTest.yml does not build them again. A regression test may run
+# Allrun with arguments that select other variants than the smoke test's
 # default; buildAndTest.yml still smoke-tests every tutorial's default
 # variant on the same versions without PETSc.
 #
@@ -95,8 +95,7 @@ jobs:
           echo "PETSC_DIR = $PETSC_DIR"
           test -d "$PETSC_DIR/include"
 
-      - name: Alltest-regression
-        id: regression
+      - name: Alltest
         shell: bash -l {0}
         run: |
           source ${{ matrix.container-image.source }}
@@ -108,23 +107,7 @@ jobs:
           export OMP_NUM_THREADS=1
           export OPENBLAS_NUM_THREADS=1
           export MKL_NUM_THREADS=1
-          ./tutorials/Alltest-regression -j "${N_JOBS}"
-
-      # Also run when the regression tests failed, so that one push reports
-      # the failures of both, but not when the build failed
-      - name: Alltest of the tutorials not in Alltest-regression
-        if: >-
-          !cancelled() &&
-          (steps.regression.outcome == 'success' ||
-           steps.regression.outcome == 'failure')
-        shell: bash -l {0}
-        run: |
-          source ${{ matrix.container-image.source }}
-          export OPENBLAS_CORETYPE=Haswell
-          export OMP_NUM_THREADS=1
-          export OPENBLAS_NUM_THREADS=1
-          export MKL_NUM_THREADS=1
-          ./tutorials/Alltest -skip-regression-cases
+          ./Alltest -j "${N_JOBS}"
 
       # Also when the job hits its time limit, which cancels it
       - name: Upload test logs
@@ -141,4 +124,4 @@ jobs:
 
       - name: Set job status
         if: ${{ failure() }}
-        run: echo "::error::Alltest-regression or Alltest failed, marking job as failed"
+        run: echo "::error::Alltest failed, marking job as failed"

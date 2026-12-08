@@ -163,10 +163,13 @@ criteria; section 6 applies only when making changes.
   `## Verification and Convergence Study` and `## References`, separated by
   `---`. Do not add a "where to find the case" line.
 - Cases should have a `regressionTest.sh` (CI warns if missing), and it must
-  be listed in `tutorials/Alltest-regression`; regressions are not discovered
-  automatically. `Alltest` is a smoke test and does not check numerical
-  results. Numerical changes need reference values and tolerances, and
-  skipped checks must be reported as skipped, not passed.
+  be listed in `REGRESSION_TESTS` in the top-level `Alltest`; regressions are
+  not discovered automatically. `./Alltest` runs the regression tests and the
+  one-time-step smoke test of the other tutorials; `--smoke-tests` and
+  `--regression-only` (also `tutorials/Alltest` and
+  `tutorials/Alltest-regression`) run one kind. The smoke test does not check
+  numerical results. Numerical changes need reference values and tolerances,
+  and skipped checks must be reported as skipped, not passed.
 - Use one regression reference and tolerance for all OpenFOAM and foam-extend
   variants. Variant-specific values are an exception: give them only with a
   comment explaining the cause and size of the difference, and open a GitHub
