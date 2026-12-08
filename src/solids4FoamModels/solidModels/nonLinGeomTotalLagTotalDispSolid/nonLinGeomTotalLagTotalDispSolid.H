@@ -109,6 +109,13 @@ class nonLinGeomTotalLagTotalDispSolid
         //- Predict new time-step fields using the velocity field
         const Switch predictor_;
 
+        //- Take the tangential rows of the displacement gradient on traction
+        //  patches from the surface gradient over the face, so that the
+        //  deformed area and normal with which the traction is applied are
+        //  second-order accurate (see
+        //  solidModel::correctTractionPatchGradient)
+        const Switch tractionPatchSurfaceGradient_;
+
         //- Number of unknowns per cell, used by PETSc SNES solver
         const label blockSize_;
 
@@ -144,6 +151,19 @@ class nonLinGeomTotalLagTotalDispSolid
 
         //- Construct impK from the framework
         tmp<volScalarField> makeImpK() const;
+
+        //- Construct the implicit stiffness surface field
+        tmp<surfaceScalarField> makeImpKf() const;
+
+        //- Whether a field of the time a restart starts from can be read:
+        //  this model writes what a restart needs and the field was written
+        template<class GeoField>
+        bool restartFieldFound(const word& name) const;
+
+        //- Read a field of the time a restart starts from, if this model
+        //  writes what a restart needs and the field was written
+        template<class GeoField>
+        tmp<GeoField> readRestartField(const word& name) const;
 
         //- Calculate the current face-area vectors
         tmp<surfaceVectorField> currentSf() const;

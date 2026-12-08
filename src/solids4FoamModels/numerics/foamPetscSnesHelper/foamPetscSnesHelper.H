@@ -65,6 +65,8 @@ SourceFiles
 namespace Foam
 {
 
+class colouredFiniteDifferenceJacobian;
+
 /*---------------------------------------------------------------------------*\
                      Class foamPetscSnesHelper Declaration
 \*---------------------------------------------------------------------------*/
@@ -126,8 +128,49 @@ private:
         //- Null SNES handle returned by snes() for a helper without a solver
         SNES snesNoSolver_;
 
+        //- Replace the compact approximate Jacobian by a coloured
+        //  finite-difference Jacobian of the residual
+        //  ("jacobian colouredFiniteDifference")
+        Switch fdJacobian_;
+
+        //- Check every finite-difference Jacobian build against a
+        //  directional derivative of the residual, not only the first
+        Switch fdJacobianCheck_;
+
+        //- Largest relative difference accepted by the directional check
+        scalar fdJacobianCheckTolerance_;
+
+        //- Coloured finite-difference Jacobian, created on the first
+        //  Jacobian evaluation and cleared when the SNES object is rebuilt
+        autoPtr<colouredFiniteDifferenceJacobian> fdJacobianPtr_;
+
+        //- The solver's Jacobian callback and its context, which
+        //  customiseSolver wraps when the finite-difference Jacobian is
+        //  selected
+        PetscErrorCode (*solverJacobianFn_)(SNES, Vec, Mat, Mat, void*);
+        void* solverJacobianCtx_;
+
 
     // Private Member Functions
+
+        //- Jacobian callback set by customiseSolver when the
+        //  finite-difference Jacobian is selected: calls the solver's
+        //  callback, which assembles the compact Jacobian into B, and then
+        //  replaces B by the finite-difference Jacobian at x
+        static PetscErrorCode formJacobianFiniteDifference
+        (
+            SNES snes,
+            Vec x,
+            Mat jac,
+            Mat B,
+            void* ctx
+        );
+
+        //- Replace the assembled compact Jacobian B by the coloured
+        //  finite-difference Jacobian at x, and check it against a
+        //  directional derivative of the residual: always on the first
+        //  build, and on every build with jacobianCheck
+        void applyFiniteDifferenceJacobian(Mat B, const Vec x);
 
         //- Disallow default bitwise copy construct
         foamPetscSnesHelper(const foamPetscSnesHelper&);
@@ -158,9 +201,11 @@ public:
         //                          local-to-global mapping
         //    stopOnPetscError    - Optional: Give a FatalError when PETSc
         //                          returns an error
-        //    initialise          - Optional: Initialise PETSc and read the
-        //                          PETSc options, so that the system can be
-        //                          solved with solve()
+        //    initialise          - Optional: Initialise PETSc so that the
+        //                          system can be solved with solve()
+        //    dict                - Optional: Jacobian settings ("jacobian",
+        //                          "jacobianCheck",
+        //                          "jacobianCheckTolerance")
         foamPetscSnesHelper
         (
             const word& fieldName,
@@ -168,7 +213,8 @@ public:
             const fvMesh& mesh,
             const solutionLocation& location = solutionLocation::CELLS,
             const Switch stopOnPetscError = true,
-            const Switch initialise = true
+            const Switch initialise = true,
+            const dictionary& dict = dictionary::null
         );
 
 
@@ -186,8 +232,7 @@ public:
                 return assembly_;
             }
 
-            //- Return the solver component
-            //  It is created at construction if the helper is initialised
+            //- Return the solver component, creating it on first use
             foamPetscSnesSolver& solver();
 
             //- Non-const access to the PETSc solution vector
@@ -202,12 +247,11 @@ public:
                 return solver().solutionBackup();
             }
 
-            //- Return a reference to the snes object
-            //  A null handle if the helper was not initialised
+            //- Return a reference to the snes object, creating the solver
+            //  if the helper is initialised; a null handle otherwise
             SNES& snes()
             {
-                return
-                    solverPtr_.valid() ? solverPtr_->snes() : snesNoSolver_;
+                return initialised_ ? solver().snes() : snesNoSolver_;
             }
 
             //- Return the stopOnPetscError flag
@@ -227,13 +271,11 @@ public:
                   : divergedNoSolver_;
             }
 
-            //- Non-const access to the diverged flag of the solver
+            //- Non-const access to the diverged flag of the solver, creating
+            //  the solver if the helper is initialised
             bool& diverged()
             {
-                return
-                    solverPtr_.valid()
-                  ? solverPtr_->diverged()
-                  : divergedNoSolver_;
+                return initialised_ ? solver().diverged() : divergedNoSolver_;
             }
 
             //- Const access to the global index object
@@ -269,12 +311,37 @@ public:
                 solver().resetSnes();
             }
 
+            //- Reset retry-sensitive SNES/KSP state while preserving the
+            //  solution vector
+            void resetSnesSolverState()
+            {
+                if (solverPtr_.valid())
+                {
+                    solverPtr_->resetSnesSolverState();
+                }
+            }
+
             //- Call the PETSc SNES solve function and check its convergence
             //  See foamPetscSnesSolver::solve
             int solve(const bool returnOnSnesError = false)
             {
                 return solver().solve(returnOnSnesError);
             }
+
+            //- With the finite-difference Jacobian, wrap the solver's
+            //  Jacobian callback so that it replaces the assembled compact
+            //  Jacobian by the finite-difference one (see
+            //  petscSnesSystem::customiseSolver). How often the Jacobian is
+            //  evaluated, and so rebuilt, follows the PETSc options
+            //  snes_lag_jacobian and snes_lag_jacobian_persists. A derived
+            //  class that overrides this function must call it
+            virtual void customiseSolver(SNES snes);
+
+            //- Clear the finite-difference Jacobian, whose pattern and
+            //  colouring belong to the previous SNES Jacobian (see
+            //  petscSnesSystem::resetCustomSolverState). A derived class that
+            //  overrides this function must call it
+            virtual void resetCustomSolverState();
 
             // The petscSnesSystem functions initialiseJacobian(Mat&),
             // initialiseSolution(Vec&), formResidual and formJacobian are
@@ -285,13 +352,15 @@ public:
             //- Initialise a Jacobian based on the compact stencil of the mesh
             //  with the given blockSize (number of scalar equations per cell)
             //  The mesh must be the mesh of this helper
+            //  wideStencil: see foamPetscMeshAssembly::initialiseJacobian
             label initialiseJacobian
             (
                 Mat& jac,
                 const fvMesh& mesh,
                 const label blockSize,
-                const bool createMat = true  // MatCreate or similar should be
-                                             // called
+                // MatCreate or similar should be called
+                const bool createMat = true,
+                const bool wideStencil = false
             ) const;
 
             //- Initialise the solution vector based on the mesh and blockSize
@@ -337,7 +406,8 @@ public:
             //- Inserts least squares gradient into a PETSc matrix at location
             //  (rowOffset, colOffset) within the block
             //  Only implemented for the gradient of a scalar, e.g. grad(p)
-            //  If "flipSign" is true, -grad(p) is inserted rather than grad(p)
+            //  The coefficients are scaled by scale; the default -1 inserts
+            //  -grad(p), as the former default flipSign = true did
             label InsertFvmGradIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -345,20 +415,50 @@ public:
                 const label rowOffset,
                 const label colOffset,
                 const label nScalarEqns,
-                const bool flipSign = true
+                const scalar scale = -1.0
             ) const
             {
                 return assembly_.InsertFvmGradIntoPETScMatrix
                 (
-                    p, jac, rowOffset, colOffset, nScalarEqns, flipSign
+                    p, jac, rowOffset, colOffset, nScalarEqns, scale
                 );
             }
 
-            //- Insert linearisation of div(phi,U) into a PETSc matrix
-            //  where phi = Sf & Uf
+            //- The flipSign argument is now a scale factor: a bool would be
+            //  converted silently (true to +1, false to 0), so it is refused
+            label InsertFvmGradIntoPETScMatrix
+            (
+                const volScalarField&,
+                Mat,
+                const label,
+                const label,
+                const label,
+                const bool flipSign
+            ) const = delete;
+
+            //- Insert V*div(gamma*Sf & interpolate(grad(p))) into a PETSc
+            //  matrix: the gradient-interpolation part of the pressure
+            //  stabilisation
+            label InsertFvcDivGradInterpolateIntoPETScMatrix
+            (
+                const volScalarField& p,
+                const surfaceScalarField& gamma,
+                Mat jac,
+                const label rowOffset,
+                const label colOffset,
+                const scalar scale = 1.0
+            ) const
+            {
+                return assembly_.InsertFvcDivGradInterpolateIntoPETScMatrix
+                (
+                    p, gamma, jac, rowOffset, colOffset, scale
+                );
+            }
+
+            //- Insert the missing tensor part of the linearisation of
+            //  div(phi,U) into a PETSc matrix, where phi = Sf & Uf.
+            //  The caller inserts the segregated fvm::div(phi,U) itself.
             //  An upwind discretisation is assumed
-            //  If "flipSign" is true, -div(phi,U) is inserted rather than
-            //  div(phi,U)
             label InsertFvmDivPhiUIntoPETScMatrix
             (
                 const volVectorField& U,
@@ -367,18 +467,32 @@ public:
                 const label rowOffset,
                 const label colOffset,
                 const label nScalarEqns,
-                const bool flipSign = true
+                const scalar scale = -1.0
             ) const
             {
                 return assembly_.InsertFvmDivPhiUIntoPETScMatrix
                 (
-                    U, phi, jac, rowOffset, colOffset, nScalarEqns, flipSign
+                    U, phi, jac, rowOffset, colOffset, nScalarEqns, scale
                 );
             }
 
-            //- Insert div(U) into the scalar p equation of a PETSc matrix
-            //  If "flipSign" is true, the sign of the boundary contributions
-            //  is flipped; the internal coefficients are unchanged
+            //- The flipSign argument is now a scale factor: a bool would be
+            //  converted silently (true to +1, false to 0), so it is refused
+            label InsertFvmDivPhiUIntoPETScMatrix
+            (
+                const volVectorField&,
+                const surfaceScalarField&,
+                Mat,
+                const label,
+                const label,
+                const label,
+                const bool flipSign
+            ) const = delete;
+
+            //- Insert div(U) into the scalar p equation of a PETSc matrix.
+            //  The coefficients are scale times those of -V*div(U); the
+            //  default scale = 1 gives those of the former default
+            //  flipSign = false
             label InsertFvmDivUIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -387,14 +501,27 @@ public:
                 const label rowOffset,
                 const label colOffset,
                 const label nScalarEqns,
-                const bool flipSign = false
+                const scalar scale = 1.0
             ) const
             {
                 return assembly_.InsertFvmDivUIntoPETScMatrix
                 (
-                    p, U, jac, rowOffset, colOffset, nScalarEqns, flipSign
+                    p, U, jac, rowOffset, colOffset, nScalarEqns, scale
                 );
             }
+
+            //- The flipSign argument is now a scale factor: a bool would be
+            //  converted silently (true to +1, false to 0), so it is refused
+            label InsertFvmDivUIntoPETScMatrix
+            (
+                const volScalarField&,
+                const volVectorField&,
+                Mat,
+                const label,
+                const label,
+                const label,
+                const bool flipSign
+            ) const = delete;
 
             //- Extract a subset of components a raw scalar array 'x' into the
             //  OpenFOAM field 'vf'. The array 'x' is organized in blocks of
@@ -517,7 +644,8 @@ public:
         const fvMesh& /*mesh*/,
         const solutionLocation& /*location*/ = solutionLocation::CELLS,
         const Switch /*stopOnPetscError*/ = true,
-        const Switch /*initialise*/ = true
+        const Switch /*initialise*/ = true,
+        const dictionary& /*dict*/ = dictionary::null
     )
     {}
 

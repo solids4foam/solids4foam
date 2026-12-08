@@ -104,7 +104,21 @@ solution algorithm; its optional second argument selects the time scheme:
 ./Allrun petscSnes bossak       # Damped Bossak-Newmark
 ./Allrun petscSnes bdf3         # Third-order BDF (fails)
 ./Allrun petscSnes all          # All three schemes and a comparison plot
+./Allrun velocity               # Velocity-based solid model with BDF2
 ```
+
+`velocity` uses the velocity-based total Lagrangian solid model,
+`nonLinearGeometryTotalLagrangianVelocity` (`*.velocity` files). It solves
+for the velocity `U` with PETSc SNES (the `U` entry of
+`system/fvSolution.velocity`), obtains the displacement from it with the
+backward (BDF2) scheme (the `ddt(U)` scheme must be `backward`), and
+evaluates the stress at the new time. The displacement conditions in `0/D`
+still apply the tractions; the clamped end also fixes the velocity
+(`0/U.velocity`). Its peak tip displacement (2.72121 m with OpenFOAM-v2512
+and OpenFOAM-9, 2.7212 m with foam-extend-4.1) lies in the regression band of
+the displacement formulation, and the regression test checks it against the
+`bdf2` run. The model is described in
+`src/solids4FoamModels/solidModels/nonLinGeomTotalLagVelocitySolid/README.md`.
 
 The time-scheme selector is available with either algorithm. The results and
 regression checks below use `petscSnes`. With the current segregated settings
@@ -226,9 +240,9 @@ The `regressionTest.sh` script runs all three schemes with PETSc SNES in
 separate `regressionTests` subdirectories. It checks that each run reaches
 0.65 s and that its peak tip displacement lies within $$[2.70, 2.78]$$ m.
 The band retains the allowance for differences between OpenFOAM versions:
-the BDF2 peak is 2.7247 m with OpenFOAM-v2512, 2.7404 m with foam-extend-4.1
-and 2.7556 m with OpenFOAM-9. The Newmark results in Table 1 were measured
-with OpenFOAM-v2512.
+the BDF2 peak is 2.72472 m with OpenFOAM-v2512, 2.7212 m with
+foam-extend-4.1 and 2.72121 m with OpenFOAM-9 (CI images, December 2026).
+The Newmark results in Table 1 were measured with OpenFOAM-v2512.
 
 For each scheme, the regression also runs `Test-fvcD2dt2` on the same mesh
 and dictionaries. This checks the selected scheme and coefficients, explicit
@@ -240,8 +254,26 @@ The regression also checks both `ddtSchemes` forms above: the `newmark` run
 must report that its predictor uses `backward`, and the `bossak` run must
 not. A final `Test-fvcD2dt2` run on the `bossak` mesh, with mismatched
 coefficients in `ddtSchemes`, must stop with the fatal error.
-The test utility must be built and available on `PATH`. Results are retained;
-`./regressionTest.sh --check-only` rechecks their logs without rerunning.
+The test utility must be built and available on `PATH`.
+
+The regression then checks the `velocity` approach. Its peak must lie in the
+same band and within 1% of the `bdf2` peak. Short runs with ASCII output then
+check that:
+
+- after the first step from rest, $$\boldsymbol{d} = \Delta t\,
+  \boldsymbol{u}$$ in every cell, i.e. the first step is a backward Euler
+  step of the whole time-step;
+- with the traction ramped linearly from zero to its value at 0.1 s, the tip
+  displacement at 0.1 s with $$\Delta t$$ = 0.0025, 0.00125 and 0.000625 s
+  converges at an observed order of at least 1.6 (1.81 on all three
+  versions). With the sudden load of the tutorial the tip converges at about
+  first order on these steps for both formulations, so that load cannot show
+  the order;
+- a run on two subdomains and a run restarted at 0.02 s with `restart yes`
+  reproduce the serial, uninterrupted displacement at 0.04 s.
+
+Results are retained; `./regressionTest.sh --check-only` rechecks their logs
+without rerunning.
 
 ---
 

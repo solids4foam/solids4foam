@@ -197,13 +197,17 @@ public:
 
             //- Initialise a Jacobian with the compact stencil of the mesh and
             //  the given blockSize (number of scalar equations per cell or
-            //  point)
+            //  point). With wideStencil, the cell rows are preallocated for
+            //  the neighbours of the neighbours too, as needed by the pressure
+            //  stabilisation div(interpolate(grad(p))) of newtonIcoFluid; this
+            //  takes about 3.5 times the memory on a hexahedral mesh
             label initialiseJacobian
             (
                 Mat& jac,
                 const label blockSize,
                 // MatCreate or similar should be called
-                const bool createMat = true
+                const bool createMat = true,
+                const bool wideStencil = false
             ) const;
 
             //- Initialise a solution vector for the mesh and the given
@@ -212,7 +216,7 @@ public:
             (
                 Vec& x,
                 const label blockSize,
-                // VecCreate or similar should be called
+                // Should VecCreate or similar be called?
                 const bool createVec = true
             ) const;
 
@@ -239,7 +243,8 @@ public:
             //- Inserts least squares gradient into a PETSc matrix at location
             //  (rowOffset, colOffset) within the block
             //  Only implemented for the gradient of a scalar, e.g. grad(p)
-            //  If "flipSign" is true, -grad(p) is inserted rather than grad(p)
+            //  The coefficients are scaled by scale; the default -1 inserts
+            //  -grad(p), as the former default flipSign = true did
             label InsertFvmGradIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -247,14 +252,42 @@ public:
                 const label rowOffset,
                 const label colOffset,
                 const label nScalarEqns,
-                const bool flipSign = true
+                const scalar scale = -1.0
             ) const;
 
-            //- Insert linearisation of div(phi,U) into a PETSc matrix
-            //  where phi = Sf & Uf
-            //  An upwind discretisation is assumed
-            //  If "flipSign" is true, -div(phi,U) is inserted rather than
-            //  div(phi,U)
+            //- The former flipSign argument: a bool would be converted to
+            //  the scale factor silently (true to +1), so it is refused
+            label InsertFvmGradIntoPETScMatrix
+            (
+                const volScalarField& p,
+                Mat jac,
+                const label rowOffset,
+                const label colOffset,
+                const label nScalarEqns,
+                const bool flipSign
+            ) const = delete;
+
+            //- Insert V*div(gamma*Sf & interpolate(grad(p))) into a PETSc
+            //  matrix. This is the least-squares gradient-interpolation part
+            //  of the diff-stencil pressure stabilisation. Nothing is
+            //  inserted on non-coupled boundary faces, where the stabilisation
+            //  flux is zero because the normal component of the boundary
+            //  grad(p) is the boundary snGrad; the caller removes the
+            //  boundary coefficients of the Laplacian part to match
+            label InsertFvcDivGradInterpolateIntoPETScMatrix
+            (
+                const volScalarField& p,
+                const surfaceScalarField& gamma,
+                Mat jac,
+                const label rowOffset,
+                const label colOffset,
+                const scalar scale = 1.0
+            ) const;
+
+            //- Insert the missing tensor part of the linearisation of
+            //  div(phi,U) into a PETSc matrix, where phi = Sf & Uf.
+            //  The caller must insert the segregated fvm::div(phi,U)
+            //  contribution separately. An upwind discretisation is assumed.
             label InsertFvmDivPhiUIntoPETScMatrix
             (
                 const volVectorField& U,
@@ -263,12 +296,29 @@ public:
                 const label rowOffset,
                 const label colOffset,
                 const label nScalarEqns,
-                const bool flipSign = true
+                const scalar scale = -1.0
             ) const;
 
-            //- Insert div(U) into the scalar p equation of a PETSc matrix
-            //  If "flipSign" is true, the sign of the boundary contributions
-            //  is flipped; the internal coefficients are unchanged
+            //- The former flipSign argument: a bool would be converted to
+            //  the scale factor silently (true to +1), so it is refused
+            label InsertFvmDivPhiUIntoPETScMatrix
+            (
+                const volVectorField& U,
+                const surfaceScalarField& phi,
+                Mat jac,
+                const label rowOffset,
+                const label colOffset,
+                const label nScalarEqns,
+                const bool flipSign
+            ) const = delete;
+
+            //- Insert div(U) into the scalar p equation of a PETSc matrix.
+            //  The coefficients are scale times those of -V*div(U) (see the
+            //  convention in the source); the default scale = 1 gives the
+            //  coefficients of the former default flipSign = false.
+            //  Includes proper processor-patch coupling and a Dirichlet
+            //  boundary correction that undoes the implicit zeroGradient
+            //  assumption baked into negSumDiag at boundary cells.
             label InsertFvmDivUIntoPETScMatrix
             (
                 const volScalarField& p,
@@ -277,8 +327,21 @@ public:
                 const label rowOffset,
                 const label colOffset,
                 const label nScalarEqns,
-                const bool flipSign = false
+                const scalar scale = 1.0
             ) const;
+
+            //- The former flipSign argument: a bool would be converted to
+            //  the scale factor silently (true to +1), so it is refused
+            label InsertFvmDivUIntoPETScMatrix
+            (
+                const volScalarField& p,
+                const volVectorField& U,
+                Mat jac,
+                const label rowOffset,
+                const label colOffset,
+                const label nScalarEqns,
+                const bool flipSign
+            ) const = delete;
 
             //- Extract a subset of components a raw scalar array 'x' into the
             //  OpenFOAM field 'vf'. The array 'x' is organized in blocks of

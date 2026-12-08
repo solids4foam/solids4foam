@@ -1,0 +1,10 @@
+# PETSc SNES options of the solid model that moves the fluid mesh
+# (solidProperties.diffusionElasticSnes): matrix-free Newton-Krylov with the
+# implicit stiffness Laplacian as the preconditioning matrix
+-snes_type newtonls
+-snes_mf_operator
+-snes_converged_reason
+-snes_rtol 1e-8
+-ksp_type gmres
+-pc_type hypre
+-pc_hypre_type boomeramg
