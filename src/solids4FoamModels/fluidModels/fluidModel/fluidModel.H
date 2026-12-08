@@ -178,6 +178,11 @@ class fluidModel
         //  interface called mesh.updated()
         bool fsiMeshUpdateChanged_;
 
+        //- Flag to let the fluid model know that it is coupled to a solid by
+        //  a fluid-solid interface, which shares its Time; set by the
+        //  fluid-solid interface when it creates the fluid model
+        bool fsiCoupled_;
+
         //- Ptr list of global poly patches
         //  This is a copy of a patch which is reconstructed in full on each
         //  processor. This is convenient for interpolating between two patches
@@ -531,6 +536,12 @@ public:
             virtual bool& fsiMeshUpdateChanged()
             {
                 return fsiMeshUpdateChanged_;
+            }
+
+            //- Non-const access to the fsiCoupled flag
+            virtual bool& fsiCoupled()
+            {
+                return fsiCoupled_;
             }
 
             //- Patch viscous force (N/m2)
