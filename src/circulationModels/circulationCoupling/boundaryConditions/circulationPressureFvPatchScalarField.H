@@ -53,7 +53,9 @@ Description
     fluid in faster is pushed less. This is the normal part of the
     backflow-stabilised traction of Esmaily Moghadam et al. (2011) with
     beta = 0.5, applied through the pressure, so the velocity condition,
-    e.g. pressureInletOutletVelocity, is unchanged. Where the flow through
+    e.g. pressureInletOutletVelocity, is unchanged; it is the correction of
+    the backflowStabilisedOutletPressure condition, with the network
+    pressure as the mean instead of a fixed p0. Where the flow through
     the patch is uniform, c - mean(c) is zero. c and its derivative are
     continuous where a face changes between inflow and outflow, so no
     smoothing parameter is needed.
