@@ -175,8 +175,9 @@ on non-conformal interfaces (`--study nonconformal`).
 PETSc, the quasi-monolithic coupling on the conformal interface, on a
 non-conformal interface (32 instead of 48 solid faces, with `AMI`), in
 parallel (two processors, `decomposeParMonolithic`) against serial, restarted
-from half-way against the uninterrupted run, and with
-`separatePressureTransfer yes`, which the coupling must refuse.
+from half-way against the uninterrupted run, with
+`separatePressureTransfer yes`, and with a `newMovingWallVelocity` fluid
+interface velocity; the coupling must refuse the last two.
 
 The `verification` directory contains an opt-in study with mesh and time-step
 refinement for three added-mass levels, which compares the dry and wet
