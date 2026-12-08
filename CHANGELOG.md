@@ -1154,6 +1154,19 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- The high-order face quadrature keeps the split of each face into triangles
+  when the mesh moves. `fvMeshQuadrature` chose the split again from the moved
+  points each time the least-squares data were rebuilt. On OpenFOAM.com and
+  foam-extend the split of a quadrilateral starts at its largest angle, which
+  flips between nearly equal angles, so the face quadrature points moved to
+  other places on the face. `nonLinearGeometryUpdatedLagrangian` with
+  `highOrderResidual` rebuilds the data every time step and accumulates the
+  deformation gradient at the face quadrature points, so it attached the
+  stored gradient to other points: on the hexahedral `blockPunch` mesh about
+  two thirds of the faces were split differently after a step. The split,
+  including the fallback to a face-centre split, is now chosen once and kept
+  until the topology changes. Results without mesh motion are unchanged, and
+  triangular faces were not affected.
 - `linGeomTotalDispSolid` with `solutionAlgorithm PETScSNES` stops on a 2-D
   mesh whose empty direction is not z. Its SNES unknowns are the x and y
   components of `D`, so on, e.g., an x-z mesh it solved the empty y

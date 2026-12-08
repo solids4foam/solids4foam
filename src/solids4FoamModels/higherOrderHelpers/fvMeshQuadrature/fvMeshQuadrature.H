@@ -31,6 +31,11 @@ Description
             Quadrature points are calculated for each triangle sub-element.
             In case of poor triangulation and active fallback switch algorithm
             will use central point triangulation.
+            The triangulation is chosen once, from the points of the first
+            calculation, and kept when the mesh points move. Each face
+            quadrature point then stays at the same position relative to the
+            face vertices, which solid models that store history at the face
+            quadrature points rely on.
 
         2D: Mesh is treated as planar; quadrature points are on edges.
             No triangulation needed.
@@ -97,6 +102,11 @@ private:
         //  triangulation when minTriAreaRatio is lower than threshold value
         const Switch allowDegenerateTriFallback_;
 
+        //- Vertex labels of the triangles of each face, three per triangle,
+        //  where -1 stands for the face centre. It depends on the topology
+        //  only, so clear() keeps it
+        mutable autoPtr<labelListList> faceTrianglesPtr_;
+
         //- Face quadrature points
         mutable autoPtr<CompactListList<point>> faceQuadPointsPtr_;
 
@@ -138,6 +148,9 @@ private:
 #endif
             const pointField& pts
         ) const;
+
+        //- Triangulate the faces using the current points
+        void calcFaceTriangles() const;
 
         //- Calculate quadrature points and corresponding weights in 3D
         void calcQuadPointsAndWeights3D() const;
@@ -223,7 +236,9 @@ public:
             //- Return volume-normalised third-order cell moments
             const List<symmTensor3rdOrder>& thirdOrderCellMoments() const;
 
-            //- Clear data after topo change
+            //- Clear the geometric data after the mesh points have moved. The
+            //  face triangulation is kept: after a topology change, construct
+            //  a new object instead
             void clear();
 };
 
