@@ -1176,6 +1176,23 @@ newtonIcoFluid::newtonIcoFluid
                 << exit(FatalError);
         }
 
+        // The momentum residual is the high-order one only
+        if
+        (
+            momentumStabilisation().scaleFactor() != 0
+         || fluidProperties().lookupOrDefault<Switch>
+            (
+                "addDivPhiUDamping", false
+            )
+        )
+        {
+            FatalErrorInFunction
+                << "The high-order residual does not include the momentum "
+                << "stabilisation or addDivPhiUDamping: set the momentum "
+                << "stabilisation scaleFactor to 0 and addDivPhiUDamping to no"
+                << exit(FatalError);
+        }
+
         leastSquaresScheme::checkMeshSupported(mesh());
 
         // Construct the schemes now, so that their settings are checked
