@@ -274,6 +274,16 @@ release. For complete commit-level details and contributor information, see the
   explicit or implicit schemes of order 1 to 4. The tutorials are in
   `tutorials/fluids/circulationModels`. It is currently only available for
   OpenFOAM.com.
+- `circulationPressure` has an optional backflow stabilisation,
+  `inflowTotalPressure yes;` (default `no`). The network pressure `P` is
+  imposed as the area-weighted mean over the patch, and each face gets
+  `P + rho*(c - mean(c))` with `c = -0.5*min(u_n, 0)^2`, so the total
+  pressure, not the static pressure, is uniform over the faces where fluid
+  enters. It is the normal part of the backflow-stabilised traction of
+  Esmaily Moghadam et al. (2011) with `beta = 0.5`, applied through the
+  pressure, so the velocity condition is unchanged and uniform inflow is left
+  alone. The network and the flux it is given are unchanged; at the patch
+  the option only removes energy.
 - Added the `BDF` ddt scheme, `default BDF 3;` in `ddtSchemes`, which applies
   the backward differentiation formula of order 1 to 6 to `fvm::ddt` and
   `fvc::ddt`, including the `ddtCorr` flux corrections used by the

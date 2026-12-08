@@ -30,6 +30,7 @@ Description
             value   uniform 0;
             // network circulationProperties;   // optional: which description
             // phi     phi;                     // optional: the volumetric flux
+            // inflowTotalPressure no;          // optional: see below
         }
 
     The patch is bound to its port by the port's "patch" entry in the network
@@ -38,6 +39,44 @@ Description
     returned is the one the network wants imposed there. The network works in
     Pa: the pressure is divided by the coupling rho for a kinematic p
     [m2/s2], used directly for p in Pa, and any other dimensions are an error.
+
+    Backflow stabilisation: with "inflowTotalPressure yes" the network
+    pressure P is the area-weighted mean over the patch instead of the value
+    on every face, and each face gets
+
+        p = P + rho*(c - mean(c)),  c = -0.5*min(u_n, 0)^2
+
+    (divided by rho for a kinematic p), where u_n = phi/|Sf| is the normal
+    velocity of the face, positive leaving the domain. Where fluid enters,
+    the total pressure p + 0.5*rho*u_n^2, not the static pressure, is then
+    the same on every face, as at the exit of a reservoir: a face drawing
+    fluid in faster is pushed less. This is the normal part of the
+    backflow-stabilised traction of Esmaily Moghadam et al. (2011) with
+    beta = 0.5, applied through the pressure, so the velocity condition,
+    e.g. pressureInletOutletVelocity, is unchanged. Where the flow through
+    the patch is uniform, c - mean(c) is zero. c and its derivative are
+    continuous where a face changes between inflow and outflow, so no
+    smoothing parameter is needed.
+
+    The network, and the flux it is given, are the same as without the
+    option, but the patch is no longer at a uniform pressure. The power the
+    fluid delivers through the patch exceeds the power P*Q the network
+    receives by D = rho*sum((c - mean(c))*u_n*|Sf|) >= 0, because c does
+    not decrease with u_n: the option only removes energy. With the velocity
+    normal on entering faces, as pressureInletOutletVelocity gives, D is at
+    least the kinetic energy carried in through them when the net flow
+    leaves the domain, and at least the fraction 1 - A_in/A of it when the
+    net flow enters, A_in being the entering part of the patch area A.
+
+    phi is the flux of the latest pressure correction, the one the coupler
+    samples, so within a time step c lags by one corrector; it is consistent
+    once the outer iteration has converged.
+
+    Reference:
+        Esmaily Moghadam, M., Bazilevs, Y., Hsia, T.-Y., Vignon-Clementel,
+        I. E., Marsden, A. L. (2011). A comparison of outlet boundary
+        treatments for prevention of backflow divergence with relevance to
+        blood flow simulations. Computational Mechanics 48, 277-291.
 
 Author
     David Kelly, UCD.
@@ -48,6 +87,7 @@ Author
 #define circulationPressureFvPatchScalarField_H
 
 #include "fixedValueFvPatchFields.H"
+#include "Switch.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -70,6 +110,10 @@ class circulationPressureFvPatchScalarField
 
         //- Name of the volumetric flux the coupler samples
         word phiName_;
+
+        //- Impose the network pressure as the patch mean, with the total
+        //  pressure uniform over the faces where fluid enters (default: no)
+        Switch inflowTotalPressure_;
 
 
 public:
@@ -147,7 +191,8 @@ public:
             //- Update the coefficients associated with the patch field:
             //  sample the flux through the coupler, advancing the network
             //  on a new exchange, and impose the port pressure (divided by
-            //  the coupling rho for a kinematic pressure)
+            //  the coupling rho for a kinematic pressure), as the patch mean
+            //  with inflowTotalPressure
             virtual void updateCoeffs();
 
         //- Write
