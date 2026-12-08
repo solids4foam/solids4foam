@@ -234,10 +234,12 @@ Each update corrects the error of its own motion increment, so the
 accumulated correction is that of the accumulated motion.
 
 By default, `innerDistance` is twice the mean size of the moving patch faces,
-i.e. about two cells next to the structure (in 2-D, the face size is its
-extent in the plane of the mesh), and `outerDistance` is ten times
-`innerDistance`. If only one of them is given, the other follows from the same
-ratio. The solver reports the distances it uses in the log.
+i.e. about two cells next to the structure, and `outerDistance` is ten times
+`innerDistance`. The size of a face is the square root of its area in 3-D,
+and its longest edge projected onto the geometric directions in 2-D and
+axisymmetric cases. If only one distance is given, the other follows from the
+same ratio (with `innerDistance 0`, `outerDistance` is twenty face sizes). The
+solver reports the distances it uses in the log.
 
 Notes:
 

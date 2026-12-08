@@ -784,8 +784,9 @@ void RBFMeshMotionSolver::calcBlending()
     const label nPoints = mesh().nPoints();
 
     // Automatic distances: multiples of the mean face size of the moving
-    // patches, i.e. of the cell size next to the structure. In 2-D, the size
-    // of a face is its extent in the plane of the mesh
+    // patches, i.e. of the cell size next to the structure. In 2-D and
+    // axisymmetric cases, the size of a face is its longest edge projected
+    // onto the geometric directions of the mesh
     if (blendingInnerDistance_ < 0 || blendingOuterDistance_ < 0)
     {
         const Vector<label>& geometricD = mesh().geometricD();
@@ -798,37 +799,36 @@ void RBFMeshMotionSolver::calcBlending()
 
             forAll(ppatch, faceI)
             {
-                const scalar area = mag(ppatch.faceAreas()[faceI]);
-
                 if (mesh().nGeometricD() == 3)
                 {
-                    sumSize += Foam::sqrt(area);
+                    sumSize += Foam::sqrt(mag(ppatch.faceAreas()[faceI]));
                 }
                 else
                 {
-                    // Divide the area by the extent of the face normal to
-                    // the plane of the mesh
                     const face& f = ppatch[faceI];
-                    scalar depth = 0;
+                    scalar size = 0;
 
-                    for (direction cmpt = 0; cmpt < vector::nComponents; ++cmpt)
+                    forAll(f, fp)
                     {
-                        if (geometricD[cmpt] < 0)
+                        vector e = points[f.nextLabel(fp)] - points[f[fp]];
+
+                        for
+                        (
+                            direction cmpt = 0;
+                            cmpt < vector::nComponents;
+                            ++cmpt
+                        )
                         {
-                            scalar minC = GREAT;
-                            scalar maxC = -GREAT;
-
-                            forAll(f, fp)
+                            if (geometricD[cmpt] < 0)
                             {
-                                minC = min(minC, points[f[fp]][cmpt]);
-                                maxC = max(maxC, points[f[fp]][cmpt]);
+                                e[cmpt] = 0;
                             }
-
-                            depth = max(depth, maxC - minC);
                         }
+
+                        size = max(size, mag(e));
                     }
 
-                    sumSize += area/max(depth, VSMALL);
+                    sumSize += size;
                 }
 
                 ++nFaces;
@@ -838,32 +838,38 @@ void RBFMeshMotionSolver::calcBlending()
         reduce(sumSize, sumOp<scalar>());
         reduce(nFaces, sumOp<label>());
 
-        const scalar h = sumSize/max(nFaces, label(1));
+        if (nFaces == 0)
+        {
+            // No moving patch faces: nothing to blend
+            Info<< "RBF boundary error blending: no moving patch faces"
+                << endl;
+
+            blending_ = false;
+            blendingReady_ = true;
+            return;
+        }
+
+        const scalar h = sumSize/nFaces;
 
         if (blendingInnerDistance_ < 0)
         {
             blendingInnerDistance_ =
-                (blendingOuterDistance_ >= 0)
+                (blendingOuterDistance_ > 0)
               ? blendingOuterDistance_/10
               : 2*h;
         }
 
         if (blendingOuterDistance_ < 0)
         {
-            blendingOuterDistance_ = 10*blendingInnerDistance_;
+            blendingOuterDistance_ =
+                (blendingInnerDistance_ > 0)
+              ? 10*blendingInnerDistance_
+              : 20*h;
         }
 
         Info<< "RBF boundary error blending: mean moving patch face size "
             << h << ", inner distance " << blendingInnerDistance_
             << ", outer distance " << blendingOuterDistance_ << endl;
-
-        if (blendingOuterDistance_ <= VSMALL)
-        {
-            // No moving patch faces: nothing to blend
-            blending_ = false;
-            blendingReady_ = true;
-            return;
-        }
     }
 
     // Mark the points of the moving and fixed patches, whose motion is

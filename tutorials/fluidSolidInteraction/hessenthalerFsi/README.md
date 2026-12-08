@@ -153,9 +153,9 @@ Without the blending (`errorBlending no;`), the thin cells at the edges of the
 flap tip (about 0.2 mm) and at the outlet pipe wall (about 0.4 mm) fold at
 t = 0.6-0.7 s, as the flap bends. The blending adds the error at the points of
 the flap and of the fixed patches (walls, inlets and outlet) to the points
-within about 9 mm of them, in full within about 0.9 mm: twice and twenty times
-the mean flap face size. `Allrun` restores the `velocityLaplacian` setup when
-it exits, so to restart an `rbf` run, copy
+within about 9 mm of them (twenty times the mean flap face size), in full
+within about 0.9 mm (twice the mean flap face size). `Allrun` restores the
+`velocityLaplacian` setup when it exits, so to restart an `rbf` run, copy
 `constant/fluid/dynamicMeshDict.rbf` to `dynamicMeshDict` by hand first.
 
 Coarse mesh, `./Allrun coarse parallel [rbf]` with 16 processes, OpenFOAM
