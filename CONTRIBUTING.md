@@ -64,7 +64,10 @@ We welcome ideas for new features! To suggest a feature:
   and organisation.
 - Test your changes thoroughly with relevant test cases. Include or update
   tutorial cases if applicable.
-- Document your code with clear comments.
+- Document your code with clear comments. Comments describe the code as it
+  is, not its history: do not refer to commit hashes, PR numbers or earlier
+  versions of the code; that history belongs in git, the PR and
+  `CHANGELOG.md`.
 - Before submitting, check the code using available linters or style checkers
   ([shellcheck](https://www.shellcheck.net/#),
   [markdownlint](https://dlaa.me/markdownlint/)).

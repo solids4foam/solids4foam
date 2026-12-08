@@ -3,7 +3,8 @@
 Taylor-Green vortex.
 
 For each mesh family and refinement level, the driver copies the case to
-verification/work/<family>.<level>, creates the mesh and runs
+verification/work/<family>.<level>, with verification/reconstructionCheckDict
+in its system folder, creates the mesh and runs
 checkTaylorGreenVortexReconstruction, which sets the cell values of U and p to
 the exact cell averages and measures the errors of the reconstructed values
 and gradients for polynomialOrder k = 1, 2 and 3. The uniform and graded
@@ -98,7 +99,7 @@ def run(command: list[str], cwd: Path, log: Path) -> None:
 
 def build() -> None:
     WORK_ROOT.mkdir(parents=True, exist_ok=True)
-    run(["wmake", UTILITY], TUTORIAL, WORK_ROOT / "log.wmake")
+    run(["wmake", UTILITY], VERIFICATION, WORK_ROOT / "log.wmake")
     run(["./Allwmake"], TUTORIAL / "src", WORK_ROOT / "log.Allwmake")
 
 
@@ -131,6 +132,7 @@ def prepare_case(case: Path, family: str) -> None:
     case.mkdir(parents=True)
     shutil.copytree(TUTORIAL / "constant", case / "constant", symlinks=True)
     shutil.copytree(TUTORIAL / "system", case / "system")
+    shutil.copy2(VERIFICATION / "reconstructionCheckDict", case / "system")
     if family == "decayed":
         time = f"{DECAYED_TIME:g}"
         shutil.copytree(TUTORIAL / "0.orig", case / time)

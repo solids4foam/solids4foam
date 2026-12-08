@@ -23,8 +23,8 @@ Description
     solver, RBFMeshMotionSolver.
 
     The change in the displacement of the fluid interface patch points is
-    interpolated to the patch faces and passed, with zero motion on all
-    other patches, to the solver.
+    passed as point motion, with zero motion on all other patches, to the
+    solver, which imposes it on the interface points.
 
 Author
     Philip Cardiff, UCD.
@@ -60,7 +60,7 @@ class RBFFluidMeshMotionCoupler
         //- RBF mesh motion solver
         RBFMeshMotionSolver& motionSolver_;
 
-        //- Face motion of every patch of the fluid mesh, for the next update
+        //- Point motion of every patch of the fluid mesh, for the next update
         Field<vectorField> motion_;
 
 
