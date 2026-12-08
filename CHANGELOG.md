@@ -1162,6 +1162,15 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `nonLinearGeometryUpdatedLagrangian` with the implicit segregated algorithm
+  updates the `DD` boundary conditions at the start of each time step, as the
+  total displacement models do. The first corrector of a step used the
+  boundary values of the previous step, so a time-varying load, such as the
+  prescribed displacement of `cylinderExpansion`, gave it a zero residual. The
+  current convergence check hid this by always running at least three
+  correctors; `checkConvergence`, which this model is to use (#606), stopped
+  the first time step after one corrector with `DD = 0`. Iteration counts and
+  results are otherwise unchanged.
 - FSI with the `RBFMeshMotionSolver` fluid mesh motion solver: the fluid
   interface points now follow the solid interface point motion exactly. The
   solver interpolated the motion from the interface face centres, or from the
