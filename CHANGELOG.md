@@ -628,6 +628,19 @@ release. For complete commit-level details and contributor information, see the
   the outlet layer goes and the fluid velocity and pressure converge at
   second order (#750). A new tutorial, `fluids/stagnationPointFlow`, checks
   it against an exact unsteady solution. Patches not listed are unchanged.
+- `poroLinGeomSolid` checks the convergence of its pore pressure and
+  displacement with the same `rTol`, `aTol` and `sTol` criteria as the total
+  displacement solid models, each field on its own (#606). Each residual is
+  measured against the largest one so far in the time step, because a field
+  can have no residual in the first iteration, before the other field's update
+  reaches it. `solutionTolerance` and `alternativeTolerance` are no longer read
+  by this model, and a case that still sets them stops with an error naming the
+  new entries. Its tutorials (`stripFooting`, `rodAndSeabed`,
+  `suctionCaission`) use `rTol`. `stripFooting` and `suctionCaission` do not
+  reach it within `nCorrectors`, as they did not reach the old tolerances, so
+  they set `stopOnError no` to warn and go on, as before. The OpenFOAM.com
+  `suctionCaission` regression reference was re-recorded: it no longer matched
+  `development` before this change, which leaves the results unchanged.
 - The cell condition-number field written by the high-order schemes with
   `calcConditionNumber true` is now named after the scheme,
   `kExactLeastSquaresCellConditionNumber` or

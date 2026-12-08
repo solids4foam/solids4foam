@@ -59,13 +59,19 @@ COMPARISON_END_TIME=1
 # iterative solution by round-off at the solver tolerance: CI measures up to
 # 3e-8 relative against values recorded on macOS. The tolerance, 1e-6 of the
 # largest value, allows for that, and is ten times below the 1e-5 that a
-# 0.001% change in a material constant makes
+# 0.001% change in a material constant makes. The OpenFOAM.com values were
+# re-recorded on v2412 when poroLinearGeometry moved to rTol (#606), as they
+# no longer matched development before that change: the code before and after
+# it gives the same values in every figure. The mean D moved by 5.9e-4 and the
+# max porePressure by 3.3e-4 relative (0.039971669908629, 0.00326212073353083,
+# 92102.839890555 and 19210.7346285929 before). The OpenFOAM.org and
+# foam-extend values were not re-measured
 case "$(solids4Foam::foamFlavour)" in
     com)
-        REF_D_MAX=0.039971669908629
-        REF_D_MEAN=0.00326212073353083
-        REF_P_MAX=92102.839890555
-        REF_P_MEAN=19210.7346285929
+        REF_D_MAX=0.039971670004456
+        REF_D_MEAN=0.00326021046642408
+        REF_P_MAX=92072.346425537
+        REF_P_MEAN=19199.3054662687
         ;;
     org)
         REF_D_MAX=0.039971624906797

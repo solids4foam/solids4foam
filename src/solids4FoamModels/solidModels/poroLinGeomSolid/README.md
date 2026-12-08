@@ -79,15 +79,35 @@ rKprime = saturation/KWater + (1 - saturation)/1e5 Pa
 which is the compressibility of a partially saturated pore fluid; the
 `1e5 Pa` is a hard-coded atmospheric pressure.
 
-The relevant inherited `solidModel` entries are:
+The outer loop uses the same convergence check as the total displacement solid
+models, applied to `p` and to `D` separately:
+
+| Entry | Default | Description |
+| --- | --- | --- |
+| `rTol` | `1e-06` | Residual relative to the largest in the time step |
+| `aTol` | `1e-50` | Absolute residual |
+| `sTol` | `1e-10` | Change in a field relative to the field, as L2 norms |
+| `divTol` | `1e6` | Stop if a residual grows by this factor |
+| `nCorrectors` | `10000` | Maximum number of outer correctors |
+| `stopOnError` | `yes` | Stop on divergence or at `nCorrectors` |
+| `infoFrequency` | `100` | Frequency for solver progress output |
+
+The residual of each field is the initial residual of its linear solver. A
+field passes when any of `rTol`, `aTol` and `sTol` is met, and the loop stops
+when `p` and `D` both pass. `rTol` and `divTol` are relative to the largest
+residual so far in the time step rather than to the first, as in the total
+displacement models: each equation sees the other field's update one
+iteration late, so a field can have no residual in the first iteration. This
+is `p` in the first time step, where `U` is still zero, and `D` when its load
+comes only from `p` through the stress. The older `solutionTolerance` and
+`alternativeTolerance` entries are no longer read; a case that sets them stops
+with an error.
+
+Other relevant inherited `solidModel` entries are:
 
 | Entry | Default | Relevance |
 | --- | --- | --- |
-| `nCorrectors` | `10000` | Maximum number of outer correctors |
-| `solutionTolerance` | `1e-06` | Primary convergence tolerance, `p` and `D` |
-| `alternativeTolerance` | `1e-07` | Secondary convergence tolerance |
 | `relaxationMethod` | `fixed` | Under-relaxation method (`fixed`, `aitken`) |
-| `infoFrequency` | `100` | Frequency for solver progress output |
 | `stabilisation` | auto-created if absent | `momentum` sub-dictionary is used |
 | `cellDisplacements` | optional | Internal-cell displacement constraints |
 
@@ -109,10 +129,9 @@ solidModel     poroLinearGeometry;
 
 poroLinearGeometryCoeffs
 {
-    nCorrectors          1000;
-    solutionTolerance    1e-06;
-    alternativeTolerance 1e-07;
-    infoFrequency        100;
+    nCorrectors     1000;
+    rTol            1e-06;
+    infoFrequency   100;
 
     hydraulicConductivity hydraulicConductivity [0 1 -1 0 0 0 0] 0.001;
     porosity              porosity [0 0 0 0 0 0 0] 0.2;
@@ -170,7 +189,7 @@ The constructor calls the base `solidModel` constructor, reads `p`
 (`MUST_READ`), creates `grad(p)`, reads the five required poroelastic
 properties, forms `rKprime_`, and forces creation of `p.oldTime()`. The
 implicit stiffness fields `impK_`, `impKf_` and `rImpK_` come from the
-mechanical law.
+mechanical law. It then stops if an old convergence entry is set.
 
 ### `evolve()`
 
@@ -192,9 +211,15 @@ Each outer iteration:
    and `rImpK_` are deliberately _not_ refreshed, because they are used by the
    traction boundary conditions.
 
-The loop exits through the private `converged()` overload, which checks both
-`p` and `D`, or when `iCorr` reaches `nCorrectors`. Afterwards `pointD` and
-`pointDD` are updated once. `evolve()` always returns `true`.
+After each iteration `checkConvergence()`
+(`solidModels/solidModel/checkConvergence.H`) is called once for `p` and once
+for `D`, with its own output turned off, given the initial residual of the
+field's linear solve, the largest such residual so far in the time step, and
+the L2 norms of the field and of its change since the previous corrector,
+taken before under-relaxation. Both are always evaluated,
+so either can stop the run on divergence or at `nCorrectors`. The model writes
+the residuals of both fields in one table. Afterwards `pointD` and `pointDD`
+are updated once. `evolve()` always returns `true`.
 
 ### Traction boundary treatment
 
@@ -208,9 +233,7 @@ evaluated with the cell-centred stress and gradient.
 
 ### Extension points
 
-- `evolve()` for a different coupling strategy between the two equations;
-- the private `converged()` overload if a different convergence criterion is
-  needed.
+- `evolve()` for a different coupling strategy between the two equations.
 
 The poroelastic properties are currently read as uniform `dimensionedScalar`
 values from `solidProperties`. Spatially varying properties, or a
