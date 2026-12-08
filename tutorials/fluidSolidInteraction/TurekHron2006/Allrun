@@ -12,6 +12,7 @@ source solids4FoamScripts.sh
 # ./Allrun fsi2            # periodic FSI2 benchmark
 # ./Allrun robin           # Robin-Neumann coupling
 # ./Allrun monolithic      # quasi-monolithic Newton coupling
+# ./Allrun rbf             # RBF fluid mesh motion solver
 # ./Allrun parallel
 # ./Allrun fsi2 robin parallel
 
@@ -19,6 +20,7 @@ coupling=iqnils
 interfaceCondition=dirichletNeumann
 runMode=serial
 benchmark=
+meshMotion=velocityLaplacian
 
 for arg in "$@"
 do
@@ -41,15 +43,29 @@ do
         parallel)
             runMode=parallel
             ;;
+        rbf|RBF)
+            meshMotion=RBF
+            ;;
         *)
             echo "Unknown option: $arg"
-            echo "Usage: ./Allrun [fsi1|fsi2|fsi3] [iqnils|robin|monolithic] [parallel]"
+            echo "Usage: ./Allrun [fsi1|fsi2|fsi3] [iqnils|robin|monolithic]" \
+                 "[rbf] [parallel]"
             exit 1
             ;;
     esac
 done
 
 echo "Using ${coupling} coupling setup"
+echo "Using the ${meshMotion} fluid mesh motion solver"
+
+# The RBF fluid mesh motion coupler is not built on OpenFOAM.org, and
+# foam-extend reads the RBF solver settings without the
+# RBFMeshMotionSolverCoeffs wrapper dictionary
+if [[ "$meshMotion" == "RBF" ]]
+then
+    solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+    solids4Foam::caseDoesNotRunWithFoamExtend
+fi
 
 if [[ "${coupling}" == "monolithic" ]]; then
     # The quasi-monolithic Newton approach is only implemented for
@@ -65,9 +81,12 @@ benchmarkFiles="0/fluid/U.dirichletNeumann 0/fluid/U.robin 0/fluid/U.monolithic 
 constant/solid/mechanicalProperties system/controlDict \
 constant/fsiProperties.iqnils constant/fsiProperties.robin system/fluid/fvSolution"
 
+# The file that the rbf option replaces
+rbfFiles="constant/fluid/dynamicMeshDict"
+
 restore_benchmark()
 {
-    for file in $benchmarkFiles
+    for file in $benchmarkFiles $rbfFiles
     do
         if [[ -f "${file}.stored" ]]
         then
@@ -149,6 +168,21 @@ fi
 
 # Start from the stored case
 solids4Foam::restoreCaseVariant .
+
+if [[ "$meshMotion" == "RBF" && "${coupling}" == "monolithic" ]]
+then
+    echo "The rbf option applies to the partitioned couplings only"
+    exit 1
+fi
+
+if [[ "$meshMotion" == "RBF" ]]
+then
+    # Select the RBF solver
+    trap restore_benchmark EXIT
+    mv constant/fluid/dynamicMeshDict constant/fluid/dynamicMeshDict.stored \
+        || exit 1
+    cp constant/fluid/dynamicMeshDict.rbf constant/fluid/dynamicMeshDict
+fi
 
 ln -vnsf "fsiProperties.${coupling}" constant/fsiProperties
 ln -vnsf "U.${interfaceCondition}" 0/fluid/U

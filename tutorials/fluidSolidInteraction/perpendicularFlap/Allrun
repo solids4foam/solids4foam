@@ -14,12 +14,15 @@ source solids4FoamScripts.sh
 # ./Allrun aitken parallel
 # ./Allrun monolithic
 # ./Allrun monolithic parallel
+# ./Allrun rbf
+# ./Allrun rbf parallel
 
 # PETSc is required for this case
 solids4Foam::requirePetscOrExitSilently
 
 couplingMethod=IQNILS
 runParallel=no
+meshMotion=velocityLaplacian
 
 print_usage()
 {
@@ -32,15 +35,40 @@ Usage:
   ./Allrun aitken parallel
   ./Allrun monolithic   # quasi-monolithic Newton coupling (OpenFOAM.com)
   ./Allrun monolithic parallel
+  ./Allrun rbf          # use the RBF fluid mesh motion solver
+  ./Allrun rbf parallel # can be combined with the other options
 EOF
 }
+
+# The file that the rbf option replaces, restored on exit
+rbfFiles="constant/fluid/dynamicMeshDict"
 
 restore_default()
 {
     # The monolithic fsiProperties is a link to a variant file
     [[ "$couplingMethod" == "monolithic" ]] && return 0
     sed -i "s/^fluidSolidInterface .*/fluidSolidInterface IQNILS;/" constant/fsiProperties || true
+
+    for file in $rbfFiles
+    do
+        if [[ -f "${file}.stored" ]]
+        then
+            mv -f "${file}.stored" "${file}"
+        fi
+    done
 }
+
+# A backup left by an interrupted rbf run holds the stored file
+for file in $rbfFiles
+do
+    if [[ -f "${file}.stored" ]]
+    then
+        echo "${file}.stored exists from an interrupted run:"
+        echo "run ./Allclean to restore the stored case first"
+        exit 1
+    fi
+done
+
 trap restore_default EXIT
 
 for arg in "$@"
@@ -59,6 +87,9 @@ do
         parallel)
             runParallel=yes
             ;;
+        rbf)
+            meshMotion=RBF
+            ;;
         help|-h|--help)
             print_usage
             exit 0
@@ -72,7 +103,14 @@ do
 done
 
 echo "Using ${couplingMethod} fluidSolidInterface coupling"
+echo "Using the ${meshMotion} fluid mesh motion solver"
 [[ "$runParallel" == "yes" ]] && echo "Running in parallel"
+
+if [[ "$meshMotion" == "RBF" && "$couplingMethod" == "monolithic" ]]
+then
+    echo "The rbf option applies to the partitioned couplings only"
+    exit 1
+fi
 
 if [[ "$couplingMethod" == "monolithic" ]]
 then
@@ -83,6 +121,20 @@ then
     solids4Foam::selectCaseVariant . monolithic
 else
     solids4Foam::restoreCaseVariant .
+fi
+
+if [[ "$meshMotion" == "RBF" ]]
+then
+    # The RBF fluid mesh motion coupler is not built on OpenFOAM.org, and
+    # foam-extend reads the RBF solver settings without the
+    # RBFMeshMotionSolverCoeffs wrapper dictionary
+    solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+    solids4Foam::caseDoesNotRunWithFoamExtend
+
+    # Select the RBF solver
+    mv constant/fluid/dynamicMeshDict constant/fluid/dynamicMeshDict.stored \
+        || exit 1
+    cp constant/fluid/dynamicMeshDict.rbf constant/fluid/dynamicMeshDict
 fi
 
 # Check case version is correct

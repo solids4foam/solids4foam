@@ -134,6 +134,12 @@ criteria; section 6 applies only when making changes.
 - Prefer explicit, readable, local code over clever expressions or
   abstraction-heavy rewrites.
 - Comment only non-obvious behaviour; do not add redundant comments.
+- Comments describe the code as it is, and flag points to be careful of. Do
+  not refer to commit hashes, PR numbers or earlier versions of the code
+  ("before commit X", "changed in #123"), and do not keep lists of changes in
+  source files: that history belongs in git, the PR and `CHANGELOG.md`.
+  Author and credit lines in file headers are fine, including the provenance
+  of code taken from another project (its repository and commit).
 - New C++ files use the solids4foam licence block ("This file is part of
   solids4foam"), not the OpenFOAM one. CI runs
   `applications/scripts/solids4FoamChangeCopyright.sh`, which rewrites
