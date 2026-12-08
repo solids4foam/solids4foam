@@ -20,9 +20,9 @@ FoamFile
 dynamicFvMesh   dynamicMotionSolverFvMesh;
 
 // The radial basis function (RBF) mesh motion solver, selected by
-// ./Allrun rbf, which copies this file to dynamicMeshDict. The error
-// blending below keeps the thin cells at the flap edges and the walls valid
-// as the flap bends (see README.md)
+// ./Allrun rbf, which copies this file to dynamicMeshDict. The default error
+// blending keeps the thin cells at the flap edges and the walls valid as the
+// flap bends (see README.md)
 "solver|motionSolver" RBFMeshMotionSolver;
 motionSolverLibs ("libRBFMeshMotionSolver.so");
 
@@ -48,25 +48,15 @@ RBFMeshMotionSolverCoeffs
     // control points
     faceCellCenters  yes;
 
-    // Blend the interpolation error at the moving and fixed patch points
-    // into the nearby points. Between its control points, the coarsened
-    // interpolation does not reproduce the prescribed motion: without the
-    // blending, points 0.2 mm from the flap tip edges move about 0.1 mm
-    // further than the edge, and points 0.4 mm from the outlet pipe wall
-    // move 0.5 mm towards it. These thin cells fold at t = 0.6-0.7 s
-    errorBlending
-    {
-        // The error is removed in full within this distance of the patches,
-        // so that the cells there follow the patch...
-        innerDistance   0.001;
-
-        // ...and the correction falls smoothly to zero at this distance
-        outerDistance   0.01;
-
-        // Number of nearest patch points whose errors are averaged
-        // (default 12)
-        neighbours      12;
-    }
+    // The solver blends the interpolation error at the moving and fixed
+    // patch points into the nearby points by default (errorBlending, see
+    // src/RBFMeshMotionSolver/README.md), with distances derived from the
+    // flap face size: about 1 mm and 10 mm here. Between its control
+    // points, the coarsened interpolation does not reproduce the prescribed
+    // motion: without the blending ("errorBlending no;"), points 0.2 mm from
+    // the flap tip edges move about 0.1 mm further than the edge, and points
+    // 0.4 mm from the outlet pipe wall move 0.5 mm towards it. These thin
+    // cells fold at t = 0.6-0.7 s
 
     interpolation
     {

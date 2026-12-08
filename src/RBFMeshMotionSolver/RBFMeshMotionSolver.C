@@ -152,9 +152,10 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
     cpu(false),
     motionCentersSet_(false),
     fixedMovingPointsWarned_(false),
-    blending_(false),
-    blendingInnerDistance_(0),
-    blendingOuterDistance_(0),
+    blending_(true),
+    blendingExplicit_(false),
+    blendingInnerDistance_(-1),
+    blendingOuterDistance_(-1),
     blendingNeighbours_(12),
     blendingReady_(false),
     blendingWarned_(false),
@@ -402,38 +403,56 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
 
     faceCellCenters = coeffDict.lookupOrDefault("faceCellCenters", true);
 
-    // Optional blending of the interpolation error at the moving and fixed
-    // patch points into the nearby points (see blendBoundaryError)
+    // Blending of the interpolation error at the moving and fixed patch
+    // points into the nearby points (see blendBoundaryError). It is on by
+    // default, with distances derived from the moving patch face size;
+    // "errorBlending no;" switches it off, and a dictionary can set the
+    // distances
+    blending_ = true;
+
     if (coeffDict.found("errorBlending"))
     {
-        const dictionary& blendingDict = coeffDict.subDict("errorBlending");
-
-        blending_ = blendingDict.lookupOrDefault("enabled", true);
-
-        if (blending_)
+        if (coeffDict.isDict("errorBlending"))
         {
+            const dictionary& blendingDict =
+                coeffDict.subDict("errorBlending");
+
+            blending_ = blendingDict.lookupOrDefault("enabled", true);
             blendingInnerDistance_ =
-                readScalar(blendingDict.lookup("innerDistance"));
+                blendingDict.lookupOrDefault<scalar>("innerDistance", -1);
             blendingOuterDistance_ =
-                readScalar(blendingDict.lookup("outerDistance"));
+                blendingDict.lookupOrDefault<scalar>("outerDistance", -1);
             blendingNeighbours_ =
                 blendingDict.lookupOrDefault<label>("neighbours", 12);
+        }
+        else
+        {
+            blending_ = Switch(coeffDict.lookup("errorBlending"));
+        }
 
-            if
-            (
-                blendingInnerDistance_ < 0
-             || blendingOuterDistance_ <= blendingInnerDistance_
-             || blendingNeighbours_ < 1
-            )
-            {
-                FatalErrorInFunction
-                    << "errorBlending requires 0 <= innerDistance"
-                    << " < outerDistance and neighbours >= 1, but"
-                    << " innerDistance = " << blendingInnerDistance_
-                    << ", outerDistance = " << blendingOuterDistance_
-                    << " and neighbours = " << blendingNeighbours_
-                    << abort(FatalError);
-            }
+        blendingExplicit_ = blending_;
+    }
+
+    if (blending_)
+    {
+        const bool innerSet = blendingInnerDistance_ >= 0;
+        const bool outerSet = blendingOuterDistance_ >= 0;
+
+        if
+        (
+            (innerSet && outerSet
+             && blendingOuterDistance_ <= blendingInnerDistance_)
+         || (outerSet && blendingOuterDistance_ <= 0)
+         || blendingNeighbours_ < 1
+        )
+        {
+            FatalErrorInFunction
+                << "errorBlending requires 0 <= innerDistance"
+                << " < outerDistance and neighbours >= 1, but"
+                << " innerDistance = " << blendingInnerDistance_
+                << ", outerDistance = " << blendingOuterDistance_
+                << " and neighbours = " << blendingNeighbours_
+                << abort(FatalError);
         }
     }
 
@@ -452,8 +471,26 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
 
     if (blending_)
     {
-        Info<< "        inner distance = " << blendingInnerDistance_ << endl;
-        Info<< "        outer distance = " << blendingOuterDistance_ << endl;
+        Info<< "        inner distance = ";
+        if (blendingInnerDistance_ >= 0)
+        {
+            Info<< blendingInnerDistance_ << endl;
+        }
+        else
+        {
+            Info<< "automatic" << endl;
+        }
+
+        Info<< "        outer distance = ";
+        if (blendingOuterDistance_ >= 0)
+        {
+            Info<< blendingOuterDistance_ << endl;
+        }
+        else
+        {
+            Info<< "automatic" << endl;
+        }
+
         Info<< "        neighbours = " << blendingNeighbours_ << endl;
     }
 }
@@ -745,6 +782,89 @@ void RBFMeshMotionSolver::calcBlending()
 {
     const pointField& points = mesh().points();
     const label nPoints = mesh().nPoints();
+
+    // Automatic distances: multiples of the mean face size of the moving
+    // patches, i.e. of the cell size next to the structure. In 2-D, the size
+    // of a face is its extent in the plane of the mesh
+    if (blendingInnerDistance_ < 0 || blendingOuterDistance_ < 0)
+    {
+        const Vector<label>& geometricD = mesh().geometricD();
+        scalar sumSize = 0;
+        label nFaces = 0;
+
+        forAll(movingPatchIDs, i)
+        {
+            const polyPatch& ppatch = mesh().boundaryMesh()[movingPatchIDs[i]];
+
+            forAll(ppatch, faceI)
+            {
+                const scalar area = mag(ppatch.faceAreas()[faceI]);
+
+                if (mesh().nGeometricD() == 3)
+                {
+                    sumSize += Foam::sqrt(area);
+                }
+                else
+                {
+                    // Divide the area by the extent of the face normal to
+                    // the plane of the mesh
+                    const face& f = ppatch[faceI];
+                    scalar depth = 0;
+
+                    for (direction cmpt = 0; cmpt < vector::nComponents; ++cmpt)
+                    {
+                        if (geometricD[cmpt] < 0)
+                        {
+                            scalar minC = GREAT;
+                            scalar maxC = -GREAT;
+
+                            forAll(f, fp)
+                            {
+                                minC = min(minC, points[f[fp]][cmpt]);
+                                maxC = max(maxC, points[f[fp]][cmpt]);
+                            }
+
+                            depth = max(depth, maxC - minC);
+                        }
+                    }
+
+                    sumSize += area/max(depth, VSMALL);
+                }
+
+                ++nFaces;
+            }
+        }
+
+        reduce(sumSize, sumOp<scalar>());
+        reduce(nFaces, sumOp<label>());
+
+        const scalar h = sumSize/max(nFaces, label(1));
+
+        if (blendingInnerDistance_ < 0)
+        {
+            blendingInnerDistance_ =
+                (blendingOuterDistance_ >= 0)
+              ? blendingOuterDistance_/10
+              : 2*h;
+        }
+
+        if (blendingOuterDistance_ < 0)
+        {
+            blendingOuterDistance_ = 10*blendingInnerDistance_;
+        }
+
+        Info<< "RBF boundary error blending: mean moving patch face size "
+            << h << ", inner distance " << blendingInnerDistance_
+            << ", outer distance " << blendingOuterDistance_ << endl;
+
+        if (blendingOuterDistance_ <= VSMALL)
+        {
+            // No moving patch faces: nothing to blend
+            blending_ = false;
+            blendingReady_ = true;
+            return;
+        }
+    }
 
     // Mark the points of the moving and fixed patches, whose motion is
     // prescribed, on every processor that holds them
@@ -1073,6 +1193,11 @@ void RBFMeshMotionSolver::blendBoundaryError
     if (!blendingReady_)
     {
         calcBlending();
+
+        if (!blending_)
+        {
+            return;
+        }
     }
 
     labelList pointType;
@@ -1924,7 +2049,7 @@ void RBFMeshMotionSolver::solve()
     {
         blendBoundaryError(valuesInterpolationField);
     }
-    else if (blending_ && !blendingWarned_)
+    else if (blendingExplicit_ && !blendingWarned_)
     {
         // The blending needs the prescribed point motion of setMotion
         WarningInFunction

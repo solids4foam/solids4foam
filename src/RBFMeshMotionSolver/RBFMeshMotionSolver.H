@@ -22,9 +22,9 @@ Class
 Description
     Radial basis function mesh motion solver.
 
-    The optional errorBlending dictionary adds the interpolation error at
-    the moving and fixed patch points to the points near these patches, so
-    that thin cells next to them do not fold (see README.md).
+    By default, the interpolation error at the moving and fixed patch points
+    is added to the points near these patches, so that thin cells next to
+    them do not fold; "errorBlending no;" switches it off (see README.md).
 
 Author
     David Blom, TU Delft. All rights reserved.
@@ -124,12 +124,17 @@ namespace Foam
                 //  patch points into the points near these patches
                 bool blending_;
 
+                //- True when errorBlending was switched on in the dictionary
+                bool blendingExplicit_;
+
                 //- Distance from the moving and fixed patches within which
-                //  the error is removed completely
+                //  the error is removed completely; negative until set from
+                //  the moving patch face size
                 scalar blendingInnerDistance_;
 
                 //- Distance from the moving and fixed patches beyond which
-                //  the points are not corrected
+                //  the points are not corrected; negative until set from
+                //  the moving patch face size
                 scalar blendingOuterDistance_;
 
                 //- Number of nearest moving and fixed patch points whose

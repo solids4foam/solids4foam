@@ -8,15 +8,19 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
-- `RBFMeshMotionSolver` gains an optional `errorBlending` dictionary. It adds
-  the interpolation error at the moving and fixed patch points to the points
-  near these patches, in full within `innerDistance` and falling smoothly to
-  zero at `outerDistance`, so that thin cells next to the patches do not fold
-  where the coarsened interpolation misses the prescribed motion.
-  `hessenthalerFsi` gains an `./Allrun rbf` option that uses it: on the coarse
-  mesh it runs to t = 1 s with a valid mesh, while without the blending the
-  cells at the flap tip edges and the outlet pipe wall fold at t = 0.6-0.7 s
-  (#823).
+- `RBFMeshMotionSolver` blends the interpolation error at the moving and fixed
+  patch points into the nearby points, by default. The coarsened interpolation
+  misses the prescribed motion between its control points, and thin cells
+  next to the patches could fold. The error is added in full within
+  `innerDistance` of the patches and falls smoothly to zero at
+  `outerDistance`; by default these are 2 and 20 times the mean moving patch
+  face size. `errorBlending no;` switches it off, and an `errorBlending`
+  dictionary sets the distances. `perpendicularFlap`, `TurekHron2006` and
+  `channelLeaflet` change little (the `channelLeaflet` tip displacement by up
+  to 2.7e-4; its regression references are updated). `hessenthalerFsi` gains
+  an `./Allrun rbf` option: on the coarse mesh it runs to t = 1 s with a valid
+  mesh, while without the blending the cells at the flap tip edges and the
+  outlet pipe wall fold at t = 0.6-0.7 s (#823).
 - The `perforatedPlate` elastoplastic tutorial can be solved with PETSc SNES,
   `./Allrun petscSnes`, which uses the matrix-free Jacobian action
   (`-snes_mf_operator`) with the compact approximate Jacobian as the
