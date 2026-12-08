@@ -12,10 +12,8 @@ solids4Foam::requirePetscOrExitSilently
 solids4Foam::caseDoesNotRunWithFoamExtend
 solids4Foam::caseDoesNotRunWithOpenFOAMOrg
 
-# Build the utility for initialising the solution
-wmake initialiseTaylorGreenVortex
-
-# Build boundary condition and mesh motion libraries
+# Build the boundary condition and mesh motion libraries, and the utility
+# for initialising the solution
 (cd src && ./Allwmake)
 
 # Copy 0.orig to 0
