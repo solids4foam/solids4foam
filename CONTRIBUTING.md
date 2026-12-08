@@ -67,7 +67,10 @@ We welcome ideas for new features! To suggest a feature:
 - Document your code with clear comments. Comments describe the code as it
   is, not its history: do not refer to commit hashes, PR numbers or earlier
   versions of the code; that history belongs in git, the PR and
-  `CHANGELOG.md`.
+  `CHANGELOG.md`. This applies to case files and scripts too, such as
+  `regressionTest.sh`. In case files and scripts only, an exception is
+  allowed for a strong reason stated in the comment, such as pointing to the
+  issue that documents a current limitation of the case.
 - Before submitting, check the code using available linters or style checkers
   ([shellcheck](https://www.shellcheck.net/#),
   [markdownlint](https://dlaa.me/markdownlint/)).
