@@ -880,6 +880,24 @@ nonLinGeomUpdatedLagSolid::nonLinGeomUpdatedLagSolid
             << abort(FatalError);
     }
 
+    // The total deformation gradient at the face quadrature points is
+    // accumulated over the run but is not written, so a continued run would
+    // start it again from I while the cell-centred F is read back
+    if (highOrderResidual() && runTime.startTimeIndex() > 0)
+    {
+        FatalErrorInFunction
+            << "Continuing from time " << runTime.timeName()
+            << " is not supported with highOrderResidual." << nl << nl
+            << "    The deformation gradient at the face quadrature points "
+            << "is accumulated over the run but is not written, so the "
+            << "continued run would start it again from the identity." << nl
+            << nl
+            << "    Run the case again from its start time, or use "
+            << "nonLinearGeometryTotalLagrangianTotalDisplacement, which "
+            << "can be continued with highOrderResidual."
+            << exit(FatalError);
+    }
+
     // A multi-material run needs a material-aware gradient
     checkFrameworkGradScheme(DD().name());
 

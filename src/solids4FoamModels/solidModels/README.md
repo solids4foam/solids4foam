@@ -457,8 +457,10 @@ Known limitations, at the time of writing:
   v2412, `backward` `d2dt2`), so a further restart from those times starts
   the `backward` scheme from incomplete old-time data
   ([#555](https://github.com/solids4foam/solids4foam/issues/555)).
-- `nonLinGeomUpdatedLagSolid` does not reproduce a continuous run exactly; see
-  its own documentation page.
+- `nonLinGeomUpdatedLagSolid` does not reproduce a continuous run exactly, and
+  with `highOrderResidual` it stops rather than continue a run
+  ([#837](https://github.com/solids4foam/solids4foam/issues/837)); see its own
+  documentation page.
 
 The `restart` switch belongs to the solid models; the fluid models have no
 equivalent switch.

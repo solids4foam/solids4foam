@@ -1175,6 +1175,14 @@ release. For complete commit-level details and contributor information, see the
   including the fallback to a face-centre split, is now chosen once and kept
   until the topology changes. Results without mesh motion are unchanged, and
   triangular faces were not affected.
+- `nonLinearGeometryUpdatedLagrangian` with `highOrderResidual` stops when a
+  run is continued from a time other than the first. It accumulates the total
+  deformation gradient at the face quadrature points over the run but does not
+  write it, so a continued run started it again from the identity and silently
+  computed a different solution.
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` with `highOrderResidual`
+  is not affected: continued from t = 0.5 s, `blockPunch` matches the
+  uninterrupted run to round-off.
 - FSI with the `RBFMeshMotionSolver` fluid mesh motion solver: the fluid
   interface points now follow the solid interface point motion exactly. The
   solver interpolated the motion from the interface face centres, or from the
