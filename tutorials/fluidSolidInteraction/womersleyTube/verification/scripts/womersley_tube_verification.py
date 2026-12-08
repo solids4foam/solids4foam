@@ -417,7 +417,7 @@ def last_period(times, values, period, steps, before=0, count=1):
 
 
 def read_samples(case: Path, exact: Exact, periods: int, window: int,
-                 expected: dict, profile_tolerance: float = 0.05) -> dict:
+                 expected: dict, profile_tolerance: float = 0.5) -> dict:
     """Fourier coefficients of the profile and axial samples over the last
     `window` periods; `expected` holds the number of points of each set.
     `profile_tolerance` is the largest allowed movement of a sample point
@@ -454,14 +454,19 @@ def read_samples(case: Path, exact: Exact, periods: int, window: int,
             fail(f"The {set_name} sample coordinates are not increasing in "
                  f"{root}")
         # The samples must be at the same places at every time, apart from
-        # the motion of the mesh (the wall moves by 1% of the tutorial radial
-        # cell size)
+        # the motion of the mesh. The profile samples are cell centres, which
+        # move with the wall. The wall moves by about 5e-4 R on every mesh,
+        # which is 0.5% of the radial cell size on the tutorial mesh but 4%
+        # on the factor-8 mesh, so a fraction of the spacing tight enough
+        # for the tutorial mesh rejects the finer ones. Half a spacing still
+        # catches a sample that has moved to a neighbouring cell
         spacing = min(b - a for a, b in zip(coord, coord[1:]))
-        for s in series[1:]:
-            if any(abs(row[0] - c) > profile_tolerance * spacing
-                   for row, c in zip(s, coord)):
-                fail(f"The {set_name} sample coordinates change between "
-                     f"times in {root}")
+        moved = max((abs(row[0] - c) for s in series[1:]
+                     for row, c in zip(s, coord)), default=0.0)
+        if moved > profile_tolerance * spacing:
+            fail(f"The {set_name} sample coordinates change between times in "
+                 f"{root}: a sample moves by {moved:.3g}, more than "
+                 f"{profile_tolerance:g} of the sample spacing {spacing:.3g}")
         p = [fourier(wanted, [s[i][1] for s in series], exact.omega)
              for i in range(n_points)]
         ux = [fourier(wanted, [s[i][2] for s in series], exact.omega)
@@ -537,7 +542,7 @@ def execution_time(case: Path) -> float:
 
 
 def analyse(spec: dict, reference: dict,
-            profile_tolerance: float = 0.05) -> dict:
+            profile_tolerance: float = 0.5) -> dict:
     case = WORK_ROOT / spec["name"]
     exact = Exact(reference)
     periods = reference["study"]["periods"]
