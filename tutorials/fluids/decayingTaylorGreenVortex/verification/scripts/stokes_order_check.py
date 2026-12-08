@@ -158,8 +158,7 @@ def set_entry(path: Path, key: str, value: str) -> None:
 
 def build() -> None:
     WORK_ROOT.mkdir(parents=True, exist_ok=True)
-    run(["wmake", "initialiseTaylorGreenVortex"], TUTORIAL,
-        WORK_ROOT / "log.wmake")
+    # Builds the libraries and initialiseTaylorGreenVortex
     run(["./Allwmake"], TUTORIAL / "src", WORK_ROOT / "log.Allwmake")
 
 
