@@ -226,10 +226,10 @@ per side, unsteady 40) and observed orders between the two finest meshes.
 
 | Study | Field | L2 error | Order |
 | ----- | ----- | -------- | ----- |
-| steady | U | 1.62e-4 | 2.36 |
-| steady | p | 8.65e-4 | 1.96 |
-| unsteady | U | 3.59e-4 | 1.98 |
-| unsteady | p | 1.14e-3 | 2.07 |
+| steady | U | 1.61e-4 | 2.36 |
+| steady | p | 9.51e-4 | 1.96 |
+| unsteady | U | 3.58e-4 | 1.97 |
+| unsteady | p | 1.15e-3 | 2.07 |
 
 The errors are close to the Stokes ones, and both fields converge at second
 order. Newton needs three iterations on the steady problem, against two for
