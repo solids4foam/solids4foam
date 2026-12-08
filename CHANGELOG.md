@@ -106,6 +106,14 @@ release. For complete commit-level details and contributor information, see the
   law from the displacement increment of the time step (see the model README
   for its limitations). The `beamInCrossFlow` tutorial runs the SNES form
   with `./Allrun diffusionElasticSnes`.
+- Coloured finite-difference Jacobian for the cell-centred PETSc SNES solid
+  models (`linearGeometryTotalDisplacement`,
+  `nonLinearGeometryTotalLagrangianTotalDisplacement`,
+  `nonLinearGeometryUpdatedLagrangian`): `jacobian colouredFiniteDifference;`
+  replaces the compact approximate Jacobian by the Jacobian of the residual,
+  computed by coloured finite differences on the two-layer stencil. It
+  reduces the Krylov iterations for slender, bending solids. The default
+  (`jacobian compact`) is unchanged.
 - Cardiac elastodynamics benchmark tutorials of Aróstica et al. (2025),
   `tutorials/solids/hyperelasticity/ArosticaEtAl2025`: `benchmark1`, an
   idealised left ventricle (steps 0A, 0B, 1 and the blinded 2A to 2C) on an
@@ -1167,6 +1175,21 @@ release. For complete commit-level details and contributor information, see the
   including the fallback to a face-centre split, is now chosen once and kept
   until the topology changes. Results without mesh motion are unchanged, and
   triangular faces were not affected.
+- FSI with the `RBFMeshMotionSolver` fluid mesh motion solver: the fluid
+  interface points now follow the solid interface point motion exactly. The
+  solver interpolated the motion from the interface face centres, or from the
+  subset of control points the coarsening kept, so the fluid and solid
+  interfaces did not match and the coupling iterations could stall:
+  `perpendicularFlap` stopped in its first time step after 100 coupling
+  iterations, with the residual held at 0.029. It now takes 1.3 iterations per
+  time step on average. The RBF coupler passes the point motion, and the solver
+  imposes it on the moving patch points, consistently across processors.
+  `faceCellCenters no`, which stopped on an assertion with the coupler, also
+  works. `perpendicularFlap` and `TurekHron2006` gain an `./Allrun rbf`
+  option, and the `perpendicularFlap` regression test an `rbf` arm. Results
+  of cases that use the RBF solver change slightly: the `channelLeaflet` tip
+  displacement at t = 1 s moves by up to 1.1%, and its regression references
+  are updated. Fix by Željko Tuković.
 - `linGeomTotalDispSolid` with `solutionAlgorithm PETScSNES` stops on a 2-D
   mesh whose empty direction is not z. Its SNES unknowns are the x and y
   components of `D`, so on, e.g., an x-z mesh it solved the empty y

@@ -65,6 +65,8 @@ SourceFiles
 namespace Foam
 {
 
+class colouredFiniteDifferenceJacobian;
+
 /*---------------------------------------------------------------------------*\
                      Class foamPetscSnesHelper Declaration
 \*---------------------------------------------------------------------------*/
@@ -126,8 +128,49 @@ private:
         //- Null SNES handle returned by snes() for a helper without a solver
         SNES snesNoSolver_;
 
+        //- Replace the compact approximate Jacobian by a coloured
+        //  finite-difference Jacobian of the residual
+        //  ("jacobian colouredFiniteDifference")
+        Switch fdJacobian_;
+
+        //- Check every finite-difference Jacobian build against a
+        //  directional derivative of the residual, not only the first
+        Switch fdJacobianCheck_;
+
+        //- Largest relative difference accepted by the directional check
+        scalar fdJacobianCheckTolerance_;
+
+        //- Coloured finite-difference Jacobian, created on the first
+        //  Jacobian evaluation and cleared when the SNES object is rebuilt
+        autoPtr<colouredFiniteDifferenceJacobian> fdJacobianPtr_;
+
+        //- The solver's Jacobian callback and its context, which
+        //  customiseSolver wraps when the finite-difference Jacobian is
+        //  selected
+        PetscErrorCode (*solverJacobianFn_)(SNES, Vec, Mat, Mat, void*);
+        void* solverJacobianCtx_;
+
 
     // Private Member Functions
+
+        //- Jacobian callback set by customiseSolver when the
+        //  finite-difference Jacobian is selected: calls the solver's
+        //  callback, which assembles the compact Jacobian into B, and then
+        //  replaces B by the finite-difference Jacobian at x
+        static PetscErrorCode formJacobianFiniteDifference
+        (
+            SNES snes,
+            Vec x,
+            Mat jac,
+            Mat B,
+            void* ctx
+        );
+
+        //- Replace the assembled compact Jacobian B by the coloured
+        //  finite-difference Jacobian at x, and check it against a
+        //  directional derivative of the residual: always on the first
+        //  build, and on every build with jacobianCheck
+        void applyFiniteDifferenceJacobian(Mat B, const Vec x);
 
         //- Disallow default bitwise copy construct
         foamPetscSnesHelper(const foamPetscSnesHelper&);
@@ -160,6 +203,9 @@ public:
         //                          returns an error
         //    initialise          - Optional: Initialise PETSc so that the
         //                          system can be solved with solve()
+        //    dict                - Optional: Jacobian settings ("jacobian",
+        //                          "jacobianCheck",
+        //                          "jacobianCheckTolerance")
         foamPetscSnesHelper
         (
             const word& fieldName,
@@ -167,7 +213,8 @@ public:
             const fvMesh& mesh,
             const solutionLocation& location = solutionLocation::CELLS,
             const Switch stopOnPetscError = true,
-            const Switch initialise = true
+            const Switch initialise = true,
+            const dictionary& dict = dictionary::null
         );
 
 
@@ -280,6 +327,21 @@ public:
             {
                 return solver().solve(returnOnSnesError);
             }
+
+            //- With the finite-difference Jacobian, wrap the solver's
+            //  Jacobian callback so that it replaces the assembled compact
+            //  Jacobian by the finite-difference one (see
+            //  petscSnesSystem::customiseSolver). How often the Jacobian is
+            //  evaluated, and so rebuilt, follows the PETSc options
+            //  snes_lag_jacobian and snes_lag_jacobian_persists. A derived
+            //  class that overrides this function must call it
+            virtual void customiseSolver(SNES snes);
+
+            //- Clear the finite-difference Jacobian, whose pattern and
+            //  colouring belong to the previous SNES Jacobian (see
+            //  petscSnesSystem::resetCustomSolverState). A derived class that
+            //  overrides this function must call it
+            virtual void resetCustomSolverState();
 
             // The petscSnesSystem functions initialiseJacobian(Mat&),
             // initialiseSolution(Vec&), formResidual and formJacobian are
@@ -582,7 +644,8 @@ public:
         const fvMesh& /*mesh*/,
         const solutionLocation& /*location*/ = solutionLocation::CELLS,
         const Switch /*stopOnPetscError*/ = true,
-        const Switch /*initialise*/ = true
+        const Switch /*initialise*/ = true,
+        const dictionary& /*dict*/ = dictionary::null
     )
     {}
 
