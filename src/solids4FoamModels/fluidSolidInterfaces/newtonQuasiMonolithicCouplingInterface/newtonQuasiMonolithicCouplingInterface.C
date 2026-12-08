@@ -67,6 +67,75 @@ addToRunTimeSelectionTable
 namespace
 {
 
+// Stop unless the interface condition of a field is one of the given types
+// exactly. The coupling sets the interface values itself: a condition merely
+// derived from one of these types, e.g. newMovingWallVelocity for the fluid
+// velocity, would set its own values when the boundary conditions are
+// corrected, and silently decouple the two regions
+template<class PatchField>
+void checkInterfaceConditionType
+(
+    const PatchField& patchField,
+    const word& fieldName,
+    const wordList& allowedTypes
+)
+{
+    if (!allowedTypes.found(patchField.type()))
+    {
+        string required;
+        forAll(allowedTypes, typeI)
+        {
+            if (typeI > 0)
+            {
+                required += " or ";
+            }
+            required += "'";
+            required += allowedTypes[typeI];
+            required += "'";
+        }
+
+        FatalErrorInFunction
+            << "The " << fieldName << " condition on the interface patch "
+            << patchField.patch().name() << " is '" << patchField.type()
+            << "', but the quasi-monolithic coupling needs exactly "
+            << required.c_str() << ", not a condition derived from it: the "
+            << "coupling sets the interface values itself" << exit(FatalError);
+    }
+}
+
+
+// Stop unless the solid interface condition is solidTraction exactly, with a
+// traction that only the coupling sets: no traction or pressure time series
+// or field, which would replace or add to it every time-step, and no
+// under-relaxation of the patch gradient
+void checkSolidInterfaceTraction(const fvPatchVectorField& patchField)
+{
+    checkInterfaceConditionType
+    (
+        patchField,
+        "solid " + patchField.internalField().name(),
+        wordList(1, solidTractionFvPatchVectorField::typeName)
+    );
+
+    const solidTractionFvPatchVectorField& tractionPatch =
+        refCast<const solidTractionFvPatchVectorField>(patchField);
+
+    if
+    (
+        tractionPatch.prescribedLoad()
+     || mag(tractionPatch.relaxationFactor() - 1) > SMALL
+    )
+    {
+        FatalErrorInFunction
+            << "The solidTraction condition on the solid interface patch "
+            << patchField.patch().name() << " must not prescribe a traction "
+            << "or pressure series or field, or an under-relaxation factor: "
+            << "the quasi-monolithic coupling sets the interface traction"
+            << exit(FatalError);
+    }
+}
+
+
 PetscBool petscOptionEnabled(const char* name)
 {
     PetscBool enabled = PETSC_FALSE;
@@ -386,18 +455,12 @@ void newtonQuasiMonolithicCouplingInterface::makeInterfacePointD()
           - interfacePoints0Ptr_();
     }
 
-    if
+    checkInterfaceConditionType
     (
-        !isA<fixedValuePointPatchVectorField>
-        (
-            interfacePointDPtr_().boundaryField()[fluidPatchID]
-        )
-    )
-    {
-        FatalErrorInFunction
-            << "The " << io.name() << " interface patch must be of type "
-            << "'fixedValue'" << abort(FatalError);
-    }
+        interfacePointDPtr_().boundaryField()[fluidPatchID],
+        io.name(),
+        wordList(1, fixedValuePointPatchVectorField::typeName)
+    );
 }
 
 
@@ -1192,14 +1255,15 @@ label newtonQuasiMonolithicCouplingInterface::formAfs
     const fvPatchVectorField& fluidPatchU =
         fluid().U().boundaryField()[fluidPatchID];
 
-    // Check the fluid U patch type is fixedValue (not just derived from it)
-    // TODO: use the corrected version of fixedValue
-    if (!isA<fixedValueFvPatchVectorField>(fluidPatchU))
-    {
-        FatalErrorInFunction
-            << "The fluid interface patch must be of type 'fixedValue'"
-            << abort(FatalError);
-    }
+    // The fluid velocity on the interface must be fixedValue, not a
+    // condition derived from it, such as newMovingWallVelocity, which the
+    // partitioned couplings use
+    checkInterfaceConditionType
+    (
+        fluidPatchU,
+        "fluid " + fluid().U().name(),
+        wordList(1, fixedValueFvPatchVectorField::typeName)
+    );
 
     if (!isA<fluidModels::newtonIcoFluid>(fluid()))
     {
@@ -1485,12 +1549,7 @@ label newtonQuasiMonolithicCouplingInterface::formAsf
     // used
     const fvPatchVectorField& solidPatchD =
         solid().D().boundaryField()[solidPatchID];
-    if (!isA<solidTractionFvPatchVectorField>(solidPatchD))
-    {
-        FatalErrorInFunction
-            << "The solid interface patch must be of type 'solidTraction'"
-            << abort(FatalError);
-    }
+    checkSolidInterfaceTraction(solidPatchD);
 
     // Todo: add rho() to the fluidModel base class
     fluidModels::newtonIcoFluid& newtonFluid =
@@ -1706,12 +1765,12 @@ void newtonQuasiMonolithicCouplingInterface::mapInterfaceMotionUToFluidU()
     const label fluidPatchID = fluidSolidInterface::fluidPatchIndices()[0];
     fvPatchVectorField& fluidPatchU =
         boundaryFieldRef(fluid().U())[fluidPatchID];
-    if (!isA<fixedValueFvPatchVectorField>(fluidPatchU))
-    {
-        FatalErrorInFunction
-            << "The fluid interface patch must be of type 'fixedValue'"
-            << abort(FatalError);
-    }
+    checkInterfaceConditionType
+    (
+        fluidPatchU,
+        "fluid " + fluid().U().name(),
+        wordList(1, fixedValueFvPatchVectorField::typeName)
+    );
 
     // The mesh motion patch is the same as the fluid patch
     const label motionPatchID = fluidPatchID;
@@ -1869,17 +1928,47 @@ void newtonQuasiMonolithicCouplingInterface::mapInterfaceSolidToMeshMotion()
     vectorField* motionPatchUPtr = &interfaceU_;
     if (solidModelMeshMotion_)
     {
-        if
+        // fixedDisplacement is handled where the interface displacement is
+        // set (its stored total displacement is set too), unless it takes
+        // its displacement from a time series or sets the point displacement
+        // from the face values, which the coupling sets separately
+        const fvPatchVectorField& motionPatchD =
+            motionSolid().D().boundaryField()[fluidPatchID];
+
+        checkInterfaceConditionType
         (
-            !isA<fixedValueFvPatchVectorField>
-            (
-                motionSolid().D().boundaryField()[fluidPatchID]
-            )
-        )
+            motionPatchD,
+            "mesh motion solid model " + motionSolid().D().name(),
+            wordList
+            ({
+                fixedValueFvPatchVectorField::typeName,
+                fixedDisplacementFvPatchVectorField::typeName
+            })
+        );
+
+        if (isA<fixedDisplacementFvPatchVectorField>(motionPatchD))
         {
-            FatalErrorInFunction
-                << "The meshMotionFluid interface patch must be of type "
-                << "'fixedValue'" << abort(FatalError);
+            const fixedDisplacementFvPatchVectorField& fixedDispPatch =
+                refCast<const fixedDisplacementFvPatchVectorField>
+                (
+                    motionPatchD
+                );
+
+            if
+            (
+                fixedDispPatch.timeVarying()
+             || fixedDispPatch.enforcePointPatchField()
+            )
+            {
+                FatalErrorInFunction
+                    << "The fixedDisplacement condition of the mesh motion "
+                    << "solid model on the interface patch "
+                    << motionPatchD.patch().name() << " must have "
+                    << "enforcePointPatchField no and no displacementSeries: "
+                    << "the quasi-monolithic coupling sets the interface "
+                    << "displacement and point displacement itself"
+                    << exit(FatalError);
+            }
         }
 
         motionPatchUPtr = &boundaryFieldRef(motionSolid().U())[fluidPatchID];
@@ -1974,18 +2063,12 @@ void newtonQuasiMonolithicCouplingInterface::mapInterfaceSolidToMeshMotion()
 
     // Check the motion pointD interface patch type is fixed value
     pointVectorField& meshMotionPointD = motionPointD();
-    if
+    checkInterfaceConditionType
     (
-        !isA<fixedValuePointPatchVectorField>
-        (
-            meshMotionPointD.boundaryField()[fluidPatchID]
-        )
-    )
-    {
-        FatalErrorInFunction
-            << "The meshMotionFluid pointD interface patch must be of type "
-            << "'fixedValue'" << abort(FatalError);
-    }
+        meshMotionPointD.boundaryField()[fluidPatchID],
+        "mesh motion " + meshMotionPointD.name(),
+        wordList(1, fixedValuePointPatchVectorField::typeName)
+    );
 
     // The mesh interface point displacement, relative to the start offset
     const vectorField motionPatchPointD
@@ -2663,6 +2746,26 @@ newtonQuasiMonolithicCouplingInterface::newtonQuasiMonolithicCouplingInterface
                 << "motion solver with a pointDisplacement field (e.g. "
                 << "displacementLaplacian)" << exit(FatalError);
         }
+
+        // The coupler checks that the motion solver's interface point
+        // condition is derived from fixedValue; the coupling needs it to be
+        // fixedValue exactly, or the condition would set its own values
+        const word motionFieldName
+        (
+            isA<velocityFluidMeshMotionCoupler>(coupler)
+          ? "pointMotionU"
+          : "pointDisplacement"
+        );
+
+        checkInterfaceConditionType
+        (
+            fluidMesh().lookupObject<pointVectorField>
+            (
+                motionFieldName
+            ).boundaryField()[fluidSolidInterface::fluidPatchIndices()[0]],
+            "fluid mesh motion " + motionFieldName,
+            wordList(1, fixedValuePointPatchVectorField::typeName)
+        );
 
         Info<< "The fluid mesh is moved by the " << motionSolverType
             << " motion solver after the interface displacement is "
@@ -3660,13 +3763,7 @@ label newtonQuasiMonolithicCouplingInterface::formResidual
     // Lookup the displacement interface traction patch and set the traction
     fvPatchVectorField& solidPatchD =
         boundaryFieldRef(solid().D())[solidPatchID];
-    if (!isA<solidTractionFvPatchVectorField>(solidPatchD))
-    {
-        FatalErrorInFunction
-            << "The solidinterface patch must be of type "
-            << "'solidTraction'"
-            << abort(FatalError);
-    }
+    checkSolidInterfaceTraction(solidPatchD);
 
     solidTractionFvPatchVectorField& solidTractionPatch =
         refCast<solidTractionFvPatchVectorField>(solidPatchD);

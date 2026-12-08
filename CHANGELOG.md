@@ -48,7 +48,12 @@ release. For complete commit-level details and contributor information, see the
   displacement-based OpenFOAM motion solver such as `velocityLaplacian` or
   `displacementLaplacian`. `fvOptions` momentum sources are applied in both
   regions on OpenFOAM.com (#746). The coupling refuses
-  `separatePressureTransfer`.
+  `separatePressureTransfer`, and interface conditions that would set their
+  own values: conditions merely derived from the ones it sets, such as a
+  `newMovingWallVelocity` fluid velocity or a `solidForce` solid traction; a
+  `solidTraction` with a traction or pressure series or field, or an
+  under-relaxation factor; and a mesh-motion `fixedDisplacement` with a
+  `displacementSeries` or `enforcePointPatchField yes`.
   `./Allrun monolithic` runs it in the `ringAddedMass`, `blobInTreacle` and
   `cavityFlexibleBottom` tutorials, whose files are stored as `*.monolithic`
   variants selected with the new `solids4Foam::selectCaseVariant` (and undone

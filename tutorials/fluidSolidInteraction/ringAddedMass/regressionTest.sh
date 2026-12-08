@@ -561,6 +561,33 @@ if [[ "${WM_PROJECT_VERSION:-}" == v* && -n "${PETSC_DIR:-}" ]]; then
         failures=$((failures + 1))
     fi
     echo
+
+    # The interface velocity must be a plain fixedValue: newMovingWallVelocity,
+    # which the partitioned couplings use and which is derived from
+    # fixedValue, would set its own values and decouple the fluid from the
+    # solid velocity, and must be refused
+    nmw_dir="${REGRESSION_ROOT}/monolithicNewMovingWallVelocity"
+    prepare_case "${nmw_dir}"
+    "${SOLIDS4FOAM_SED}" -i \
+        "/^    interface$/,/^    }/s/^\([[:space:]]*type[[:space:]]*\)fixedValue;/\1newMovingWallVelocity;/" \
+        "${nmw_dir}/0/fluid/U.monolithic"
+    echo "Running monolithicNewMovingWallVelocity"
+    if ! grep -q "newMovingWallVelocity;" "${nmw_dir}/0/fluid/U.monolithic"
+    then
+        echo "FAIL (monolithicNewMovingWallVelocity): could not set up the case"
+        failures=$((failures + 1))
+    else
+        run_case_args "${nmw_dir}" monolithic
+        if grep -q "is 'newMovingWallVelocity', but the quasi-monolithic" \
+            "${nmw_dir}/log.solids4Foam" 2> /dev/null
+        then
+            echo "PASS (monolithicNewMovingWallVelocity): refused"
+        else
+            echo "FAIL (monolithicNewMovingWallVelocity): not refused"
+            failures=$((failures + 1))
+        fi
+    fi
+    echo
 else
     echo "Skipping the monolithic arms: they need OpenFOAM.com and PETSc"
     echo
