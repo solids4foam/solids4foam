@@ -109,7 +109,10 @@ interior points. With coarsening, that difference is about `tol` times the
 displacement, so it must stay well below the height of the first cell layer:
 for large displacements and thin near-wall cells, tighten `tol` and raise
 `maxPoints`, and check the mesh quality (e.g. with `checkMesh`) at the largest
-deflection. Otherwise the first cell layer can fold.
+deflection. Otherwise the first cell layer can fold. The same holds next to the
+fixed patches, which are reset to zero after the interpolation. Where tightening
+the coarsening is too expensive, the error blending (below, on by default)
+spreads the difference over the cells near the moving and fixed patches.
 
 ## Patch Lists
 
@@ -193,3 +196,89 @@ coarse interpolation error at the boundary. `ratioRadiusError` controls the
 correction radius as a multiple of the maximum boundary interpolation error and
 defaults to `10.0` when `surfaceCorrection` is enabled but `ratioRadiusError` is
 not specified.
+
+## Error Blending
+
+The interpolation reproduces the prescribed motion only at the selected
+control points. The moving patch points are then set to their given motion and
+the fixed patch points to zero, but the points next to them keep the
+interpolated motion. Where the cells next to these patches are thinner than
+the interpolation error, e.g. at the sharp edges of a thin structure or at a
+wall, the cells between the corrected patch points and the uncorrected points
+next to them can fold.
+
+The solver therefore blends this error into the points near the patches. This
+is on by default. `errorBlending` in `RBFMeshMotionSolverCoeffs` switches it
+off, or sets its distances:
+
+```c++
+errorBlending   no;     // switch the blending off
+
+errorBlending           // or set any of these entries
+{
+    enabled         yes;
+    innerDistance   0.001;  // default: 2 x mean moving patch face size
+    outerDistance   0.01;   // default: 10 x innerDistance
+    neighbours      12;
+}
+```
+
+At each motion update, the error at the moving and fixed patch points, i.e.
+the prescribed minus the interpolated motion, is added to the points within
+`outerDistance` of these patches. The error at a point is the average of the
+errors at its `neighbours` nearest patch points, with modified Shepard
+(inverse-distance) weights, so the correction equals the error at each patch
+point. It is added in full within `innerDistance` of the patches, so that the
+cells there follow the patch, and falls smoothly to zero at `outerDistance`.
+Each update corrects the error of its own motion increment, so the
+accumulated correction is that of the accumulated motion.
+
+By default, `innerDistance` is twice the mean size of the moving patch faces,
+i.e. about two cells next to the structure, and `outerDistance` is ten times
+`innerDistance`. The size of a face is the square root of its area in 3-D,
+and its longest edge projected onto the geometric directions in 2-D and
+axisymmetric cases. If only one distance is given, the other follows from the
+same ratio (with `innerDistance 0`, `outerDistance` is twenty face sizes). The
+solver reports the distances it uses in the log.
+
+Notes:
+
+- The blending applies to motion given with `setMotion`, i.e. by the RBF fluid
+  mesh motion coupler. Other updates skip it, with a warning when it was
+  switched on in the dictionary.
+- The distances and the weights are computed on the mesh of the first update
+  after the start or a restart, so a restarted run does not exactly reproduce
+  an uninterrupted one. A point shared by processors is corrected in the same
+  way on each of them.
+- The correction is continuous where each point has more than `neighbours`
+  patch points within `outerDistance`; where the patch points are sparser, it
+  may jump between neighbouring points.
+- Only the moving and fixed patch points give errors. Points on static
+  patches, or on patches in none of the lists, are corrected like interior
+  points and may leave their plane, as the interpolation itself already
+  allows.
+- The addressing is built once. Each update then gathers the errors at all
+  moving and fixed patch points on every processor, which costs little
+  compared with the interpolation.
+
+Effect of the default blending, against `errorBlending no` (OpenFOAM v2512):
+
+- `hessenthalerFsi`, coarse mesh, 16 processes, t = 0-1 s: 3.31 coupling
+  iterations per step, `checkMesh` OK at every 0.1 s, maximum
+  non-orthogonality 62.2°, 1.99 s per step. Without the blending, the mesh
+  folds at t = 0.6-0.7 s.
+- `perpendicularFlap`, t = 0-1 s, serial and on 4 processes: 1.28 coupling
+  iterations per step with and without; maximum displacement 0.111237 against
+  0.111241 (serial).
+- `TurekHron2006` FSI3, coupled from t = 2.0 to 2.5 s: 3.31 against 3.33
+  coupling iterations per step; displacement peaks within 0.8 %, with the
+  same period.
+- `channelLeaflet`, t = 0-1 s: 17.06 against 17.13 coupling iterations per
+  step; the tip displacement changes by up to 2.7e-4, and the regression
+  references are updated.
+- The cost per step of the 2-D cases is unchanged.
+
+In `hessenthalerFsi`, the coarsened interpolation leaves the points 0.2 mm
+from the flap tip edges about 0.1 mm off, and moves the points 0.4 mm from the
+outlet pipe wall by 0.5 mm towards it. Without the blending, these cells fold
+at t = 0.6-0.7 s.
