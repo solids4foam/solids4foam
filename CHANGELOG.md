@@ -46,6 +46,8 @@ release. For complete commit-level details and contributor information, see the
   quadrature points are exact to round-off. The condition, the check
   utility and the error function object take the viscosity from
   `constant/transportProperties` instead of a fixed Re = 10.
+  `initialiseTaylorGreenVortex` moves into the tutorial's `src/` folder,
+  whose `Allwmake` builds it with the libraries.
   The solver results are unchanged.
 - The `perforatedPlate` elastoplastic tutorial can be solved with PETSc SNES,
   `./Allrun petscSnes`, which uses the matrix-free Jacobian action

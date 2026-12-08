@@ -106,10 +106,10 @@ As all pressure boundaries are of gradient type, the pressure field is defined
  cell closest to the centre of the domain is fixed to 0, although any cell
  could be chosen.
 
-A utility called `initialiseTaylorGreenVortex` is provided in the case, which
- initialises the internal velocity and pressure fields to the analytical
- solution at $$t = 0$$ s. The initial velocity magnitude field is shown in
- Figure 1.
+A utility called `initialiseTaylorGreenVortex` is provided in the case's `src`
+ folder, which initialises the internal velocity and pressure fields to the
+ analytical solution at $$t = 0$$ s. The initial velocity magnitude field is
+ shown in Figure 1.
 
 ![Taylor-Green vortex initial velocity field](images/taylorGreenVortexMagUTime0.png)
 
@@ -469,8 +469,9 @@ The `decayingTaylorGreenVortex/Allrun` script essentially performs five steps
  results and generating plots:
 
 ```bash
-# Build the utility for initialising the solution
-wmake initialiseTaylorGreenVortex
+# Build the boundary condition and mesh motion libraries, and the utility
+# for initialising the solution
+(cd src && ./Allwmake)
 
 # Copy 0.orig to 0
 restore0Dir

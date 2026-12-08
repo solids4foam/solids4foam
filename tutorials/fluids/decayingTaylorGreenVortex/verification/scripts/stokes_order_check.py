@@ -183,7 +183,7 @@ def work_root(convection: bool) -> Path:
 def build(convection: bool) -> None:
     root = work_root(convection)
     root.mkdir(parents=True, exist_ok=True)
-    run(["wmake", "initialiseTaylorGreenVortex"], TUTORIAL, root / "log.wmake")
+    # Builds the libraries and initialiseTaylorGreenVortex
     run(["./Allwmake"], TUTORIAL / "src", root / "log.Allwmake")
 
 
