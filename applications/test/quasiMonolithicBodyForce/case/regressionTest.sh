@@ -5,8 +5,9 @@ IFS=$'\n\t'
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
 
-# Source solids4Foam scripts
-source "${SCRIPT_DIR}/../../../applications/scripts/solids4FoamScripts.sh"
+# Source solids4Foam scripts. From PATH, as a tutorial's Allrun does, since
+# this case is run both in place and from a copy at a different depth
+source solids4FoamScripts.sh
 
 # ============================================================
 # quasiMonolithicBodyForce regression test

@@ -52,11 +52,11 @@ release. For complete commit-level details and contributor information, see the
   `./Allrun monolithic` runs it in the `ringAddedMass`, `blobInTreacle` and
   `cavityFlexibleBottom` tutorials, whose files are stored as `*.monolithic`
   variants selected with the new `solids4Foam::selectCaseVariant` (and undone
-  with `solids4Foam::restoreCaseVariant`), and the new
-  `quasiMonolithicBodyForce` tutorial tests body forces. The regression tests
-  of `blobInTreacle` and `cavityFlexibleBottom` have monolithic arms, and that
-  of `ringAddedMass` has conformal, non-conformal, parallel
-  (`decomposeParMonolithic`) and restart arms;
+  with `solids4Foam::restoreCaseVariant`), and the new test case
+  `applications/test/quasiMonolithicBodyForce` checks body forces. The
+  regression tests of `blobInTreacle` and `cavityFlexibleBottom` have
+  monolithic arms, and that of `ringAddedMass` has conformal,
+  non-conformal, parallel (`decomposeParMonolithic`) and restart arms;
   `ringAddedMass/verification/Allverify --study monolithic` and
   `--study nonconformal` verify the coupling against the exact added-mass
   solution.
@@ -773,8 +773,8 @@ release. For complete commit-level details and contributor information, see the
   now takes the value of a serial run: the fixed value where any copy has
   one, otherwise the value of a copy on a symmetry plane, with the
   components of every symmetry plane through the point set to zero. Results
-  of parallel solid and FSI runs can change at such points; the new
-  `clampedSymmetryEdge` tutorial tests it.
+  of parallel solid and FSI runs can change at such points; the new test case
+  `applications/test/parallelPointDisplacement` checks it.
 - The fluid model's `U` and `p` take back their names in the registry from a
   mesh-motion solid model that read the same files first on a restart
   (`fluidModel`), so that function objects and boundary conditions find the

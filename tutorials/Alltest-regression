@@ -155,7 +155,6 @@ REGRESSION_TESTS=(
     "solids/linearElasticity/narrowTmember"
     "solids/linearElasticity/flatEndedRigidIndenter"
     "solids/linearElasticity/patchTest"
-    "solids/linearElasticity/clampedSymmetryEdge"
     "solids/linearElasticity/pressurisedCylinder"
     "solids/linearElasticity/slidingFrictionBall"
     "solids/linearElasticity/sphericalCavity"
@@ -202,7 +201,6 @@ REGRESSION_TESTS=(
     "fluidSolidInteraction/manufacturedSolutionFSI"
     "fluidSolidInteraction/membraneRoof"
     "fluidSolidInteraction/ringAddedMass"
-    "fluidSolidInteraction/quasiMonolithicBodyForce"
     "fluidSolidInteraction/womersleyTube"
     "fluids/circulationModels/pipeWindkessel"
     "fluids/circulationModels/healthyHuman"
@@ -213,6 +211,8 @@ REGRESSION_TESTS=(
     "../applications/test/circulationNetworkChecks/case"
     "../applications/test/bdfDdtMovingMesh/case"
     "../applications/test/newMovingWallVelocity/case"
+    "../applications/test/parallelPointDisplacement/case"
+    "../applications/test/quasiMonolithicBodyForce/case"
 )
 
 # The known slow cases, which start first, so that with -j the longest case
