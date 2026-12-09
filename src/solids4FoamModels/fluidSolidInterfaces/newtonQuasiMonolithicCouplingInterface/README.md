@@ -353,6 +353,12 @@ residual at the start is already below the floor needs no Newton iteration.
 `R_b` is written to `uniform/blockConvergenceReferences` in the fluid time
 directories and read on a restart, so a restarted run uses the same floor.
 
+As `R_b` is the largest step reference of the whole run, a large early
+transient, e.g. an impulsive start or the first coupled step after
+`couplingStartTime`, raises the floor for the rest of the run, and later steps
+are accepted at a looser absolute level. The default floor of 1e-7 keeps this
+small; give a smaller `s4f_block_convergence_<block>_floor` where it matters.
+
 The test does not depend on the row scaling (see Residual Scaling), and a
 block cannot be left unconverged because another dominates the norm: with
 the scaling of the tutorials, the fluid rows dominate the scaled norm by many
