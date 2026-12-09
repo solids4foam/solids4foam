@@ -20,7 +20,6 @@ License
 #if !defined(OPENFOAM_ORG) && !defined(S4F_NO_RBF)
 
 #include "RBFFluidMeshMotionCoupler.H"
-#include "primitivePatchInterpolation.H"
 #include "addToRunTimeSelectionTable.H"
 
 // * * * * * * * * * * * * * * Static Data Members * * * * * * * * * * * * * //
@@ -75,14 +74,14 @@ void Foam::RBFFluidMeshMotionCoupler::setPatchMotion
         {
             motion_[patchI] = vectorField
             (
-                mesh().boundaryMesh()[patchI].size(), vector::zero
+                mesh().boundaryMesh()[patchI].nPoints(), vector::zero
             );
         }
     }
 
-    primitivePatchInterpolation interp(mesh().boundaryMesh()[patchID]);
-
-    motion_[patchID] = interp.pointToFaceInterpolate(iterDisplacement);
+    // The RBF solver takes the motion of the patch points, so that the fluid
+    // interface points follow the solid interface points exactly
+    motion_[patchID] = iterDisplacement;
 }
 
 
