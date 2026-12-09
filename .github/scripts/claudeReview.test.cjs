@@ -828,15 +828,22 @@ test('full files: changed sources first, .C next to .H, data, added and removed 
     {filename: 'applications/solvers/s/s.C', status: 'renamed', patch: p},
     {filename: 'src/b/image.png', status: 'modified'},
     {filename: 'src/b/skipped.C', status: 'modified', patch: p}];
-  // The unchanged .H of a changed or added .C follows it; a changed .H is not
-  // repeated, and removed or budget-omitted .C files bring no header.
+  // The unchanged .H of a changed or added .C follows the changed files of its
+  // group; a changed .H is not repeated, and removed or budget-omitted .C
+  // files bring no header.
   assert.deepEqual(fullFileCandidates(files, [{path: 'src/b/skipped.C'}]), [
-    'applications/solvers/s/s.C', 'applications/solvers/s/s.H', 'src/b/alpha.C',
-    'src/b/alpha.H', 'src/b/new.H', 'src/b/zeta.C', 'src/b/zeta.H', 'src/b/Make/files',
-    'tests/unit/testA.C', 'tests/unit/testA.H', 'README.md']);
+    'applications/solvers/s/s.C', 'src/b/alpha.C', 'src/b/zeta.C', 'src/b/zeta.H',
+    'applications/solvers/s/s.H', 'src/b/alpha.H', 'src/b/new.H',
+    'src/b/Make/files', 'tests/unit/testA.C', 'tests/unit/testA.H', 'README.md']);
+  const name = (i, ext) => `src/m/f${String(i).padStart(3, '0')}.${ext}`;
   const many = Array.from({length: 100}, (_, i) =>
-    ({filename: `src/m/f${String(i).padStart(3, '0')}.C`, status: 'modified', patch: p}));
+    ({filename: name(i, 'C'), status: 'modified', patch: p}));
   assert.equal(fullFileCandidates(many).length, maxFullFiles);
+  // Unchanged headers never displace a changed file under the cap.
+  const thirty = many.slice(0, 30);
+  assert.deepEqual(fullFileCandidates(thirty), [
+    ...thirty.map(file => file.filename),
+    ...Array.from({length: maxFullFiles - 30}, (_, i) => name(i, 'H'))]);
 });
 
 test('full files: only small UTF-8 regular files are used', async () => {
@@ -885,6 +892,25 @@ test('full files: lines are numbered, and an unchanged header of a .C is context
   const extra = buildPrompt(f.current, files, undefined,
     [{path: 'src/b.H', content: '1|class b;'}, {path: 'src/x.H', content: '1|x'}]);
   assert.deepEqual(extra.coverage.full_files, []);
+});
+
+test('full files: the fetch budget is the escaped size, so the prompt keeps every fetched file', async () => {
+  const f = fixture();
+  const patch = '@@ -1 +1 @@\n-a\n+b';
+  const files = [{filename: 'src/heavy.C', status: 'modified', patch},
+    {filename: 'src/small.C', status: 'modified', patch}];
+  const {room} = buildPrompt(f.current, files);
+  // Quote- and newline-heavy text: its numbered text fits in the room, but
+  // escaped as the prompt is measured it does not.
+  const heavy = '"a"\n'.repeat(Math.ceil(room/14));
+  assert.ok(Buffer.byteLength(numberLines(heavy)) < room);
+  assert.ok(Buffer.byteLength(JSON.stringify(JSON.stringify(numberLines(heavy)))) > room);
+  const contents = {'src/heavy.C': heavy, 'src/small.C': 'int s;\n'};
+  const getFile = async path => contentsResponse(contents[path]);
+  const fetched = await fetchFullFiles(['src/heavy.C', 'src/small.C'], getFile, room);
+  assert.deepEqual(fetched.map(file => file.path), ['src/small.C']);
+  const built = buildPrompt(f.current, files, undefined, fetched);
+  assert.deepEqual(built.coverage.full_files, ['src/small.C']);
 });
 
 test('full files: patches keep priority and full files only fill the remaining budget', async () => {

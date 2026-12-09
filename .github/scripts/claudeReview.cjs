@@ -504,10 +504,12 @@ function buildPrompt(pr, files, read = readCheckout, fullFiles = []) {
 // never checked out or run. Only modified or renamed files with a reviewed
 // patch qualify: an added file's patch already is the whole file, and
 // deletions have no post-change text. C/C++ in src/ and applications/ come
-// first, then other C/C++ and Make lists, then other text; a class's .C and
-// .H stay adjacent, and the unchanged .H of a changed .C is included too: its
-// declarations, member data and virtual signatures are often what is needed to
-// judge the .C change. Tutorial mesh/field/CSV data and binaries are skipped, as
+// first, then other C/C++ and Make lists, then other text; a class's changed
+// .C and .H stay adjacent. The unchanged .H of a changed .C is included too:
+// its declarations, member data and virtual signatures are often what is
+// needed to judge the .C change. It follows the changed files of its group, so
+// it never displaces one of them under the cap or the budget, but comes before
+// the next group. Tutorial mesh/field/CSV data and binaries are skipped, as
 // is CHANGELOG.md: about 80 KB, touched by most PRs, and its patch says enough.
 // At most maxFullFiles requests per run, well within the Actions token's
 // 1000 requests per hour.
@@ -534,8 +536,10 @@ function fullFileCandidates(files, omitted = []) {
       !skip.has(file.filename) && fullFilePriority(file.filename) !== null)
     .map(file => matchingHeader(file.filename))
     .filter(header => header && !listed.has(header));
-  return [...changed, ...new Set(headers)]
+  const unchanged = new Set(headers);
+  return [...changed, ...unchanged]
     .sort((a, b) => fullFilePriority(a) - fullFilePriority(b) ||
+      unchanged.has(a) - unchanged.has(b) ||
       stem(a).localeCompare(stem(b)) || a.localeCompare(b))
     .slice(0, maxFullFiles);
 }
@@ -558,8 +562,17 @@ function fileText(data) {
     return null;
   }
 }
-// Fetches candidates in order while their line-numbered text fits in `room`; a
-// file that cannot be fetched or decoded is left out, never failing the review.
+// Bytes a full file adds to the prompt as buildPrompt measures it: its entry
+// is JSON-encoded in the PR data, and escaped again when the whole prompt is
+// measured, which for source is 5-15% more than the text itself. `ref` is the
+// 40-character head SHA; the -1 drops the outer quotes and adds the comma.
+function fullFileBytes(path, content) {
+  const entry = JSON.stringify({path, ref: '0'.repeat(40), content});
+  return Buffer.byteLength(JSON.stringify(entry)) - 1;
+}
+// Fetches candidates in order while their size in the prompt fits in `room`,
+// so buildPrompt keeps every fetched file; a file that cannot be fetched or
+// decoded is left out, never failing the review.
 async function fetchFullFiles(paths, getFile, room) {
   const out = [];
   let used = 0;
@@ -569,8 +582,9 @@ async function fetchFullFiles(paths, getFile, room) {
     try { text = fileText(await getFile(path)); } catch { /* Left out. */ }
     if (text === null) continue;
     const content = numberLines(text);
-    if (used + Buffer.byteLength(content) > room) continue;
-    used += Buffer.byteLength(content);
+    const bytes = fullFileBytes(path, content);
+    if (used + bytes > room) continue;
+    used += bytes;
     out.push({path, content});
   }
   return out;

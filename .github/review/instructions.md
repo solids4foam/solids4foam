@@ -83,7 +83,7 @@ omission.
 
 `full_files` holds the complete post-change text, at the reviewed head SHA, of
 some changed files whose patches are supplied, and of the unchanged `.H` header
-matching a changed `.C` file (a full file absent from the PR file list is such
+matching a changed `.C` file (a full file whose path is not in `files` is such
 a header). It is context for judging the changed lines: the rest of an edited
 function, matching declarations, and callers in the same file. Findings must
 still concern the changed lines or their direct consequences; do not review

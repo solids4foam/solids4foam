@@ -290,9 +290,13 @@ or renamed files with a reviewed patch qualify (an added file's patch is already
 the whole file), plus the unchanged `.H` of a reviewed `.C`, whose declarations,
 member data and virtual signatures are often needed to judge the `.C` change.
 Each line is prefixed with its number and `|`, so findings can cite exact lines.
-C/C++ sources and headers in `src/` and `applications/` come
-first, with a class's `.C` and `.H` together, then other C/C++ and `Make` lists,
-then other text. `CHANGELOG.md` (its patch is enough), tutorial mesh/field/CSV
+C/C++ sources and headers in `src/` and `applications/` come first, with a
+class's changed `.C` and `.H` together, then other C/C++ and `Make` lists, then
+other text. Within each of these groups, unchanged headers follow the changed
+files, so they never displace a changed file under the 40-file cap or the
+budget. The budget counts each file as the prompt does, with its line numbers
+and JSON escaping, so a fetched file is never dropped later. `CHANGELOG.md`
+(its patch is enough), tutorial mesh/field/CSV
 data, binaries, non-UTF-8 files and files of 1 MB or more are skipped, and at
 most 40 files are fetched per run, well within the token's rate limit. A file
 that cannot be fetched is left out without failing the review. The prompt labels
