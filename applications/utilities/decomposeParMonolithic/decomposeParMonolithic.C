@@ -591,6 +591,15 @@ int main(int argc, char *argv[])
 
     Info<< nl << "Performing coupled decomposition" << endl;
 
+    // Scotch 7 maps the graph with one thread per core by default, which
+    // does not give a repeatable decomposition: the processor of each cell,
+    // and hence the parallel results, could change from run to run. Use one
+    // thread unless SCOTCH_PTHREAD_NUMBER is set
+    if (Foam::getEnv("SCOTCH_PTHREAD_NUMBER").empty())
+    {
+        Foam::setEnv("SCOTCH_PTHREAD_NUMBER", "1", true);
+    }
+
     autoPtr<decompositionMethod> methodPtr =
         decompositionMethod::New(decompDict);
 

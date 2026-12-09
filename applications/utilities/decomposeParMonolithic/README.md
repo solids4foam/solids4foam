@@ -36,6 +36,10 @@ The utility:
    - each region's internal cell adjacency
    - extra cross-region edges across the declared FSI interface pairs
 5. Runs the selected OpenFOAM decomposition method once on the combined graph.
+   Scotch runs with one thread unless `SCOTCH_PTHREAD_NUMBER` is set: with
+   several threads, Scotch 7 does not give a repeatable decomposition, so
+   the processor of each cell, and the parallel results, could change from
+   run to run.
 6. Splits the result back into one `cellDecomposition` list per region.
 7. By default, runs `decomposePar` internally for each region using
    `method manual`.

@@ -39,7 +39,9 @@ release. For complete commit-level details and contributor information, see the
   the residual and the Jacobian, with an optional transfer of the interface
   forces that balances the total force and power to round-off
   (`conservativeTractionTransfer`). It runs in parallel, also with
-  `decomposeParMonolithic`, which now also pairs non-conformal patches. It
+  `decomposeParMonolithic`, which now also pairs non-conformal patches and
+  runs Scotch with one thread (unless `SCOTCH_PTHREAD_NUMBER` is set), so
+  that the decomposition, and hence the parallel results, are repeatable. It
   needs a fixed time step, as the extrapolation of the convecting flux
   assumes a constant `deltaT`: `adjustTimeStep yes` or a change of `deltaT`
   stops the run. The solid block of the Jacobian can be the coloured
