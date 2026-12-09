@@ -11,9 +11,10 @@ release. For complete commit-level details and contributor information, see the
 - The high-order `newtonIcoFluid` residual includes the convection term, so
   it no longer needs `convection no`. The convective flux is central. At each
   face quadrature point it uses the average of the two cells'
-  reconstructions, the same face velocity as the volume flux. The steady
-  Navier-Stokes study of the `decayingTaylorGreenVortex` verification checks
-  k = 3, which converges at fourth order in the velocity and the pressure.
+  reconstructions, the same face velocity as the volume flux. The steady and
+  unsteady Navier-Stokes studies of the `decayingTaylorGreenVortex`
+  verification check k = 3, which converges at fourth order in the velocity
+  and the pressure.
 - Navier-Stokes order studies for the `decayingTaylorGreenVortex`
   verification, run with `verification/Allverify navierStokes`.
   `initialiseTaylorGreenVortex -steadyNavierStokesSource` writes a body force

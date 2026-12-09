@@ -601,8 +601,8 @@ convection (`convection yes`). The steady body force
 convection, and the unsteady vortex is an exact Navier-Stokes solution whose
 pressure decays as $$A(t)^2 p_0$$. The second-order residual converges at
 second order in the velocity and the pressure. The high-order residual
-includes convection with a central flux, and with k = 3 the steady study
-converges at fourth order in both fields.
+includes convection with a central flux, and with k = 3 both studies
+converge at fourth order in both fields.
 
 ## References
 

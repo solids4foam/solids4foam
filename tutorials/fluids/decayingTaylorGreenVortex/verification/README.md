@@ -214,8 +214,7 @@ discretisation error of the term, show in both fields, so both are checked.
 The high-order residual includes convection with a central flux. At each
 face quadrature point the convective flux uses the average of the
 reconstructions of the two cells, the same face velocity as the volume flux.
-By default the steady study runs the second-order and k = 3 residuals, and
-the unsteady study the second-order residual.
+By default both studies run the second-order and k = 3 residuals.
 
 ```bash
 ./Allverify navierStokes
@@ -235,9 +234,11 @@ observed orders between the two finest meshes.
 | steady | k = 3 | p | 1.82e-7 | 4.29 |
 | unsteady | second order | U | 3.58e-4 | 1.97 |
 | unsteady | second order | p | 1.15e-3 | 2.07 |
+| unsteady | k = 3 | U | 1.33e-6 | 4.41 |
+| unsteady | k = 3 | p | 3.45e-6 | 4.10 |
 
 The errors are close to the Stokes ones. Both fields converge at second order
 with the second-order residual and at fourth order with k = 3. Newton needs
-three iterations on the steady problem, against two for Stokes. The steady
-study takes about 4 minutes on one core, most of it in the k = 3 run on 80
-cells per side, and the unsteady study under half a minute.
+three iterations on the steady problem, against two for Stokes, and two per
+time step in the unsteady one, as for Stokes. Each study takes about 4 to 7
+minutes on one core, most of it in the k = 3 run on the finest mesh.

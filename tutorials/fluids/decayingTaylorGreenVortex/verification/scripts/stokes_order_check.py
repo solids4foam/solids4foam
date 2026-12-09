@@ -29,8 +29,7 @@ fields. The high-order residual uses a central convective flux.
 
 By default the steady study runs the second-order, k = 2 and k = 3 residuals,
 and the unsteady study the second-order and k = 3 residuals. With
---convection, the steady study runs the second-order and k = 3 residuals and
-the unsteady study the second-order residual.
+--convection, both studies run the second-order and k = 3 residuals.
 
 The observed order of the L2 error between the two finest meshes must be at
 least the expected order minus 0.2.
@@ -84,7 +83,7 @@ EXPECTED = {
 # The high-order residual uses the central convective flux
 EXPECTED_CONVECTION = {
     "steady": {"secondOrder": (2, 2), "k3": (4, 4)},
-    "unsteady": {"secondOrder": (2, 2)},
+    "unsteady": {"secondOrder": (2, 2), "k3": (4, 4)},
 }
 
 DEFAULT_LEVELS = {"steady": [2, 3, 4, 5], "unsteady": [2, 3, 4]}
