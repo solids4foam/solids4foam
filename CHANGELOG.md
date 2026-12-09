@@ -39,11 +39,11 @@ release. For complete commit-level details and contributor information, see the
   the residual and the Jacobian, with an optional transfer of the interface
   forces that balances the total force and power to round-off
   (`conservativeTractionTransfer`). It runs in parallel, also with
-  `decomposeParMonolithic`, which now also pairs non-conformal patches, and
-  can adapt the time step to the number of Newton iterations, retrying a
-  failed step with a smaller one (`adjustTimeStep`). The solid block of the
-  Jacobian can be the coloured finite-difference Jacobian
-  (`solidJacobian`). The fluid mesh is moved by a solid model
+  `decomposeParMonolithic`, which now also pairs non-conformal patches. It
+  needs a fixed time step, as the extrapolation of the convecting flux
+  assumes a constant `deltaT`: `adjustTimeStep yes` or a change of `deltaT`
+  stops the run. The solid block of the Jacobian can be the coloured
+  finite-difference Jacobian (`solidJacobian`). The fluid mesh is moved by a solid model
   (`solids4foamSolidModel`, solved with PETSc SNES) or by a velocity- or
   displacement-based OpenFOAM motion solver such as `velocityLaplacian` or
   `displacementLaplacian`. `fvOptions` momentum sources are applied in both
@@ -51,8 +51,8 @@ release. For complete commit-level details and contributor information, see the
   `separatePressureTransfer`, and interface conditions that would set their
   own values: conditions merely derived from the ones it sets, such as a
   `newMovingWallVelocity` fluid velocity or a `solidForce` solid traction; a
-  `solidTraction` with a traction or pressure series or field, or an
-  under-relaxation factor; and a mesh-motion `fixedDisplacement` with a
+  `solidTraction` with a traction or pressure series or field, a nonzero
+  `pressure` or an under-relaxation factor; and a mesh-motion `fixedDisplacement` with a
   `displacementSeries` or `enforcePointPatchField yes`.
   `./Allrun monolithic` runs it in the `ringAddedMass`, `blobInTreacle` and
   `cavityFlexibleBottom` tutorials, whose files are stored as `*.monolithic`

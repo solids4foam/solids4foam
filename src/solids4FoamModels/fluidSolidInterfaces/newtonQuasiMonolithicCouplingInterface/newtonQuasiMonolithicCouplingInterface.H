@@ -168,6 +168,10 @@ class newtonQuasiMonolithicCouplingInterface
         //  nonlinear iterations
         autoPtr<OFstream> tsLogPtr_;
 
+        //- Write-time index of the last accepted time step, restored when a
+        //  failed time step is retried
+        label acceptedWriteTimeIndex_;
+
         //- Solid block of the preconditioning matrix: "compact" (default,
         //  the solid model's component-wise approximation) or
         //  "colouredFiniteDifference" (the Jacobian of the solid residual,
@@ -390,6 +394,14 @@ class newtonQuasiMonolithicCouplingInterface
         //  applies the interface traction
         tmp<scalarField> solidInterfaceMagSf() const;
 
+        //- Stop unless the time step is fixed: adjustTimeStep is off and
+        //  deltaT equals the previous time step, as the extrapolation of the
+        //  convecting flux uses constant time-step coefficients
+        void checkFixedTimeStep() const;
+
+        //- Destroy the submatrices and free the array of their handles
+        void destroySubMats();
+
         //- Create the empty submatrices and nested matrix given the
         //  corresponding solution lengths and block sizes
         //  Note: we pass a reference to the subMats pointer to allow us to
@@ -544,18 +556,7 @@ public:
 
         virtual ~newtonQuasiMonolithicCouplingInterface()
         {
-            if (subMatsPtr_ != nullptr)
-            {
-                // Destroy each submatrix
-                for (label i = 0; i < nRegions_*nRegions_; ++i)
-                {
-                    MatDestroy(&subMatsPtr_[i]);
-                }
-
-                // Free the array of Mat handles
-                delete[] subMatsPtr_;
-                subMatsPtr_ = nullptr;
-            }
+            destroySubMats();
 
             // Free the converted preconditioner matrix
             MatDestroy(&Pmat_);

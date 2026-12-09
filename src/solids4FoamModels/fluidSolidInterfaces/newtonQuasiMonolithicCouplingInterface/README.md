@@ -79,10 +79,6 @@ NewtonQuasiMonolithicCoeffs
     // Optional: stop when PETSc reports an error (default yes)
     //stopOnPetscError yes;
 
-    // Optional: the maximum number of retries of a failed time step (default
-    // 10; see Time-step Adjustment)
-    //maxTimeStepRetries 10;
-
     // Optional: a file of PETSc options, used if system/fvSolution has no
     // solvers/UpU entry (see PETSc Options)
     //optionsFile         petscOptions;
@@ -108,7 +104,9 @@ On the fluid interface patch:
   contains the full form.
 
 On the solid interface patch, use a `solidTraction` condition, as for the
-partitioned couplings.
+partitioned couplings, with a zero `pressure`: the coupling sets the complete
+interface traction, and a nonzero pressure, which the solid would apply in
+addition to it, stops the run.
 
 ## Fluid Mesh Motion
 
@@ -145,9 +143,7 @@ with a `fixedValue` interface, and a `cellDisplacement` solver.
 With an OpenFOAM motion solver, the coupling writes the fluid interface point
 displacement from the reference points (`interfacePointD` in the fluid time
 directories), which a restart reads, so that the fluid interface follows the
-solid as in an uninterrupted run. A retried time step restores the fluid mesh
-points and the `cellMotionU`, `pointMotionU`, `cellDisplacement` and
-`pointDisplacement` fields.
+solid as in an uninterrupted run.
 
 The interface point displacement of an OpenFOAM motion solver is taken from
 the fluid mesh when the coupling is constructed. With a `couplingStartTime`,
@@ -363,17 +359,14 @@ The density factor of `forceBalanced` also multiplies the continuity rows,
 which then have units of mass per unit time rather than force. The choice of
 default factors is discussed in #717.
 
-## Time-step Adjustment
+## Time Step
 
-With `adjustTimeStep yes` in `system/controlDict`, which then also needs
-`minDeltaT` and `maxDeltaT`, the time step is adapted to the number of Newton
-iterations: it grows when fewer than `minTargetNIter - 1` are needed and
-shrinks when more than `maxTargetNIter + 1` are needed (defaults 3 and 6), by
-at most a factor of 1.5 and 2. If the Newton solve fails, the time step is
-restored and retried with a quarter of the time step, at most
-`maxTimeStepRetries` times (in `fsiProperties`, default 10). Without
-`adjustTimeStep`, a failed Newton solve stops the run. The adjustments are
-logged to `timeStepLog.dat` (`timeStepLogFile`, `logTimeStepAdjustments`).
+The coupling needs a fixed time step: the convecting flux is extrapolated from
+the old-time fluid velocities with constant time-step coefficients.
+`adjustTimeStep yes` in `system/controlDict` stops the run, and so does a
+change of `deltaT`, whether `system/controlDict` is edited during the run or
+the run is restarted with another `deltaT`. A failed Newton solve stops the
+run.
 
 ## Running
 

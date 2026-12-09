@@ -133,6 +133,23 @@ void checkSolidInterfaceTraction(const fvPatchVectorField& patchField)
             << "the quasi-monolithic coupling sets the interface traction"
             << exit(FatalError);
     }
+
+    // The solid applies the traction minus the pressure: a pressure read
+    // from the boundary condition would add to the fluid load
+    const scalarField& pressure = tractionPatch.pressure();
+    forAll(pressure, faceI)
+    {
+        if (mag(pressure[faceI]) > 0)
+        {
+            FatalErrorInFunction
+                << "The solidTraction condition on the solid interface patch "
+                << patchField.patch().name() << " has a nonzero pressure: "
+                << "the quasi-monolithic coupling sets the complete interface "
+                << "traction, and the pressure would be applied in addition "
+                << "to it. Set the pressure to uniform 0 on "
+                << patchField.patch().name() << exit(FatalError);
+        }
+    }
 }
 
 
@@ -151,7 +168,21 @@ class retryTimeStateBuilder
 {
 public:
 
-    static Foam::TimeState rollbackState(const Foam::Time& runTime)
+    static Foam::label writeTimeIndex(const Foam::Time& runTime)
+    {
+        retryTimeStateBuilder state;
+
+        static_cast<Foam::TimeState&>(state) =
+            static_cast<const Foam::TimeState&>(runTime);
+
+        return state.writeTimeIndex_;
+    }
+
+    static Foam::TimeState rollbackState
+    (
+        const Foam::Time& runTime,
+        const Foam::label acceptedWriteTimeIndex
+    )
     {
         retryTimeStateBuilder state;
 
@@ -162,14 +193,12 @@ public:
         // value so the retry does not treat the failed step as the last
         // accepted one when operator++() updates deltaT0.
         state.deltaTSave_ = runTime.deltaT0Value();
-        // A failed step that reached a write time raised writeTimeIndex_
-        // (by one: a step does not span a write interval); lower it again,
-        // or the retried step does not write and adjustableRunTime aims at
-        // the following write time
-        if (state.writeTime_)
-        {
-            --state.writeTimeIndex_;
-        }
+
+        // A failed step that passed one or more write times raised
+        // writeTimeIndex_; restore the index of the last accepted step, or
+        // the retried steps skip these writes and adjustableRunTime aims at
+        // a later write time
+        state.writeTimeIndex_ = acceptedWriteTimeIndex;
         state.writeTime_ = false;
 
         return state;
@@ -196,7 +225,6 @@ void newtonQuasiMonolithicCouplingInterface::makeIsFluidIsMotionIsSolid() const
             << "Pointer already set" << exit(FatalError);
     }
 
-    // Set twoD flag
     const bool twoD = fluid().twoD();
 
     // Fluid block parameters
@@ -786,6 +814,49 @@ newtonQuasiMonolithicCouplingInterface::solidInterfaceMagSf() const
 }
 
 
+void newtonQuasiMonolithicCouplingInterface::checkFixedTimeStep() const
+{
+    const Time& runTime = fluidMesh().time();
+
+    if (runTime.controlDict().getOrDefault("adjustTimeStep", false))
+    {
+        FatalIOErrorInFunction(runTime.controlDict())
+            << "The " << typeName << " coupling needs a fixed time step: "
+            << "its extrapolation of the convecting flux assumes a constant "
+            << "deltaT. Set adjustTimeStep no" << exit(FatalIOError);
+    }
+
+    if
+    (
+        mag(runTime.deltaTValue() - runTime.deltaT0Value())
+      > 1e-5*runTime.deltaT0Value()
+    )
+    {
+        FatalErrorInFunction
+            << "The " << typeName << " coupling needs a fixed time step, "
+            << "but deltaT is " << runTime.deltaTValue() << " and the "
+            << "previous time step " << runTime.deltaT0Value() << " at time "
+            << runTime.timeName() << ": its extrapolation of the convecting "
+            << "flux assumes a constant deltaT" << exit(FatalError);
+    }
+}
+
+
+void newtonQuasiMonolithicCouplingInterface::destroySubMats()
+{
+    if (subMatsPtr_ != nullptr)
+    {
+        for (label i = 0; i < nRegions_*nRegions_; ++i)
+        {
+            MatDestroy(&subMatsPtr_[i]);
+        }
+
+        delete[] subMatsPtr_;
+        subMatsPtr_ = nullptr;
+    }
+}
+
+
 void newtonQuasiMonolithicCouplingInterface::createSubMatsAndMat
 (
     Mat& jac,
@@ -794,7 +865,6 @@ void newtonQuasiMonolithicCouplingInterface::createSubMatsAndMat
     const labelPairHashSet& nullSubMats
 ) const
 {
-    // Set the number of regions
     const label nRegions = nBlocksAndBlockSize.size();
 
     // Create arrays (vectors) of IS objects for rows and columns.
@@ -844,7 +914,7 @@ void newtonQuasiMonolithicCouplingInterface::createSubMatsAndMat
     // For example, subMat[i*nRegions + i] might be the matrix for
     // region i, while subMat[i*nRegions + j] (i != j) are the coupling
     // matrices.
-    subMatsPtr = new Mat[nRegions*nRegions];
+    subMatsPtr = new Mat[nRegions*nRegions]();
     for (label i = 0; i < nRegions; ++i)
     {
         for (label j = 0; j < nRegions; ++j)
@@ -861,13 +931,11 @@ void newtonQuasiMonolithicCouplingInterface::createSubMatsAndMat
 
             MatCreate(PETSC_COMM_WORLD, &subA);
 
-            // Number of rows
             const label nRowBlocks = nBlocksAndBlockSize[i].first();
             const label rowBlockSize = nBlocksAndBlockSize[i].second();
             const label nRowsLocal = nRowBlocks*rowBlockSize;
             const label nRowsGlobal = returnReduce(nRowsLocal, sumOp<label>());
 
-            // Number of columns
             const label nColBlocks = nBlocksAndBlockSize[j].first();
             const label colBlockSize = nBlocksAndBlockSize[j].second();
             const label nColsLocal = nColBlocks*colBlockSize;
@@ -1251,7 +1319,6 @@ label newtonQuasiMonolithicCouplingInterface::formAfs
     const fvPatch& fluidPatch = fluidMesh().boundary()[fluidPatchID];
     const labelList& fluidFaceCells = fluidPatch.faceCells();
 
-    // Lookup the fluid patch
     const fvPatchVectorField& fluidPatchU =
         fluid().U().boundaryField()[fluidPatchID];
 
@@ -2025,7 +2092,6 @@ void newtonQuasiMonolithicCouplingInterface::mapInterfaceSolidToMeshMotion()
             << "Only one interface allowed" << abort(FatalError);
     }
 
-    // Take references to zones
     const standAlonePatch& fluidZone =
         fluid().globalPatches()[0].globalPatch();
     const standAlonePatch& solidZone =
@@ -2311,7 +2377,6 @@ void newtonQuasiMonolithicCouplingInterface::retrieveSolution
     const bool twoD
 ) const
 {
-    // Access the raw solution data
     const PetscScalar *xx;
     VecGetArrayRead(solution, &xx);
 
@@ -2357,7 +2422,6 @@ void newtonQuasiMonolithicCouplingInterface::retrieveSolution
     );
     USolid.correctBoundaryConditions();
 
-    // Restore the x vector
     VecRestoreArrayRead(solution, &xx);
 }
 
@@ -2373,7 +2437,6 @@ void newtonQuasiMonolithicCouplingInterface::seedSolution
     const bool twoD
 ) const
 {
-    // Access the raw solution data
     PetscScalar *xx;
     VecGetArray(solution, &xx);
 
@@ -2427,7 +2490,6 @@ void newtonQuasiMonolithicCouplingInterface::seedSolution
         twoD ? labelList({0,1}) : labelList({0,1,2})
     );
 
-    // Restore the x vector
     VecRestoreArray(solution, &xx);
 }
 
@@ -2509,6 +2571,7 @@ newtonQuasiMonolithicCouplingInterface::newtonQuasiMonolithicCouplingInterface
     solverPtr_(),
     Pmat_(nullptr),
     tsLogPtr_(),
+    acceptedWriteTimeIndex_(retryTimeStateBuilder::writeTimeIndex(runTime)),
     solidJacobian_
     (
         fsiProperties().lookupOrDefault<word>("solidJacobian", "compact")
@@ -2688,6 +2751,10 @@ newtonQuasiMonolithicCouplingInterface::newtonQuasiMonolithicCouplingInterface
             << "(first trial interval " << solidJacobianTrialInterval_
             << " steps, margin " << solidJacobianSwitchMargin_ << ")" << endl;
     }
+
+    // On a restart, deltaT0 is the previous time step read from the start
+    // time; Time::operator++() replaces it with deltaT before the first step
+    checkFixedTimeStep();
 
     if (solid().twoD() != fluid().twoD())
     {
@@ -3057,7 +3124,7 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
     //    (c) Update the fluid mesh motion based on the result from (b),
     //        i.e. fluidMesh.update()
     //
-    //    (d) Evaluate the predicted fluid fluid (phi) and fluid mesh fluid
+    //    (d) Evaluate the predicted fluid flux (phi) and fluid mesh flux
     //        (phiMotion): these are used for the linearised fluid convection
     //        term
     //
@@ -3067,13 +3134,15 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
     //        Rhie-Chow) when forming the monolithic system in step (f)
     //
     //    (f) Solve the coupled monolithic system for UFluid[n], pFluid[n], and
-    //        USolid[n] using the fluid mesh from step (c) and the linear
+    //        USolid[n] using the fluid mesh from step (c) and the
     //        linearised mesh flux from step (d)
     //
     // Notes:
     //  - This formulation is second-order accurate in time and fully stabilised.
     //  - The algorithm couples the fluid and solid fields in a quasi-monolithic
     //    manner, ensuring consistent interface kinematics and dynamics.
+
+    checkFixedTimeStep();
 
     // Check if coupling switch needs to be updated
     if (!coupled())
@@ -3093,7 +3162,6 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
         return fluid().evolve();
     }
 
-    // Preliminaries
     Time& time = physicsModel::runTime();
     volVectorField& UFluid = fluid().U();
     surfaceScalarField& phi = fluid().phi();
@@ -3127,6 +3195,9 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
 
     while (true)
     {
+        // A retry of a failed step changes deltaT
+        checkFixedTimeStep();
+
         const dimensionedScalar& deltaT = time.deltaT();
         const scalar failedTimeValue = time.value();
         const scalar failedDeltaT = time.deltaTValue();
@@ -3134,7 +3205,10 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
         const scalar oldTimeValue = failedTimeValue - failedDeltaT;
         const pointField oldFluidPoints(fluidMesh().points());
         const TimeState retryTimeState =
-            retryTimeStateBuilder::rollbackState(time);
+            retryTimeStateBuilder::rollbackState
+            (
+                time, acceptedWriteTimeIndex_
+            );
 
         // Ensure boundary conditions are up-to-date
         UFluid.correctBoundaryConditions();
@@ -3164,7 +3238,6 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
           + (deltaT*(1.0 + 0.5*r))*USolid.oldTime()
           - (deltaT*(0.5*r))*USolid.oldTime().oldTime();
 
-        // Update displacement gradient
         updateSolidGradD(D);
 
         // Interpolate cell displacements to vertices
@@ -3214,7 +3287,7 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
         }
 
 
-        //    (d) Evaluate the predicted fluid fluid (phi) and fluid mesh fluid
+        //    (d) Evaluate the predicted fluid flux (phi) and fluid mesh flux
         //        (phiMotion): these are used for the linearised fluid
         //        convection term
 
@@ -3281,13 +3354,11 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
         //        we will incorporate typical finite volume stabilisation terms
         //        (e.g., Rhie-Chow) when forming the monolithic system in
         //        step (f)
-        //
-        // Nothing to do here.
 
 
         //    (f) Solve the coupled monolithic system for UFluid[n], pFluid[n],
         //        and USolid[n] using the fluid mesh from step (c) and the
-        //        linear linearised mesh flux from step (d)
+        //        linearised mesh flux from step (d)
 
         // Keep the pre-solve state so a failed SNES solve can be retried.
         solver().storeSolutionBackup();
@@ -3310,8 +3381,11 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
         // We will call PETSc SNES to form and solve the coupled monolithic
         // system. Note that this will call formResidual, formJacobian,
         // initialiseResidual, initialiseJacobian as defined above.
-        // This coupled system will be linear so the PETSc options should be
-        // selected with this in mind.
+        // Only the fluid mesh and the convecting flux are frozen during the
+        // solve; the system stays nonlinear with a finite-strain solid
+        // (nonLinearGeometryTotalLagrangianVelocity) or a nonlinear
+        // mechanical law, so the SNES options must allow several Newton
+        // iterations
         Info<< "Solving the monolithic momentum-continuity system for Up using "
             << "PETSc SNES" << endl;
         clockTime solveTimer;
@@ -3337,11 +3411,9 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
         if (!adjustTimeStep)
         {
             FatalErrorInFunction
-                << "PETSc SNES failed to converge and the previous "
-                << "fluid-solid time-step state has been restored, but "
-                << "`adjustTimeStep` is disabled." << nl
-                << "Enable `adjustTimeStep` to retry the failed time step "
-                << "with a reduced deltaT."
+                << "PETSc SNES failed to converge at time "
+                << failedTimeValue << ". The failed time step is not retried: "
+                << "the " << typeName << " coupling needs a fixed time step"
                 << abort(FatalError);
         }
 
@@ -3378,6 +3450,8 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
             << time.deltaTValue() << " at Time = "
             << time.timeName() << nl << endl;
     }
+
+    acceptedWriteTimeIndex_ = retryTimeStateBuilder::writeTimeIndex(time);
 
     recordSolidJacobianSolveTime(solveTime);
     checkSolidJacobianQuality();
@@ -3450,10 +3524,8 @@ label newtonQuasiMonolithicCouplingInterface::initialiseJacobian(Mat& jac)
     //  - Afs: solid terms (interface velocity) in the fluid equations
     //  - Asf: fluid terms (pressure on interface) in solid equation
 
-    // Set twoD flag
     const bool twoD = fluid().twoD();
 
-    // Set fluid and solid block sizes
     const label fluidBlockSize = twoD ? 3 : 4;
     const label solidBlockSize = twoD ? 2 : 3;
 
@@ -3467,7 +3539,9 @@ label newtonQuasiMonolithicCouplingInterface::initialiseJacobian(Mat& jac)
         }
     );
 
-    // Set the submatrix sizes
+    // Release the sub-matrices of the previous Jacobian when the SNES object
+    // is rebuilt
+    destroySubMats();
     createSubMatsAndMat(jac, subMatsPtr_, nBlocksAndBlockSize);
 
     // Get access to the sub-matrices
@@ -3520,14 +3594,11 @@ label newtonQuasiMonolithicCouplingInterface::initialiseJacobian(Mat& jac)
 
 label newtonQuasiMonolithicCouplingInterface::initialiseSolution(Vec& x)
 {
-    // Set twoD flag
     const bool twoD = fluid().twoD();
 
-    // Set fluid and solid block sizes
     const label fluidBlockSize = twoD ? 3 : 4;
     const label solidBlockSize = twoD ? 2 : 3;
 
-    // Count the number of unknowns
     label n = 0;
     label N = 0;
 
@@ -3553,7 +3624,6 @@ label newtonQuasiMonolithicCouplingInterface::initialiseSolution(Vec& x)
     // processors
     N = returnReduce(n, sumOp<label>());
 
-    // Create solution vector
     x = Vec();
     CHKERRQ(VecCreate(PETSC_COMM_WORLD, &x));
     CHKERRQ(VecSetSizes(x, n, N));
@@ -3615,14 +3685,11 @@ label newtonQuasiMonolithicCouplingInterface::formResidual
     const PetscBool reportBlockResiduals =
         petscOptionEnabled("-s4f_petsc_report_block_residuals");
 
-    // Set twoD flag
     const bool twoD = fluid().twoD();
 
-    // Set fluid and solid block sizes
     const label fluidBlockSize = twoD ? 3 : 4;
     const label solidBlockSize = twoD ? 2 : 3;
 
-    // Preliminaries
     volVectorField& UFluid = fluid().U();
     volScalarField& p = fluid().p();
     volVectorField& USolid = solid().U();
@@ -4075,10 +4142,8 @@ label newtonQuasiMonolithicCouplingInterface::formJacobian
     //         interface
     //  - Asf: fluid terms (pressure on interface) in solid equations
 
-    // Set twoD flag
     const bool twoD = fluid().twoD();
 
-    // Set fluid and solid block sizes
     const label fluidBlockSize = twoD ? 3 : 4;
     const label solidBlockSize = twoD ? 2 : 3;
 
