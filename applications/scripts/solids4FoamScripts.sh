@@ -788,6 +788,7 @@ function solids4Foam::selectCaseVariant()
     local FILE
     local BASE
     local DIR
+    local KEPT
 
     # Start from the stored case
     solids4Foam::restoreCaseVariant "${CASE_DIR}"
@@ -814,10 +815,20 @@ function solids4Foam::selectCaseVariant()
                 fi
             fi
 
-            # Record the path relative to the case before changing it, so
-            # that the case can be restored from any directory, after it has
-            # been copied, or after an interrupted selection
-            echo "${BASE#"${CASE_DIR}"/}" >> "${RECORD}"
+            # Record the path relative to the case, so that the case can be
+            # restored from any directory, or after it has been copied, the
+            # link target, and whether an original is kept as
+            # <file>.default. It is recorded before the case is changed, so
+            # that restoreCaseVariant can undo an interrupted selection
+            KEPT=0
+            if [[ -e ${BASE}.default || -L ${BASE}.default \
+               || -e ${BASE} || -L ${BASE} ]]
+            then
+                KEPT=1
+            fi
+            printf '%s\t%s\t%s\n' \
+                "${BASE#"${CASE_DIR}"/}" "${FILE##*/}" "${KEPT}" \
+                >> "${RECORD}"
 
             # Keep the file or link being replaced
             if [[ -e ${BASE}.default || -L ${BASE}.default ]]
@@ -856,25 +867,44 @@ function solids4Foam::restoreCaseVariant()
     local CASE_DIR="$1"
     local RECORD="${CASE_DIR}/.solids4FoamCaseVariant"
     local BASE
+    local TARGET
+    local KEPT
+    local LINK
 
     if [[ ! -f ${RECORD} ]]
     then
         return 0
     fi
 
-    while IFS= read -r BASE
+    while IFS=$'\t' read -r BASE TARGET KEPT
     do
         BASE="${CASE_DIR}/${BASE}"
 
+        # An original that is not kept as <file>.default is in place: the
+        # selection was interrupted before it was moved, or an interrupted
+        # restoration has already put it back
+        if [[ ${KEPT} == 1 && ! -e ${BASE}.default && ! -L ${BASE}.default ]]
+        then
+            continue
+        fi
+
+        # Remove the link made by selectCaseVariant, or a link to the kept
+        # original
         if [[ -L ${BASE} ]]
         then
-            rm -f "${BASE}"
+            LINK="$(readlink "${BASE}")"
+
+            if [[ -z ${TARGET} || ${LINK} == "${TARGET}" \
+               || ${LINK} == "${BASE##*/}.default" ]]
+            then
+                rm -f "${BASE}"
+            fi
         fi
 
         # Never overwrite a file: it is not a link made by selectCaseVariant
         if [[ -e "${BASE}.default" || -L "${BASE}.default" ]]
         then
-            if [[ -e ${BASE} ]]
+            if [[ -e ${BASE} || -L ${BASE} ]]
             then
                 solids4Foam::err "$(printf '%s ' \
                     "restoreCaseVariant: both ${BASE} and" \
