@@ -14,36 +14,48 @@ IFS=$'\n\t'
 #     Regression test driver - copies regression test cases to a separate
 #     directory and runs them there to avoid polluting the original tutorials.
 #
+#     With -j, the cases run concurrently. The known slow cases start first,
+#     and a case that runs MPI processes occupies one job slot per process, so
+#     that the machine is not oversubscribed. See case_slots below.
+#
+#     tutorials/Alltest -skip-regression-cases reads the case list from
+#     "Alltest-regression -list", so the list below is the single record of
+#     which tutorials the regression tests cover. It skips a listed case only
+#     if the case's regressionTest.sh runs its Allrun, so a regression test
+#     that runs only other checks, e.g. wobblyNewton's, does not stop the
+#     smoke test of its case.
+#
 #------------------------------------------------------------------------------
-
-echo "============================================================"
-echo "solids4Foam regression tests"
-echo "============================================================"
-
-START_TIME=${SECONDS}
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="${SCRIPT_DIR}"
 REG_ROOT="${ROOT_DIR}/../tutorialsTest-regression"
 SOLIDS4FOAM_SCRIPTS="${ROOT_DIR}/../applications/scripts/solids4FoamScripts.sh"
 MAX_JOBS=""
+LIST_ONLY=false
 
 usage()
 {
     cat <<'EOF'
-Usage: Alltest-regression [-j [N]]
+Usage: Alltest-regression [-j [N]] [-list]
 
-Run the regression tests in parallel.
+Run the regression tests.
 
-  -j [N]  Limit the number of parallel jobs. If N is omitted, use all
-          available cores.
+  -j [N]  Run up to N cases at a time. If N is omitted, or without -j, use
+          all available cores.
+  -list   Print the regression test cases, relative to tutorials/, one per
+          line, and exit.
 EOF
 }
 
+# The number of cores available to this process. nproc honours the CPU
+# affinity, e.g. of a container or a Slurm allocation, but it also honours
+# OMP_NUM_THREADS and OMP_THREAD_LIMIT, which the CI sets to 1 so that each
+# case runs single-threaded; ignore those here
 get_num_cores()
 {
     if command -v nproc >/dev/null 2>&1; then
-        nproc
+        env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc
     elif command -v getconf >/dev/null 2>&1; then
         getconf _NPROCESSORS_ONLN
     else
@@ -76,7 +88,11 @@ while [[ $# -gt 0 ]]; do
             MAX_JOBS="${1#-j}"
             shift
             ;;
-        -h|--help)
+        -list|--list)
+            LIST_ONLY=true
+            shift
+            ;;
+        -h|-help|--help)
             usage
             exit 0
             ;;
@@ -87,17 +103,6 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
-
-if [[ -f "${SOLIDS4FOAM_SCRIPTS}" ]]; then
-    # Regression scripts rely on the shared skip helper for cases that do not
-    # run in every OpenFOAM flavor.
-    source "${SOLIDS4FOAM_SCRIPTS}"
-    export -f solids4Foam::regressionCaseSkipped
-fi
-
-# Create regression root directory
-rm -rf "${REG_ROOT}"
-mkdir -p "${REG_ROOT}"
 
 # List of regression test directories (relative to tutorials/)
 #
@@ -118,6 +123,7 @@ REGRESSION_TESTS=(
     "solids/elastoplasticity/curvedBeams"
     "solids/elastoplasticity/cylinderExpansion"
     "solids/elastoplasticity/neckingBar"
+    "solids/elastoplasticity/notchedBar"
     "solids/fracture/crackingBeams"
     "solids/fracture/crackingPlateHole"
     "solids/hyperelasticity/rigidRotation/rotatingSphere"
@@ -156,6 +162,8 @@ REGRESSION_TESTS=(
     "solids/linearElasticity/punch"
     "solids/linearElasticity/wobblyNewton"
     "solids/multiMaterial/layeredPipe"
+    "solids/multiMaterial/layeredPipeShear"
+    "solids/multiMaterial/multiMaterialPlate"
     "solids/poroelasticity/rodAndSeabed"
     "solids/poroelasticity/stripFooting"
     "solids/thermoelasticity/hotSphere"
@@ -167,6 +175,7 @@ REGRESSION_TESTS=(
     "fluids/decayingTaylorGreenVortex"
     "fluids/cylinderInChannel"
     "fluids/poiseuilleChannel"
+    "fluids/stagnationPointFlow"
     "fluids/immersedBoundary/staticCylinderInChannel"
     "fluids/immersedBoundary/oscillatingCylinderInChannel"
     "fluids/immersedBoundary/translatingCylinderInChannel"
@@ -189,6 +198,7 @@ REGRESSION_TESTS=(
     "fluidSolidInteraction/channelLeaflet"
     "fluidSolidInteraction/fillingElasticContainer"
     "fluidSolidInteraction/hessenthalerFsi"
+    "fluidSolidInteraction/manufacturedSolutionFSI"
     "fluidSolidInteraction/membraneRoof"
     "fluidSolidInteraction/ringAddedMass"
     "fluidSolidInteraction/womersleyTube"
@@ -197,10 +207,74 @@ REGRESSION_TESTS=(
     "fluids/circulationModels/leftVentricle"
     # Not tutorials: test applications' cases, run the same way
     "../applications/test/mechanicalConstitutiveLawChecks/case"
+    "../applications/test/logStrainMechanicalConstitutiveLaw/case"
     "../applications/test/immersedSurfaceTraction/case"
     "../applications/test/circulationNetworkChecks/case"
     "../applications/test/bdfDdtMovingMesh/case"
+    "../applications/test/newMovingWallVelocity/case"
 )
+
+# The known slow cases, which start first, so that with -j the longest case
+# does not start near the end and set the total time. The rest follow in the
+# order of REGRESSION_TESTS. Each entry must also be listed in
+# REGRESSION_TESTS. The order comes from the serial run times on the GitHub
+# runners, in seconds, noted alongside; update it when a case becomes much
+# slower or faster. It is slowest first, except that sphericalCavity, which
+# takes two job slots, comes third: after three one-slot cases, it would wait
+# for a free pair of slots while one core idled, for 5 to 11 minutes on the
+# 4-core runners
+START_FIRST=(
+    "fluidSolidInteraction/channelLeaflet"                # 1073
+    "fluids/immersedBoundary/immersedHronTurekFsi2"       # 490
+    "solids/linearElasticity/sphericalCavity"             # 328, 2 slots
+    "solids/hyperelasticity/LandEtAl2015/problem3"        # 392
+    "fluidSolidInteraction/fillingElasticContainer"       # 314
+    "solids/hyperelasticity/manufacturedSolution"         # 309
+    "fluidSolidInteraction/collapsibleChannel"            # 278
+    "solids/linearElasticity/manufacturedSolution"        # 274
+    "fluidSolidInteraction/3dTube"                        # 236
+    "solids/linearElasticity/plateHole"                   # 235
+    "solids/linearElasticity/cantilever2d"                # 233
+)
+
+if [[ "${LIST_ONLY}" == true ]]; then
+    printf '%s\n' "${REGRESSION_TESTS[@]}"
+    exit 0
+fi
+
+echo "============================================================"
+echo "solids4Foam regression tests"
+echo "============================================================"
+
+START_TIME=${SECONDS}
+
+if [[ -f "${SOLIDS4FOAM_SCRIPTS}" ]]; then
+    # Regression scripts rely on the shared skip helper for cases that do not
+    # run in every OpenFOAM flavor.
+    source "${SOLIDS4FOAM_SCRIPTS}"
+    export -f solids4Foam::regressionCaseSkipped
+fi
+
+# Create regression root directory
+rm -rf "${REG_ROOT}"
+mkdir -p "${REG_ROOT}"
+
+# The order in which the cases start: START_FIRST, then the rest
+RUN_ORDER=()
+for testCase in "${START_FIRST[@]}"; do
+    if ! printf '%s\n' "${REGRESSION_TESTS[@]}" | grep -Fxq -- "${testCase}"
+    then
+        echo "START_FIRST lists ${testCase}, which is not in" \
+             "REGRESSION_TESTS" >&2
+        exit 1
+    fi
+    RUN_ORDER+=("${testCase}")
+done
+for testCase in "${REGRESSION_TESTS[@]}"; do
+    if ! printf '%s\n' "${START_FIRST[@]}" | grep -Fxq -- "${testCase}"; then
+        RUN_ORDER+=("${testCase}")
+    fi
+done
 
 failures=0
 failed_cases=()
@@ -214,6 +288,80 @@ if ! [[ "${MAX_JOBS}" =~ ^[0-9]+$ ]] || [[ "${MAX_JOBS}" -lt 1 ]]; then
 fi
 
 echo "Using up to ${MAX_JOBS} parallel job(s)"
+
+# Open MPI binds the processes of a small run to the first cores, so two MPI
+# cases running at the same time would share the same cores while others
+# idle. Leave the placement to the operating system, unless already set.
+# Open MPI 4 reads OMPI_MCA_hwloc_base_binding_policy; Open MPI 5 launches
+# through PRRTE, which reads PRTE_MCA_hwloc_default_binding_policy. MPICH's
+# launcher does not bind by default. Another MPI that binds by default may
+# still place concurrent cases on the same cores: run with -j 1 there, or
+# turn its binding off
+if (( MAX_JOBS > 1 )); then
+    : "${OMPI_MCA_hwloc_base_binding_policy:=none}"
+    : "${PRTE_MCA_hwloc_default_binding_policy:=none}"
+    export OMPI_MCA_hwloc_base_binding_policy
+    export PRTE_MCA_hwloc_default_binding_policy
+fi
+
+# case_slots <case>
+# Print the number of job slots that a case occupies: one per MPI process it
+# runs at a time, at most MAX_JOBS, or one for a serial case.
+#
+# The tutorials' Allrun scripts run in parallel only when asked to, with an
+# argument such as "parallel", so the MPI runs of a regression test are the
+# ones its regressionTest.sh starts or asks for. A case is taken to use MPI
+# when its regressionTest.sh, comments aside, mentions "parallel" or
+# "mpirun". Its number of processes is then the largest of
+#   - the values assigned to variables named *N_PROCS, e.g. PARALLEL_N_PROCS=2
+#   - the literal counts given with -n or -np to runParallel or mpirun
+#   - the literal numberOfSubdomains values written by the script
+# or, when the script gives none, the largest numberOfSubdomains in the
+# case's system/decomposeParDict*, or else 2. This errs towards more slots,
+# e.g. when a script runs in parallel for only part of the test.
+case_slots()
+{
+    local script="${ROOT_DIR}/$1/regressionTest.sh"
+    local code nProcs=""
+
+    if [[ ! -f "${script}" ]]; then
+        echo 1
+        return
+    fi
+
+    # Drop comment lines and trailing comments
+    code="$(sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]#.*//' "${script}")"
+
+    if ! grep -Eqi 'parallel|mpirun' <<< "${code}"; then
+        echo 1
+        return
+    fi
+
+    nProcs="$(
+        {
+            grep -Eo '[A-Za-z_]*N_PROCS=[0-9]+' <<< "${code}" || true
+            grep -E 'runParallel|mpirun' <<< "${code}" \
+                | grep -Eo '(^|[[:space:]])-np?[[:space:]]+[0-9]+' || true
+            grep -Eo 'numberOfSubdomains[^0-9;]*[0-9]+' <<< "${code}" \
+                || true
+        } | grep -Eo '[0-9]+$' | sort -n | tail -1 || true
+    )"
+
+    if [[ -z "${nProcs}" ]]; then
+        nProcs="$(
+            find "${ROOT_DIR}/$1/system" -name 'decomposeParDict*' -type f \
+                -exec grep -Eh '^[[:space:]]*numberOfSubdomains' {} + \
+                2>/dev/null \
+            | grep -Eo '[0-9]+' | sort -n | tail -1 || true
+        )"
+    fi
+
+    [[ -n "${nProcs}" && "${nProcs}" -ge 1 ]] || nProcs=2
+    if (( nProcs > MAX_JOBS )); then
+        nProcs="${MAX_JOBS}"
+    fi
+    echo "${nProcs}"
+}
 
 run_regression_test()
 {
@@ -253,39 +401,55 @@ run_regression_test()
     echo "${status}" > "${statusFile}"
 }
 
-active_jobs=0
+active_slots=0
 pids=()
+pid_slots=()
 
-wait_for_available_slot()
+# wait_for_slots <n>
+# Wait until n job slots are free, reaping the cases that have finished
+wait_for_slots()
 {
-    while (( active_jobs >= MAX_JOBS )); do
-        local live_pids=()
+    local needed="$1"
 
-        for pid in "${pids[@]}"; do
-            if kill -0 "${pid}" 2>/dev/null; then
-                live_pids+=("${pid}")
+    while (( active_slots + needed > MAX_JOBS )); do
+        local live_pids=()
+        local live_slots=()
+        local i
+
+        for i in "${!pids[@]}"; do
+            if kill -0 "${pids[i]}" 2>/dev/null; then
+                live_pids+=("${pids[i]}")
+                live_slots+=("${pid_slots[i]}")
             else
-                active_jobs=$((active_jobs - 1))
+                active_slots=$((active_slots - pid_slots[i]))
             fi
         done
 
         if (( ${#live_pids[@]} > 0 )); then
             pids=("${live_pids[@]}")
+            pid_slots=("${live_slots[@]}")
         else
             pids=()
+            pid_slots=()
         fi
 
-        if (( active_jobs >= MAX_JOBS )); then
+        if (( active_slots + needed > MAX_JOBS )); then
             sleep 1
         fi
     done
 }
 
-for testCase in "${REGRESSION_TESTS[@]}"; do
-    wait_for_available_slot
+for testCase in "${RUN_ORDER[@]}"; do
+    slots="$(case_slots "${testCase}")"
+    wait_for_slots "${slots}"
+    if (( slots > 1 )); then
+        echo
+        echo "${testCase} runs MPI processes: it takes ${slots} job slots"
+    fi
     run_regression_test "${testCase}" &
     pids+=("$!")
-    active_jobs=$((active_jobs + 1))
+    pid_slots+=("${slots}")
+    active_slots=$((active_slots + slots))
 done
 
 wait

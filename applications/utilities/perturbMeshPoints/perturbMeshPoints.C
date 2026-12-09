@@ -52,7 +52,7 @@ Author
 #include "fvCFD.H"
 #include "argList.H"
 #include "Random.H"
-#include "twoDPointCorrector.H"
+#include "twoDPointCorrectorS4f.H"
 #include "unitConversion.H"
 #ifdef OPENFOAM_NOT_EXTEND
     #include "primitiveMeshTools.H"
@@ -435,7 +435,7 @@ int main(int argc, char *argv[])
         }
 
         // Correct points for 2-D
-        twoDPointCorrector twoD(mesh);
+        twoDPointCorrectorS4f twoD(mesh);
         twoD.correctPoints(newPoints);
 
         // Move the mesh
@@ -474,6 +474,10 @@ int main(int argc, char *argv[])
         // A valid mesh has no negative or small volumes and no severely
         // non-orthogonal faces
         validMesh = bool((nNegCellVol + nSmallCellVol + nNonOrthoFaces) == 0);
+
+        // All processors must take the same number of iterations, as the
+        // point motion and 2-D correction are collective
+        validMesh = returnReduce(validMesh, andOp<bool>());
 
         if (validMesh)
         {

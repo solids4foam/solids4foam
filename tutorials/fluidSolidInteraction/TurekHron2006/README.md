@@ -206,6 +206,7 @@ The variant is selected with `fsi1`, `fsi2` or `fsi3` (the default):
 ./Allrun fsi1              # FSI1
 ./Allrun fsi2 parallel     # FSI2 in parallel
 ./Allrun fsi3 robin        # FSI3 with Robin-Neumann coupling
+./Allrun rbf               # FSI3 with the RBF fluid mesh motion solver
 ```
 
 The case is stored as `FSI3`. For `fsi1` and `fsi2`, `Allrun` edits the inlet
@@ -239,6 +240,16 @@ thickness. A single Robin coefficient cannot match both, and the squeeze modes
 contract by at best about 0.96 per iteration (see the `elasticWallPressure`
 documentation and the verification README).
 
+The fluid mesh moves with the finite volume `velocityLaplacian` mesh motion
+solver. With `rbf`, which can be combined with the other options on
+OpenFOAM.com, it moves with the radial basis function `RBFMeshMotionSolver`
+instead: `Allrun` copies `constant/fluid/dynamicMeshDict.rbf` to
+`constant/fluid/dynamicMeshDict`, and restores it when it exits. The `plate`
+patch points follow the solid interface, and the inlet, outlet, cylinder and
+channel walls are fixed. On `FSI3`, the first 0.4 s of coupling take about 3.4
+IQN-ILS iterations per time step, as with `velocityLaplacian`. The solver
+settings are described in `src/RBFMeshMotionSolver/README.md`.
+
 ---
 
 ## Verification Study
@@ -259,12 +270,15 @@ cd verification
 ./Allverify --benchmark fsi2         # the same for FSI2
 ./Allverify --coupling robin         # the FSI3 sweep with Robin-Neumann coupling
 ./Allverify --study coupling         # Robin-Neumann vs IQN-ILS on FSI3
+./Allverify --mesh-family gmsh       # FSI3 on the Gmsh family (expensive)
 ```
 
 The study is separate from `regressionTest.sh`, which checks the `FSI3`
 variant, and it is not run by the normal tutorial test suites. See the
 verification README for the mesh levels, options, acceptance criteria and
-recorded results.
+recorded results. `--mesh-family gmsh` runs the FSI3 study of the
+solids4foam verification paper, on an unstructured Gmsh fluid mesh family
+with three levels; it needs Gmsh and is meant for a cluster.
 
 ---
 

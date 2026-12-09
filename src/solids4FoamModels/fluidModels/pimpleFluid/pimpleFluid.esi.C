@@ -34,6 +34,7 @@ License
 #include "backwardDdtScheme.H"
 #include "bdfFsiCheck.H"
 #include "thermalRobinFvPatchScalarField.H"
+#include "fixedGradientFvPatchFields.H"
 
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -96,8 +97,8 @@ void pimpleFluid::updateRobinFsiInterface
 
             bdfFsiCheck
             (
-                ddtScheme,
-                "ddt(" + U().name() + ')',
+                mesh(),
+                U().name(),
                 "pimpleFluid::updateRobinFsiInterface"
             );
 
@@ -185,8 +186,40 @@ void pimpleFluid::updateRobinFsiInterface
             }
 
             pRobin.setKinematicConsistency(consistent);
+
+            // With the viscous term the Robin condition imposes
+            // dp/dn = rho_f*(V - a_n), with V the normal viscous term, and
+            // the pressure equation removes rAU*(V - a_n)*|Sf| from the
+            // flux: rAU*V*|Sf| is added here, so that the converged flux is
+            // unchanged. The condition is updated first, so that the
+            // pressure equation uses the same V
+            if (pRobin.viscousTerm())
+            {
+                pRobin.updateCoeffs();
+
+                phiHbyA.boundaryFieldRef()[patchI] +=
+                    rAU_.boundaryField()[patchI]
+                   *pRobin.viscousNormal()
+                   *mesh().magSf().boundaryField()[patchI];
+            }
         }
-        else if
+    }
+}
+
+
+void pimpleFluid::addMovingWallPressureFlux
+(
+    surfaceScalarField& phiHbyA
+)
+{
+    // The flux rAU*snGrad(p)*|Sf| of the movingWallPressure patches, which
+    // the pressure equation removes again. It is added after adjustPhi: in
+    // an enclosed domain adjustPhi requires a vanishing net boundary flux,
+    // which holds for the wall velocity flux but not, in general, for the
+    // flux of the prescribed gradient
+    forAll(p().boundaryField(), patchI)
+    {
+        if
         (
             isA<movingWallPressureFvPatchScalarField>
             (
@@ -194,6 +227,23 @@ void pimpleFluid::updateRobinFsiInterface
             )
         )
         {
+            // Update the prescribed gradient first, from the current velocity
+            // and rAU, so that this flux and the pressure equation use the
+            // same gradient and the wall flux equals the wall velocity flux.
+            // The legacy condition (viscousTerm no, with a fixed-pressure
+            // boundary) keeps the gradient of the previous update, as before
+            if
+            (
+                p().needReference()
+             || refCast<const movingWallPressureFvPatchScalarField>
+                (
+                    p().boundaryField()[patchI]
+                ).viscousTerm()
+            )
+            {
+                p().boundaryFieldRef()[patchI].updateCoeffs();
+            }
+
             phiHbyA.boundaryFieldRef()[patchI] +=
                 rAU_.boundaryField()[patchI]
                *p().boundaryField()[patchI].snGrad()
@@ -219,22 +269,45 @@ void pimpleFluid::correctFluxConsistentPatches
     // boundary velocity flux to O(rAtU h d2p/dn2) (grad(p)_P.n - snGrad(p)
     // = -(h/4) d2p/dn2 for a fixed-value pressure): an O(deltaT h) term,
     // formally first order in time at a fixed mesh. The fixed pressure stays
-    // implicit in the pressure equation
+    // implicit in the pressure equation.
+    // On a patch with a fixedGradient velocity condition (or one derived from
+    // it), HbyA_b is the cell value, so the flux is that of the cell-centre
+    // velocity, U_P.S_f, which differs from U_b.S_f by (h/2) dU/dn.S_f: the
+    // pressure equation corrects this O(h) flux error with an O(h^2/deltaT)
+    // pressure error in the boundary cells. There the increment
+    // U_b - U_P = snGrad(U)/deltaCoeffs of the velocity condition is added
+    // to the flux, which keeps the current HbyA (and any ddtCorr) and leaves
+    // a zero gradient unchanged. The increment is taken from the gradient,
+    // which updateCoeffs has set for the current time when the momentum
+    // matrix was built, and the current deltaCoeffs, rather than from the
+    // stored boundary value: without a momentum predictor, in the first
+    // corrector of a time-step that value is still the one of the previous
+    // time-step (and mesh)
     forAll(fluxConsistentPatches_, i)
     {
         const label patchI = fluxConsistentPatches_[i];
+        const fvPatchVectorField& Ub = U().boundaryField()[patchI];
 
-        const vectorField gradpP
-        (
-            gradp().boundaryField()[patchI].patchInternalField()
-        );
+        if (isA<fixedGradientFvPatchVectorField>(Ub))
+        {
+            // Named operand: a reused tmp would alias the quotient
+            const vectorField snGradUb(Ub.snGrad());
+            const vectorField dUb(snGradUb/Ub.patch().deltaCoeffs());
 
-        phiHbyA.boundaryFieldRef()[patchI] =
+            phiHbyA.boundaryFieldRef()[patchI] +=
+                dUb & mesh().Sf().boundaryField()[patchI];
+        }
+        else
+        {
+            const vectorField gradpP
             (
-                U().boundaryField()[patchI]
-              + rAtU.boundaryField()[patchI]*gradpP
-            )
-          & mesh().Sf().boundaryField()[patchI];
+                gradp().boundaryField()[patchI].patchInternalField()
+            );
+
+            phiHbyA.boundaryFieldRef()[patchI] =
+                (Ub + rAtU.boundaryField()[patchI]*gradpP)
+              & mesh().Sf().boundaryField()[patchI];
+        }
     }
 }
 
@@ -320,17 +393,27 @@ pimpleFluid::pimpleFluid
         {
             const label patchI = fluxConsistentPatches_[i];
 
+            // The velocity condition either fixes the boundary value
+            // (fixedValue, or mixed) or is a fixedGradient: other assignable
+            // conditions, e.g. inletOutlet, which takes its inlet value on
+            // backflow faces, are not supported
+            const fvPatchVectorField& Ub = U().boundaryField()[patchI];
+
             if
             (
-                U().boundaryField()[patchI].assignable()
-             || !p().boundaryField()[patchI].fixesValue()
+                !p().boundaryField()[patchI].fixesValue()
+             || (
+                    Ub.assignable()
+                 && !isA<fixedGradientFvPatchVectorField>(Ub)
+                )
             )
             {
                 FatalErrorInFunction
                     << "fluxConsistentPatches: patch "
                     << mesh().boundary()[patchI].name()
-                    << " needs a velocity condition that fixes the boundary"
-                    << " value (fixedValue or mixed) and a fixed pressure"
+                    << " needs a fixed pressure and a velocity condition"
+                    << " that fixes the boundary value (fixedValue or mixed)"
+                    << " or is a fixedGradient"
                     << abort(FatalError);
             }
         }
@@ -591,6 +674,8 @@ bool pimpleFluid::evolve()
                 adjustPhi(phiHbyA, U, p);
                 fvc::makeAbsolute(phiHbyA, U);
             }
+
+            addMovingWallPressureFlux(phiHbyA);
 
             tmp<volScalarField> rAtU(rAU_);
 

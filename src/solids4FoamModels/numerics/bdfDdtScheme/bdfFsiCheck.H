@@ -22,16 +22,24 @@ Description
     Stops with a fatal error if the fluid ddt scheme is BDF.
 
     The Robin interface updates of pimpleFluid, fluidModel and interFluid,
-    elasticWallVelocity, elasticSlipWallVelocity, newMovingWallVelocity and
-    the Robin coefficient of elasticWallPressure choose their form by the
-    name of the ddt scheme, Euler or backward. With BDF they would take their
+    elasticWallVelocity, elasticSlipWallVelocity and the Robin coefficient of
+    elasticWallPressure choose their form by the name of the ddt scheme,
+    Euler or backward. With BDF they would take their
     Euler form or skip the update without saying so, and the FSI coupling
     would not be consistent with the fluid ddt. These sites call this check
     until they take their weights from bdfDdtScheme::fieldWeights instead.
 
-    Fluid-only cases, on static or moving meshes, do not reach these sites
-    unless they use newMovingWallVelocity; OpenFOAM's movingWallVelocity,
-    whose normal wall velocity comes from meshPhi, can be used with BDF.
+    The scheme is checked for ddt(U), used by pimpleFluid, and ddt(rho,U),
+    used by interFluid, so that BDF selected for either key is caught
+    whatever the fluid model. If either key is given in ddtSchemes, only the
+    given key or keys are checked, as the fluid model uses the key it was
+    given and the other key's fallback to default does not apply; the
+    default scheme is checked only if neither key is given.
+
+    Fluid-only cases, on static or moving meshes, do not reach these sites.
+    newMovingWallVelocity takes its weights from bdfDdtScheme::fieldWeights,
+    so it can be used with BDF, as can OpenFOAM's movingWallVelocity, whose
+    normal wall velocity comes from meshPhi.
 
 Author
     David Kelly, UCD.
@@ -43,6 +51,7 @@ Author
 
 #include "error.H"
 #include "word.H"
+#include "fvMesh.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -67,6 +76,62 @@ inline void bdfFsiCheck
             << nl << "Use Euler or backward for " << ddtName
             << " in fluid-solid interaction cases."
             << exit(FatalError);
+    }
+}
+
+
+//- Stop if the ddt scheme of the momentum equation, ddt(UName) or
+//  ddt(rho,UName), is BDF
+inline void bdfFsiCheck
+(
+    const fvMesh& mesh,
+    const word& UName,
+    const char* functionName
+)
+{
+    // Filled element by element: foam-extend would read a two-element
+    // initialiser list as an iterator range
+    wordList ddtNames(2);
+    ddtNames[0] = "ddt(" + UName + ')';
+    ddtNames[1] = "ddt(rho," + UName + ')';
+
+    // Read the dictionary rather than look the schemes up, as a case need
+    // not give a scheme for a key its fluid model does not use
+#ifdef OPENFOAM_NOT_EXTEND
+    const dictionary& ddtDict = mesh.schemesDict().subDict("ddtSchemes");
+#else
+    const dictionary& ddtDict =
+        mesh.schemesDict().schemesDict().subDict("ddtSchemes");
+#endif
+
+    // Check only the keys given explicitly, as the key the fluid model does
+    // not use would otherwise fall back to default; check default only if
+    // neither key is given
+    bool foundKey = false;
+
+    forAll(ddtNames, i)
+    {
+        if (ddtDict.found(ddtNames[i]))
+        {
+            foundKey = true;
+
+            bdfFsiCheck
+            (
+                word(ddtDict.lookup(ddtNames[i])),
+                ddtNames[i],
+                functionName
+            );
+        }
+    }
+
+    if (!foundKey && ddtDict.found("default"))
+    {
+        bdfFsiCheck
+        (
+            word(ddtDict.lookup("default")),
+            ddtNames[0],
+            functionName
+        );
     }
 }
 

@@ -81,7 +81,9 @@ Description
     itself restarted; on a moving mesh it does not (see Moving meshes).
     OpenFOAM (v2412, for example) does not register again the old levels
     below the first that it reads back, which would then not be written
-    again, so the scheme registers them.
+    again, so the scheme registers them. Only levels of a field that is
+    itself registered are registered again: the mesh flux and its old
+    levels, which fvMesh does not register, are left as they are.
 
     Fields without stored history. A field may have fewer stored old levels
     than U, e.g. a rho derived rather than read on restart. Its copied levels
@@ -108,9 +110,9 @@ Description
     q + 1 copies of the field in all. At each write time q - 1 of them are
     written as well, which is all a restart needs: BDF 3 writes U_0 and
     U_0_0, and BDF 6 writes U_0 to U_0_0_0_0_0. On a moving mesh the cell
-    volumes and the mesh flux meshPhi keep q old levels as well; the volumes
-    are not written, and the old mesh fluxes (meshPhi_0, meshPhi_0_0, ...)
-    are written at each write time where OpenFOAM registers the mesh flux.
+    volumes and the mesh flux meshPhi keep q old levels as well. Neither
+    history is written: fvMesh writes meshPhi but not its old levels (see
+    Restart on a moving mesh).
 
     Time step. BDF 1 and BDF 2 support a variable time step, including
     adjustTimeStep yes. BDF 2 then uses the variable-step coefficients
@@ -152,11 +154,19 @@ Description
     V0, so the levels hold the volumes the previous steps ended with,
     however many times the mesh moves within a step and whether or not it
     moves again after the last ddt call of a step (as the FSI interfaces'
-    additionalMeshCorrection does). The order on a moving mesh is also
-    limited by the number of volume levels available. The mesh flux of
-    order q, returned by meshPhi, is the combination of the stored mesh
-    fluxes whose divergence is the same formula applied to the volumes
-    themselves,
+    additionalMeshCorrection does). A ddt term evaluated before the mesh
+    has moved on a step uses the volumes of the previous step as the
+    current ones; the levels are corrected once the mesh moves. Whether the
+    mesh has moved is read from the time index of the mesh flux, which
+    fvMesh::phi() also sets, so a ddt term evaluated after meshPhi is read
+    but before the move takes level 1 from fvMesh's V0, which is then
+    older; the first call after the move corrects it. As for backward,
+    whose V0 is set by the move, the mesh must move on every step: on a
+    step without a move, level 1 is wrong once meshPhi has been read. The
+    order on a moving mesh is also limited by the number of volume levels
+    available. The mesh flux of order q, returned by meshPhi, is the
+    combination of the stored mesh fluxes whose divergence is the same
+    formula applied to the volumes themselves,
 
     \verbatim
         meshPhi^(n+1) = sum_j b_j (dt^(n+1-j)/dt^(n+1)) meshPhi^(n+1-j),
@@ -168,12 +178,15 @@ Description
     backward's 3/2 meshPhi - 1/2 meshPhi^0 at order 2 (its variable-step
     form too). The old levels of the mesh flux are created with the volume
     history, on the first ddt call after the mesh has moved, so meshPhi has
-    them even if it is first called on a later step. Its order is also
+    them even if it is first called on a later step. Its order, and that of
+    the ddt terms once the mesh flux has been set on the step, is also
     limited by the genuine old mesh fluxes, so a copied level is never
-    weighted as an older flux. The test application Test-bdfDdtMovingMesh
+    weighted as an older flux and fvm::ddt and meshPhi share one order. The
+    test application Test-bdfDdtMovingMesh
     checks the orders, the conservation law and the implicit form on a
     prescribed mesh motion, also with the mesh moved again after the last
-    ddt call of each step and with meshPhi first called late in the run.
+    ddt call of each step, with ddt terms evaluated before the mesh moves
+    on each step and with meshPhi first called late in the run.
 
     fvc::ddt of a constant has no history of its own, so it takes its order
     from the volume levels alone. While a field's own history is shorter
@@ -202,8 +215,8 @@ Description
     not been checked in a flow.
 
     Restart on a moving mesh. The volume history is not written, and fvMesh
-    writes the mesh flux but, in OpenFOAM-v2412 for example, not its old
-    levels, so after a restart the order on a moving mesh ramps up from
+    writes the mesh flux but not its old levels (OpenFOAM v2312 to v2512),
+    so after a restart the order on a moving mesh ramps up from
     Euler again over the first steps, as on a fresh start, although the old
     levels of the fields and of the fluxes (U_0, Uf_0, ...) are read back
     and used as the order ramps up.
@@ -211,15 +224,21 @@ Description
     FSI. Parts of the fluid models and FSI boundary conditions choose their
     form by the name of the ddt scheme, "Euler" or "backward": the Robin
     interface updates of pimpleFluid, fluidModel and interFluid,
-    elasticWallVelocity, elasticSlipWallVelocity, newMovingWallVelocity and
-    the Robin coefficient of elasticWallPressure. With BDF they would take
-    their Euler form or skip the update, so they stop with a fatal error
-    instead (bdfFsiCheck.H) and BDF cannot yet be used for the fluid of an
-    FSI case. They can take the weights of the scheme from fieldWeights,
-    which would make BDF usable there. Fluid-only cases, on static or moving
-    meshes, do not reach them unless they use newMovingWallVelocity;
-    OpenFOAM's movingWallVelocity, whose normal wall velocity comes from
-    meshPhi, can be used with BDF.
+    elasticWallVelocity, elasticSlipWallVelocity and the Robin coefficient of
+    elasticWallPressure. With BDF they would take their Euler form or skip
+    the update, so they stop with a fatal error instead (bdfFsiCheck.H) and
+    BDF cannot yet be used for the fluid of an FSI case. They can take the
+    weights of the scheme from fieldWeights, which would make BDF usable
+    there. Fluid-only cases, on static or moving meshes, do not reach them.
+    newMovingWallVelocity takes its wall velocity and acceleration from the
+    weights of fieldWeights, so it can be used with BDF, as can OpenFOAM's
+    movingWallVelocity, whose normal wall velocity comes from meshPhi.
+
+    Solid models on a moving mesh (the updated-Lagrangian models) can use
+    BDF for their ddt terms, which then take the same moving-mesh form as
+    backward's. The BDF d2dt2 scheme is still for static meshes only and
+    stops on a moving mesh, so such a model cannot use BDF for its
+    acceleration.
 
 Author
     David Kelly, UCD.
@@ -412,6 +431,13 @@ public:
         const fvMesh& mesh() const
         {
             return fv::ddtScheme<Type>::mesh();
+        }
+
+        //- Order selected in the scheme entry, used once enough old time
+        //  levels are available
+        label maxOrder() const
+        {
+            return order_;
         }
 
         //- The difference weights a_0..a_q that fvm::ddt(vf) and

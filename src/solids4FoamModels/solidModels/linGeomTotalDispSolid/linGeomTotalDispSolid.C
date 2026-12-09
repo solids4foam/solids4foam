@@ -375,20 +375,36 @@ bool linGeomTotalDispSolid::evolveSnes()
     if (predictor_ && newTimeStep())
     {
         predict();
+    }
 
-        // Map the D field to the SNES solution vector
-        foamPetscSnesHelper::InsertFieldComponents<vector>
+    // Seed the SNES solution vector from the current fields on every time
+    // step, so that initial conditions, restarts and externally set fields
+    // (e.g. FSI mesh motion) are not overwritten by a stale solution vector
+    foamPetscSnesHelper::InsertFieldComponents<vector>
+    (
+#ifdef OPENFOAM_NOT_EXTEND
+        D().primitiveFieldRef(),
+#else
+        D().internalField(),
+#endif
+        foamPetscSnesHelper::solution(),
+        0, // Location of first component
+        solidModel::twoD()
+      ? makeList<label>({0,1})
+      : makeList<label>({0,1,2})
+    );
+
+    if (solvePressure())
+    {
+        foamPetscSnesHelper::InsertFieldComponents<scalar>
         (
 #ifdef OPENFOAM_NOT_EXTEND
-            D().primitiveFieldRef(),
+            p().primitiveFieldRef(),
 #else
-            D().internalField(),
+            p().internalField(),
 #endif
             foamPetscSnesHelper::solution(),
-            0, // Location of first component
-            solidModel::twoD()
-          ? makeList<label>({0,1})
-          : makeList<label>({0,1,2})
+            blockSize_ - 1 // Location of p component
         );
     }
 
@@ -755,7 +771,8 @@ linGeomTotalDispSolid::linGeomTotalDispSolid
         mesh(),
         solutionLocation::CELLS,
         solidModelDict().lookupOrDefault<Switch>("stopOnPetscError", true),
-        bool(solutionAlg() == solutionAlgorithm::PETSC_SNES)
+        bool(solutionAlg() == solutionAlgorithm::PETSC_SNES),
+        solidModelDict()
     ),
     impK_(makeImpK()),
     impKf_(fvc::interpolate(impK_)),
@@ -807,6 +824,23 @@ linGeomTotalDispSolid::linGeomTotalDispSolid
     D().correctBoundaryConditions();
     D().storePrevIter();
     gradD() = fvc::grad(D());
+
+    // In 2-D, the SNES unknowns are the x and y components of D (and p), so
+    // the empty direction must be z
+    if
+    (
+        solutionAlg() == solutionAlgorithm::PETSC_SNES
+     && solidModel::twoD()
+     && mesh().geometricD()[vector::Z] >= 0
+    )
+    {
+        FatalErrorInFunction
+            << "With solutionAlgorithm PETScSNES, the " << type()
+            << " solid model solves the x and y components of D on a 2-D "
+            << "mesh, so z must be the empty direction; the geometric "
+            << "directions of this mesh are " << mesh().geometricD()
+            << " (-1 = empty)" << exit(FatalError);
+    }
 
     Info<< "solvePressure = " << solvePressure() << endl;
 

@@ -270,8 +270,8 @@ void elasticWallVelocityFvPatchVectorField::updateCoeffs()
 
     bdfFsiCheck
     (
-        ddtScheme,
-        "ddt(" + U.name() + ')',
+        mesh,
+        U.name(),
         "elasticWallVelocityFvPatchVectorField::updateCoeffs"
     );
 

@@ -240,8 +240,8 @@ scalar elasticWallPressureFvPatchScalarField::effectiveDeltaT() const
 
     bdfFsiCheck
     (
-        ddtScheme,
-        "ddt(U)",
+        mesh,
+        "U",
         "elasticWallPressureFvPatchScalarField::effectiveDeltaT"
     );
 
@@ -803,6 +803,9 @@ elasticWallPressureFvPatchScalarField::fluidNormalAcceleration() const
             tmpRef(tacc) /= rhoFluid.value();
         }
     }
+
+    // With the viscous term, dp/dn = rho_f*(V - a_n)
+    tmpRef(tacc) += viscousNormal_;
 
     return tacc;
 }
