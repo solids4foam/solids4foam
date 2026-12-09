@@ -166,13 +166,18 @@ sed 's/solidTraction;/fixedDisplacement;/' "${CLAMPED_DIR}/0/D" \
     > "${CLAMPED_DIR}/0/D.clamped"
 mv "${CLAMPED_DIR}/0/D.clamped" "${CLAMPED_DIR}/0/D"
 
-# The clamped plate does not move and its temperature is uniform, so the
-# residuals of D and T are round-off and no convergence tolerance can be met.
-# Warn at nCorrectors and carry on, as the solid models did before #606,
-# rather than stop: sigma is exact regardless
+# The clamped plate does not move and its temperature is uniform, so D and T
+# are exact after the first corrector and their residuals are round-off. The
+# solver scales a round-off residual by a round-off factor, which gives values
+# around 0.1 that no tolerance can meet. Stop after three correctors with a
+# warning instead: sigma is exact
 awk '
+    /^[[:space:]]*nCorrectors[[:space:]]/ {
+        print "    nCorrectors     3;"
+        print "    stopOnError     no;"
+        next
+    }
     { print }
-    /^[[:space:]]*nCorrectors[[:space:]]/ { print "    stopOnError     no;" }
 ' "${CLAMPED_DIR}/constant/solidProperties" \
     > "${CLAMPED_DIR}/constant/solidProperties.clamped"
 mv "${CLAMPED_DIR}/constant/solidProperties.clamped" \
