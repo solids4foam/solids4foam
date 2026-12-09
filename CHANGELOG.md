@@ -9,10 +9,10 @@ release. For complete commit-level details and contributor information, see the
 ### Added
 
 - Navier-Stokes order studies for the `decayingTaylorGreenVortex`
-  verification, run with `verification/Allverify navierStokes`.
-  `initialiseTaylorGreenVortex -steadyNavierStokesSource` writes a body force
-  that also balances the convection, and the unsteady study checks the
-  pressure, which the Taylor-Green convection sets. They verify the
+  verification, run with `verification/Allverify navierStokes`. The steady
+  body force also balances the convection (`convection yes` in the
+  tutorial's `taylorGreenVortexSource` fvOption), and the unsteady study
+  checks the pressure, which the Taylor-Green convection sets. They verify the
   second-order `newtonIcoFluid` residual with convection, as the reference for
   a high-order convection term.
 - A high-order residual for `newtonIcoFluid`, for the Stokes equations.
@@ -26,10 +26,11 @@ release. For complete commit-level details and contributor information, see the
   serial run, no momentum stabilisation or `addDivPhiUDamping`, the same
   `polynomialOrder` for U and p, a velocity condition that fixes the value on
   every patch that is not empty, and `snes_mf_operator`.
-  `newtonIcoFluid` also reads an optional `momentumSource` field, and the
-  `leastSquaresReconstruction` registry gains a `velocity` role. The
+  The `leastSquaresReconstruction` registry gains a `velocity` role. The
   `decayingTaylorGreenVortex` verification has steady (forced) and unsteady
-  Stokes studies, run with `verification/Allverify stokes`, and the
+  Stokes studies, run with `verification/Allverify stokes`, the steady one
+  with a tutorial-local fvOption, `taylorGreenVortexSource`, that adds the
+  exact cell averages of the body force, and the
   tutorial's regression test runs the steady k = 3 study on two coarse
   meshes. The results of existing cases are unchanged.
 - A high-order test bench for the `decayingTaylorGreenVortex` tutorial, to

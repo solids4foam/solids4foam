@@ -295,6 +295,13 @@ Pressure Gradient). The assembled Jacobian (the preconditioner with
 `-snes_mf_operator`) does not contain them; the matrix-free Jacobian action
 does, through the residual.
 
+The high-order residual (`highOrderCoeffs`) takes the fvOptions source in the
+same way, as `fvOptions(U) & U`. An explicit source enters with its cell
+values, so it is exact at any order when they are the cell averages of the
+body force, as the `taylorGreenVortexSource` of the `decayingTaylorGreenVortex`
+tutorial computes them. An implicit part multiplies the cell-average velocity,
+which is only second order where its coefficient varies within a cell.
+
 `newtonIcoFluid` honours `relaxationFactors.equations.U` from
 `system/fvSolution` by adding an implicit diagonal source to the
 velocity `fvMatrix` before PETSc insertion:
