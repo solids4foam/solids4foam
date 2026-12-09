@@ -8,6 +8,40 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- A high-order residual for `newtonIcoFluid`, for the Stokes equations.
+  With `highOrderCoeffs` (the solid models' format, with `velocity` in place
+  of `displacement`), the viscous stress, the pressure and the volume flux are
+  integrated over the face quadrature points of `kExactLeastSquares`
+  reconstructions of U and p, the `alpha` pressure stabilisation uses its
+  high-order form, and the second-order Jacobian is kept as the
+  preconditioner. It needs `convection no`, a new switch that drops the
+  convection term on static meshes (the default keeps it), a static mesh, a
+  serial run, no momentum stabilisation or `addDivPhiUDamping`, the same
+  `polynomialOrder` for U and p, a velocity condition that fixes the value on
+  every patch that is not empty, and `snes_mf_operator`.
+  `newtonIcoFluid` also reads an optional `momentumSource` field, and the
+  `leastSquaresReconstruction` registry gains a `velocity` role. The
+  `decayingTaylorGreenVortex` verification has steady (forced) and unsteady
+  Stokes studies, run with `verification/Allverify stokes`, and the
+  tutorial's regression test runs the steady k = 3 study on two coarse
+  meshes. The results of existing cases are unchanged.
+- A high-order test bench for the `decayingTaylorGreenVortex` tutorial, to
+  verify the boundary data and initial fields that a k-exact fluid scheme
+  needs. `initialiseTaylorGreenVortex -cellAverage` writes the exact cell
+  averages of U and p (the default output is unchanged), the
+  `decayingTaylorGreenVortexVelocity` condition gives the exact velocity at
+  the face quadrature points (`quadratureValuePatchField`), and the new
+  `checkTaylorGreenVortexReconstruction` utility in `verification/`
+  measures the errors of the `kExactLeastSquares` reconstruction of U and p
+  from the exact averages.
+  The opt-in `verification/Allverify` study checks the observed orders on the
+  uniform and graded meshes, and that the condition's values at the wall
+  quadrature points are exact to round-off. The condition, the check
+  utility and the error function object take the viscosity from
+  `constant/transportProperties` instead of a fixed Re = 10.
+  `initialiseTaylorGreenVortex` moves into the tutorial's `src/` folder,
+  whose `Allwmake` builds it with the libraries.
+  The solver results are unchanged.
 - The `perforatedPlate` elastoplastic tutorial can be solved with PETSc SNES,
   `./Allrun petscSnes`, which uses the matrix-free Jacobian action
   (`-snes_mf_operator`) with the compact approximate Jacobian as the
@@ -1174,6 +1208,15 @@ release. For complete commit-level details and contributor information, see the
   with `polynomialOrder 2` the `blockPunch` punch displacement at t = 1 s
   moves from 0.3770 to 0.3809, against 0.3793 with
   `nonLinearGeometryTotalLagrangianTotalDisplacement`.
+- `nonLinearGeometryUpdatedLagrangian` with the implicit segregated algorithm
+  updates the `DD` boundary conditions at the start of each time step, as the
+  total displacement models do. The first corrector of a step used the
+  boundary values of the previous step, so a time-varying load, such as the
+  prescribed displacement of `cylinderExpansion`, gave it a zero residual. The
+  current convergence check hid this by always running at least three
+  correctors; `checkConvergence`, which this model is to use (#606), stopped
+  the first time step after one corrector with `DD = 0`. Iteration counts and
+  results are otherwise unchanged.
 - FSI with the `RBFMeshMotionSolver` fluid mesh motion solver: the fluid
   interface points now follow the solid interface point motion exactly. The
   solver interpolated the motion from the interface face centres, or from the

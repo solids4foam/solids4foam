@@ -314,6 +314,10 @@ bool nonLinGeomUpdatedLagSolid::evolveImplicitSegregated()
    Info<< "Evolving solid solver using an implicit segregated approach"
        << endl;
 
+    // Update the DD boundary conditions for the new time, so that the first
+    // corrector sees the new loads rather than a zero residual
+    DD().correctBoundaryConditions();
+
     if (predictor_ && newTimeStep())
     {
         predict();

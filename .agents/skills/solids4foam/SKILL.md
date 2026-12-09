@@ -167,6 +167,14 @@ criteria; section 6 applies only when making changes.
   automatically. `Alltest` is a smoke test and does not check numerical
   results. Numerical changes need reference values and tolerances, and
   skipped checks must be reported as skipped, not passed.
+- The comment rule of section 3, including its author, credit and provenance
+  exemption, also applies to case dictionaries, `Allrun`, `regressionTest.sh`
+  and other scripts: comments describe the case or script as it is, without
+  commit hashes, PR numbers or earlier values ("old reference, before #123").
+  When a reference value changes, replace it and explain the change in the PR
+  and `CHANGELOG.md`. In these files only, an exception is allowed for a
+  strong reason stated in the comment itself, for example a reference to the
+  issue that documents a current limitation of the case.
 - Use one regression reference and tolerance for all OpenFOAM and foam-extend
   variants. Variant-specific values are an exception: give them only with a
   comment explaining the cause and size of the difference, and open a GitHub
