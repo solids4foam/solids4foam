@@ -143,6 +143,24 @@ public:
         //  be cleared. No SNES object exists during this call
         virtual void resetCustomSolverState()
         {}
+
+        //- Optional system-specific convergence test, called by the solver
+        //  at every nonlinear iteration after the PETSc default test, with
+        //  reason set by that test (an SNESConvergedReason value: positive
+        //  converged, negative diverged, zero iterating). A system may change
+        //  reason, e.g. to require each block of a coupled system to
+        //  converge. xnorm and snorm are the norms of the current iterate
+        //  and of the last step, as passed to the PETSc convergence test.
+        //  The default leaves reason unchanged
+        virtual void checkSnesConvergence
+        (
+            SNES snes,
+            const label it,
+            const double xnorm,
+            const double snorm,
+            int& reason
+        )
+        {}
 };
 
 

@@ -153,6 +153,14 @@ PetscErrorCode convergenceCheckFoamPetscSnesSolver
     (
         SNESConvergedDefault(snes, it, xnorm, gnorm, fnorm, reason, NULL)
     );
+
+    // System-specific check, e.g. a per-block test of a coupled system
+    {
+        int r = *reason;
+        user->system_.checkSnesConvergence(snes, it, xnorm, gnorm, r);
+        *reason = static_cast<SNESConvergedReason>(r);
+    }
+
     if (*reason)
     {
         return 0;

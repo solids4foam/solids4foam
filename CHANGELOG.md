@@ -126,6 +126,23 @@ release. For complete commit-level details and contributor information, see the
   `ringAddedMass/verification/Allverify --study monolithic` and
   `--study nonconformal` verify the coupling against the exact added-mass
   solution.
+- The Newton solve of the quasi-monolithic coupling converges by a per-block
+  test by default: the unscaled fluid momentum, fluid continuity and solid
+  residuals must each meet `||r_b|| <= max(atol_b, rtol_b*S_b, floor_b*R_b)`,
+  where `S_b` is the block's norm at the start of the step (the larger of the
+  first two Newton iterations) and `R_b` the largest `S_b` of the run, which
+  is written to `uniform/blockConvergenceReferences` for restarts. The
+  defaults are `rtol_b` = `snes_rtol`, `atol_b` = 0 and `floor_b` = 1e-7,
+  so that the floor, an absolute tolerance scaled by each block's own
+  magnitude, lets steady problems converge instead of chasing round-off.
+  The PETSc test on the norm of the scaled coupled residual, with which the
+  row scaling could end a step before the solid residual had
+  converged (#824), is selected with `s4f_block_convergence "false"` in the
+  PETSc options; the per-block tolerances and the other options are
+  described in the coupling's README. The monolithic results of the
+  `ringAddedMass`, `cavityFlexibleBottom` and `blobInTreacle` tutorials agree
+  with their recorded references to the written digits, with about the same
+  number of Newton iterations per step.
 - Added the `pointLeastSquares` high-order reconstruction scheme: the stored
   cell values are point values at the cell centres, one polynomial per cell
   is fitted to them and evaluated at the face quadrature points. It is

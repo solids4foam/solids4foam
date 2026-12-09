@@ -327,16 +327,88 @@ Limitations of the finite-difference block:
   reference are not written for restart: a restarted run starts again with
   the compact block and repeats the trials.
 
+## Newton Convergence Test
+
+A time step's Newton solve converges when the unscaled residual of each block
+`b`, fluid momentum, fluid continuity and solid, meets
+
+```text
+||r_b|| <= max(atol_b, rtol_b*S_b, floor_b*R_b)
+```
+
+The relative tolerance is not applied at the first Newton iteration. `S_b`,
+the step reference, is the larger of the block's norms at the first two
+Newton iterations of the step, and `R_b`, the run reference, is the largest
+`S_b` of the run so far, the current step included, i.e. the characteristic
+magnitude of the block's residual. Including the second iteration lets a
+block whose residual is zero at the start of a step, e.g. an unloaded solid
+in the first step, converge relative to the residual it acquires in the first
+Newton update. The floor term is an absolute tolerance scaled by each block's
+own magnitude: near a steady state, where the residual at the start of a step
+is already small, `rtol_b*S_b` would fall below the round-off of the
+matrix-free residual (which can be 1e-8 of a block's residual at the start of
+a transient step) and the solve would stop at `snes_max_it`, whereas
+`floor_b*R_b` stays at the scale of the transient residuals. A step whose
+residual at the start is already below the floor needs no Newton iteration.
+`R_b` is written to `uniform/blockConvergenceReferences` in the fluid time
+directories and read on a restart, so a restarted run uses the same floor.
+
+The test does not depend on the row scaling (see Residual Scaling), and a
+block cannot be left unconverged because another dominates the norm: with
+the scaling of the tutorials, the fluid rows dominate the scaled norm by many
+orders of magnitude, so the PETSc test on that norm can end a step before the
+solid residual has been reduced.
+
+The defaults are, for each block, `rtol_b` = `snes_rtol`, `atol_b` = 0 and
+`floor_b` = 1e-7. They are set in the PETSc options of the coupled
+solver:
+
+```c++
+options
+{
+    // The PETSc test on the norm of the scaled coupled residual instead
+    //s4f_block_convergence "false";
+
+    // Test the fluid momentum and continuity together (default: separately)
+    //s4f_block_convergence_split_fluid "false";
+
+    // <block>: momentum, continuity, fluid (both) or solid; momentum and
+    // continuity take the fluid values when they are not given
+    //s4f_block_convergence_solid_rtol "1e-6";
+    //s4f_block_convergence_solid_atol "0";  // unscaled units of the block
+    //s4f_block_convergence_solid_floor "1e-7";
+
+    // The step reference from the first Newton iteration only
+    //s4f_block_convergence_initial_reference;
+
+    // Also accept a small Newton step (snes_stol) as convergence
+    //s4f_block_convergence_accept_stol;
+    ...
+}
+```
+
+The SNES step test (`snes_stol`) is disabled unless
+`s4f_block_convergence_accept_stol` is given, as `SNESNEWTONLS` can otherwise
+end a solve on a small step without calling the block test; `snes_atol` and
+`snes_rtol` on the scaled norm are not used, except that `snes_rtol` is the
+default `rtol_b`. The settings are printed before the first solve, and one log
+line per Newton iteration gives the norm of each block relative to `S_b` and
+`R_b`. As `S_b <= R_b`, an `rtol_b` at or below `floor_b` has no effect: a
+tighter test needs a smaller floor too, but a floor well below 1e-7 can reach
+the round-off of the residual and stop the run at `snes_max_it`.
+
 ## Residual Scaling
 
 The fluid rows of the residual are kinematic (per unit density) and the solid
 rows are forces, scaled by `fluidSystemScaleFactor` and
-`solidSystemScaleFactor`. The Newton test acts on the norm of the scaled
-residual, so these factors decide how much each region counts in it. With left
-preconditioning they do not change the Krylov iterations (the preconditioner
-is built from the scaled rows, and row scaling cancels in it); they change only
-the stopping tests, and the unpreconditioned norm used with right
-preconditioning.
+`solidSystemScaleFactor`. With the per-block convergence test (the default)
+the factors do not change when a solve stops. With
+`s4f_block_convergence "false"`, the Newton test acts on the norm of the
+scaled residual, so these factors decide how much each region counts in it.
+With left preconditioning they do not change the Krylov iterations (the
+preconditioner is built from the scaled rows, and row scaling cancels in it);
+they change only the PETSc stopping tests, and the unpreconditioned norm used
+with right preconditioning. The rest of this section concerns the PETSc test.
 
 `systemScaling forceBalanced` multiplies the fluid rows by the fluid density and
 leaves the solid rows unscaled, so that the momentum residuals of both regions

@@ -65,6 +65,22 @@ class newtonQuasiMonolithicCouplingInterface
     public fluidSolidInterface,
     public petscSnesSystem
 {
+    // Private enumerations and typedefs
+
+        //- Residual blocks of the per-block Newton convergence test
+        enum convergenceBlock
+        {
+            MOMENTUM_BLOCK,
+            CONTINUITY_BLOCK,
+            FLUID_BLOCK,
+            SOLID_BLOCK,
+            N_CONVERGENCE_BLOCKS
+        };
+
+        //- A value for each block of the per-block convergence test
+        typedef FixedList<scalar, N_CONVERGENCE_BLOCKS> blockScalarList;
+
+
     // Private data
 
         //- Scale factor for the fluid equations to preserve the condition
@@ -237,6 +253,41 @@ class newtonQuasiMonolithicCouplingInterface
         label solidJacobianNextTrial_;
         scalar solidJacobianTrialTime_[2];
 
+        //- Per-block Newton convergence test (default; PETSc option
+        //  -s4f_block_convergence false selects the PETSc test on the norm
+        //  of the scaled coupled residual). The settings below are read from
+        //  the PETSc options before each solve
+        bool blockConvergence_{true};
+
+        //- Test the fluid momentum and continuity blocks separately
+        //  (default), rather than the fluid block as a whole
+        bool blockConvergenceSplitFluid_{true};
+
+        //- Take the step reference from the first Newton iteration only
+        bool blockConvergenceInitialReference_{false};
+
+        //- Accept a small Newton step (snes_stol) as convergence
+        bool blockConvergenceAcceptStol_{false};
+
+        //- SNES step tolerance, used with blockConvergenceAcceptStol_
+        scalar blockConvergenceStol_{0};
+
+        //- Relative, absolute and floor tolerances of each block
+        blockScalarList blockConvergenceRtol_{0, 0, 0, 0};
+        blockScalarList blockConvergenceAtol_{0, 0, 0, 0};
+        blockScalarList blockConvergenceFloor_{0, 0, 0, 0};
+
+        //- Step reference of each block: the larger of its unscaled norms at
+        //  the first two Newton iterations of the current solve
+        blockScalarList blockConvergenceStepRef_{0, 0, 0, 0};
+
+        //- Run reference of each block: the largest step reference of the
+        //  converged solves so far in the run
+        blockScalarList blockConvergenceRunRef_{0, 0, 0, 0};
+
+        //- Written copy of the run references, read on a restart
+        autoPtr<IOdictionary> blockConvergenceRefDictPtr_;
+
 
     // Private Member Functions
 
@@ -251,6 +302,13 @@ class newtonQuasiMonolithicCouplingInterface
         //- adaptive rebuild: compare the Krylov iterations per Newton
         //  iteration of the time step just solved with the reference
         void checkSolidJacobianQuality();
+
+        //- The blocks that the per-block convergence test checks
+        labelList blockConvergenceTested() const;
+
+        //- Read the settings of the per-block convergence test from the
+        //  PETSc options, and set up the test for the coming solve
+        void setBlockConvergence(SNES snes);
 
         //- Make the isFluid, isFluidVelocity, isFluidPressure and isSolid
         //  index sets (the name is historical: there is no mesh-motion set)
@@ -576,6 +634,19 @@ public:
 
             //- Called after the solver rebuilds its SNES object
             virtual void resetCustomSolverState() override;
+
+            //- Per-block convergence test (default): the solve converges
+            //  only when the unscaled residual of each block (fluid momentum,
+            //  fluid continuity and solid by default) meets its own
+            //  tolerances, independent of the system scaling
+            virtual void checkSnesConvergence
+            (
+                SNES snes,
+                const label it,
+                const double xnorm,
+                const double snorm,
+                int& reason
+            ) override;
 
             //- Calculate the residual (PETSc array) given the solution (PETSc
             //  array) vector

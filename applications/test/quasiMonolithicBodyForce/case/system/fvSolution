@@ -26,9 +26,12 @@ solvers
         {
             snes_type newtonls;
             snes_linesearch_type basic;
-            // The fluid residual is scaled by fluidSystemScaleFactor 1e8
+            // Each unscaled block residual (fluid momentum, fluid
+            // continuity, solid) is reduced by snes_rtol, or to the floor
+            // times its largest value in the run
             snes_rtol "1e-12";
-            snes_atol "1e-6";
+            s4f_block_convergence_fluid_floor "1e-13";
+            s4f_block_convergence_solid_floor "1e-13";
             snes_stol "0";
             snes_max_it "20";
             snes_monitor;
