@@ -34,13 +34,19 @@ $$
 $$
 p(x, y, t) =
     e^{-4\pi^2 t/\text{Re}} \frac{1}{4}
-    \left[\cos(2\pi x) + \sin(2\pi y)\right] + C
+    \left[\cos(2\pi x) + \cos(2\pi y)\right] + C
 $$
 
 where $$u$$ is the non-dimensional $$x$$ component of velocity, $$v$$ is the
  non-dimensional $$y$$ component of velocity, $$p$$ is the non-dimensional
  pressure, $$t$$ is time, $$Re$$ is the Reynolds number taken here to be $$10$$,
  and $$C$$ is an arbitrary constant.
+
+With unit velocity and length scales, $$Re = 1/\nu$$. The
+`decayingTaylorGreenVortexVelocity` condition, the error function object in
+`system/controlDict` and the verification utilities take $$\nu$$ from
+`constant/transportProperties` ($$\nu = 0.1$$), but the `codedFixedValue`
+example below sets $$Re = 10$$ directly: change it too if $$\nu$$ is changed.
 
 The time-varying analytical solution for velocity is prescribed as a boundary
  condition using a custom boundary condition called `decayingTaylorGreenVortexVelocity`
@@ -55,6 +61,7 @@ The time-varying analytical solution for velocity is prescribed as a boundary
 
         code
         #{
+            // Re = 1/nu, with nu from constant/transportProperties
             const scalar Re = 10;
             const scalar t = db().time().value();
             const scalar pi = constant::mathematical::pi;
@@ -99,10 +106,10 @@ As all pressure boundaries are of gradient type, the pressure field is defined
  cell closest to the centre of the domain is fixed to 0, although any cell
  could be chosen.
 
-A utility called `initialiseTaylorGreenVortex` is provided in the case, which
- initialises the internal velocity and pressure fields to the analytical
- solution at $$t = 0$$ s. The initial velocity magnitude field is shown in
- Figure 1.
+A utility called `initialiseTaylorGreenVortex` is provided in the case's `src`
+ folder, which initialises the internal velocity and pressure fields to the
+ analytical solution at $$t = 0$$ s. The initial velocity magnitude field is
+ shown in Figure 1.
 
 ![Taylor-Green vortex initial velocity field](images/taylorGreenVortexMagUTime0.png)
 
@@ -275,8 +282,27 @@ functions
 
         codeEnd
         #{
-            // Define the exact U
-            const scalar Re = 10;
+            // Define the exact U, with Re = 1/nu and nu from
+            // constant/transportProperties, as in the wall condition
+            const IOdictionary transportProperties
+            (
+                IOobject
+                (
+                    "transportProperties",
+                    time().constant(),
+                    mesh(),
+                    IOobject::MUST_READ,
+                    IOobject::NO_WRITE,
+                    false
+                )
+            );
+            const scalar Re =
+                1/dimensionedScalar
+                (
+                    "nu",
+                    dimViscosity,
+                    transportProperties
+                ).value();
             const scalar t = time().value();
             const scalar pi = constant::mathematical::pi;
             const scalar A = Foam::exp(-2.0*sqr(pi)*t/Re);
@@ -443,8 +469,9 @@ The `decayingTaylorGreenVortex/Allrun` script essentially performs five steps
  results and generating plots:
 
 ```bash
-# Build the utility for initialising the solution
-wmake initialiseTaylorGreenVortex
+# Build the boundary condition and mesh motion libraries, and the utility
+# for initialising the solution
+(cd src && ./Allwmake)
 
 # Copy 0.orig to 0
 restore0Dir
@@ -530,6 +557,43 @@ The regression test also runs `Test-fvcDdt` on the mesh of the case. It checks
  or flux without stored old-time levels. It uses its own fields and schemes,
  so the solver results are unaffected, and it must be built and available on
  `PATH`.
+
+Last, the regression test runs the steady forced Stokes study of the
+verification with the high-order residual, k = 3 on 20 and 40 cells per side,
+and compares the L2 errors of U and p with reference values to within 1%.
+This covers `convection no`, `momentumSource` and `highOrderCoeffs`, and is
+skipped when `python3` is not available.
+
+## Verification and Convergence Study
+
+The case also provides the data that a high-order (k-exact) finite volume
+scheme needs. `initialiseTaylorGreenVortex -cellAverage` sets the cell values
+to the exact cell averages of U and p instead of the cell-centre values, and
+the `decayingTaylorGreenVortexVelocity` condition gives the exact velocity at
+the face quadrature points of the high-order least-squares schemes. The
+default case uses neither the averages nor the quadrature values, so its
+results are unchanged.
+
+The opt-in `verification/Allverify` study runs the
+`checkTaylorGreenVortexReconstruction` utility in `verification/` on the
+uniform and graded meshes. The utility reconstructs U and p from their exact
+cell averages with `kExactLeastSquares` for polynomial orders 1 to 3, and the
+study checks that the values converge at order k + 1 and the gradients at
+order k.
+
+`verification/Allverify stokes` runs `newtonIcoFluid` without convection
+(`convection no`) and with its high-order residual (`highOrderCoeffs`) on two
+Stokes problems: a steady forced problem, whose body force
+(`initialiseTaylorGreenVortex -steadyStokesSource`) gives a non-constant
+exact pressure, and the unsteady decaying vortex with the time step refined
+as $$h^2$$. With `polynomialOrder 3`, the velocity and the pressure converge
+at fourth order (Figure 3). See `verification/README.md` for the method and
+results.
+
+![High-order Stokes convergence](images/highOrderStokesConvergence.png)
+
+**Figure 3: L2 errors of the cell averages for the second-order and
+high-order residuals of `newtonIcoFluid` on the Stokes problems.**
 
 ## References
 
