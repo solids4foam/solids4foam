@@ -224,7 +224,7 @@ complete, Robin and IQN-ILS agree to 0.1-0.25% of the peak deflection.
 ./Allrun linear        # IQN-ILS, second-order (linear) solid, about 4 minutes
 ./Allrun robin         # Robin-Neumann, cubic solid, about 8 minutes
 ./Allrun robin linear  # Robin-Neumann, linear solid, about 5 minutes
-./Allrun monolithic    # quasi-monolithic Newton, linear solid, about 4 minutes
+./Allrun monolithic    # quasi-monolithic, second-order solid, under 1 minute
 ```
 
 The quasi-monolithic variant (OpenFOAM.com only, files `*.monolithic`) solves
@@ -240,13 +240,14 @@ smallest time steps (see `verification/README.md`).
 The quasi-monolithic variant transfers the interface quantities by AMI with
 `conservativeTractionTransfer yes`, so that the traction is integrated over the
 undeformed solid faces (`useUndeformedArea yes` on the solid interface in
-`0/solid/D.monolithic`). The solid block of its preconditioner is the default
-compact Jacobian, which represents bending of this thin wall poorly: the
-Krylov solver needs about 190 iterations per Newton iteration, and the
-tutorial takes about 4 minutes. Setting `solidJacobian
-colouredFiniteDifference` in `constant/fsiProperties.monolithic` computes the
-solid block by coloured finite differences, which cuts the Krylov iterations
-by an order of magnitude without changing the converged solution.
+`0/solid/D.monolithic`). The solid block of its preconditioner is the Jacobian
+of the solid residual computed by coloured finite differences (`solidJacobian
+colouredFiniteDifference`). The default compact block represents the bending
+of this thin wall poorly: with it, the Krylov solver needs about 190
+iterations per Newton iteration, against about 30 with the finite-difference
+block, and the tutorial takes about 4 minutes instead of 40 seconds. Only the
+preconditioner changes: the wall-midpoint displacements of the two agree to
+3e-8 m.
 
 The case runs in serial: the assembled high-order Jacobian
 (`highOrderJacobian`) that preconditions the solid is serial-only for now, as

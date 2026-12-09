@@ -27,11 +27,12 @@ NewtonQuasiMonolithicCoeffs
     // Enable coupling
     coupled         yes;
 
-    // Solid block of the preconditioner (default compact). The Jacobian of
-    // the solid residual by coloured finite differences,
-    // colouredFiniteDifference, needs fewer Krylov iterations on this thin,
-    // bending wall; only the preconditioner changes, not the solution
-    solidJacobian   compact;
+    // Solid block of the preconditioner: the Jacobian of the solid residual
+    // by coloured finite differences. The default compact block represents
+    // the bending of this thin wall poorly, and needs about 190 Krylov
+    // iterations per Newton iteration against about 30; only the
+    // preconditioner changes, not the solution
+    solidJacobian   colouredFiniteDifference;
 
     // Mapping data across the solid-fluid interface: AMI, so that the solid
     // mesh can be refined independently of the fluid mesh

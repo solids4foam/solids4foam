@@ -263,7 +263,8 @@ its inertia over one time step, the eigenvalues of the preconditioned solid
 block extend down to the order of (thickness/length)^2, and the Krylov
 iterations per Newton iteration grow with the slenderness and the stiffness
 (on `collapsibleChannel`, wall length/thickness 200: about 190 Krylov
-iterations per Newton iteration).
+iterations per Newton iteration, against about 30 with the
+`colouredFiniteDifference` block below, which that tutorial uses).
 
 `solidJacobian colouredFiniteDifference` replaces the solid block by the
 Jacobian of the solid residual, with the interface traction held at its current

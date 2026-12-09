@@ -57,6 +57,14 @@ REF_MEAN_FORCE=0.0320942
 REF_FINAL_MAGD=7.11e-07
 REF_MAGD_REL_TOL=3e-2
 
+# The quasi-monolithic Newton coupling (./Allrun monolithic, OpenFOAM.com with
+# PETSc), run to the same end time: the maximum displacement and the mean
+# force, relative to its own reference values, recorded with OpenFOAM v2512
+MONO_CASE_DIR="${REGRESSION_ROOT}/monolithic"
+MONO_REF_MAX_DISP=1.92406e-07
+MONO_REF_MEAN_FORCE=0.0320991
+MONO_REL_TOL=1e-3
+
 # Log files
 ALLRUN_LOGFILE="log.Allrun"
 
@@ -420,6 +428,58 @@ else
         printf "FAIL: interface motion ratio = %s at t = %s (|1 - r| = %s)\n" \
             "${worst_ratio}" "${worst_time}" "${worst_diff}"
         failures=$((failures + 1))
+    fi
+fi
+
+# ------------------------------------------------------------
+# Quasi-monolithic coupling
+# ------------------------------------------------------------
+
+check_mono_rel() {
+    local label="$1" value="$2" reference="$3"
+    if awk -v v="${value}" -v r="${reference}" -v t="${MONO_REL_TOL}" \
+        'BEGIN {d = v - r; if (d < 0) d = -d; a = (r < 0 ? -r : r);
+         exit !(d <= t*a)}'
+    then
+        printf "PASS: monolithic %s = %.6g (reference %.6g)\n" \
+            "${label}" "${value}" "${reference}"
+    else
+        printf "FAIL: monolithic %s = %.6g (reference %.6g)\n" \
+            "${label}" "${value}" "${reference}"
+        failures=$((failures + 1))
+    fi
+}
+
+if [[ "${WM_PROJECT_VERSION:-}" != v* || -z "${PETSC_DIR:-}" ]]; then
+    echo "SKIP: the monolithic arm needs OpenFOAM.com and PETSc"
+else
+    if [ "$CHECK_ONLY" = false ]; then
+        prepare_case "${MONO_CASE_DIR}" "${REG_END_TIME}"
+        ( cd "${MONO_CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+        ( cd "${MONO_CASE_DIR}" \
+            && ./Allrun monolithic > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+    fi
+
+    mono_disp_file="${MONO_CASE_DIR}/${DISP_FILE}"
+    mono_force_file="${MONO_CASE_DIR}/${FORCE_FILE}"
+    mono_time=$(latest_numeric_time "${mono_disp_file}" || true)
+    if [[ -z "${mono_time}" || ! -f "${mono_force_file}" ]] \
+        || ! awk "BEGIN {exit !(${mono_time} + 0 >= ${REG_END_TIME})}" \
+        || ! grep -q "^End[[:space:]]*$" \
+            "${MONO_CASE_DIR}/log.solids4Foam" 2>/dev/null \
+        || grep -q "FOAM FATAL" "${MONO_CASE_DIR}/log.solids4Foam"
+    then
+        echo "FAIL: the monolithic run did not complete"
+        echo "      (see ${MONO_CASE_DIR}/${ALLRUN_LOGFILE})"
+        failures=$((failures + 1))
+    else
+        check_mono_rel "max displacement" \
+            "$(awk 'NR > 1 {print $3}' "${mono_disp_file}" | sort -g \
+                | tail -1)" \
+            "${MONO_REF_MAX_DISP}"
+        check_mono_rel "mean force" \
+            "$(extract_mean_force_tail "${mono_force_file}")" \
+            "${MONO_REF_MEAN_FORCE}"
     fi
 fi
 
