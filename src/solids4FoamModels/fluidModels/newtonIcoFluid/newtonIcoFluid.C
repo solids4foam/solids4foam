@@ -2477,8 +2477,12 @@ void newtonIcoFluid::unpackSolution(const Vec x)
     );
     U.correctBoundaryConditions();
 
-    // The velocity changed (the cache would also see this itself)
-    invalidateViscousCache();
+    // The viscous cache is not invalidated here: its key (the velocity's
+    // internal and boundary values, compared exactly, the mesh points, the
+    // time index and the time step) detects a changed velocity itself, and
+    // keeping it lets the evaluation that the quasi-monolithic coupling
+    // triggers for the same state just before this residual (the interface
+    // pressure gradient) be reused instead of repeated
 
     // Copy the scaled pressure unknown pHat from x into the physical
     // p field via p = pressureUnknownScale_ * pHat. When the scale is
