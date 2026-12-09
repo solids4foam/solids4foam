@@ -585,10 +585,10 @@ order k.
 (`convection no`) and with its high-order residual (`highOrderCoeffs`) on two
 Stokes problems: a steady forced problem, whose body force (the
 `taylorGreenVortexSource` fvOption, built in the case's `src`) gives a
-non-constant exact pressure, and the unsteady decaying vortex with the time step refined
-as $$h^2$$. With `polynomialOrder 3`, the velocity and the pressure converge
-at fourth order (Figure 3). See `verification/README.md` for the method and
-results.
+non-constant exact pressure, and the unsteady decaying vortex with the time
+step refined as $$h^2$$. With `polynomialOrder 3`, the velocity and the
+pressure converge at fourth order (Figure 3). See `verification/README.md` for
+the method and results.
 
 ![High-order Stokes convergence](images/highOrderStokesConvergence.png)
 
@@ -596,11 +596,12 @@ results.
 high-order residuals of `newtonIcoFluid` on the Stokes problems.**
 
 `verification/Allverify navierStokes` runs the same two problems with
-convection (`convection yes`). The steady body force, with `convection yes`
-in `taylorGreenVortexSource`, also balances the convection, and the unsteady vortex is an exact Navier-Stokes solution whose
-pressure decays as $$A(t)^2 p_0$$. Only the second-order residual includes
-convection so far, and it converges at second order in the velocity and the
-pressure. These studies are the reference for a high-order convection term.
+convection (`convection yes`). The steady body force, with `convection yes` in
+`taylorGreenVortexSource`, also balances the convection, and the unsteady
+vortex is an exact Navier-Stokes solution whose pressure decays as
+$$A(t)^2 p_0$$. Only the second-order residual includes convection so far,
+and it converges at second order in the velocity and the pressure. These
+studies are the reference for a high-order convection term.
 
 ## References
 
