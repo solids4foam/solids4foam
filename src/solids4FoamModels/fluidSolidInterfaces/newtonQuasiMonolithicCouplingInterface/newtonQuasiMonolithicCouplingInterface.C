@@ -162,49 +162,6 @@ PetscBool petscOptionEnabled(const char* name)
 }
 
 
-class retryTimeStateBuilder
-:
-    public Foam::TimeState
-{
-public:
-
-    static Foam::label writeTimeIndex(const Foam::Time& runTime)
-    {
-        retryTimeStateBuilder state;
-
-        static_cast<Foam::TimeState&>(state) =
-            static_cast<const Foam::TimeState&>(runTime);
-
-        return state.writeTimeIndex_;
-    }
-
-    static Foam::TimeState rollbackState
-    (
-        const Foam::Time& runTime,
-        const Foam::label acceptedWriteTimeIndex
-    )
-    {
-        retryTimeStateBuilder state;
-
-        static_cast<Foam::TimeState&>(state) =
-            static_cast<const Foam::TimeState&>(runTime);
-
-        // Restore the previous successful time-step length as the "saved"
-        // value so the retry does not treat the failed step as the last
-        // accepted one when operator++() updates deltaT0.
-        state.deltaTSave_ = runTime.deltaT0Value();
-
-        // A failed step that passed one or more write times raised
-        // writeTimeIndex_; restore the index of the last accepted step, or
-        // the retried steps skip these writes and adjustableRunTime aims at
-        // a later write time
-        state.writeTimeIndex_ = acceptedWriteTimeIndex;
-        state.writeTime_ = false;
-
-        return state;
-    }
-};
-
 }
 
 
@@ -525,57 +482,6 @@ void newtonQuasiMonolithicCouplingInterface::updateFluidMesh()
     fluidMeshMotion().commit();
 
     fluidMesh().update();
-}
-
-
-void newtonQuasiMonolithicCouplingInterface::storeMeshMotionState()
-{
-    meshMotionStateBackup_.clear();
-
-    for (const word name : {"cellMotionU", "cellDisplacement"})
-    {
-        const volVectorField* fieldPtr =
-            fluidMesh().findObject<volVectorField>(name);
-
-        if (fieldPtr)
-        {
-            meshMotionStateBackup_.set(name, fieldPtr->primitiveField());
-        }
-    }
-
-    for (const word name : {"pointMotionU", "pointDisplacement"})
-    {
-        const pointVectorField* fieldPtr =
-            fluidMesh().findObject<pointVectorField>(name);
-
-        if (fieldPtr)
-        {
-            meshMotionStateBackup_.set(name, fieldPtr->primitiveField());
-        }
-    }
-}
-
-
-void newtonQuasiMonolithicCouplingInterface::restoreMeshMotionState()
-{
-    forAllConstIters(meshMotionStateBackup_, iter)
-    {
-        volVectorField* volFieldPtr =
-            fluidMesh().getObjectPtr<volVectorField>(iter.key());
-
-        if (volFieldPtr)
-        {
-            volFieldPtr->primitiveFieldRef() = iter.val();
-            volFieldPtr->correctBoundaryConditions();
-            continue;
-        }
-
-        pointVectorField& pointField =
-            fluidMesh().lookupObjectRef<pointVectorField>(iter.key());
-
-        pointField.primitiveFieldRef() = iter.val();
-        pointField.correctBoundaryConditions();
-    }
 }
 
 
@@ -2304,68 +2210,6 @@ void newtonQuasiMonolithicCouplingInterface::setInterfaceDisplacementOffsets()
 }
 
 
-void newtonQuasiMonolithicCouplingInterface::restoreOldTimeState
-(
-    const pointField& oldFluidPoints
-)
-{
-    dynamicFvMesh& fMesh = fluidMesh();
-    volVectorField& UFluid = fluid().U();
-    volScalarField& p = fluid().p();
-    surfaceScalarField& phi = fluid().phi();
-    volVectorField& USolid = solid().U();
-    volVectorField& D = solid().D();
-
-    UFluid = UFluid.oldTime();
-    UFluid.correctBoundaryConditions();
-
-    p = p.oldTime();
-    p.correctBoundaryConditions();
-
-    USolid = USolid.oldTime();
-    USolid.correctBoundaryConditions();
-
-    D = D.oldTime();
-    D.correctBoundaryConditions();
-
-    updateSolidGradD(D);
-    solid().interpolatePointDisplacement(D, solid().gradD(), solid().pointD());
-    solid().pointD().correctBoundaryConditions();
-
-    solid().sigma() = solid().sigma().oldTime();
-    solid().sigma().correctBoundaryConditions();
-
-    if (solidModelMeshMotion_)
-    {
-        volVectorField& DMotion = motionSolid().D();
-        DMotion = DMotion.oldTime();
-        DMotion.correctBoundaryConditions();
-
-        motionSolid().pointD() = motionSolid().pointD().oldTime();
-        motionSolid().pointD().correctBoundaryConditions();
-
-        motionSolid().sigma() = motionSolid().sigma().oldTime();
-        motionSolid().sigma().correctBoundaryConditions();
-    }
-
-    fMesh.movePoints(oldFluidPoints);
-
-    if (!solidModelMeshMotion_)
-    {
-        // The interface point displacement is set again from the solid
-        // before the mesh is moved
-        restoreMeshMotionState();
-    }
-
-    phi = fvc::interpolate(UFluid) & fMesh.Sf();
-
-    if (fMesh.changing())
-    {
-        fvc::makeRelative(phi, UFluid);
-    }
-}
-
-
 void newtonQuasiMonolithicCouplingInterface::retrieveSolution
 (
     Vec solution,
@@ -2555,7 +2399,6 @@ newtonQuasiMonolithicCouplingInterface::newtonQuasiMonolithicCouplingInterface
     interfacePointDPtr_(),
     interfacePoints0Ptr_(),
     interfaceU_(),
-    meshMotionStateBackup_(),
     fluidFaceSolidFacesPtr_(),
     fluidFaceSolidWeightsPtr_(),
     solidFaceFluidFacesPtr_(),
@@ -2570,8 +2413,6 @@ newtonQuasiMonolithicCouplingInterface::newtonQuasiMonolithicCouplingInterface
     configuredNestedFluidSplit_(false),
     solverPtr_(),
     Pmat_(nullptr),
-    tsLogPtr_(),
-    acceptedWriteTimeIndex_(retryTimeStateBuilder::writeTimeIndex(runTime)),
     solidJacobian_
     (
         fsiProperties().lookupOrDefault<word>("solidJacobian", "compact")
@@ -3007,95 +2848,9 @@ newtonQuasiMonolithicCouplingInterface::newtonQuasiMonolithicCouplingInterface
 
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //
 
-void newtonQuasiMonolithicCouplingInterface::setDeltaT(Time& runTime)
+void newtonQuasiMonolithicCouplingInterface::setDeltaT(Time&)
 {
-    if
-    (
-        runTime.controlDict().getOrDefault("adjustTimeStep", false)
-     && solver().snesHasRun()
-    )
-    {
-        const scalar maxDeltaT =
-            runTime.controlDict().get<scalar>("maxDeltaT");
-        const scalar minDeltaT =
-            runTime.controlDict().get<scalar>("minDeltaT");
-
-        const int minTargetNIter =
-            runTime.controlDict().getOrDefault<int>("minTargetNIter", 3);
-        const int maxTargetNIter =
-            runTime.controlDict().getOrDefault<int>("maxTargetNIter", 6);
-
-        const Switch enableTimeStepLog =
-            runTime.controlDict().getOrDefault("logTimeStepAdjustments", true);
-
-        PetscInt numIter;
-        SNESGetIterationNumber(solver().snes(), &numIter);
-
-        SNESConvergedReason reason;
-        SNESGetConvergedReason(solver().snes(), &reason);
-
-        const scalar currentDeltaT = runTime.deltaTValue();
-        scalar newDeltaT = currentDeltaT;
-
-        if (reason < 0)
-        {
-            // SNES failed to converge
-            newDeltaT = max(0.25*currentDeltaT, minDeltaT);
-            Info<< nl << "SNES failed to converge: "
-                << "reducing timestep to " << newDeltaT << endl;
-        }
-        else
-        {
-            // Guard against zero
-            if (numIter <= 0)
-            {
-                numIter = 1;
-            }
-
-            scalar factor = 1.0;
-
-            if (numIter > maxTargetNIter + 1)
-            {
-                factor = max(0.5, 0.9*scalar(maxTargetNIter)/numIter);
-            }
-            else if (numIter < minTargetNIter - 1)
-            {
-                factor = min(1.5, 1.1*scalar(maxTargetNIter)/numIter);
-            }
-
-            newDeltaT = clamp(factor*currentDeltaT, minDeltaT, maxDeltaT);
-        }
-
-        Info<< "Nonlinear iterations = " << numIter << nl
-            << "Old time step        = " << currentDeltaT << nl
-            << "New time step        = " << newDeltaT << nl << endl;
-
-        runTime.setDeltaT(newDeltaT);
-
-        if (enableTimeStepLog && Pstream::master())
-        {
-            if (tsLogPtr_.empty())
-            {
-                const fileName timeStepLogFile =
-                    runTime.controlDict().getOrDefault<fileName>
-                    (
-                        "timeStepLogFile", "timeStepLog.dat"
-                    );
-
-                tsLogPtr_.set(new OFstream(timeStepLogFile));
-
-                tsLogPtr_()
-                    << "Time currentDeltaT newDeltaT numIter reason" << endl;
-            }
-
-            tsLogPtr_()
-                << runTime.timeName() << " "
-                << currentDeltaT << " "
-                << newDeltaT << " "
-                << numIter << " "
-                << reason << endl;
-        }
-    }
+    // The time step is fixed (checkFixedTimeStep)
 }
 
 
@@ -3172,18 +2927,6 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
     const label fluidBlockSize = twoD ? 3 : 4;
     const label solidBlockSize = twoD ? 2 : 3;
 
-    const Switch adjustTimeStep
-    (
-        time.controlDict().lookupOrDefault("adjustTimeStep", false)
-    );
-
-    const label maxTimeStepRetries
-    (
-        fsiProperties().lookupOrDefault<label>("maxTimeStepRetries", 10)
-    );
-
-    label timeStepRetry = 0;
-
     if (!interfacePointDOffsetPtr_.valid())
     {
         setInterfaceDisplacementOffsets();
@@ -3191,267 +2934,191 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
 
     // Choose the solid block of the preconditioning matrix for this step
     selectSolidJacobian();
-    scalar solveTime = 0;
 
-    while (true)
+    const dimensionedScalar& deltaT = time.deltaT();
+
+    // Ensure boundary conditions are up-to-date
+    UFluid.correctBoundaryConditions();
+    p.correctBoundaryConditions();
+    USolid.correctBoundaryConditions();
+    D.correctBoundaryConditions();
+    if (solidModelMeshMotion_)
     {
-        // A retry of a failed step changes deltaT
-        checkFixedTimeStep();
-
-        const dimensionedScalar& deltaT = time.deltaT();
-        const scalar failedTimeValue = time.value();
-        const scalar failedDeltaT = time.deltaTValue();
-        const label oldTimeIndex = time.timeIndex() - 1;
-        const scalar oldTimeValue = failedTimeValue - failedDeltaT;
-        const pointField oldFluidPoints(fluidMesh().points());
-        const TimeState retryTimeState =
-            retryTimeStateBuilder::rollbackState
-            (
-                time, acceptedWriteTimeIndex_
-            );
-
-        // Ensure boundary conditions are up-to-date
-        UFluid.correctBoundaryConditions();
-        p.correctBoundaryConditions();
-        USolid.correctBoundaryConditions();
-        D.correctBoundaryConditions();
-        if (solidModelMeshMotion_)
-        {
-            motionSolid().D().correctBoundaryConditions();
-        }
-        else
-        {
-            // Keep the motion solver state for a retry of the time step
-            storeMeshMotionState();
-        }
-
-        //    (a) Explicitly predict the solid displacement field D[n], which
-        //        moves the fluid mesh, with the variable-step second-order
-        //        Adams-Bashforth formula (r = dt/dt0):
-        //          D[n] = D[n-1] + dt*((1 + r/2)*USolid[n-1]
-        //                 - (r/2)*USolid[n-2])
-        //        which is (3*dt/2)*USolid[n-1] - (dt/2)*USolid[n-2] for a
-        //        constant time-step. After the solve, the solid sets D[n] from
-        //        the converged velocity with the backward scheme
-        const scalar r = deltaT.value()/time.deltaT0Value();
-        D = D.oldTime()
-          + (deltaT*(1.0 + 0.5*r))*USolid.oldTime()
-          - (deltaT*(0.5*r))*USolid.oldTime().oldTime();
-
-        updateSolidGradD(D);
-
-        // Interpolate cell displacements to vertices
-        solid().interpolatePointDisplacement
-        (
-            D, solid().gradD(), solid().pointD()
-        );
-        solid().pointD().correctBoundaryConditions();
-
-
-        //    (b) Determine new positions of the vertices on the fluid domain
-        //        mesh given D[n] on the fluid-solid interface, where D is known
-        //        on the interface from the step (a)
-
-        // First, we will map DSolid to DMotion at the interface
-        // This function maps DSolid to DMotion, pointDSolid to pointDMotion,
-        // and USolid to UFluid at the interface
-        // NOTE: mapping of USolid to UFluid is not needed here, but I already
-        // had this function which did this - todo: we can remove that step
-        mapInterfaceSolidToMeshMotion();
-
-
-        //    (c) Update the fluid mesh motion based on the result from (b),
-        //        i.e. fluidMesh.update()
-        // This updates DMotion based on the interface D which was set in
-        // step (b). In addition, this function moves the fluid mesh using this
-        // D field. An OpenFOAM motion solver instead moves the fluid mesh
-        // from the interface point displacement
-        updateFluidMesh();
-
-        // Print the mesh Courant number
-        {
-            const scalarField sumPhi
-            (
-                fvc::surfaceSum(mag(fluidMesh().phi()))().primitiveField()
-            );
-
-            const scalar meshCoNum =
-                0.5*gMax(sumPhi/fluidMesh().V().field())*deltaT.value();
-
-            const scalar meanMeshCoNum =
-                0.5
-               *(gSum(sumPhi)/gSum(fluidMesh().V().field()))*deltaT.value();
-
-            Info<< "Fluid mesh Courant number mean: " << meanMeshCoNum
-                << " max: " << meshCoNum << endl;
-        }
-
-
-        //    (d) Evaluate the predicted fluid flux (phi) and fluid mesh flux
-        //        (phiMotion): these are used for the linearised fluid
-        //        convection term
-
-        // Extrapolate the fluid velocity
-        if
-        (
-            Switch
-            (
-                fluid().fluidProperties().lookup
-                (
-                    "fluidFluxExtrapolationAlgorithm1"
-                )
-            )
-        )
-        {
-            // Equation 6.10
-            phi = fvc::interpolate
-                  (
-                      2.0*UFluid.oldTime() - UFluid.oldTime().oldTime()
-                  ) & fluidMesh().Sf();
-        }
-        else
-        {
-            // Equation 6.30
-            phi = fvc::interpolate
-                  (
-                      2.25*UFluid.oldTime()
-                    - 1.5*UFluid.oldTime().oldTime()
-                    + 0.25*UFluid.oldTime().oldTime().oldTime()
-                  ) & fluidMesh().Sf();
-        }
-
-        // Print the Courant number
-        {
-            const scalarField sumPhi
-            (
-                fvc::surfaceSum(mag(phi))().primitiveField()
-            );
-
-            const scalar CoNum =
-                0.5*gMax(sumPhi/fluidMesh().V().field())*deltaT.value();
-
-            const scalar meanCoNum =
-                0.5
-               *(gSum(sumPhi)/gSum(fluidMesh().V().field()))*deltaT.value();
-
-            Info<< "Fluid Courant number mean: " << meanCoNum
-                << " max: " << CoNum << endl;
-        }
-
-        // In Jamain and Joshi, they update the motionU (fluid mesh velocity)
-        // based on the current, old and old-old fluid mesh positions (or
-        // equivalently the displacements) using a 2nd order method. These mesh
-        // velocities are used in the linearised convection term.
-        // In OpenFOAM, mesh.phi() will already return a 2nd order
-        // approximation of the fluid mesh fluid (velocity times area at the
-        // faces), which is also consistent with the geometric conservation law,
-        // assuming we use a 2nd order time discretisation.
-        // So we don't need to do anything here; we just need to use mesh.phi()
-
-
-        //    (e) Compute the element-level stabilisation parameters : this step
-        //        is not required in our finite volume implementation. Instead,
-        //        we will incorporate typical finite volume stabilisation terms
-        //        (e.g., Rhie-Chow) when forming the monolithic system in
-        //        step (f)
-
-
-        //    (f) Solve the coupled monolithic system for UFluid[n], pFluid[n],
-        //        and USolid[n] using the fluid mesh from step (c) and the
-        //        linearised mesh flux from step (d)
-
-        // Keep the pre-solve state so a failed SNES solve can be retried.
-        solver().storeSolutionBackup();
-
-        // Seed the global PETSc Vec from the current fluid U, fluid p
-        // and solid U fields. Without this, the first SNES residual
-        // evaluation overwrites the OF fields with the contents of an
-        // uninitialised Vec, wiping out the user-supplied initial
-        // conditions and producing a spurious boundary/internal
-        // pressure mismatch on iteration 0 whenever any fixedValue
-        // pressure boundary differs from zero
-        seedSolution
-        (
-            solver().solution(),
-            UFluid, p, USolid,
-            fluidBlockSize, solidBlockSize,
-            twoD
-        );
-
-        // We will call PETSc SNES to form and solve the coupled monolithic
-        // system. Note that this will call formResidual, formJacobian,
-        // initialiseResidual, initialiseJacobian as defined above.
-        // Only the fluid mesh and the convecting flux are frozen during the
-        // solve; the system stays nonlinear with a finite-strain solid
-        // (nonLinearGeometryTotalLagrangianVelocity) or a nonlinear
-        // mechanical law, so the SNES options must allow several Newton
-        // iterations
-        Info<< "Solving the monolithic momentum-continuity system for Up using "
-            << "PETSc SNES" << endl;
-        clockTime solveTimer;
-        const int solveStatus = solver().solve(true);
-        solveTime += solveTimer.elapsedTime();
-
-        if (solveStatus >= 0)
-        {
-            break;
-        }
-
-        VecCopy
-        (
-            solver().solutionBackup(),
-            solver().solution()
-        );
-
-        restoreOldTimeState(oldFluidPoints);
-
-        static_cast<TimeState&>(time) = retryTimeState;
-        time.setTime(oldTimeValue, oldTimeIndex);
-
-        if (!adjustTimeStep)
-        {
-            FatalErrorInFunction
-                << "PETSc SNES failed to converge at time "
-                << failedTimeValue << ". The failed time step is not retried: "
-                << "the " << typeName << " coupling needs a fixed time step"
-                << abort(FatalError);
-        }
-
-        ++timeStepRetry;
-
-        if (timeStepRetry > maxTimeStepRetries)
-        {
-            FatalErrorInFunction
-                << "Exceeded the maximum number of failed PETSc retries ("
-                << maxTimeStepRetries << ") at time " << failedTimeValue
-                << " with deltaT = " << failedDeltaT << nl
-                << "Set a larger `maxTimeStepRetries` if you would like more "
-                << "recovery attempts."
-                << abort(FatalError);
-        }
-
-        setDeltaT(time);
-
-        if (time.deltaTValue() >= failedDeltaT*(1.0 - SMALL))
-        {
-            FatalErrorInFunction
-                << "PETSc SNES failed to converge at the minimum allowed time "
-                << "step. The old-time state has been restored, but deltaT "
-                << "could not be reduced below " << failedDeltaT
-                << " for a retry."
-                << abort(FatalError);
-        }
-
-        solver().resetSnesSolverState();
-
-        ++time;
-
-        Info<< "Retrying the failed PETSc time step with deltaT = "
-            << time.deltaTValue() << " at Time = "
-            << time.timeName() << nl << endl;
+        motionSolid().D().correctBoundaryConditions();
     }
 
-    acceptedWriteTimeIndex_ = retryTimeStateBuilder::writeTimeIndex(time);
+    //    (a) Explicitly predict the solid displacement field D[n], which
+    //        moves the fluid mesh, with the variable-step second-order
+    //        Adams-Bashforth formula (r = dt/dt0):
+    //          D[n] = D[n-1] + dt*((1 + r/2)*USolid[n-1]
+    //                 - (r/2)*USolid[n-2])
+    //        which is (3*dt/2)*USolid[n-1] - (dt/2)*USolid[n-2] for a
+    //        constant time-step. After the solve, the solid sets D[n] from
+    //        the converged velocity with the backward scheme
+    const scalar r = deltaT.value()/time.deltaT0Value();
+    D = D.oldTime()
+      + (deltaT*(1.0 + 0.5*r))*USolid.oldTime()
+      - (deltaT*(0.5*r))*USolid.oldTime().oldTime();
+
+    updateSolidGradD(D);
+
+    // Interpolate cell displacements to vertices
+    solid().interpolatePointDisplacement
+    (
+        D, solid().gradD(), solid().pointD()
+    );
+    solid().pointD().correctBoundaryConditions();
+
+
+    //    (b) Determine new positions of the vertices on the fluid domain
+    //        mesh given D[n] on the fluid-solid interface, where D is known
+    //        on the interface from the step (a)
+
+    // Map the solid interface displacement, velocity and point displacement
+    // to the mesh motion interface
+    mapInterfaceSolidToMeshMotion();
+
+
+    //    (c) Update the fluid mesh motion based on the result from (b),
+    //        i.e. fluidMesh.update()
+    // This updates DMotion based on the interface D which was set in
+    // step (b). In addition, this function moves the fluid mesh using this
+    // D field. An OpenFOAM motion solver instead moves the fluid mesh
+    // from the interface point displacement
+    updateFluidMesh();
+
+    // Print the mesh Courant number
+    {
+        const scalarField sumPhi
+        (
+            fvc::surfaceSum(mag(fluidMesh().phi()))().primitiveField()
+        );
+
+        const scalar meshCoNum =
+            0.5*gMax(sumPhi/fluidMesh().V().field())*deltaT.value();
+
+        const scalar meanMeshCoNum =
+            0.5
+           *(gSum(sumPhi)/gSum(fluidMesh().V().field()))*deltaT.value();
+
+        Info<< "Fluid mesh Courant number mean: " << meanMeshCoNum
+            << " max: " << meshCoNum << endl;
+    }
+
+
+    //    (d) Evaluate the predicted fluid flux (phi) and fluid mesh flux
+    //        (phiMotion): these are used for the linearised fluid
+    //        convection term
+
+    // Extrapolate the fluid velocity
+    if
+    (
+        Switch
+        (
+            fluid().fluidProperties().lookup
+            (
+                "fluidFluxExtrapolationAlgorithm1"
+            )
+        )
+    )
+    {
+        // Equation 6.10
+        phi = fvc::interpolate
+              (
+                  2.0*UFluid.oldTime() - UFluid.oldTime().oldTime()
+              ) & fluidMesh().Sf();
+    }
+    else
+    {
+        // Equation 6.30
+        phi = fvc::interpolate
+              (
+                  2.25*UFluid.oldTime()
+                - 1.5*UFluid.oldTime().oldTime()
+                + 0.25*UFluid.oldTime().oldTime().oldTime()
+              ) & fluidMesh().Sf();
+    }
+
+    // Print the Courant number
+    {
+        const scalarField sumPhi
+        (
+            fvc::surfaceSum(mag(phi))().primitiveField()
+        );
+
+        const scalar CoNum =
+            0.5*gMax(sumPhi/fluidMesh().V().field())*deltaT.value();
+
+        const scalar meanCoNum =
+            0.5
+           *(gSum(sumPhi)/gSum(fluidMesh().V().field()))*deltaT.value();
+
+        Info<< "Fluid Courant number mean: " << meanCoNum
+            << " max: " << CoNum << endl;
+    }
+
+    // In Jamain and Joshi, they update the motionU (fluid mesh velocity)
+    // based on the current, old and old-old fluid mesh positions (or
+    // equivalently the displacements) using a 2nd order method. These mesh
+    // velocities are used in the linearised convection term.
+    // In OpenFOAM, mesh.phi() will already return a 2nd order
+    // approximation of the fluid mesh fluid (velocity times area at the
+    // faces), which is also consistent with the geometric conservation law,
+    // assuming we use a 2nd order time discretisation.
+    // So we don't need to do anything here; we just need to use mesh.phi()
+
+
+    //    (e) Compute the element-level stabilisation parameters : this step
+    //        is not required in our finite volume implementation. Instead,
+    //        we will incorporate typical finite volume stabilisation terms
+    //        (e.g., Rhie-Chow) when forming the monolithic system in
+    //        step (f)
+
+
+    //    (f) Solve the coupled monolithic system for UFluid[n], pFluid[n],
+    //        and USolid[n] using the fluid mesh from step (c) and the
+    //        linearised mesh flux from step (d)
+
+    // Seed the global PETSc Vec from the current fluid U, fluid p
+    // and solid U fields. Without this, the first SNES residual
+    // evaluation overwrites the OF fields with the contents of an
+    // uninitialised Vec, wiping out the user-supplied initial
+    // conditions and producing a spurious boundary/internal
+    // pressure mismatch on iteration 0 whenever any fixedValue
+    // pressure boundary differs from zero
+    seedSolution
+    (
+        solver().solution(),
+        UFluid, p, USolid,
+        fluidBlockSize, solidBlockSize,
+        twoD
+    );
+
+    // We will call PETSc SNES to form and solve the coupled monolithic
+    // system. Note that this will call formResidual, formJacobian,
+    // initialiseResidual, initialiseJacobian as defined above.
+    // Only the fluid mesh and the convecting flux are frozen during the
+    // solve; the system stays nonlinear with a finite-strain solid
+    // (nonLinearGeometryTotalLagrangianVelocity) or a nonlinear
+    // mechanical law, so the SNES options must allow several Newton
+    // iterations
+    Info<< "Solving the monolithic momentum-continuity system for Up using "
+        << "PETSc SNES" << endl;
+    clockTime solveTimer;
+    const int solveStatus = solver().solve(true);
+    const scalar solveTime = solveTimer.elapsedTime();
+
+    if (solveStatus < 0)
+    {
+        FatalErrorInFunction
+            << "PETSc SNES failed to converge at time " << time.timeName()
+            << " (SNES converged reason " << solveStatus << "). The "
+            << typeName << " coupling needs a fixed time step, so a failed "
+            << "time step is not retried with a smaller one: check the PETSc "
+            << "options of the UpU solver (system/fvSolution), or run the "
+            << "case again from the start with a smaller deltaT"
+            << exit(FatalError);
+    }
 
     recordSolidJacobianSolveTime(solveTime);
     checkSolidJacobianQuality();

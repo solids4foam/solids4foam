@@ -118,10 +118,6 @@ class newtonQuasiMonolithicCouplingInterface
         //  mapped to the local fluid interface patch faces
         vectorField interfaceU_;
 
-        //- For an OpenFOAM motion solver: the internal fields of the motion
-        //  solver at the start of the time step, restored on a retry
-        HashTable<vectorField> meshMotionStateBackup_;
-
         //- Solid zone faces giving the value on each fluid zone face
         mutable autoPtr<labelListList> fluidFaceSolidFacesPtr_;
 
@@ -163,14 +159,6 @@ class newtonQuasiMonolithicCouplingInterface
 
         //- Converted monolithic MPIAIJ preconditioner matrix (owned)
         Mat Pmat_;
-
-        //- Optional file for recording the time step sizes and number of
-        //  nonlinear iterations
-        autoPtr<OFstream> tsLogPtr_;
-
-        //- Write-time index of the last accepted time step, restored when a
-        //  failed time step is retried
-        label acceptedWriteTimeIndex_;
 
         //- Solid block of the preconditioning matrix: "compact" (default,
         //  the solid model's component-wise approximation) or
@@ -340,15 +328,6 @@ class newtonQuasiMonolithicCouplingInterface
         //  displacement
         void updateFluidMesh();
 
-        //- For an OpenFOAM motion solver: store the internal fields of the
-        //  motion solver (cellMotionU, pointMotionU, cellDisplacement,
-        //  pointDisplacement), to restore them on a retry
-        void storeMeshMotionState();
-
-        //- For an OpenFOAM motion solver: restore the stored motion solver
-        //  fields
-        void restoreMeshMotionState();
-
         //- Calculate the interface face transfer addressing and weights in
         //  both directions from the interface-to-interface mapping. For a
         //  conformal interface (directMap), each face has one unit weight;
@@ -496,9 +475,6 @@ class newtonQuasiMonolithicCouplingInterface
         //  zero for an undeformed start and recovers the offset on a restart
         void setInterfaceDisplacementOffsets();
 
-        //- Restore the coupled fields and fluid mesh after a failed PETSc solve
-        void restoreOldTimeState(const pointField& oldFluidPoints);
-
         //- Retrieve UFluid, p and USolid from the PETSc solution vector
         void retrieveSolution
         (
@@ -573,7 +549,7 @@ public:
 
         // Edit
 
-            //- Update the size of the time-step
+            //- The time step is fixed: it is not adjusted
             virtual void setDeltaT(Time& runTime) override;
 
             //- The solid velocity is imposed on the fluid interface as part

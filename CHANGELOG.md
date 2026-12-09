@@ -44,7 +44,8 @@ release. For complete commit-level details and contributor information, see the
   that the decomposition, and hence the parallel results, are repeatable. It
   needs a fixed time step, as the extrapolation of the convecting flux
   assumes a constant `deltaT`: `adjustTimeStep yes` or a change of `deltaT`
-  stops the run. The solid block of the Jacobian can be the coloured
+  stops the run, and a time step whose Newton solve fails is not retried
+  with a smaller one. The solid block of the Jacobian can be the coloured
   finite-difference Jacobian (`solidJacobian`). The fluid mesh is moved by a solid model
   (`solids4foamSolidModel`, solved with PETSc SNES) or by a velocity- or
   displacement-based OpenFOAM motion solver such as `velocityLaplacian` or
