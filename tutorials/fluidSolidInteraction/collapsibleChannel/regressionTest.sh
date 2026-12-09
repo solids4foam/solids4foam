@@ -51,6 +51,10 @@ prepare_case() {
         fi
         cp -a "${item}" "${CASE_DIR}/"
     done
+    # The record of a selected variant, so that Allclean can restore it
+    if [[ -f "${SCRIPT_DIR}/.solids4FoamCaseVariant" ]]; then
+        cp -a "${SCRIPT_DIR}/.solids4FoamCaseVariant" "${CASE_DIR}/"
+    fi
 
     sed -i.bak "s/^endTime .*/endTime         ${END_TIME};/" \
         "${CASE_DIR}/system/controlDict"
@@ -154,6 +158,71 @@ END {
     report("displacement at t = " endTime " s", lastValue, refEnd)
     exit failed ? 1 : 0
 }' "${CASE_DIR}/${DISP_FILE}" || failures=1
+
+# ------------------------------------------------------------
+# Quasi-monolithic coupling
+# ------------------------------------------------------------
+# A short run (t = 0.15 s, 24 steps of 0.00625 s) of the quasi-monolithic
+# coupling (./Allrun monolithic), with its non-conformal (AMI) interface
+# transfer and conservative traction transfer: the wall-midpoint
+# displacement must match the reference, recorded with OpenFOAM v2512
+QM_CASE_DIR="${REGRESSION_ROOT}/monolithic"
+QM_END_TIME=0.15
+QM_DELTA_T=0.00625
+QM_REF_DISP=-0.0084436
+QM_DISP_TOL=2e-6
+
+if [ "$CHECK_ONLY" = false ]; then
+    rm -rf "${QM_CASE_DIR}"
+    mkdir -p "${QM_CASE_DIR}"
+    for item in "${SCRIPT_DIR}"/*; do
+        base_item=$(basename "${item}")
+        if [[ "${base_item}" == "regressionTests" \
+           || "${base_item}" == "verification" ]]; then
+            continue
+        fi
+        cp -a "${item}" "${QM_CASE_DIR}/"
+    done
+    # The record of a selected variant, so that Allclean can restore it
+    if [[ -f "${SCRIPT_DIR}/.solids4FoamCaseVariant" ]]; then
+        cp -a "${SCRIPT_DIR}/.solids4FoamCaseVariant" "${QM_CASE_DIR}/"
+    fi
+    sed -i.bak \
+        -e "s/^endTime .*/endTime         ${QM_END_TIME};/" \
+        -e "s/^deltaT .*/deltaT          ${QM_DELTA_T};/" \
+        -e "s/^writeInterval .*/writeInterval   ${QM_END_TIME};/" \
+        "${QM_CASE_DIR}/system/controlDict"
+    ( cd "${QM_CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+    ( cd "${QM_CASE_DIR}" && ./Allrun monolithic > "${ALLRUN_LOGFILE}" 2>&1 ) \
+        || true
+fi
+
+if solids4Foam::regressionCaseSkipped "${QM_CASE_DIR}/${ALLRUN_LOGFILE}"; then
+    echo "Skipping the quasi-monolithic checks: the tutorial skipped in" \
+         "this environment"
+elif ! grep -q "^End[[:space:]]*$" "${QM_CASE_DIR}/log.solids4Foam" \
+    2>/dev/null; then
+    echo "FAIL: quasi-monolithic solids4Foam did not finish" \
+         "(see ${QM_CASE_DIR}/log.solids4Foam)"
+    failures=1
+else
+    awk \
+        -v endTime="${QM_END_TIME}" \
+        -v ref="${QM_REF_DISP}" \
+        -v tol="${QM_DISP_TOL}" '
+    /^#/ { next }
+    { t = $1; v = $3 }
+    END {
+        d = v - ref; if (d < 0) d = -d
+        if ((t - endTime)^2 > 1e-12 || d >= tol) {
+            printf "FAIL: QM wall displacement at t = %g s = %.7g", t, v
+            printf " (reference %.7g)\n", ref
+            exit 1
+        }
+        printf "PASS: QM wall displacement at t = %g s = %.7g", t, v
+        printf " (reference %.7g, diff %.3g)\n", ref, d
+    }' "${QM_CASE_DIR}/${DISP_FILE}" || failures=1
+fi
 
 echo
 if (( failures == 0 )); then

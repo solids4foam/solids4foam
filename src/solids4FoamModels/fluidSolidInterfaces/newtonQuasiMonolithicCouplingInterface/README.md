@@ -208,7 +208,8 @@ The monolithic tutorials all use the same set-up in `system/fvSolution`:
 - **Linear solver**: `ksp_type lgmres`.
 - **Preconditioner**: a multiplicative `fieldsplit` between the fluid and
   solid blocks:
-  - solid: exact LU on one rank (`redundant` with `lu`);
+  - solid: exact LU on one rank (`redundant` with `lu`), or, in the 3-D
+    `3dTube`, one HYPRE BoomerAMG V-cycle;
   - fluid: a nested velocity-pressure Schur `fieldsplit`, with block Jacobi
     and ILU(0) on the velocity block and HYPRE BoomerAMG on the pressure Schur
     complement.
@@ -227,11 +228,12 @@ fieldsplit_fluid_pc_fieldsplit_0_fields "0,1,2";
 fieldsplit_fluid_pc_fieldsplit_1_fields "3";
 ```
 
-Copy the `solvers/UpU` entry of a tutorial, e.g. `ringAddedMass`, as a
-starting point, with the block size and fields above for a 3-D case.
+Copy the `solvers/UpU` entry of a tutorial with the same dimension, e.g.
+`ringAddedMass` (2-D) or `3dTube` (3-D), as a starting point.
 
 On larger cases, the following changes can make the runs faster, with the
-same results to within the solver tolerances:
+same results to within the solver tolerances (`3dTube` uses the lagged
+Jacobian and the full Schur factorisation):
 
 - `ksp_rtol "1e-3"`: the first Newton iteration of a time step is limited
   by the nonlinearity of the residual to a reduction of about 1e-3, so a
@@ -260,7 +262,8 @@ so it represents bending poorly: for a slender solid whose stiffness dominates
 its inertia over one time step, the eigenvalues of the preconditioned solid
 block extend down to the order of (thickness/length)^2, and the Krylov
 iterations per Newton iteration grow with the slenderness and the stiffness
-(to a few hundred for a wall of length/thickness 200).
+(on `collapsibleChannel`, wall length/thickness 200: about 190 Krylov
+iterations per Newton iteration).
 
 `solidJacobian colouredFiniteDifference` replaces the solid block by the
 Jacobian of the solid residual, with the interface traction held at its current
@@ -364,7 +367,21 @@ run.
 ## Running
 
 The monolithic tutorial variants are run with `./Allrun monolithic`, and most
-of them in parallel with `./Allrun monolithic parallel`.
+of them in parallel with `./Allrun monolithic parallel`. The tutorials with a
+monolithic variant are:
+
+- `ringAddedMass`, `blobInTreacle` and `cavityFlexibleBottom`;
+- `collapsibleChannel`, with a non-conformal (AMI) interface and the
+  conservative traction transfer;
+- `TurekHron2006` (FSI3), with a non-conformal (AMI) interface and a
+  `meshMotionTotalDisplacement` fluid mesh motion stiffened near the plate and
+  the cylinder;
+- `womersleyTube`, against the exact Womersley solution;
+- `3dTube`, a 3-D pressure wave in an elastic tube.
+
+The verification drivers of `womersleyTube` (`Allverify --monolithic`),
+`TurekHron2006` (`Allverify --coupling monolithic`) and `3dTube`
+(`Allverify --coupling monolithic`) run their studies with the coupling.
 
 In parallel, the fluid and solid regions can be decomposed independently with
 `decomposePar`, or together with `decomposeParMonolithic`, which can give some
