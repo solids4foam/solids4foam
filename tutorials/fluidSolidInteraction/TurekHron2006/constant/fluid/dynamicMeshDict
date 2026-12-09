@@ -20,6 +20,8 @@ dynamicFvMesh dynamicMotionSolverFvMesh;
 
 "solver|motionSolver" velocityLaplacian;
 
+// The radial basis function solver: see dynamicMeshDict.rbf and ./Allrun rbf
+
 diffusivity quadratic inverseDistance 2(plate cylinder);
 
 // ************************************************************************* //
