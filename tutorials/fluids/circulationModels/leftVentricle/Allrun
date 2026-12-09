@@ -1,28 +1,43 @@
 #!/bin/bash
 # A left ventricle with a prescribed moving wall, its mitral and aortic valve
-# planes coupled to a closed-loop circulation (implicit coupling of order 2,
-# deltaT 1e-4, three cardiac cycles). Runs on the numberOfSubdomains ranks of
-# system/decomposeParDict (8); about 30,000 steps, so expect hours.
+# planes coupled to a closed-loop circulation (implicit coupling of order 4,
+# BDF 4, deltaT 1e-4, three cardiac cycles). Runs on the numberOfSubdomains
+# ranks of system/decomposeParDict (8); 30,000 steps, so expect many hours.
 #
-#   ./Allrun              the ventricle solved by stock pimpleFoam
+#   ./Allrun              solids4Foam (pimpleFluid), second-order convection
+#                         with the backflow stabilisation of the valve planes
+#   ./Allrun pimpleFoam   the ventricle solved by stock pimpleFoam
+#   ./Allrun upwind       first-order upwind convection, without the backflow
+#                         stabilisation
+#   The options combine, e.g. ./Allrun pimpleFoam upwind
 cd "$(dirname "$0")" || exit 1
 : "${WM_PROJECT_DIR:?OpenFOAM environment not sourced}"
 
-solver=pimpleFoam
+solver=solids4Foam
+convection=secondOrder
 
 print_usage()
 {
     cat <<'USAGE'
 Usage:
-  ./Allrun              # the ventricle solved by stock pimpleFoam
+  ./Allrun              # default: solids4Foam (pimpleFluid), second-order
+                        # convection with the backflow stabilisation
+  ./Allrun solids4Foam  # the same
+  ./Allrun pimpleFoam   # the ventricle solved by stock pimpleFoam
+  ./Allrun upwind       # first-order upwind convection, without the backflow
+                        # stabilisation
+  ./Allrun pimpleFoam upwind
 USAGE
 }
 
 for arg in "$@"
 do
     case "$arg" in
-        pimpleFoam)
+        pimpleFoam|solids4Foam)
             solver=$arg
+            ;;
+        upwind)
+            convection=upwind
             ;;
         help|-h|--help)
             print_usage
@@ -50,6 +65,23 @@ then
     echo
     exit 0
 fi
+
+# The convection scheme of system/fvSchemes and the backflow stabilisation of
+# the valve planes in 0/p. The files keep the set-up of the last run;
+# ./Allclean restores the default
+if [ "$convection" = upwind ]
+then
+    divScheme="bounded Gauss upwind"
+    inflowTotalPressure=no
+else
+    divScheme="bounded Gauss linearUpwind grad(U)"
+    inflowTotalPressure=yes
+fi
+sed -i.bak -e "s/^\( *div(phi,U) *\).*;/\1${divScheme};/" system/fvSchemes \
+    && rm -f system/fvSchemes.bak
+sed -i.bak -e "s/^\( *inflowTotalPressure *\).*;/\1${inflowTotalPressure};/" 0/p \
+    && rm -f 0/p.bak
+echo "div(phi,U) ${divScheme}; inflowTotalPressure ${inflowTotalPressure}"
 
 np=$(solids4Foam::getNumberOfProcessors system/decomposeParDict)
 

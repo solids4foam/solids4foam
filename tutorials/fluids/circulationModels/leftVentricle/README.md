@@ -15,6 +15,9 @@ Prepared by David Kelly
   so that the cavity volume follows a prescribed curve.
 - Show the valve law at a coupled patch (`coupledDomain`), and check that
   volume is conserved between the 3D and 0D models.
+- Use second-order convection, with the valve planes stabilised against
+  backflow by a total-pressure condition, and compare it with first-order
+  upwind convection.
 
 ---
 
@@ -88,17 +91,46 @@ the forward one, and the adverse pressure it is asked to hold is bounded by
 for the velocity, a `pressureInletOutletVelocity` that keeps the `ddtCorr`
 flux correction on the patch.
 
+### Backflow at the valve planes
+
+While a valve is shut or its jet decelerates, fluid flows into the ventricle
+through part of a valve plane and out through the rest. Upwind convection
+damps this, but with second-order convection and a uniform pressure on the
+plane the in-and-out circulation grows, up to face velocities of about
+10 m/s, until the coupling diverges: at t = 0.38 s on this mesh, and earlier on
+finer meshes. `inflowTotalPressure yes;` on both `circulationPressure`
+patches (`0/p`) prevents this. The circuit's pressure `P` becomes the
+area-weighted mean over the plane, and each face gets
+
+```text
+p = P/rho + c - mean(c),   c = -0.5 min(u_n, 0)^2
+u_n = phi/|Sf|   (the face-normal velocity, positive leaving)
+```
+
+so that the total pressure `p + 0.5 u_n^2`, not the static pressure, is
+uniform over the faces where fluid enters, as at the exit of a reservoir.
+This is the normal part of the backflow stabilisation of Esmaily Moghadam et
+al. (2011), applied through the pressure. Outflow faces are unaffected, and
+the circuit still receives the flow `Q` and returns one pressure per plane.
+The condition only removes energy at the plane, never adds it, but it does not
+conserve the power exchanged with the circuit: for a given mean pressure, the
+fluid delivers slightly more power through the plane than `P Q`.
+
 ### Solver settings
 
 - Three cardiac cycles from rest, `endTime 3`, with a period `Tcycle` of 1 s.
-- `deltaT 1e-4`, implicit coupling of order 2 (`coupling` in
-  `constant/circulationProperties`), and the CFD time scheme `BDF 2 1`, the
+- `deltaT 1e-4`, implicit coupling of order 4 (`coupling` in
+  `constant/circulationProperties`), and the CFD time scheme `BDF 4 1`, the
   BDF scheme of the same order (`system/fvSchemes`).
+- The ventricle is solved by `solids4Foam` with the `pimpleFluid` fluid model
+  (`constant/physicsProperties`, `constant/fluidProperties`), which follows the
+  `pimpleFoam` algorithm and gives the same results as stock `pimpleFoam`.
 - The circuit is integrated with `RKDP45` at a relative tolerance of 1e-12.
 - PIMPLE iterates to convergence of the velocity (`residualControl` on `U`,
   1e-8), with at most 200 outer correctors and no relaxation.
-- Convection is bounded first-order upwind, kept for robustness on the moving
-  mesh; the other terms are second order.
+- Convection is second order, `bounded Gauss linearUpwind grad(U)` with a
+  limited least-squares gradient (`cellLimited leastSquares 1`), with the
+  backflow stabilisation above; the other terms are second order too.
 
 ---
 
@@ -110,17 +142,30 @@ with the `circulationModels` module: `libs` in `system/controlDict` loads
 `constant/dynamicMeshDict` loads `libcirculationMeshMotion`.
 
 ```bash
-# cartesianMesh, checkMesh, decomposePar, pimpleFoam on the
+# cartesianMesh, checkMesh, decomposePar, solids4Foam on the
 # numberOfSubdomains (8) ranks of system/decomposeParDict, then the
 # volume-conservation record and the plots
 ./Allrun
-# back to a clean case
+# the ventricle solved by stock pimpleFoam instead
+./Allrun pimpleFoam
+# first-order upwind convection, without the backflow stabilisation
+./Allrun upwind
+# back to a clean case (and to the default set-up)
 ./Allclean
 ```
 
+The options combine, e.g. `./Allrun pimpleFoam upwind`. `upwind` edits
+`div(phi,U)` in `system/fvSchemes` and `inflowTotalPressure` in `0/p`, and the
+files keep that set-up until `./Allclean`.
+
 The run has 30,000 time steps and is meant for a workstation or a cluster:
-it took about 9 hours on 32 cores (AMD EPYC 7H12); watch it with
-`tail -f log.pimpleFoam`. Every step is logged in
+it took about 10 hours on 32 cores (AMD EPYC 7H12), and about 9 hours with
+`upwind`; watch it with `tail -f log.solids4Foam` (or `log.pimpleFoam`). Around
+peak ejection a few steps per cycle (2, 22 and 97 in the three cycles) reach
+the limit of 200 outer correctors, with the velocity residual levelling off at
+2-7e-8, just above the 1e-8 tolerance. This is a convergence floor, not an
+instability: the waveforms stay smooth, and no fluid enters through either
+valve plane there. Every step is logged in
 `postProcessing/circulationCoupling/0/coupling.dat`: the flow and imposed
 pressure at each valve plane, then every element's pressure, volume and flow.
 `Allrun` then writes `volumeConservation.dat`, the change in the ventricle
@@ -154,9 +199,10 @@ Variations to try:
 Over the third cycle the ventricle fills through the mitral plane in two
 waves, rapid filling (peak 368 mL/s) and atrial contraction, then ejects
 through the aortic plane (peak 419 mL/s). The stroke volume is 58.1 mL and
-the peak pressures are 100.3 mmHg at the mitral plane and 88.9 mmHg at the
-aortic plane. Where the prescribed wall flux is zero (0.3 to 0.5 s of each
-cycle) both valves are shut: blood leaks back through both, from the aortic
+the peak pressures are 99.0 mmHg at the mitral plane and 88.9 mmHg at the
+aortic plane (100.3 mmHg at the mitral plane with `upwind`; the other values
+agree to within 0.2 %). Where the prescribed wall flux is zero (0.3 to 0.5 s
+of each cycle) both valves are shut: blood leaks back through both, from the aortic
 sinus to the left atrium at about 12 mL/s, and the cavity pressure settles
 where the two leaks balance. The circuit parameters are not calibrated to the
 prescribed wall motion, so the pressures are not meant to be physiological.
@@ -167,7 +213,8 @@ The circuit exchanges volume only with the ventricle, through the two valve
 planes, so the change in the ventricle volume (the mesh) must be balanced by
 the opposite change in the volume the circulation stores (its compliances
 and chambers). The two are computed independently and agree to within
-3.1e-5 mL over three cycles, less than 1e-6 of the stroke volume. The
+7e-7 mL over three cycles, about 1e-8 of the stroke volume, with either
+convection scheme (3.1e-5 mL with the implicit coupling of order 2). The
 difference is periodic, does not accumulate, and falls at the order of the
 coupling as the time step is reduced.
 
@@ -175,7 +222,8 @@ coupling as the time step is reduced.
 
 ## Verification and Convergence Study
 
-The results above were obtained with this case. On meshes M1 to M5 (39,433
+This study used first-order upwind convection (`./Allrun upwind`) and was
+run with this case. On meshes M1 to M5 (39,433
 to 192,223 cells), the interface waveforms of the explicit and implicit
 couplings of order 2 converge at close to second order in space (1.96 for
 the mitral pressure, 2.21 for the aortic pressure, 2.08 for the flows), and
@@ -212,10 +260,24 @@ oscillation, and the implicit couplings stall at the end of rapid filling
 (t = 0.30 to 0.35 s), the outer loop no longer converging. BDF 3 and 4 are
 not A-stable, and a warning is printed.
 
+With second-order convection and the backflow stabilisation (the default),
+the implicit coupling of order 4 on M3 at `deltaT 1e-4` differs from the
+`upwind` run over the third cycle by 0.04 % (flows), 0.22 % (aortic pressure)
+and 0.39 % (mitral pressure) RMS of their ranges. The largest difference is
+in the mitral pressure during ejection, up to 1.5 mmHg lower with second
+order, behind the shut mitral valve; the stroke volume differs by 0.05 %. The
+stabilisation alone, with upwind convection, changes the waveforms by at most
+0.44 % of their ranges.
+
 ---
 
 ## References
 
+- Esmaily Moghadam, M., Bazilevs, Y., Hsia, T.-Y., Vignon-Clementel, I. E. and
+  Marsden, A. L. (2011). A comparison of outlet boundary treatments for
+  prevention of backflow divergence with relevance to blood flow simulations.
+  *Computational Mechanics*, 48(3), 277-291.
+  <https://doi.org/10.1007/s00466-011-0599-0>
 - Korakianitis, T. and Shi, Y. (2006). A concentrated parameter model for the
   human cardiovascular system including heart valve dynamics and
   atrioventricular interaction. *Medical Engineering & Physics*, 28(7),

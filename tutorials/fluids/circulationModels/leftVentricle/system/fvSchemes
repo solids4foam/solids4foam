@@ -22,7 +22,7 @@ ddtSchemes
     // The BDF scheme of the coupling order (order in the coupling dictionary
     // of constant/circulationProperties), so that the CFD time error does
     // not limit the coupled solution; then ddtPhiCoeff 1
-    default         BDF 2 1;
+    default         BDF 4 1;
 }
 
 gradSchemes
@@ -34,7 +34,9 @@ gradSchemes
 divSchemes
 {
     default         none;
-    div(phi,U)      bounded Gauss upwind;
+    // Second order; ./Allrun upwind sets bounded Gauss upwind (first order)
+    // and turns off the backflow stabilisation of the valve planes (0/p)
+    div(phi,U)      bounded Gauss linearUpwind grad(U);
     div((nuEff*dev2(T(grad(U))))) Gauss linear;
 }
 

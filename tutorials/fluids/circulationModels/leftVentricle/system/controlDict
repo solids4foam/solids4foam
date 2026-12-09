@@ -22,7 +22,7 @@ FoamFile
 // BDF ddt scheme
 libs            ("libcirculationCoupling.so" "libsolids4FoamModels.so");
 
-application     pimpleFoam;
+application     solids4Foam;
 
 startFrom       startTime;
 

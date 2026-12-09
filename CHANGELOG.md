@@ -11,8 +11,12 @@ release. For complete commit-level details and contributor information, see the
 - The `leftVentricle` tutorial, `tutorials/fluids/circulationModels`: a 3D
   left ventricle with a prescribed moving wall whose mitral and aortic valve
   planes are coupled to the closed-loop healthy-human circulation (a
-  `coupledDomain`), with implicit coupling of order 2 and the `BDF 2` ddt
-  scheme on a moving mesh; it plots the interface waveforms and the volume
+  `coupledDomain`), with implicit coupling of order 4 and the `BDF 4` ddt
+  scheme on a moving mesh, solved by `solids4Foam` (`pimpleFluid`) or, with
+  `./Allrun pimpleFoam`, stock `pimpleFoam`. Convection is second order, with
+  the valve planes stabilised against backflow by the `inflowTotalPressure`
+  option of `circulationPressure`; `./Allrun upwind` runs first-order upwind
+  convection without it. It plots the interface waveforms and the volume
   exchanged between the 3D and 0D models (gnuplot). It comes with:
   - the `circulationMeshMotion` library and its `movingVentricle` mesh motion
     solver, which moves a wall so that the cavity volume follows the integral

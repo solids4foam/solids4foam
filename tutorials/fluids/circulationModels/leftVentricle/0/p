@@ -31,17 +31,26 @@ boundaryField
     // Mitral valve plane: the circuit takes the inflow Qmv through this patch
     // and returns the pressure on the ventricular side of the mitral valve,
     // Pmv = P_LA - dP(Qmv), as p/rho
+    //
+    // inflowTotalPressure: where fluid enters through some faces of the plane,
+    // the circuit's pressure becomes the mean over the plane and each face
+    // gets p = P/rho + c - mean(c), c = -0.5*min(u_n, 0)^2, so that the total
+    // pressure, not the static pressure, is uniform over the entering faces.
+    // This stabilises the backflow that second-order convection does not damp
+    // (./Allrun upwind turns it off)
     INLET
     {
-        type            circulationPressure;
-        value           uniform 0;
+        type                circulationPressure;
+        inflowTotalPressure yes;
+        value               uniform 0;
     }
 
     // Aortic valve plane: outflow Qav; Pav = P_SAS + dP(Qav)
     OUTLET
     {
-        type            circulationPressure;
-        value           uniform 0;
+        type                circulationPressure;
+        inflowTotalPressure yes;
+        value               uniform 0;
     }
 }
 

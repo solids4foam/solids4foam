@@ -109,7 +109,7 @@ solver { type RKDP45; absTol 1e-20; relTol 1e-12; maxSteps 100000000; }
 coupling
 {
     scheme      implicit;       // explicit | implicit
-    order       2;              // 1 .. 4
+    order       4;              // 1 .. 4
     rho         1060;           // kg/m3: the CFD solves p/rho
 }
 

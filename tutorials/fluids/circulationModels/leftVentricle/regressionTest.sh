@@ -14,13 +14,20 @@ source "${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
 # The full case is three cardiac cycles (30,000 steps), so the test runs the
 # first 0.01 s (100 steps, the wall moving from about t = 0.003 s) on the
 # coarsest mesh of the study (M1, 39,433 cells) on 2 ranks, for
-# 1. the implicit coupling of order 2 (the tutorial's set-up), and
-# 2. the explicit coupling of order 2,
+# 1. implicit: the tutorial's set-up (implicit coupling of order 4,
+#    solids4Foam, second-order convection with the backflow stabilisation);
+# 2. explicit: the same with the explicit coupling of order 4;
+# 3. pimpleFoam: the tutorial's set-up solved by stock pimpleFoam, which must
+#    give the implicit results;
+# 4. upwind: first-order upwind convection without the backflow
+#    stabilisation (./Allrun upwind);
 # and checks for each:
 #   - that volume is conserved between the 3D and 0D models: the change in
 #     the mesh volume against the change in the circulation's volume;
 #   - the mitral and aortic patch pressures at t = 0.01 s against reference
 #     values.
+# Fluid enters through part of the aortic plane at the start of the run, so
+# the backflow stabilisation acts in this window.
 # ============================================================
 
 # ------------------------------------------------------------
@@ -34,19 +41,23 @@ NPROCS=2
 MAX_CELL_SIZE=1.96e-3
 FIRST_LAYER=2.94e-4
 
-# Largest |dV_LV + dV_0D| over the run (mL): 2.1e-6 (implicit) and 6.4e-6
-# (explicit) against a volume change of 0.0135 mL by t = 0.01 s; the full case
-# reaches 3e-5 mL over three cycles
-VOLUME_TOL=1e-5
+# Largest |dV_LV + dV_0D| over the run (mL): 2.0e-8 (implicit, pimpleFoam,
+# upwind) and 6.5e-8 (explicit) against a volume change of 0.0135 mL by
+# t = 0.01 s; the full case reaches 7e-7 mL over three cycles
+VOLUME_TOL=1e-6
 
-# Patch pressures at t = END_TIME (Pa) and their tolerance. On 4 ranks they
-# agree to 1e-6 Pa; the scatter with another platform is about 1e-3 Pa
-# (OpenFOAM-v2412 on macOS/clang against Linux/GCC, 32 ranks); the two
-# couplings differ by about 0.1 Pa
-REF_I2_PMV=4977.79361745
-REF_I2_PAV=5012.03396222
-REF_E2_PMV=4977.88299085
-REF_E2_PAV=5012.16045432
+# Patch pressures at t = END_TIME (Pa) and their tolerance. The scatter
+# between platforms and decompositions is about 1e-3 Pa (OpenFOAM-v2412 on
+# macOS/clang with 8 ranks against Linux/GCC with 32 ranks, on mesh M3);
+# solids4Foam and pimpleFoam agree to 2e-7 Pa. The implicit and explicit
+# couplings differ by about 0.01 Pa, and the two convection set-ups by about
+# 0.7 Pa
+REF_IMPLICIT_PMV=4978.45057006
+REF_IMPLICIT_PAV=5011.22840198
+REF_EXPLICIT_PMV=4978.43979722
+REF_EXPLICIT_PAV=5011.22419989
+REF_UPWIND_PMV=4977.71815909
+REF_UPWIND_PAV=5011.96608489
 PRESSURE_TOL=0.02
 
 # Log files
@@ -128,15 +139,25 @@ for arg in "$@"; do
     esac
 done
 
-CASES=(implicit explicit)
+CASES=(implicit explicit pimpleFoam upwind)
 
 if [ "$CHECK_ONLY" = false ]; then
-    for scheme in "${CASES[@]}"; do
-        d="${REGRESSION_ROOT}/${scheme}"
+    for c in "${CASES[@]}"; do
+        d="${REGRESSION_ROOT}/${c}"
         prepare_case "${d}"
-        set_entry "${d}/constant/circulationProperties" coupling/scheme \
-            "${scheme}"
-        ( cd "${d}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+        args=()
+        case "${c}" in
+            explicit)
+                set_entry "${d}/constant/circulationProperties" \
+                    coupling/scheme explicit
+                ;;
+            pimpleFoam|upwind)
+                args=("${c}")
+                ;;
+        esac
+        ( cd "${d}" && ./Allrun ${args[@]+"${args[@]}"} \
+            > "${ALLRUN_LOGFILE}" 2>&1 ) \
+            || true
     done
 else
     echo "Running in check-only mode: skipping Allclean and Allrun"
@@ -186,13 +207,20 @@ check_pressure() {
 for scheme in "${CASES[@]}"; do
     d="${REGRESSION_ROOT}/${scheme}"
 
-    if [[ "${scheme}" == implicit ]]; then
-        refPmv=${REF_I2_PMV}
-        refPav=${REF_I2_PAV}
-    else
-        refPmv=${REF_E2_PMV}
-        refPav=${REF_E2_PAV}
-    fi
+    case "${scheme}" in
+        implicit|pimpleFoam)
+            refPmv=${REF_IMPLICIT_PMV}
+            refPav=${REF_IMPLICIT_PAV}
+            ;;
+        explicit)
+            refPmv=${REF_EXPLICIT_PMV}
+            refPav=${REF_EXPLICIT_PAV}
+            ;;
+        upwind)
+            refPmv=${REF_UPWIND_PMV}
+            refPav=${REF_UPWIND_PAV}
+            ;;
+    esac
 
     # Volume conservation over the run (written by Allrun)
     if [[ -s "${d}/${VOLUME_FILE}" ]]; then
