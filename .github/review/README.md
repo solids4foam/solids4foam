@@ -293,8 +293,10 @@ Each line is prefixed with its number and `|`, so findings can cite exact lines.
 C/C++ sources and headers in `src/` and `applications/` come first, with a
 class's changed `.C` and `.H` together, then other C/C++ and `Make` lists, then
 other text. Within each of these groups, unchanged headers follow the changed
-files, so they never displace a changed file under the 40-file cap or the
-budget. The budget counts each file as the prompt does, with its line numbers
+files, so they never displace a changed file of their own group under the
+40-file cap or the budget. They still come before the next group: the header
+of a changed `src/` `.C` is fetched before a changed `Make` list or document.
+The budget counts each file as the prompt does, with its line numbers
 and JSON escaping, so a fetched file is never dropped later. `CHANGELOG.md`
 (its patch is enough), tutorial mesh/field/CSV
 data, binaries, non-UTF-8 files and files of 1 MB or more are skipped, and at
