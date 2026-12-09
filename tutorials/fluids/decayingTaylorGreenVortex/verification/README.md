@@ -195,8 +195,8 @@ both problems.
 - **Steady forced Navier-Stokes.** With `convection yes`,
   `taylorGreenVortexSource` adds the convection of the exact velocity to the
   Stokes body force,
-  $$\mathbf{f} = 2 \pi^2 \nu A \mathbf{u}_0
-  + A^2 (\mathbf{u}_0 \cdot \nabla) \mathbf{u}_0 + \nabla p_0$$, so the
+  $$\mathbf{f} = 2 \pi^2 \nu A \mathbf{u}_0 +
+  A^2 (\mathbf{u}_0 \cdot \nabla) \mathbf{u}_0 + \nabla p_0$$, so the
   exact solution is the same, $$\mathbf{u} = A \mathbf{u}_0$$ and
   $$p = p_0$$.
 - **Unsteady Navier-Stokes.** The decaying vortex with convection is an exact
