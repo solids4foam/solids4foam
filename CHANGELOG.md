@@ -196,6 +196,17 @@ release. For complete commit-level details and contributor information, see the
   OpenFOAM.org it reads `nu` from `transportProperties` in the plain form
   (`nu 1e-06;`) as well as the dimensioned form.
   `cylinderInChannel` gains `./Allrun shortOutlet`, which exercises it.
+- The `backflowStabilisedOutletPressure` outlet pressure condition is its
+  pressure counterpart: the normal part of the same traction, applied
+  through the pressure. The mean outlet pressure is the given `p0`, and each
+  face gets `p0 + c - mean(c)` with `c = -beta*min(u_n, 0)^2` (`beta`
+  default 0.5, which makes the total pressure uniform over the backflow
+  faces). It does not depend on the viscosity or the cell size, needs no
+  smoothing and leaves the velocity condition (e.g.
+  `pressureInletOutletVelocity`) unchanged; it only removes energy at the
+  outlet. It requires a kinematic pressure. `cylinderInChannel` gains
+  `./Allrun shortOutlet backflowPressure`, whose regression check requires
+  it to reduce the backflow against a fixed outlet pressure.
 - A method of manufactured solutions tutorial for transient ALE fluid-solid
   interaction, `tutorials/fluidSolidInteraction/manufacturedSolutionFSI`
   (OpenFOAM.com, with PETSc): a channel flow coupled to a compliant
@@ -323,6 +334,18 @@ release. For complete commit-level details and contributor information, see the
   explicit or implicit schemes of order 1 to 4. The tutorials are in
   `tutorials/fluids/circulationModels`. It is currently only available for
   OpenFOAM.com.
+- `circulationPressure` has an optional backflow stabilisation,
+  `inflowTotalPressure yes;` (default `no`). The network pressure `P` is
+  imposed as the area-weighted mean over the patch, and each face gets
+  `P + rho*(c - mean(c))` with `c = -0.5*min(u_n, 0)^2`, so the total
+  pressure, not the static pressure, is uniform over the faces where fluid
+  enters. It is the normal part of the backflow-stabilised traction of
+  Esmaily Moghadam et al. (2011) with `beta = 0.5`, applied through the
+  pressure, so the velocity condition is unchanged and uniform inflow is left
+  alone. The network and the flux it is given are unchanged; at the patch
+  the option only removes energy. It is the correction of
+  `backflowStabilisedOutletPressure` with `beta = 0.5`, with the network
+  pressure as the mean.
 - Added the `BDF` ddt scheme, `default BDF 3;` in `ddtSchemes`, which applies
   the backward differentiation formula of order 1 to 6 to `fvm::ddt` and
   `fvc::ddt`, including the `ddtCorr` flux corrections used by the
