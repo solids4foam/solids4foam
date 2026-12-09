@@ -25,10 +25,12 @@ Taylor-Green convection is a gradient, (u0 & grad) u0 = -grad p0, so the
 unsteady vortex keeps its velocity and its exact pressure becomes A(t)^2 p0,
 which is checked too. A convection error that is a gradient, such as a
 wrongly scaled term, moves only the pressure, and other errors move both
-fields. Only the second-order residual includes convection so far.
+fields. The high-order residual uses a central convective flux.
 
 By default the steady study runs the second-order, k = 2 and k = 3 residuals,
-and the unsteady study the second-order and k = 3 residuals.
+and the unsteady study the second-order and k = 3 residuals. With
+--convection, the steady study runs the second-order and k = 3 residuals and
+the unsteady study the second-order residual.
 
 The observed order of the L2 error between the two finest meshes must be at
 least the expected order minus 0.2.
@@ -78,10 +80,10 @@ EXPECTED = {
     },
 }
 
-# Minimum orders with convection. The high-order residual does not include
-# convection yet
+# Minimum orders with convection, for the configurations checked so far.
+# The high-order residual uses the central convective flux
 EXPECTED_CONVECTION = {
-    "steady": {"secondOrder": (2, 2)},
+    "steady": {"secondOrder": (2, 2), "k3": (4, 4)},
     "unsteady": {"secondOrder": (2, 2)},
 }
 
@@ -421,8 +423,9 @@ def main() -> int:
             for config in args.configs or []:
                 if config not in EXPECTED_CONVECTION[study]:
                     parser.error(
-                        f"{config} does not include convection yet; "
-                        "use secondOrder"
+                        f"{config} is not checked with convection in the "
+                        f"{study} study; use "
+                        + " or ".join(EXPECTED_CONVECTION[study])
                     )
 
     build(args.convection)

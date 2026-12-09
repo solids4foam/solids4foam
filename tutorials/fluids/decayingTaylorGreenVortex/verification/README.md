@@ -211,8 +211,11 @@ side), while the pressure error stays at 0.169 on 20 to 80 cells per side,
 which is $$A^2$$ times the L2 norm of $$p_0$$. Other errors, such as the
 discretisation error of the term, show in both fields, so both are checked.
 
-Only the second-order residual includes convection so far, and the studies
-run it by default. They are the reference for a high-order convection term.
+The high-order residual includes convection with a central flux. At each
+face quadrature point the convective flux uses the average of the
+reconstructions of the two cells, the same face velocity as the volume flux.
+By default the steady study runs the second-order and k = 3 residuals, and
+the unsteady study the second-order residual.
 
 ```bash
 ./Allverify navierStokes
@@ -221,16 +224,20 @@ run it by default. They are the reference for a high-order convection term.
 
 ### Navier-Stokes results
 
-L2 errors of the second-order residual on the finest mesh (steady 80 cells
-per side, unsteady 40) and observed orders between the two finest meshes.
+L2 errors on the finest mesh (steady 80 cells per side, unsteady 40) and
+observed orders between the two finest meshes.
 
-| Study | Field | L2 error | Order |
-| ----- | ----- | -------- | ----- |
-| steady | U | 1.61e-4 | 2.36 |
-| steady | p | 9.51e-4 | 1.96 |
-| unsteady | U | 3.58e-4 | 1.97 |
-| unsteady | p | 1.15e-3 | 2.07 |
+| Study | Residual | Field | L2 error | Order |
+| ----- | -------- | ----- | -------- | ----- |
+| steady | second order | U | 1.61e-4 | 2.36 |
+| steady | second order | p | 9.51e-4 | 1.96 |
+| steady | k = 3 | U | 9.46e-8 | 4.24 |
+| steady | k = 3 | p | 1.82e-7 | 4.29 |
+| unsteady | second order | U | 3.58e-4 | 1.97 |
+| unsteady | second order | p | 1.15e-3 | 2.07 |
 
-The errors are close to the Stokes ones, and both fields converge at second
-order. Newton needs three iterations on the steady problem, against two for
-Stokes. Both studies take about a minute on one core.
+The errors are close to the Stokes ones. Both fields converge at second order
+with the second-order residual and at fourth order with k = 3. Newton needs
+three iterations on the steady problem, against two for Stokes. The steady
+study takes about 4 minutes on one core, most of it in the k = 3 run on 80
+cells per side, and the unsteady study under half a minute.
