@@ -58,6 +58,54 @@ release. For complete commit-level details and contributor information, see the
   `meshMotionTotalDisplacement` from #798 (which builds on #794); options
   `--prepare-only` and `--reuse` prepare the cases and run or continue them,
   e.g. on a cluster.
+- The quasi-monolithic Newton fluid-solid coupling
+  (`fluidSolidInterface NewtonQuasiMonolithic`, OpenFOAM.com with PETSc),
+  which solves the fluid velocity and pressure (`newtonIcoFluid`, with
+  `momentumBalanceWallPressure yes`) and the solid velocity
+  (`linearGeometryVelocity` or `nonLinearGeometryTotalLagrangianVelocity`)
+  together with PETSc SNES in every time step, following Jaiman and Joshi
+  (2022), so that there are no partitioned sub-iterations and no added-mass
+  instability. The interface traction is the fluid pressure and the wall
+  flux of the fluid momentum equation's viscous terms, so that the force on
+  the solid is the momentum the fluid loses. It accepts conformal
+  (`directMap`) and non-conformal (`AMI`) interfaces, using the same face
+  weights (the new `interfaceToInterfaceMapping::zoneToZoneFaceWeights`) in
+  the residual and the Jacobian, with an optional transfer of the interface
+  forces that balances the total force and power to round-off
+  (`conservativeTractionTransfer`). It runs in parallel, also with
+  `decomposeParMonolithic`, which now also pairs non-conformal patches and
+  runs Scotch with one thread (unless `SCOTCH_PTHREAD_NUMBER` is set), so
+  that the decomposition, and hence the parallel results, are repeatable;
+  patches that do not match one-to-one stop it unless their interface is
+  declared `nonConformal yes`. It
+  needs a fixed time step, as the extrapolation of the convecting flux
+  assumes a constant `deltaT`: `adjustTimeStep yes` or a change of `deltaT`
+  stops the run, and a time step whose Newton solve fails is not retried
+  with a smaller one. The solid block of the Jacobian can be the coloured
+  finite-difference Jacobian (`solidJacobian`). The fluid mesh is moved by a
+  solid model (`solids4foamSolidModel`, solved with PETSc SNES) or by a
+  velocity- or displacement-based OpenFOAM motion solver such as
+  `velocityLaplacian` or `displacementLaplacian`. `fvOptions` momentum
+  sources are applied in both regions on OpenFOAM.com (#746). The coupling
+  checks its configuration when it is constructed, before any
+  `couplingStartTime`, and refuses `separatePressureTransfer`, and interface
+  conditions that would set their own values: conditions merely derived from
+  the ones it sets, such as a `newMovingWallVelocity` fluid velocity or a
+  `solidForce` solid traction; a `solidTraction` with a traction or pressure
+  series or field, a nonzero `pressure` or an under-relaxation factor; and a
+  mesh-motion `fixedDisplacement` with a `displacementSeries` or
+  `enforcePointPatchField yes`.
+  `./Allrun monolithic` runs it in the `ringAddedMass`, `blobInTreacle` and
+  `cavityFlexibleBottom` tutorials, whose files are stored as `*.monolithic`
+  variants selected with the new `solids4Foam::selectCaseVariant` (and undone
+  with `solids4Foam::restoreCaseVariant`), and the new test case
+  `applications/test/quasiMonolithicBodyForce` checks body forces. The
+  regression tests of `blobInTreacle` and `cavityFlexibleBottom` have
+  monolithic arms, and that of `ringAddedMass` has conformal,
+  non-conformal, parallel (`decomposeParMonolithic`) and restart arms;
+  `ringAddedMass/verification/Allverify --study monolithic` and
+  `--study nonconformal` verify the coupling against the exact added-mass
+  solution.
 - Added the `pointLeastSquares` high-order reconstruction scheme: the stored
   cell values are point values at the cell centres, one polynomial per cell
   is fitted to them and evaluated at the face quadrature points. It is
@@ -225,12 +273,18 @@ release. For complete commit-level details and contributor information, see the
   `displacementLaplacian` does, optionally with current-configuration
   finite-strain kinematics, so the mesh for a given boundary motion does not
   depend on its path, without a copy of the reference mesh. The
-  `solids4foamSolidModel` mesh motion solver uses it on the fluid mesh, and
-  calculates the `stiffnessScaleFactor` field from an optional mesh motion
-  `diffusivity`. A solid model on a mesh owned by another model
-  (`solidModel::sharedMesh()`) does not clear the mesh's moving flag or the
-  owner's solver performance records, and its `U`, `p`, `rho`, `g`, `rAUf`
-  and `useBoundaryFaceValues_p` fields are private to it.
+  `solids4foamSolidModel` mesh motion solver uses it on the fluid mesh in the
+  partitioned couplings, and calculates the `stiffnessScaleFactor` field from
+  an optional mesh motion `diffusivity`, on the current mesh before each
+  solution. With the other solid models, which the quasi-monolithic coupling
+  accepts, the factor is calculated once, from the mesh at construction, and
+  written at every write time, so that a restart reads it; the optional
+  `updateStiffnessScaleFactor` entry overrides the default. Solid models that
+  move their own mesh (the updated Lagrangian ones) are refused. A solid
+  model on a mesh owned by another model (`solidModel::sharedMesh()`) does
+  not clear the mesh's moving flag or the owner's solver performance records,
+  and its `U`, `p`, `rho`, `g`, `rAUf` and `useBoundaryFaceValues_p` fields
+  are private to it.
 - Ported the `diffusionElastic` and `diffusionHyperElastic` laws, removed
   with the legacy mechanical laws, to the `mechanicalConstitutiveLaw`
   framework, for mesh motion with `solids4foamSolidModel`: `linearElastic`
@@ -752,6 +806,26 @@ release. For complete commit-level details and contributor information, see the
 - `meshMotionTotalDisplacement` accepts only the `implicitSegregated` and
   `PETScSNES` solution algorithms. The keyword was ignored before, so a case
   that sets `solutionAlgorithm PETScSNES` for it now uses PETSc SNES.
+- In parallel, the processor copies of a constrained point displacement
+  (`pointD`) are synchronised (`solidModel`, OpenFOAM.com and OpenFOAM.org):
+  where a processor boundary meets the edge of a fixed-value or symmetry
+  patch, a processor that holds none of the patch's faces at a point kept the
+  value interpolated from the cells, so the copies differed and a mesh moved
+  with the field no longer matched across the processor boundary. Every copy
+  now takes the value of a serial run: the fixed value where any copy has
+  one, otherwise the value of a copy on a symmetry plane, with the
+  components of every symmetry plane through the point set to zero. Results
+  of parallel solid and FSI runs can change at such points; the new test case
+  `applications/test/parallelPointDisplacement` checks it.
+- The fluid model's `U` and `p` take back their names in the registry from a
+  mesh-motion solid model that read the same files first on a restart
+  (`fluidModel`), so that function objects and boundary conditions find the
+  fluid's fields and the fluid's `U` is written. This is a safeguard: a solid
+  model on the fluid mesh creates these fields unregistered.
+- `foamPetscSnesSolver` takes an optional directory of the fvSolution in which
+  its PETSc options are looked up (`fvSolutionLocation`), for a system that
+  spans several regions: the quasi-monolithic coupling reads them from
+  `system/fvSolution`.
 - `foamPetscSnesHelper` is split into `petscSnesSystem` (the residual,
   Jacobian and solver hooks of a nonlinear system), `foamPetscSnesSolver`
   (the SNES object, vectors and options) and `foamPetscMeshAssembly` (the

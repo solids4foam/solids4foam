@@ -350,8 +350,12 @@ bool linGeomTotalDispSolid::evolveImplicitSegregated()
 
         // Velocity
         U() = fvc::ddt(D());
+
+        // A mesh owned by another model, e.g. the fluid mesh that this model
+        // moves through the solids4foamSolidModel motion solver, is not
+        // updated here: its update would solve this model again
     }
-    while (solidModel::mesh().update());
+    while (!sharedMesh() && solidModel::mesh().update());
 
 #ifdef OPENFOAM_NOT_EXTEND
     SolverPerformance<vector>::debug = 1;

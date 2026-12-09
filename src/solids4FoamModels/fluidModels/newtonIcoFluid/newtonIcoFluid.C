@@ -147,6 +147,26 @@ public:
     }
 };
 
+
+#ifdef USE_PETSC
+// The extrapolated convecting flux uses constant time-step coefficients
+void checkConstantDeltaTForExtrapolatedFlux(const Foam::Time& runTime)
+{
+    if
+    (
+        Foam::mag(runTime.deltaTValue() - runTime.deltaT0Value())
+      > 1e-5*runTime.deltaT0Value()
+    )
+    {
+        FatalErrorInFunction
+            << "The extrapolated convecting flux needs a fixed time step, but "
+            << "deltaT changed from " << runTime.deltaT0Value() << " to "
+            << runTime.deltaTValue() << " at time " << runTime.timeName()
+            << Foam::exit(Foam::FatalError);
+    }
+}
+#endif
+
 }
 
 
@@ -2014,6 +2034,8 @@ tmp<surfaceScalarField> newtonIcoFluid::setResidualFlux
     }
     else
     {
+        checkConstantDeltaTForExtrapolatedFlux(mesh.time());
+
         if
         (
             Switch
@@ -3075,6 +3097,8 @@ label newtonIcoFluid::formJacobian
         )
     )
     {
+        checkConstantDeltaTForExtrapolatedFlux(mesh.time());
+
         phi =
             fvc::interpolate
             (
@@ -3083,6 +3107,8 @@ label newtonIcoFluid::formJacobian
     }
     else
     {
+        checkConstantDeltaTForExtrapolatedFlux(mesh.time());
+
         phi =
             fvc::interpolate
             (
