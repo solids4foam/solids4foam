@@ -382,7 +382,6 @@ void newtonIcoFluid::highOrderFaceFluxes
 }
 
 
-
 void newtonIcoFluid::restoreOldTimeState
 (
     const pointField& oldPoints,
