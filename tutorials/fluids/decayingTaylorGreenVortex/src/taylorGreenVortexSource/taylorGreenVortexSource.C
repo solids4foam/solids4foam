@@ -100,14 +100,17 @@ vector exactGradP(const point& c)
 
 void Foam::fv::taylorGreenVortexSource::updateSource()
 {
-    if (sourceTimeIndex_ == mesh_.time().timeIndex())
+    // The source depends only on the time. A retried time step keeps its
+    // time index but not its time, so the time is the key
+    const scalar t = mesh_.time().value();
+
+    if (t == sourceTime_)
     {
         return;
     }
 
-    sourceTimeIndex_ = mesh_.time().timeIndex();
+    sourceTime_ = t;
 
-    const scalar t = mesh_.time().value();
     const scalar A = Foam::exp(-2.0*sqr(pi)*nu_*t);
 
     // The cell quadrature is exact for polynomials of degree 6, so its error
@@ -169,7 +172,7 @@ Foam::fv::taylorGreenVortexSource::taylorGreenVortexSource
         mesh,
         dimensionedVector(dimVelocity/dimTime, Zero)
     ),
-    sourceTimeIndex_(-1)
+    sourceTime_(-GREAT)
 {
     coeffs_.readEntry("fields", fieldNames_);
 
@@ -222,7 +225,7 @@ bool Foam::fv::taylorGreenVortexSource::read(const dictionary& dict)
     if (fv::option::read(dict))
     {
         convection_ = coeffs_.getOrDefault<bool>("convection", false);
-        sourceTimeIndex_ = -1;
+        sourceTime_ = -GREAT;
 
         return true;
     }

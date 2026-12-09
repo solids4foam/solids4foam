@@ -39,7 +39,7 @@ Description
     pressure.
 
     The cell values of the source are its exact cell averages, as a high-order
-    (k-exact) residual needs, computed once per time step with a cell
+    (k-exact) residual needs, computed whenever the time changes with a cell
     quadrature exact for polynomials of degree 6. The source is explicit, so
     the residual takes it at any order. OpenFOAM.com only.
 
@@ -101,14 +101,14 @@ class taylorGreenVortexSource
         //- Cell averages of the body force per unit mass
         volVectorField::Internal source_;
 
-        //- Time index at which the source was last computed
-        label sourceTimeIndex_;
+        //- Time at which the source was last computed
+        scalar sourceTime_;
 
 
     // Private Member Functions
 
         //- Compute the cell averages of the source at the current time,
-        //  once per time step
+        //  if the time has changed
         void updateSource();
 
 
