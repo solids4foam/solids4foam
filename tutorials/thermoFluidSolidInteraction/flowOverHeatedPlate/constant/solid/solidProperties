@@ -22,11 +22,8 @@ thermalSolidCoeffs
     // Maximum number of correctors
     nCorrectors             1000;
 
-    // Solution tolerance
-    solutionTolerance       1e-8;
-
-    // Alternative solution tolerance
-    alternativeTolerance    1e-07;
+    // Relative residual tolerance
+    rTol                    1e-08;
 
     // Write frequency for the residuals
     infoFrequency           1;
