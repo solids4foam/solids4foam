@@ -859,10 +859,13 @@ void Foam::solidModel::correctPointDisplacement
     // e.g. where a processor boundary meets the edge of a patch. That
     // processor keeps the value interpolated from the cells, so the copies of
     // the point differ, and a mesh moved with this field no longer matches
-    // across the processor boundary. Every copy is given the value of a
-    // serial run: the fixed value where any copy has one, otherwise the
-    // interpolated value of a copy on a symmetry plane, with the components
-    // of every symmetry plane through the point set to zero
+    // across the processor boundary. Every copy is given the same value: the
+    // fixed value where any copy has one, otherwise the interpolated value of
+    // a copy on a symmetry plane, with the components of every symmetry
+    // plane through the point set to zero. This is the value of a serial
+    // run, except where fixed-value patches with different values meet at a
+    // point shared by processors: the copies then take the value of largest
+    // magnitude, whereas a serial run keeps that of the last patch evaluated
     if (Pstream::parRun())
     {
         labelList anyFixed(fixedPoint);

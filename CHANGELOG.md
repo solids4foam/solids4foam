@@ -75,22 +75,26 @@ release. For complete commit-level details and contributor information, see the
   (`conservativeTractionTransfer`). It runs in parallel, also with
   `decomposeParMonolithic`, which now also pairs non-conformal patches and
   runs Scotch with one thread (unless `SCOTCH_PTHREAD_NUMBER` is set), so
-  that the decomposition, and hence the parallel results, are repeatable. It
+  that the decomposition, and hence the parallel results, are repeatable;
+  patches that do not match one-to-one stop it unless their interface is
+  declared `nonConformal yes`. It
   needs a fixed time step, as the extrapolation of the convecting flux
   assumes a constant `deltaT`: `adjustTimeStep yes` or a change of `deltaT`
   stops the run, and a time step whose Newton solve fails is not retried
   with a smaller one. The solid block of the Jacobian can be the coloured
-  finite-difference Jacobian (`solidJacobian`). The fluid mesh is moved by a solid model
-  (`solids4foamSolidModel`, solved with PETSc SNES) or by a velocity- or
-  displacement-based OpenFOAM motion solver such as `velocityLaplacian` or
-  `displacementLaplacian`. `fvOptions` momentum sources are applied in both
-  regions on OpenFOAM.com (#746). The coupling refuses
-  `separatePressureTransfer`, and interface conditions that would set their
-  own values: conditions merely derived from the ones it sets, such as a
-  `newMovingWallVelocity` fluid velocity or a `solidForce` solid traction; a
-  `solidTraction` with a traction or pressure series or field, a nonzero
-  `pressure` or an under-relaxation factor; and a mesh-motion `fixedDisplacement` with a
-  `displacementSeries` or `enforcePointPatchField yes`.
+  finite-difference Jacobian (`solidJacobian`). The fluid mesh is moved by a
+  solid model (`solids4foamSolidModel`, solved with PETSc SNES) or by a
+  velocity- or displacement-based OpenFOAM motion solver such as
+  `velocityLaplacian` or `displacementLaplacian`. `fvOptions` momentum
+  sources are applied in both regions on OpenFOAM.com (#746). The coupling
+  checks its configuration when it is constructed, before any
+  `couplingStartTime`, and refuses `separatePressureTransfer`, and interface
+  conditions that would set their own values: conditions merely derived from
+  the ones it sets, such as a `newMovingWallVelocity` fluid velocity or a
+  `solidForce` solid traction; a `solidTraction` with a traction or pressure
+  series or field, a nonzero `pressure` or an under-relaxation factor; and a
+  mesh-motion `fixedDisplacement` with a `displacementSeries` or
+  `enforcePointPatchField yes`.
   `./Allrun monolithic` runs it in the `ringAddedMass`, `blobInTreacle` and
   `cavityFlexibleBottom` tutorials, whose files are stored as `*.monolithic`
   variants selected with the new `solids4Foam::selectCaseVariant` (and undone
@@ -273,8 +277,10 @@ release. For complete commit-level details and contributor information, see the
   partitioned couplings, and calculates the `stiffnessScaleFactor` field from
   an optional mesh motion `diffusivity`, on the current mesh before each
   solution. With the other solid models, which the quasi-monolithic coupling
-  accepts, the factor is calculated once, from the mesh at construction; the
-  optional `updateStiffnessScaleFactor` entry overrides the default. A solid
+  accepts, the factor is calculated once, from the mesh at construction, and
+  written at every write time, so that a restart reads it; the optional
+  `updateStiffnessScaleFactor` entry overrides the default. Solid models that
+  move their own mesh (the updated Lagrangian ones) are refused. A solid
   model on a mesh owned by another model (`solidModel::sharedMesh()`) does
   not clear the mesh's moving flag or the owner's solver performance records,
   and its `U`, `p`, `rho`, `g`, `rAUf` and `useBoundaryFaceValues_p` fields

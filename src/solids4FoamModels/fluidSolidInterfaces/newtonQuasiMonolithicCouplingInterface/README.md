@@ -49,6 +49,7 @@ NewtonQuasiMonolithicCoeffs
     interfaceTransferMethod directMap;
 
     // Pass the viscous traction to the solid, in addition to the pressure
+    // (default yes)
     passViscousStress   yes;
 
     // Scale the fluid equations to improve the condition number (default 1)
@@ -117,7 +118,10 @@ mesh (`dynamicFvMesh dynamicMotionSolverFvMesh` in
 `constant/fluid/dynamicMeshDict`) can be moved by:
 
 - a solid model (`motionSolver solids4foamSolidModel`), solved with PETSc
-  SNES, as in the monolithic tutorial variants;
+  SNES (`solutionAlgorithm PETScSNES`), as in the monolithic tutorial
+  variants, e.g. `meshMotionTotalDisplacement` or
+  `nonLinearGeometryTotalLagrangianTotalDisplacement`; solid models that move
+  their own mesh, i.e. the updated Lagrangian ones, are refused;
 - a velocity-based OpenFOAM motion solver with a `pointMotionU` field, e.g.
   `velocityLaplacian`;
 - a displacement-based OpenFOAM motion solver with a `pointDisplacement`
@@ -223,12 +227,11 @@ fieldsplit_fluid_pc_fieldsplit_0_fields "0,1,2";
 fieldsplit_fluid_pc_fieldsplit_1_fields "3";
 ```
 
-Copy the `solvers/UpU` entry of a tutorial with the same dimension, e.g.
-`ringAddedMass` (2-D) or `3dTube` (3-D), as a starting point.
+Copy the `solvers/UpU` entry of a tutorial, e.g. `ringAddedMass`, as a
+starting point, with the block size and fields above for a 3-D case.
 
-`3dTube` and `beamInCrossFlow` change this set-up as follows, which makes
-their serial runs about 2.3 (`beamInCrossFlow`) and 2.9 (`3dTube`) times
-faster, with the same results to within the solver tolerances:
+On larger cases, the following changes can make the runs faster, with the
+same results to within the solver tolerances:
 
 - `ksp_rtol "1e-3"`: the first Newton iteration of a time step is limited
   by the nonlinearity of the residual to a reduction of about 1e-3, so a
@@ -239,8 +242,7 @@ faster, with the same results to within the solver tolerances:
   with `snes_mf_operator`, the assembled Jacobian only builds the
   preconditioner, which can be reused across Newton iterations and time
   steps;
-- `fieldsplit_fluid_pc_fieldsplit_schur_fact_type full` and
-  `snes_linesearch_type basic`;
+- `fieldsplit_fluid_pc_fieldsplit_schur_fact_type full`;
 - in the fluid mesh motion (`D` in `system/fluid/fvSolution`), HYPRE
   BoomerAMG instead of an LU factorisation, rebuilt every 20 time steps.
 
@@ -258,54 +260,50 @@ so it represents bending poorly: for a slender solid whose stiffness dominates
 its inertia over one time step, the eigenvalues of the preconditioned solid
 block extend down to the order of (thickness/length)^2, and the Krylov
 iterations per Newton iteration grow with the slenderness and the stiffness
-(on `collapsibleChannel`, wall length/thickness 200: 180-380 Krylov iterations
-per Newton iteration).
+(to a few hundred for a wall of length/thickness 200).
 
 `solidJacobian colouredFiniteDifference` replaces the solid block by the
-Jacobian of the solid residual, with the interface traction held at its
-current value, computed by coloured forward differences: the pattern is that
-of the square of the compact block (the two-layer stencil of the residual),
-PETSc colours it so that no two columns of a colour share a row, and the solid
-residual is evaluated once per colour (about 40 colours in 2-D, 126 on the
-`3dTube` solid). After the first build the block is compared with a forward
-difference of the residual along a random direction; a relative difference
-above `solidJacobianCheckTolerance` (default 1e-4; typically about 1e-8) stops
-the run, as it would mean that the residual depends on cells beyond two layers
-or is not differentiable; so does a check that cannot be evaluated (a NaN or
-infinite norm, or a residual that does not change along the direction). With
+Jacobian of the solid residual, with the interface traction held at its current
+value, computed by coloured forward differences: the pattern is that of the
+square of the compact block (the two-layer stencil of the residual), PETSc
+colours it so that no two columns of a colour share a row, and the solid
+residual is evaluated once per colour (about 40 colours in 2-D, and more in
+3-D). After the first build the block is compared with a forward difference of
+the residual along a random direction; a relative difference above
+`solidJacobianCheckTolerance` (default 1e-4; typically about 1e-8) stops the
+run, as it would mean that the residual depends on cells beyond two layers or is
+not differentiable; so does a check that cannot be evaluated (a NaN or infinite
+norm, or a residual that does not change along the direction). With
 `solidJacobianRebuild deltaTChange` it is built once, again at the second time
 step if it was built in the first, and then only when the time step or the
-previous time step changes by more than
-`solidJacobianRebuildTolerance` (default 0.05): the preconditioner needs the
-linearised elastic operator rather than the current tangent, and on
-`collapsibleChannel` a block built at the first step is as effective as one
-rebuilt at every Newton iteration until the wall has deflected strongly. Near
-its first trough, however, the Krylov iterations per Newton iteration rise from
-about 27 to 42. With `solidJacobianRebuild adaptive` (default), the block is
-also rebuilt when the Krylov iterations per Newton iteration of a time step
-exceed `solidJacobianRebuildKrylovRatio` (default 1.5) times those of the first
-step after the last build; `always` rebuilds it at every Jacobian evaluation.
-Only the preconditioner changes, so the converged solution does not. Use it for
-thin, bending structures; on compact solids it does not reduce the Krylov
-iterations and can cost more (`blobInTreacle`, 4 ranks: +2 %; `3dTube` with
-BoomerAMG on the solid block: about +30 %), for which `automatic` is intended.
-`solidJacobianCheck yes` prints the relative difference between J v and a
-forward difference of the residual along a random direction after each build
-(about 1e-8 expected).
-Serial and parallel; tested with OpenFOAM v2512 and PETSc 3.24.
+previous time step changes by more than `solidJacobianRebuildTolerance` (default
+0.05): the preconditioner needs the linearised elastic operator rather than the
+current tangent, and a block built at the first step can be as effective as one
+rebuilt at every Newton iteration until the solid has deflected strongly, after
+which the Krylov iterations per Newton iteration rise. With
+`solidJacobianRebuild adaptive` (default), the block is also rebuilt when the
+Krylov iterations per Newton iteration of a time step exceed
+`solidJacobianRebuildKrylovRatio` (default 1.5) times those of the first step
+after the last build; `always` rebuilds it at every Jacobian evaluation. Only
+the preconditioner changes, so the converged solution does not. Use it for thin,
+bending structures; on compact solids it does not reduce the Krylov iterations
+and can cost more (`blobInTreacle`, 4 ranks: +2 %), for which `automatic` is
+intended. `solidJacobianCheck yes` prints the relative difference between J v
+and a forward difference of the residual along a random direction after each
+build (about 1e-8 expected). Serial and parallel; tested with OpenFOAM v2512 and
+PETSc 3.24.
 
-On compact solids the denser two-layer block can make the solid
-preconditioner more expensive without reducing the Krylov iterations (with
-BoomerAMG on the 3-D tube, about 30 % more time). `solidJacobian
-automatic` chooses between the two blocks by timing: the first step uses the
-compact block; then, in a paired trial, one step is solved with the compact
-block and the next with the finite-difference block, and the faster one is
-kept, but only if it is faster by more than `solidJacobianSwitchMargin`
+On compact solids the denser two-layer block can make the solid preconditioner
+more expensive without reducing the Krylov iterations, in 3-D in particular.
+`solidJacobian automatic` chooses between the two blocks by timing: the first
+step uses the compact block; then, in a paired trial, one step is solved with
+the compact block and the next with the finite-difference block, and the faster
+one is kept, but only if it is faster by more than `solidJacobianSwitchMargin`
 (default 0.1); the trial is repeated after `solidJacobianTrialInterval` steps
-(default 20), an interval that doubles, up to 32 times, while the selection
-does not change. A change of block rebuilds the solver state, so the
-preconditioner is rebuilt at the next Newton iteration; the residual and the
-convergence tests are not affected.
+(default 20), an interval that doubles, up to 32 times, while the selection does
+not change. A change of block rebuilds the solver state, so the preconditioner
+is rebuilt at the next Newton iteration; the residual and the convergence tests
+are not affected.
 
 Limitations of the finite-difference block:
 
@@ -336,24 +334,19 @@ is built from the scaled rows, and row scaling cancels in it); they change only
 the stopping tests, and the unpreconditioned norm used with right
 preconditioning.
 
-`systemScaling forceBalanced` multiplies the fluid rows by the fluid density
-and leaves the solid rows unscaled, so that the momentum residuals of both
-regions count as forces. With the factors of the tutorials on
-`collapsibleChannel` (1e8 and 1/(mu*deltaT)), the solid rows are 1e-14 to
-1e-12 of the fluid rows in the norm, although in force units the solid residual
-is the larger at the start of a step: the Newton test is then met by the fluid
-rows, and the solid residual is reduced in a time step by a factor between 1.4
-and 5e4 (median 3e2) instead of 1e6. With `forceBalanced` the reduction is
-between 3e3 and 4e7 (median 2e6; the step-norm test `snes_stol` stops some
-steps first), at the cost of 1-1.5 more Newton iterations per step (on the coarse
-tutorial about 70 % more time with the compact solid block, 35 % with the
-finite-difference one); the wall displacement then agrees with a
-tightly converged solution to the output precision (1e-8 of its peak) instead
-of 4e-6. Do not combine it with `fluidSystemScaleFactor` or
-`solidSystemScaleFactor`. Right preconditioning
-(`ksp_pc_side right`, `ksp_norm_type unpreconditioned`) appears faster with
-the default factors only because its Krylov test then ignores the solid rows;
-with `forceBalanced` it is slower than left preconditioning.
+`systemScaling forceBalanced` multiplies the fluid rows by the fluid density and
+leaves the solid rows unscaled, so that the momentum residuals of both regions
+count as forces. With the factors of the tutorials (1e8 and 1/(mu*deltaT)), the
+solid rows can be many orders of magnitude smaller than the fluid rows in the
+norm, although in force units the solid residual may be the larger at the start
+of a step: the Newton test is then met by the fluid rows, and the solid residual
+is reduced in a time step much less than the tolerance requests. With
+`forceBalanced` the solid residual is reduced as the fluid residual is, at the
+cost of more Newton iterations per step. Do not combine it with
+`fluidSystemScaleFactor` or `solidSystemScaleFactor`. Right preconditioning
+(`ksp_pc_side right`, `ksp_norm_type unpreconditioned`) appears faster with the
+default factors only because its Krylov test then ignores the solid rows; with
+`forceBalanced` it is slower than left preconditioning.
 
 The density factor of `forceBalanced` also multiplies the continuity rows,
 which then have units of mass per unit time rather than force. The choice of

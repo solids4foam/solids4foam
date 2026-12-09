@@ -798,18 +798,38 @@ function solids4Foam::selectCaseVariant()
         do
             BASE="${FILE%."${VARIANT}"}"
 
+            # A <file>.default left by an interrupted selection holds the
+            # original file, so it is never overwritten: <file> may then only
+            # be missing, or a link to the variant or to <file>.default
+            if [[ -e ${BASE}.default || -L ${BASE}.default ]]
+            then
+                if [[ -e ${BASE} || -L ${BASE} ]] \
+                && [[ "$(readlink "${BASE}")" != "${FILE##*/}" ]] \
+                && [[ "$(readlink "${BASE}")" != "${BASE##*/}.default" ]]
+                then
+                    solids4Foam::err "$(printf '%s ' \
+                        "selectCaseVariant: both ${BASE} and" \
+                        "${BASE}.default exist: keep the original as" \
+                        "${BASE} and remove the other")"
+                fi
+            fi
+
+            # Record the path relative to the case before changing it, so
+            # that the case can be restored from any directory, after it has
+            # been copied, or after an interrupted selection
+            echo "${BASE#"${CASE_DIR}"/}" >> "${RECORD}"
+
             # Keep the file or link being replaced
-            if [[ -e ${BASE} || -L ${BASE} ]]
+            if [[ -e ${BASE}.default || -L ${BASE}.default ]]
+            then
+                rm -f "${BASE}"
+            elif [[ -e ${BASE} || -L ${BASE} ]]
             then
                 \mv "${BASE}" "${BASE}.default"
             fi
 
             echo "Using ${FILE##*/} for ${BASE#"${CASE_DIR}"/}"
             ln -nsf "${FILE##*/}" "${BASE}"
-
-            # Record the path relative to the case, so that the case can be
-            # restored from any directory, or after it has been copied
-            echo "${BASE#"${CASE_DIR}"/}" >> "${RECORD}"
         done < <(find "${DIR}" -name "*.${VARIANT}" -print0)
     done < <(
         solids4Foam::fieldDirs "${CASE_DIR}"
@@ -851,8 +871,17 @@ function solids4Foam::restoreCaseVariant()
             rm -f "${BASE}"
         fi
 
+        # Never overwrite a file: it is not a link made by selectCaseVariant
         if [[ -e "${BASE}.default" || -L "${BASE}.default" ]]
         then
+            if [[ -e ${BASE} ]]
+            then
+                solids4Foam::err "$(printf '%s ' \
+                    "restoreCaseVariant: both ${BASE} and" \
+                    "${BASE}.default exist: keep the original as" \
+                    "${BASE} and remove the other")"
+            fi
+
             \mv "${BASE}.default" "${BASE}"
         fi
     done < "${RECORD}"

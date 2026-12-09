@@ -33,10 +33,12 @@ Description
     needed and, because the unknown is the total displacement and not an
     increment, the mesh for a given interface position does not drift with
     the path taken to reach it. The quasi-monolithic coupling
-    (newtonQuasiMonolithicCouplingInterface) needs a PETSc SNES solid model:
-    meshMotionTotalDisplacement with solutionAlgorithm PETScSNES, or, e.g.,
+    (newtonQuasiMonolithicCouplingInterface) needs a solid model solved with
+    PETSc SNES: meshMotionTotalDisplacement or, e.g.,
     nonLinearGeometryTotalLagrangianTotalDisplacement, which is formulated on
-    the reference configuration.
+    the reference configuration, with solutionAlgorithm PETScSNES. Solid
+    models that move their own mesh, i.e. the updated Lagrangian ones, are
+    refused, as the mesh would be moved twice.
 
     The solid model reads its solidProperties and mechanicalProperties from
     constant/<region>, its D and pointD fields from <time>/<region>, and its
@@ -53,11 +55,12 @@ Description
     With updateStiffnessScaleFactor yes, the default for the
     meshMotionTotalDisplacement solid model, which is discretised on the
     current mesh, the factor is recalculated on the current mesh before each
-    solution. With updateStiffnessScaleFactor no, the default for the other
-    solid models, which are formulated on the reference configuration, it is
-    calculated once, from the mesh at construction; on a restart it is read
-    from the start time, where it is written when the solid model has
-    'restart yes', as the mesh at construction is then the deformed mesh:
+    solution, and writeStiffScaleFactor yes writes it. With
+    updateStiffnessScaleFactor no, the default for the other solid models,
+    which are formulated on the reference configuration, it is calculated
+    once, from the mesh at construction, and written at every write time;
+    on a restart it is read from the start time, as the mesh at construction
+    is then the deformed mesh:
 
     \verbatim
     motionSolver    solids4foamSolidModel;

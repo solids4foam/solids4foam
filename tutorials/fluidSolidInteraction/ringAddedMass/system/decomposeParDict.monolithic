@@ -19,8 +19,8 @@ FoamFile
 // Coupled decomposition of the fluid and solid regions for the quasi-monolithic
 // variant (./Allrun monolithic parallel), with decomposeParMonolithic: the two
 // regions are decomposed as one graph, connected across the interface, so that
-// the cells on either side of the interface tend to share a processor. The
-// interface may be non-conformal
+// the cells on either side of the interface tend to share a processor. For a
+// non-conformal interface (interfaceTransferMethod AMI), set nonConformal yes
 
 numberOfSubdomains 2;
 
@@ -37,6 +37,7 @@ monolithicCoeffs
             patchA      interface;
             regionB     solid;
             patchB      interface;
+            nonConformal no;
         }
     );
 }

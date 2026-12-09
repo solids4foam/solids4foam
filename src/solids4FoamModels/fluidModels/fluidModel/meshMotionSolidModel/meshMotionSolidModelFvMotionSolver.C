@@ -172,19 +172,11 @@ const
             << "maxFactor cannot be less than minFactor!" << exit(FatalError);
     }
 
-    const IOobject::writeOption writeOpt =
-        Switch
-        (
-            coeffDict().lookupOrDefault<Switch>("writeStiffScaleFactor", false)
-        )
-      ? IOobject::AUTO_WRITE
-      : IOobject::NO_WRITE;
-
-    // The factor is calculated once, from the mesh at the start of the run.
-    // On a restart the mesh is the deformed mesh of the start time, so the
-    // factor of the original run is read if it was written (it is written
-    // when the mesh motion solid has 'restart yes'); otherwise the mesh motion
-    // after the restart is not that of a continuous run
+    // The factor is calculated once, from the mesh at the start of the run,
+    // and written at every write time. On a restart the mesh is the deformed
+    // mesh of the start time, so the factor of the original run is read;
+    // otherwise the mesh motion after the restart is not that of a
+    // continuous run
     if (fvMesh_.time().startTimeIndex() > 0)
     {
         IOobject io
@@ -193,7 +185,7 @@ const
             fvMesh_.time().timeName(),
             fvMesh_,
             IOobject::MUST_READ,
-            writeOpt
+            IOobject::AUTO_WRITE
         );
 
         if (io.typeHeaderOk<volScalarField>(true))
@@ -213,8 +205,7 @@ const
             << fvMesh_.time().timeName() << ", so it is calculated from "
             << "the current (deformed) mesh rather than the mesh at the start "
             << "of the original run: the mesh motion is not that of a "
-            << "continuous run. Set 'restart yes' in the mesh motion solid "
-            << "model coefficients to write it" << endl;
+            << "continuous run" << endl;
     }
 
     autoPtr<motionDiffusivity> diffusivityPtr
@@ -246,7 +237,7 @@ const
                 fvMesh_.time().timeName(),
                 fvMesh_,
                 IOobject::NO_READ,
-                writeOpt
+                IOobject::AUTO_WRITE
             ),
             fvc::average(df),
             "zeroGradient"
@@ -315,16 +306,21 @@ void Foam::meshMotionSolidModelFvMotionSolver::makeModel()
         const_cast<Time&>(fvMesh_.time()), regionName()
     );
 
-    // A restart needs the stiffness scale factor of the original run, if it
-    // is calculated once
-    if
-    (
-        stiffnessScaleFactorPtr_.valid()
-     && !updateStiffnessScaleFactor_
-     && modelPtr_->restart()
-    )
+    // An updated Lagrangian solid model moves its own mesh to the deformed
+    // configuration (solidModel::moveMesh), but here its mesh is the moving
+    // mesh, whose points this motion solver sets to points0 + pointD: the
+    // mesh would be moved twice. Models formulated on the reference or the
+    // current configuration without moving the mesh, such as
+    // meshMotionTotalDisplacement and
+    // nonLinearGeometryTotalLagrangianTotalDisplacement, are accepted
+    if (modelPtr_->nonLinGeom() == nonLinearGeometry::UPDATED_LAGRANGIAN)
     {
-        stiffnessScaleFactorPtr_->writeOpt() = IOobject::AUTO_WRITE;
+        FatalErrorInFunction
+            << "The " << modelPtr_->type() << " solid model moves its own "
+            << "mesh, so it cannot move the mesh of another model: use a "
+            << "solid model that does not move its mesh, e.g. "
+            << solidModels::meshMotionTotalDispSolid::typeName
+            << exit(FatalError);
     }
 }
 

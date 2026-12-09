@@ -35,6 +35,7 @@ License
 #include "motionSolver.H"
 #include "meshMotionSolidModelFvMotionSolver.H"
 #include "meshMotionTotalDispSolid.H"
+#include "nonLinGeomTotalLagTotalDispSolid.H"
 #include "fluidMeshMotionCoupler.H"
 #include "velocityFluidMeshMotionCoupler.H"
 #include "displacementFluidMeshMotionCoupler.H"
@@ -1238,29 +1239,6 @@ label newtonQuasiMonolithicCouplingInterface::formAfs
         wordList(1, fixedValueFvPatchVectorField::typeName)
     );
 
-    if (!isA<fluidModels::newtonIcoFluid>(fluid()))
-    {
-        FatalErrorInFunction
-            << "Currently, the fluid model must be of type 'newtonIcoFluid'"
-            << abort(FatalError);
-    }
-
-    // The interface pressure gradient must come from the wall-normal momentum
-    // equation, which newtonIcoFluid does only on request
-    if
-    (
-        !refCast<const fluidModels::newtonIcoFluid>
-        (
-            fluid()
-        ).momentumBalanceWallPressure()
-    )
-    {
-        FatalErrorInFunction
-            << "The quasi-monolithic coupling needs "
-            << "'momentumBalanceWallPressure yes;' in the newtonIcoFluidCoeffs "
-            << "of the fluid's fluidProperties" << abort(FatalError);
-    }
-
     // Patch viscosity
     const scalarField fluidPatchNuEff
     (
@@ -1293,7 +1271,10 @@ label newtonQuasiMonolithicCouplingInterface::formAfs
     // Keep the existing full-vector momentum coupling as direct no-slip
     const scalar momentumInterfaceScale = 1.0;
     const scalar pressureScale =
-        refCast<const fluidModels::newtonIcoFluid>(fluid()).pressureScaleFactor();
+        refCast<const fluidModels::newtonIcoFluid>
+        (
+            fluid()
+        ).pressureScaleFactor();
 
     // First we will insert the contribution to the fluid momentum equation
     // coming from the diffusion term
@@ -1569,9 +1550,11 @@ label newtonQuasiMonolithicCouplingInterface::formAsf
     // The viscous traction from the fluid on the solid is:
     //   t_viscous = -rho * nf & (nuEff * (gradU + gradU^T))
     // Using the snGrad approximation for the boundary face gradient:
-    //   d(t_viscous_i)/d(U_cell_k) = rho*nuEff*deltaCoeffs*(delta_ik + nf_i*nf_k)
+    //   d(t_viscous_i)/d(U_cell_k)
+    //       = rho*nuEff*deltaCoeffs*(delta_ik + nf_i*nf_k)
     // So the force contribution is:
-    //   d(F_i)/d(U_cell_k) = rho*nuEff*deltaCoeffs*|Sf|*(delta_ik + nf_i*nf_k)
+    //   d(F_i)/d(U_cell_k)
+    //       = rho*nuEff*deltaCoeffs*|Sf|*(delta_ik + nf_i*nf_k)
     // where |Sf| is the solid face area times the transfer weight of the
     // fluid face, which is the overlap area of the two faces
     // The residual traction (newtonIcoFluid patchViscousForce) is
@@ -1690,7 +1673,8 @@ label newtonQuasiMonolithicCouplingInterface::formAsf
             }
 
             // --- Viscous stress coupling ---
-            // The columns correspond to the velocity equations in the fluid cell
+            // The columns correspond to the velocity equations in the fluid
+            // cell
             if (passViscousStress_)
             {
                 // Use zone-level coefficients for parallel access
@@ -1707,7 +1691,8 @@ label newtonQuasiMonolithicCouplingInterface::formAsf
                     for (label k = 0; k < nVelCmpts; ++k)
                     {
                         // d(F_i)/d(U_k) = D * (delta_ik + nf_i*nf_k)
-                        PetscScalar value = D*((i == k ? 1.0 : 0.0) + nf[i]*nf[k]);
+                        PetscScalar value =
+                            D*((i == k ? 1.0 : 0.0) + nf[i]*nf[k]);
 
                         PetscInt globalRowI =
                             globalBlockRowI*solidBlockSize + i;
@@ -2376,7 +2361,10 @@ newtonQuasiMonolithicCouplingInterface::newtonQuasiMonolithicCouplingInterface
             )
         )
     ),
-    passViscousStress_(fsiProperties().lookup("passViscousStress")),
+    passViscousStress_
+    (
+        fsiProperties().lookupOrDefault<Switch>("passViscousStress", true)
+    ),
     conservativeTractionTransfer_
     (
         fsiProperties().lookupOrDefault<Switch>
@@ -2685,7 +2673,8 @@ newtonQuasiMonolithicCouplingInterface::newtonQuasiMonolithicCouplingInterface
     }
     else
     {
-        // The mesh motion solid model must be solved with PETSc SNES
+        // The mesh motion solid model must be solved with PETSc SNES. The
+        // motion solver refuses solid models that move their own mesh
         const solidModel& motionModel =
             refCast<const meshMotionSolidModelFvMotionSolver>
             (
@@ -2694,39 +2683,68 @@ newtonQuasiMonolithicCouplingInterface::newtonQuasiMonolithicCouplingInterface
 
         if
         (
-            isA<solidModels::meshMotionTotalDispSolid>(motionModel)
-         && motionModel.solutionAlg()
+            !isA<foamPetscSnesHelper>(motionModel)
+         || motionModel.solutionAlg()
          != solidModel::solutionAlgorithm::PETSC_SNES
         )
         {
             FatalErrorInFunction
-                << "The " << solidModels::meshMotionTotalDispSolid::typeName
-                << " fluid mesh motion solid model must be solved with PETSc "
-                << "SNES for the quasi-monolithic coupling: set" << nl
+                << "The fluid mesh motion solid model must be solved with "
+                << "PETSc SNES for the quasi-monolithic coupling: set" << nl
                 << "    solutionAlgorithm    "
                 << solidModel::solutionAlgorithmNames_
                    [
                        solidModel::solutionAlgorithm::PETSC_SNES
                    ]
                 << ";" << nl
-                << "in its " << motionModel.type() << "Coeffs in "
-                << "constant/" << fluidMesh().name() << "/solidProperties"
+                << "in the " << motionModel.type() << "Coeffs of "
+                << "constant/" << fluidMesh().name() << "/solidProperties, "
+                << "with a solid model that supports it, e.g. "
+                << solidModels::meshMotionTotalDispSolid::typeName
+                << " or "
+                << solidModels::nonLinGeomTotalLagTotalDispSolid::typeName
                 << exit(FatalError);
         }
+    }
 
-        if (!isA<foamPetscSnesHelper>(motionModel))
-        {
-            FatalErrorInFunction
-                << "The fluid mesh motion solid model must be solved with "
-                << "PETSc SNES, e.g. "
-                << solidModels::meshMotionTotalDispSolid::typeName
-                << " with solutionAlgorithm "
-                << solidModel::solutionAlgorithmNames_
-                   [
-                       solidModel::solutionAlgorithm::PETSC_SNES
-                   ]
-                << ", not " << motionModel.type() << exit(FatalError);
-        }
+    // The solid and fluid models; the residual and the Jacobian assume them
+    if
+    (
+        !isA<solidModels::nonLinGeomTotalLagVelocitySolid>(solid())
+     && !isA<solidModels::linGeomVelocitySolid>(solid())
+    )
+    {
+        FatalErrorInFunction
+            << "The solid model must be of type "
+            << solidModels::nonLinGeomTotalLagVelocitySolid::typeName
+            << " or " << solidModels::linGeomVelocitySolid::typeName
+            << " for the quasi-monolithic coupling, not " << solid().type()
+            << exit(FatalError);
+    }
+
+    if (!isA<fluidModels::newtonIcoFluid>(fluid()))
+    {
+        FatalErrorInFunction
+            << "The fluid model must be of type "
+            << fluidModels::newtonIcoFluid::typeName
+            << " for the quasi-monolithic coupling, not " << fluid().type()
+            << exit(FatalError);
+    }
+
+    // The interface pressure gradient must come from the wall-normal momentum
+    // equation, which newtonIcoFluid does only on request
+    if
+    (
+        !refCast<const fluidModels::newtonIcoFluid>
+        (
+            fluid()
+        ).momentumBalanceWallPressure()
+    )
+    {
+        FatalErrorInFunction
+            << "The quasi-monolithic coupling needs "
+            << "'momentumBalanceWallPressure yes;' in the newtonIcoFluidCoeffs "
+            << "of the fluid's fluidProperties" << exit(FatalError);
     }
 
     const bool interfacePressureGradient =
@@ -2893,7 +2911,8 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
     //        linearised mesh flux from step (d)
     //
     // Notes:
-    //  - This formulation is second-order accurate in time and fully stabilised.
+    //  - This formulation is second-order accurate in time and fully
+    //    stabilised.
     //  - The algorithm couples the fluid and solid fields in a quasi-monolithic
     //    manner, ensuring consistent interface kinematics and dynamics.
 
@@ -3509,21 +3528,6 @@ label newtonQuasiMonolithicCouplingInterface::formResidual
     //    traction, as a function of the current solid velocity (we do not yet
     //    have displacement)
 
-    // We must use a velocity formulation
-    if
-    (
-        !isA<solidModels::nonLinGeomTotalLagVelocitySolid>(solid())
-     && !isA<solidModels::linGeomVelocitySolid>(solid())
-    )
-    {
-        FatalErrorInFunction
-            << "Currently, the solid model must be of type "
-            << solidModels::nonLinGeomTotalLagVelocitySolid::typeName
-            << " or "
-            << solidModels::linGeomVelocitySolid::typeName
-            << abort(FatalError);
-    }
-
     // We create a temporary no-copy xSolid and fSolid Vec pointers, which are a
     // "view" of the solid equations in the full solution vectors x and f
     {
@@ -3814,14 +3818,9 @@ label newtonQuasiMonolithicCouplingInterface::formJacobian
     const label fluidBlockSize = twoD ? 3 : 4;
     const label solidBlockSize = twoD ? 2 : 3;
 
-    // Determine the assembly matrix: always the MatNest held by the solver.
-    // When Pmat_ is active, jac may be the converted MPIAIJ, in which case
-    // the MatNest has not been zeroed by the solver callback
+    // The assembly matrix is always the MatNest held by the solver; jac may
+    // be the converted AIJ preconditioning matrix, Pmat_
     Mat assemblyMat = solver().jacobian();
-    if (assemblyMat != jac)
-    {
-        MatZeroEntries(assemblyMat);
-    }
 
     // Get access to the sub-matrices from the MatNest
     PetscInt nr, nc;
@@ -3835,7 +3834,7 @@ label newtonQuasiMonolithicCouplingInterface::formJacobian
             << "nr = " << nr << ", nc = " << nc << abort(FatalError);
     }
 
-    // Zero the entries of the MatNest (may already be zeroed by callback)
+    // Zero the entries of the MatNest
     MatZeroEntries(assemblyMat);
 
     // Form diagonal submatrices
@@ -3927,14 +3926,13 @@ label newtonQuasiMonolithicCouplingInterface::formJacobian
                 {
                     const scalar relErr = solidFdJacobianPtr_->check(xSolid);
 
-                    if
-                    (
-                        firstBuild
-                     && !colouredFiniteDifferenceJacobian::directionalCheckPasses
+                    const bool checkPasses =
+                        colouredFiniteDifferenceJacobian::directionalCheckPasses
                         (
                             relErr, solidJacobianCheckTolerance_
-                        )
-                    )
+                        );
+
+                    if (firstBuild && !checkPasses)
                     {
                         // directionalCheckError returns GREAT when the check
                         // cannot be evaluated (the cause is in its warning)
@@ -4030,7 +4028,10 @@ label newtonQuasiMonolithicCouplingInterface::formJacobian
             );
             CHKERRQ
             (
-                SNESSetJacobian(solver().snes(), currentJac, Pmat_, jacFunc, jacCtx)
+                SNESSetJacobian
+                (
+                    solver().snes(), currentJac, Pmat_, jacFunc, jacCtx
+                )
             );
         }
         else
@@ -4067,17 +4068,9 @@ label newtonQuasiMonolithicCouplingInterface::formJacobian
             PCFieldSplitSetIS(pc, "fluid", isFluid());
             PCFieldSplitSetIS(pc, "solid", isSolid());
 
-            // Ensure the KSP has the correct preconditioning matrix
-            // before setup. The SNES may not have updated the KSP
-            // operators yet (this is inside formJacobian, before
-            // SNES processes the returned matrices).
-            {
-                Mat amat;
-                SNESGetJacobian(solver().snes(), &amat, nullptr, nullptr, nullptr);
-                Mat pmat = (Pstream::parRun() && Pmat_ != nullptr)
-                    ? Pmat_ : assemblyMat;
-                KSPSetOperators(ksp, amat, pmat);
-            }
+            // The KSP operators need not be set here: when this function
+            // returns, the SNES sets them to its Jacobian and the
+            // preconditioning matrix Pmat_, in serial and in parallel
 
             // Note: nested velocity/pressure split within the fluid
             // sub-block is configured via PETSc command-line options
@@ -4102,12 +4095,7 @@ label newtonQuasiMonolithicCouplingInterface::formJacobian
 
         if (pct && std::strcmp(pct, PCFIELDSPLIT) == 0)
         {
-            KSPSetOperators
-            (
-                ksp,
-                assemblyMat,
-                Pmat_ ? Pmat_ : assemblyMat
-            );
+            KSPSetOperators(ksp, assemblyMat, Pmat_);
             PCSetUp(pc);
 
             PetscInt nSub = 0;

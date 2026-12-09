@@ -403,9 +403,14 @@ make_non_conformal() {
     "${SOLIDS4FOAM_SED}" -i -E \
         "s/^([[:space:]]*interfaceTransferMethod[[:space:]]+)[A-Za-z]+;/\1AMI;/" \
         "${case_dir}/constant/fsiProperties.monolithic"
+    "${SOLIDS4FOAM_SED}" -i -E \
+        "s/^([[:space:]]*nonConformal[[:space:]]+)[A-Za-z]+;/\1yes;/" \
+        "${case_dir}/system/decomposeParDict.monolithic"
     grep -Eq "\(4 32 1\)" "${case_dir}/system/solid/blockMeshDict" \
         && grep -Eq "interfaceTransferMethod[[:space:]]+AMI;" \
-            "${case_dir}/constant/fsiProperties.monolithic"
+            "${case_dir}/constant/fsiProperties.monolithic" \
+        && grep -Eq "nonConformal[[:space:]]+yes;" \
+            "${case_dir}/system/decomposeParDict.monolithic"
 }
 
 run_monolithic_arm() {

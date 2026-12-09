@@ -123,14 +123,17 @@ static bool appendIfAbsent(labelList& labels, const label value)
 
 
 // Build face-centre matching between two interface patches: one-to-one for
-// conformal patches, and nearest face centre in both directions otherwise.
+// conformal patches and, for a non-conformal interface, nearest face centre
+// in both directions. Patches that do not match one-to-one are an error
+// unless the interface is declared non-conformal.
 // Returns list of (ownerCellA, ownerCellB) pairs.
 List<labelPair> matchInterface
 (
     const fvMesh& meshA,
     const word& patchNameA,
     const fvMesh& meshB,
-    const word& patchNameB
+    const word& patchNameB,
+    const bool nonConformal
 )
 {
     const label patchIA = meshA.boundaryMesh().findPatchID(patchNameA);
@@ -207,6 +210,21 @@ List<labelPair> matchInterface
 
             if (bestJ < 0 || bestDistSq > tolSq)
             {
+                if (!nonConformal)
+                {
+                    FatalErrorInFunction
+                        << "Could not find a matching face for face " << faceI
+                        << " of patch " << patchNameA << " at " << ptA
+                        << " on patch " << patchNameB << nl
+                        << "Best distance: " << Foam::sqrt(bestDistSq)
+                        << ", tolerance: " << Foam::sqrt(tolSq) << nl
+                        << "Check that the patches are the two sides of the "
+                        << "same interface. For a non-conformal (e.g. AMI) "
+                        << "interface, set 'nonConformal yes;' in its entry "
+                        << "of monolithicCoeffs/interfaces"
+                        << exit(FatalError);
+                }
+
                 conformal = false;
                 break;
             }
@@ -224,6 +242,18 @@ List<labelPair> matchInterface
     if (conformal)
     {
         return pairs;
+    }
+
+    if (!nonConformal)
+    {
+        FatalErrorInFunction
+            << "Interface patches have different sizes: "
+            << patchNameA << " (" << cfA.size() << ") vs "
+            << patchNameB << " (" << cfB.size() << ")" << nl
+            << "Check that the patches are the two sides of the same "
+            << "interface. For a non-conformal (e.g. AMI) interface, set "
+            << "'nonConformal yes;' in its entry of monolithicCoeffs/interfaces"
+            << exit(FatalError);
     }
 
     // Non-conformal interface: pair each face of either patch with the face
@@ -522,7 +552,8 @@ int main(int argc, char *argv[])
         const List<labelPair> pairs = matchInterface
         (
             regionMeshes[riA], patchAName,
-            regionMeshes[riB], patchBName
+            regionMeshes[riB], patchBName,
+            ifDict.lookupOrDefault<Switch>("nonConformal", false)
         );
 
         Info<< "  Matched " << pairs.size() << " face pairs" << endl;

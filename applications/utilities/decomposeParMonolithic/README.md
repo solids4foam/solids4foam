@@ -87,7 +87,10 @@ monolithicCoeffs
   Optional scalar weight per region. The current implementation applies these
   as per-cell weights in the combined graph.
 - `monolithicCoeffs.interfaces`
-  List of cross-region interfaces used to connect the region graphs.
+  List of cross-region interfaces used to connect the region graphs. Each
+  entry names the two regions and patches (`regionA`, `patchA`, `regionB`,
+  `patchB`), and the optional `nonConformal` (default `no`) declares a
+  non-conformal interface, e.g. one coupled with `AMI`.
 
 ## Region selection
 
@@ -101,11 +104,12 @@ Region selection is currently dictionary-driven only:
 The current implementation is intentionally narrow:
 
 - it matches conformal patches one-to-one by nearest face centre using an
-  O(n^2) search
-- for non-conformal patches (different face counts, or faces that do not
-  coincide), it pairs each face of either patch with the nearest face centre
-  on the other patch; these pairs only add graph edges, so they need not be
-  one-to-one
+  O(n^2) search; patches with different face counts, or faces that do not
+  coincide, stop the run, as they usually mean a wrong patch or region name
+- for an interface with `nonConformal yes`, whose patches do not match
+  one-to-one, it pairs each face of either patch with the nearest face
+  centre on the other patch; these pairs only add graph edges, so they need
+  not be one-to-one
 - it does not read or interpret a separate mapping mode from the dictionary
 
 If multiple interface face pairs connect the same two owner cells, the duplicate
