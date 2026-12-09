@@ -1196,6 +1196,12 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- Tutorials decomposed with Scotch no longer change their decomposition from
+  run to run because of Scotch's threads. Scotch 7 maps the graph with one
+  thread per core by default, and the resulting decomposition, and hence the
+  parallel results, could vary; e.g. the fluid of `blobInTreacle` was
+  decomposed 7 different ways in 8 runs. `solids4FoamScripts.sh` now sets
+  `SCOTCH_PTHREAD_NUMBER=1` unless it is already set.
 - `nonLinearGeometryUpdatedLagrangian` with `highOrderResidual` applies the
   pressure of a `solidTraction` boundary along the deformed face normal. It
   applied it along the normal at the start of the time step, so the load
