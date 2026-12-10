@@ -92,16 +92,18 @@ links in and `Allclean` removes again.
 The solid model is `nonLinearGeometryTotalLagrangianVelocity`, the velocity
 form of the partitioned `nonLinearGeometryTotalLagrangianTotalDisplacement`,
 with the same neo-Hookean law. The x displacement of the top of the half
-cylinder is `0.0597 m` at `t = 1 s` and `0.1357 m` at the end, against
+cylinder is `0.0595 m` at `t = 1 s` and `0.1350 m` at the end, against
 `0.0596 m` and `0.1356 m` for the partitioned approach, and the final force
-agrees to 0.75%. The regression test runs this variant as a second arm on
-OpenFOAM.com.
+agrees to 1.4%. The partitioned case uses a zero-gradient interface pressure,
+which is first-order accurate, while the quasi-monolithic coupling sets the
+interface pressure gradient from the wall-normal momentum equation. The
+regression test runs this variant as a second arm on OpenFOAM.com.
 
 `./Allrun monolithic velocityLaplacian` moves the fluid mesh with the
 `velocityLaplacian` motion solver of the partitioned case instead of the solid
-model. The x displacement of the top of the half cylinder is then 0.16% lower
-at the end, within 0.05% of the partitioned value, and the final force is
-0.04% lower. The regression test runs it as a third arm.
+model. The x displacement of the top of the half cylinder is then 0.19% higher
+at the end, and the final force 0.26% higher. The regression test runs it as
+a third arm.
 
 ---
 
