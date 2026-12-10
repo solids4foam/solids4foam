@@ -42,27 +42,25 @@ FORCE_AVG_SAMPLES=50
 UNMASKED_END_TIME=0.00025   # 10 time steps
 MOTION_RATIO_TOL=1e-3       # per-step |1 - ratio| tolerance
 
-# Reference values at REG_END_TIME
-REF_MAX_DISP=2.23646e-07
-REF_MEAN_FORCE=0.0320942
+# Reference values at REG_END_TIME, recorded with OpenFOAM v2512
+REF_MAX_DISP=2.22053e-07
+REF_MEAN_FORCE=0.0320951
 
 # The final probe displacement magnitude. One value for every fork and
-# version: the coupled answer moves between them, 7.15479e-07 on OpenFOAM.com
-# v2512, 7.06217e-07 on OpenFOAM.org 9 and 7.0864e-07 on foam-extend 4.1, and
-# about 2% from v2512 on v2412, so the value is the middle of that spread and
-# the tolerance, 3% relative, covers it. The material is linear elastic, and
-# on each fork the framework reproduced the removed legacy mechanicalModel's
-# answer in every figure printed (mcl-stage8-coverage, 9b46ef47), so this
-# holds the answer to within the fork spread, not to round-off
-REF_FINAL_MAGD=7.11e-07
+# version: the coupled answer moves between them, 7.03735e-07 on OpenFOAM.com
+# (v2512 and v2412 agree), 7.06267e-07 on OpenFOAM.org 9 and 7.08414e-07 on
+# foam-extend 4.1, so the value is the middle of that spread and the
+# tolerance, 3% relative, covers it. This holds the answer to within the fork
+# spread, not to round-off
+REF_FINAL_MAGD=7.06e-07
 REF_MAGD_REL_TOL=3e-2
 
 # The quasi-monolithic Newton coupling (./Allrun monolithic, OpenFOAM.com with
 # PETSc), run to the same end time: the maximum displacement and the mean
 # force, relative to its own reference values, recorded with OpenFOAM v2512
 MONO_CASE_DIR="${REGRESSION_ROOT}/monolithic"
-MONO_REF_MAX_DISP=1.92406e-07
-MONO_REF_MEAN_FORCE=0.0320991
+MONO_REF_MAX_DISP=1.92438e-07
+MONO_REF_MEAN_FORCE=0.032103
 MONO_REL_TOL=1e-3
 
 # Log files

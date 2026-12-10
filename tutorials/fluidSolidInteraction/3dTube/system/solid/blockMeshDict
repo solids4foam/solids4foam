@@ -36,13 +36,17 @@ blocks
     hex (0 1 2 3 4 5 6 7) (4 20 80) simpleGrading (1 1 1)
 );
 
+// The arc points are exact to 15 significant digits (R/sqrt(2), with
+// R = 0.005 m and 0.006 m), so that the inner wall coincides with the fluid
+// wall to round-off, as the directMap interface transfer needs on every
+// refinement level
 edges
 (
-    arc 1 2 (0.004243 0.004243 0)
-    arc 0 3 (0.003536 0.003536 0)
+    arc 1 2 (0.00424264068711928 0.00424264068711928 0)
+    arc 0 3 (0.00353553390593274 0.00353553390593274 0)
 
-    arc 5 6 (0.004243 0.004243 0.05)
-    arc 4 7 (0.003536 0.003536 0.05)
+    arc 5 6 (0.00424264068711928 0.00424264068711928 0.05)
+    arc 4 7 (0.00353553390593274 0.00353553390593274 0.05)
 );
 
 patches
