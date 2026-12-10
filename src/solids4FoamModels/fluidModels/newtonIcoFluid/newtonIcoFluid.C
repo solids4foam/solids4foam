@@ -1111,7 +1111,8 @@ newtonIcoFluid::newtonIcoFluid
     cachedPhiInternal_(),
     cachedPhiBoundary_(),
     viscousCacheValid_(false),
-    viscousCacheUnpacked_(false)
+    viscousCacheUnpacked_(false),
+    viscousCacheGradUReplaced_(false)
 {
     // The transpose part of the viscous stress is always included; the
     // former switch is ignored
@@ -2569,6 +2570,13 @@ void newtonIcoFluid::unpackSolution(const Vec x)
     // pressure gradient) be reused instead of repeated
     viscousCacheUnpacked_ = true;
 
+    // The high-order residual replaced gradU() after the last evaluation
+    if (viscousCacheGradUReplaced_)
+    {
+        invalidateViscousCache();
+        viscousCacheGradUReplaced_ = false;
+    }
+
     // Copy the scaled pressure unknown pHat from x into the physical
     // p field via p = pressureUnknownScale_ * pHat. When the scale is
     // 1 (default) this reduces to a direct extract
@@ -2931,11 +2939,11 @@ label newtonIcoFluid::formResidual
             );
 
         // gradU() now holds the least-squares gradient, not the gradient the
-        // cached fields were evaluated with, which the cache leaves in gradU()
-        // for the boundary conditions and the other users of the cache. The
-        // cache is therefore re-evaluated at its next use, which also resets
-        // gradU()
-        invalidateViscousCache();
+        // cached fields were evaluated with, which the cache otherwise leaves
+        // in gradU() for the boundary conditions. Users of the cache before
+        // the next unpackSolution keep this gradU(); unpackSolution then
+        // invalidates the cache, so the next residual re-evaluates it
+        viscousCacheGradUReplaced_ = true;
     }
     else
     {

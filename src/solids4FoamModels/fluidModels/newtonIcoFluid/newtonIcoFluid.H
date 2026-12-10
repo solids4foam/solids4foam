@@ -302,6 +302,11 @@ class newtonIcoFluid
         //  then also compares the inputs outside the key
         mutable bool viscousCacheUnpacked_;
 
+        //- True after the high-order residual replaced gradU() by the
+        //  least-squares gradient, until the next unpackSolution, which then
+        //  invalidates the cache
+        bool viscousCacheGradUReplaced_;
+
 
     // Private Member Functions
 
@@ -606,8 +611,8 @@ public:
             //- Mark the cached viscous fields as out of date. The cache also
             //  checks the velocity, the mesh points, the time index and the
             //  time step itself; this is for changes it cannot see, such as
-            //  a new effective viscosity or a gradU() overwritten after the
-            //  evaluation (the high-order residual)
+            //  a new effective viscosity or a gradU() replaced after the
+            //  evaluation (the high-order residual, at the next unpackSolution)
             void invalidateViscousCache() const;
 
 #ifdef OPENFOAM_COM

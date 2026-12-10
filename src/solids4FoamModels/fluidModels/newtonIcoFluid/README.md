@@ -547,8 +547,9 @@ normal gradient, and which a condition may evaluate with the registered
 The fields are then reused only if a new evaluation would give the same. The
 cache is invalidated explicitly for changes it cannot see: the old-time state
 restored by `restoreOldTimeState`, the viscosity after the transport and
-turbulence corrections, and the registered `grad(U)` after the high-order
-residual replaces it by the least-squares gradient. A residual at an unchanged
+turbulence corrections, and, at the next `unpackSolution`, the registered
+`grad(U)` that the high-order residual replaced by the least-squares gradient.
+A residual at an unchanged
 state, such as the one the quasi-monolithic coupling evaluates just after the
 interface pressure gradient, reuses the cached fields. The gradient is written
 to the registered `grad(U)` of the fluid model before the other fields are
