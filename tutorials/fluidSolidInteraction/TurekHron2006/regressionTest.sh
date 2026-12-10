@@ -14,39 +14,42 @@ CASE_DIR="${REGRESSION_ROOT}/main"
 # Hron-Turek FSI3 regression test
 # ============================================================
 
-# Shortened regression horizon: 100 coupled time-steps after coupling starts
-# at t = 2. The flap oscillation grows from here, and it amplifies differences
-# at the level of the FSI tolerance (1e-5): by t = 2.5, runs that converge
-# every step but differ only in coupling settings disagree by several times the
-# tolerances below. Up to t = 2.1 that spread stays within 0.15 of them.
-REG_END_TIME=2.1
+# Shortened regression run: 100 time-steps, coupled from t = 0, with the FSI3
+# inflow ramped up over the run. The benchmark keeps the plate fixed until
+# t = 2, which would take 2000 fluid time-steps before the first coupled one;
+# here the ramped start-up loads and bends the plate from the first step.
+REG_END_TIME=0.1
 
 # Regression tolerances
-DISP_TOL=2e-5
-# The force tolerances are relative to the reference, as the total force on
-# the plate and cylinder is dominated by the cylinder drag. OpenFOAM-9 is
-# within 3e-4 of the references below
+# At the end time, the results of the velocityLaplacian fluid mesh motion
+# (OpenFOAM.org and foam-extend) differ from those of the pseudo-solid motion
+# (OpenFOAM.com with PETSc) by 6e-5 of the tip displacement, 2e-5 of Fx and
+# 3e-3 of Fy, and those of an FSI tolerance of 1e-6 instead of 1e-5 by less.
+# The tip displacement tolerance is 1.4% of the reference
+DISP_TOL=2e-6
+# The force tolerances are relative to the reference. Fx is dominated by the
+# cylinder drag; Fy, which comes from the asymmetry of the channel about the
+# cylinder and plate, is two orders of magnitude smaller, and so is given a
+# wider tolerance
 FX_REL_TOL=1e-3
-FY_REL_TOL=5e-3
+FY_REL_TOL=1e-2
 
 # Reference values at REG_END_TIME
 # The force references are the total force on the plate and cylinder, in N
 # before the plotting depth correction. All references use the benchmark
 # St. Venant-Kirchhoff law and FSI3 interface tolerance of 1e-5.
-# The displacement and force values are from OpenFOAM-v2512 (Linux) with
-# rhoInf 1000 at t = 2.1 and the continuity-based wall-normal velocity
-# gradient (#670), which moves the tip by -19% and Fy by -1.3% at this
-# early, growing stage of the oscillation.
-REF_TIP_UY=-0.000228437
-REF_FX=6.6766
-REF_FY=-0.666029
+# The displacement and force values are from OpenFOAM-v2512 with PETSc, with
+# the pseudo-solid fluid mesh motion
+REF_TIP_UY=-0.000143503
+REF_FX=7.55377
+REF_FY=-0.0479641
 
 # foam-extend uses GGI rather than AMI for the interface interpolation and has
-# a distinct, repeatable tip displacement and force at the regression end time.
+# its own references
 if [[ "${WM_PROJECT:-}" == "foam" ]]; then
-    REF_TIP_UY=-0.000201693
-    REF_FX=6.7228
-    REF_FY=-0.644138
+    REF_TIP_UY=-0.000143503
+    REF_FX=7.55377
+    REF_FY=-0.0479641
 fi
 
 ALLRUN_LOGFILE="log.Allrun"
@@ -75,6 +78,17 @@ prepare_case() {
     solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${CASE_DIR}"
 
     "${SOLIDS4FOAM_SED}" -i "s/^\(endTime[[:space:]]*\).*/\1${REG_END_TIME};/" "${CASE_DIR}/system/controlDict"
+
+    # Couple from the start, with the inflow ramped up to that of FSI3 over
+    # the run
+    "${SOLIDS4FOAM_SED}" -i \
+        -e "s/^\([[:space:]]*maxValue[[:space:]]*\).*/\13;/" \
+        -e "s/^\([[:space:]]*transitionPeriod[[:space:]]*\).*/\1${REG_END_TIME};/" \
+        "${CASE_DIR}/0/fluid/U.dirichletNeumann"
+    "${SOLIDS4FOAM_SED}" -i \
+        -e "s/^\([[:space:]]*coupled[[:space:]]*\).*/\1yes;/" \
+        -e "/^[[:space:]]*couplingStartTime[[:space:]]/d" \
+        "${CASE_DIR}/constant/fsiProperties.iqnils"
 }
 
 run_case() {

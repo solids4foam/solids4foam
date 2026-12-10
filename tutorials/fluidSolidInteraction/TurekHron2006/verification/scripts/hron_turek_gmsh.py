@@ -1,9 +1,10 @@
 """FSI3 verification study on the Gmsh mesh family (levels 1-3).
 
-Run through Allverify with --mesh-family gmsh. Each level is a copy of the
-case in verification/gmsh/case on a fluid mesh generated with Gmsh by
-verification/gmsh/fsi3_gmsh_mesh.py. The analysis is that of
-fsi3_gmsh_analysis.py, which needs numpy.
+Run through Allverify. Each level is a copy of the case in
+verification/gmsh/case on a fluid mesh generated with Gmsh by
+verification/gmsh/fsi3_gmsh_mesh.py; the quasi-monolithic coupling takes its
+coupling, fluid and solid settings from the *.monolithic files of the
+tutorial. The analysis is that of fsi3_gmsh_analysis.py, which needs numpy.
 """
 
 from __future__ import annotations
@@ -21,6 +22,13 @@ from pathlib import Path
 import hron_turek_verification as base
 
 GMSH_DIR = base.VERIFICATION / "gmsh"
+# Monolithic files of the tutorial that the case keeps its own versions of:
+# the pseudo-solid fluid mesh motion of the Gmsh case, which also writes the
+# restart fields
+MONOLITHIC_KEPT = {"0/fluid/D", "0/fluid/pointD", "0/fluid/pointDisplacement",
+                   "constant/fluid/dynamicMeshDict",
+                   "constant/fluid/mechanicalProperties",
+                   "constant/fluid/solidProperties"}
 TEMPLATE = GMSH_DIR / "case"
 MESH_ROOT = base.WORK_ROOT / "gmsh_meshes"
 
@@ -85,8 +93,8 @@ def check_build() -> None:
     """Fail early on a build that cannot run the case.
 
     The case needs OpenFOAM.com (the solids4foamSolidModel mesh motion) and
-    the PETSc SNES solution of meshMotionTotalDisplacement (solids4foam PR
-    #798), which is compiled only with PETSc. Without it, the case stops at
+    the PETSc SNES solution of meshMotionTotalDisplacement, which is
+    compiled only with PETSc. Without it, the case stops at
     the first mesh-motion solve.
     """
     version = os.environ.get("WM_PROJECT_VERSION", "")
@@ -96,11 +104,11 @@ def check_build() -> None:
     library = solids4foam_library()
     if library is None:
         print("WARNING: libsolids4FoamModels not found; the PETSc SNES "
-              "mesh-motion support (PR #798) is not checked")
+              "mesh-motion support is not checked")
     elif b"on the current mesh using " not in library.read_bytes():
         base.fail(f"{library} has no PETSc SNES solution of "
                   "meshMotionTotalDisplacement, which the Gmsh family needs "
-                  "(solids4foam PR #798, built with PETSc)")
+                  "(solids4foam built with PETSc)")
 
 
 # ---------------------------------------------------------------------------
@@ -217,9 +225,41 @@ def solid_divisions(path: Path, divisions: list[int]) -> None:
     path.write_text(text)
 
 
+def select_monolithic(case: Path) -> None:
+    """Use the quasi-monolithic coupling of the tutorial's *.monolithic files.
+
+    The coupling, fluid and solid settings are copied from the tutorial,
+    except the fluid mesh motion (MONOLITHIC_KEPT). The fluid and solid
+    models write the fields a restart needs, and the mesh-motion Krylov
+    tolerance is that of the partitioned case.
+    """
+    for source in sorted(base.TUTORIAL.glob("*/**/*.monolithic")):
+        relative = source.relative_to(base.TUTORIAL).with_suffix("")
+        if relative.parts[0] not in ("0", "constant", "system") \
+                or relative.as_posix() in MONOLITHIC_KEPT:
+            continue
+        target = case / relative
+        if target.is_symlink():
+            target.unlink()
+        shutil.copyfile(source, target)
+    properties = case / "constant/solid/solidProperties"
+    text, count = re.subn(r'(Coeffs"?\s*\{)', r"\1\n    restart yes;",
+                          properties.read_text(), count=1)
+    if count != 1:
+        base.fail(f"No solid model coefficients in {properties}")
+    properties.write_text(text)
+    solution = case / "system/fluid/fvSolution"
+    text, count = re.subn(r"(\n    D\b[^{]*\{[^}]*?ksp_type lgmres;)",
+                          r'\1\n            ksp_rtol "1e-2";',
+                          solution.read_text(), count=1)
+    if count != 1:
+        base.fail(f"No fluid mesh-motion (D) solver in {solution}")
+    solution.write_text(text)
+
+
 def prepare_case(name: str, level: int, mesh: dict, cores: int,
                  end_time: float, write_interval: int | None,
-                 spec: dict) -> Path:
+                 spec: dict, coupling: str) -> Path:
     gmsh = spec["gmsh"]
     index = gmsh["levels"].index(level)
     delta_t = gmsh["deltaTs"][index]
@@ -229,10 +269,13 @@ def prepare_case(name: str, level: int, mesh: dict, cores: int,
     shutil.copytree(TEMPLATE, case)
     shutil.copytree(mesh["directory"] / "constant/polyMesh",
                     case / "constant/fluid/polyMesh")
-    # Both couplings start with the Dirichlet-Neumann conditions and the
-    # IQN-ILS dictionary; the flag is rigid until the coupling starts
-    shutil.copyfile(case / "constant/fsiProperties.iqnils",
-                    case / "constant/fsiProperties")
+    # The partitioned couplings start with the Dirichlet-Neumann conditions
+    # and the IQN-ILS dictionary; the flag is rigid until the coupling starts
+    if coupling == "monolithic":
+        select_monolithic(case)
+    else:
+        shutil.copyfile(case / "constant/fsiProperties.iqnils",
+                        case / "constant/fsiProperties")
 
     control = case / "system/controlDict"
     base.replace_entry(control, "deltaT", f"{delta_t:.8g}")
@@ -477,6 +520,56 @@ def residual_rows(case: Path, delta_t: float) -> tuple[dict, list[str]]:
     return rows, problems
 
 
+def monolithic_check(case: Path, spec: dict) -> tuple[dict, list[str]]:
+    """Check every coupled step of a quasi-monolithic run, over all segments.
+
+    Each coupled step must be recorded once in the solver logs, with a
+    converged Newton (PETSc SNES) solution of the coupled system; the
+    iterations are those of that solution.
+    """
+    delta_t = base.dictionary_scalar(case / "system/controlDict", "deltaT")
+    start = base.dictionary_scalar(case / "constant/fsiProperties",
+                                   "couplingStartTime")
+    end = final_time(case)
+    first = max(math.floor((start - 1e-9)/delta_t) + 1, 1)
+    last = last_step(end, delta_t)
+    solves: dict[int, tuple[str, int]] = {}
+    logs = sorted(case.glob("log.solids4Foam*"), key=lambda p: p.stat().st_mtime)
+    pattern = re.compile(
+        r"^Solving the monolithic momentum-continuity system.*?"
+        r"^\s*Nonlinear solve (\w+) due to \w+ iterations (\d+)",
+        re.MULTILINE | re.DOTALL)
+    for log in logs:
+        blocks = re.split(r"^Time = ([-+0-9.eE]+)\s*$",
+                          log.read_text(errors="replace"), flags=re.MULTILINE)
+        for time, block in zip(blocks[1::2], blocks[2::2]):
+            match = pattern.search(block)
+            if match:
+                solves[round(float(time)/delta_t)] = (match.group(1),
+                                                       int(match.group(2)))
+    failures = []
+    if last < first:
+        failures.append("no coupled steps: the run ended before "
+                        f"t = {start:.8g}")
+    missing = [index for index in range(first, last + 1) if index not in solves]
+    if missing:
+        failures.append(f"{len(missing)} coupled step(s) without a coupled "
+                        f"solution in the logs, the first at "
+                        f"t = {missing[0]*delta_t:.8g}")
+    steps = [solves[index] for index in range(first, last + 1)
+             if index in solves]
+    diverged = sum(1 for state, _ in steps if state != "converged")
+    if diverged:
+        failures.append(f"{diverged} coupled step(s) whose Newton solution "
+                        "did not converge")
+    iterations = [n for _, n in steps]
+    summary = {"coupled_steps": len(steps),
+               "iterations_mean": (sum(iterations)/len(iterations)
+                                   if iterations else math.nan),
+               "iterations_max": max(iterations, default=math.nan)}
+    return summary, failures
+
+
 def coupling_check(case: Path, coupling: str, spec: dict) -> tuple[dict, list[str]]:
     """Check every coupled step of the whole run, over all its segments.
 
@@ -551,7 +644,10 @@ def coupling_check(case: Path, coupling: str, spec: dict) -> tuple[dict, list[st
                 robin_rows.append(row)
     failures += [f"{count} coupled step(s) {what}"
                  for what, count in counts.items() if count]
-    summary = {"coupled_steps": last - first + 1 - len(missing),
+    if last < first:
+        failures.append("no coupled steps: the run ended before the coupling "
+                        "started")
+    summary = {"coupled_steps": max(last - first + 1 - len(missing), 0),
                "iterations_mean": (sum(iterations)/len(iterations)
                                    if iterations else math.nan),
                "iterations_max": max(iterations, default=math.nan)}
@@ -577,13 +673,14 @@ def gmsh_study(args: argparse.Namespace, spec: dict) -> bool:
         if level not in gmsh["levels"]:
             base.fail(f"Unsupported Gmsh level {level}; choose from {gmsh['levels']}")
     end_time = args.end_time or gmsh["endTime"]
-    if args.quick:
+    if args.quick and not args.end_time:
         end_time = gmsh["quick"]["endTime"]
     t_end = gmsh["analysisEnd"]
     if not args.quick and not args.prepare_only and end_time < t_end:
         base.fail(f"The end time must be at least {t_end:g} s for the analysis")
     analysis = None if args.quick or args.prepare_only else load_analysis()
-    n_outer = int(base.dictionary_scalar(
+    # The quasi-monolithic coupling has no outer FSI iterations
+    n_outer = 0 if coupling == "monolithic" else int(base.dictionary_scalar(
         TEMPLATE / f"constant/fsiProperties.{coupling}", "nOuterCorr"))
 
     rows = []
@@ -597,7 +694,7 @@ def gmsh_study(args: argparse.Namespace, spec: dict) -> bool:
             mesh = generate_mesh(level, spec)
             cores = base.study_cores(args.cores, level, gmsh)
             case = prepare_case(name, level, mesh, cores, end_time,
-                                args.write_interval, spec)
+                                args.write_interval, spec, coupling)
             print(f"{name}: prepared on {cores} rank(s) in {case}")
         if args.prepare_only:
             continue
@@ -609,7 +706,10 @@ def gmsh_study(args: argparse.Namespace, spec: dict) -> bool:
                      "recorded_mesh": mesh["recorded_mesh"],
                      "delta_t": gmsh["deltaTs"][gmsh["levels"].index(level)],
                      "cores": cores, "end_time": end_time}
-        summary, coupling_problems = coupling_check(case, coupling, spec)
+        if coupling == "monolithic":
+            summary, coupling_problems = monolithic_check(case, spec)
+        else:
+            summary, coupling_problems = coupling_check(case, coupling, spec)
         row.update(summary)
         failures += [f"{name}: {message}" for message in coupling_problems]
         if args.quick:
@@ -626,6 +726,10 @@ def gmsh_study(args: argparse.Namespace, spec: dict) -> bool:
         # The coupling statistics of the paper (2 s < t <= 6 s); the checks
         # above cover the whole run
         row.update(result["coupling_all"])
+        if coupling == "monolithic":
+            # Newton iterations of the coupled solution, over the whole run
+            row["iter_mean"] = row["iterations_mean"]
+            row["iter_max"] = row["iterations_max"]
         failures += [f"{name}: {key} is not finite" for key, *_ in QOIS
                      if not math.isfinite(row.get(key, math.nan))]
         for window in sensitivity["sliding"]:
@@ -668,7 +772,9 @@ def gmsh_study(args: argparse.Namespace, spec: dict) -> bool:
         for row in rows:
             print(f"{row['case']}: {row['coupled_steps']} coupled steps, mean "
                   f"{row['iterations_mean']:.2f} (maximum "
-                  f"{row['iterations_max']:.0f}) coupling iterations per step")
+                  f"{row['iterations_max']:.0f}) "
+                  f"{'Newton' if coupling == 'monolithic' else 'coupling'} "
+                  "iterations per step")
         print(f"Quick run {'completed' if not failures else 'FAILED'} for Gmsh "
               f"levels {levels}; results: {base.OUTPUT_ROOT / csv_name}")
         for message in failures:
@@ -676,7 +782,7 @@ def gmsh_study(args: argparse.Namespace, spec: dict) -> bool:
         return not failures
 
     # Featflow level 4 on the finest level, with the tolerances of the
-    # block-structured FSI3 study
+    # reference file
     finest = rows[-1]
     for key, unit, scale, reference_key in QOIS:
         reference = spec["references"][reference_key]
@@ -719,7 +825,8 @@ def gmsh_study(args: argparse.Namespace, spec: dict) -> bool:
             f"{row['case']}: {row['fluid_cells']} fluid cells, dt = "
             f"{row['delta_t']:g} s, {row['cores']} rank(s), window "
             f"{row['window_start']:.4f}-{row['window_end']:.4f} s, mean "
-            f"{row['iter_mean']:.2f} (maximum {row['iter_max']}) coupling "
+            f"{row['iter_mean']:.2f} (maximum {row['iter_max']}) "
+            f"{'Newton' if coupling == 'monolithic' else 'coupling'} "
             f"iterations per step, largest window-sensitivity change "
             f"{100 * max(row[f'{key}_window_range'] for key, *_ in QOIS):.3f}%"
         )

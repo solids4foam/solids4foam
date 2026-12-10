@@ -163,7 +163,9 @@ prepare_case() {
         done
         set_subdomains "${N_PROCS}" "${METHOD}"
         blockMesh -region solid > log.blockMesh.solid 2>&1
-        blockMesh -region fluid > log.blockMesh.fluid 2>&1
+        # The stored fluid mesh, which the tutorial's Allrun also copies
+        rm -rf constant/fluid/polyMesh
+        cp -r constant/fluid/polyMesh.orig constant/fluid/polyMesh
     ) > /dev/null
 }
 
