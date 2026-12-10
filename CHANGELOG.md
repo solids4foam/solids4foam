@@ -738,16 +738,20 @@ release. For complete commit-level details and contributor information, see the
 - `poroLinGeomSolid` checks the convergence of its pore pressure and
   displacement with the same `rTol`, `aTol` and `sTol` criteria as the total
   displacement solid models, each field on its own (#606). Each residual is
-  measured against the largest one so far in the time step, because a field
-  can have no residual in the first iteration, before the other field's update
-  reaches it. `solutionTolerance` and `alternativeTolerance` are no longer read
-  by this model, and a case that still sets them stops with an error naming the
-  new entries. Its tutorials (`stripFooting`, `rodAndSeabed`,
-  `suctionCaission`) use `rTol`. `stripFooting` and `suctionCaission` do not
-  reach it within `nCorrectors`, as they did not reach the old tolerances, so
-  they set `stopOnError no` to warn and go on, as before. The OpenFOAM.com
-  `suctionCaission` regression reference was re-recorded: it no longer matched
-  `development` before this change, which leaves the results unchanged.
+  measured against the largest one of the earlier iterations in the time step,
+  because a field can have no residual in the first iteration, before the
+  other field's update reaches it; a residual that grows by `divTol` over that
+  stops the run. `solutionTolerance` and `alternativeTolerance` are no longer
+  read by this model, and a case that still sets them stops with an error
+  naming the new entries. Its tutorials (`stripFooting`, `rodAndSeabed`,
+  `suctionCaission`) use `rTol`. `suctionCaission`, and `stripFooting` on
+  OpenFOAM, do not reach it within `nCorrectors` on any step, so they set
+  `stopOnError no` to warn and go on, as before (#844). On foam-extend,
+  `stripFooting` now meets `rTol` in its first 28 steps and stops there, which
+  moves its final D by 4e-4 relative; its foam-extend regression reference was
+  re-recorded. The OpenFOAM.com `suctionCaission` regression reference was
+  re-recorded: it no longer matched `development` before this change, which
+  leaves the results unchanged (#844).
 - The cell condition-number field written by the high-order schemes with
   `calcConditionNumber true` is now named after the scheme,
   `kExactLeastSquaresCellConditionNumber` or

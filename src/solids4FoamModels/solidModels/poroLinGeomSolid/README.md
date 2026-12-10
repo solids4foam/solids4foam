@@ -84,10 +84,10 @@ models, applied to `p` and to `D` separately:
 
 | Entry | Default | Description |
 | --- | --- | --- |
-| `rTol` | `1e-06` | Residual relative to the largest in the time step |
+| `rTol` | `1e-06` | Residual relative to the largest earlier one |
 | `aTol` | `1e-50` | Absolute residual |
 | `sTol` | `1e-10` | Change in a field relative to the field, as L2 norms |
-| `divTol` | `1e6` | Stop if a residual grows by this factor |
+| `divTol` | `1e6` | Stop if a residual exceeds this times the largest earlier |
 | `nCorrectors` | `10000` | Maximum number of outer correctors |
 | `stopOnError` | `yes` | Stop on divergence or at `nCorrectors` |
 | `infoFrequency` | `100` | Frequency for solver progress output |
@@ -95,13 +95,14 @@ models, applied to `p` and to `D` separately:
 The residual of each field is the initial residual of its linear solver. A
 field passes when any of `rTol`, `aTol` and `sTol` is met, and the loop stops
 when `p` and `D` both pass. `rTol` and `divTol` are relative to the largest
-residual so far in the time step rather than to the first, as in the total
-displacement models: each equation sees the other field's update one
-iteration late, so a field can have no residual in the first iteration. This
-is `p` in the first time step, where `U` is still zero, and `D` when its load
-comes only from `p` through the stress. The older `solutionTolerance` and
-`alternativeTolerance` entries are no longer read; a case that sets them stops
-with an error.
+residual of the earlier iterations in the time step, rather than to the first
+as in the total displacement models: each equation sees the other field's
+update one iteration late, so a field can have no residual in the first
+iteration. This is `p` in the first time step, where `U` is still zero, and
+`D` when its load comes only from `p` through the stress. Until a field has a
+residual, its current residual is the reference. The older `solutionTolerance`
+and `alternativeTolerance` entries are no longer read; a case that sets them
+stops with an error.
 
 Other relevant inherited `solidModel` entries are:
 
@@ -214,10 +215,11 @@ Each outer iteration:
 After each iteration `checkConvergence()`
 (`solidModels/solidModel/checkConvergence.H`) is called once for `p` and once
 for `D`, with its own output turned off, given the initial residual of the
-field's linear solve, the largest such residual so far in the time step, and
-the L2 norms of the field and of its change since the previous corrector,
-taken before under-relaxation. Both are always evaluated,
-so either can stop the run on divergence or at `nCorrectors`. The model writes
+field's linear solve, the largest such residual of the earlier iterations in
+the time step (or the current one while those were all zero), and the L2 norms
+of the field and of its change since the previous corrector, taken before
+under-relaxation. Both are always evaluated, so either can stop the run on
+divergence or at `nCorrectors`. The model writes
 the residuals of both fields in one table. Afterwards `pointD` and `pointDD`
 are updated once. `evolve()` always returns `true`.
 

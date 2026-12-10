@@ -164,11 +164,11 @@ bool poroLinGeomSolid::evolve()
     int iCorr = 0;
     bool stop = false;
     scalar residualNormp = 0;
-    scalar refResidualNormp = 0;
+    scalar maxResidualNormp = 0;
     scalar deltaXNormp = 0;
     scalar xNormp = 0;
     scalar residualNormD = 0;
-    scalar refResidualNormD = 0;
+    scalar maxResidualNormD = 0;
     scalar deltaXNormD = 0;
     scalar xNormD = 0;
     const convergenceParameters convParam =
@@ -306,13 +306,20 @@ bool poroLinGeomSolid::evolve()
         xNormD = sqrt(gSum(magSqr(D().internalField())));
 #endif
 
-        // The residuals are measured against the largest so far in this time
-        // step, not only the first. Each equation sees the other field's update
-        // one iteration late, so a field can have no residual in the first
-        // iteration: p in the first time step, where U is still zero, or D
-        // when its load comes only from p through the stress
-        refResidualNormp = max(refResidualNormp, residualNormp);
-        refResidualNormD = max(refResidualNormD, residualNormD);
+        // The residuals are measured against the largest of the earlier
+        // iterations in this time step, not only the first. Each equation sees
+        // the other field's update one iteration late, so a field can have no
+        // residual in the first iteration: p in the first time step, where U
+        // is still zero, or D when its load comes only from p through the
+        // stress. Until a field has a residual, the current one is its
+        // reference. The current residual is not part of the maximum, so that
+        // divTol can detect a residual that grows
+        const scalar refResidualNormp =
+            (maxResidualNormp > 0) ? maxResidualNormp : residualNormp;
+        const scalar refResidualNormD =
+            (maxResidualNormD > 0) ? maxResidualNormD : residualNormD;
+        maxResidualNormp = max(maxResidualNormp, residualNormp);
+        maxResidualNormD = max(maxResidualNormD, residualNormD);
 
         if (iCorr == 0)
         {
