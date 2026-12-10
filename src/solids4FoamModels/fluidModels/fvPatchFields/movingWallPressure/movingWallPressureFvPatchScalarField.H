@@ -28,15 +28,15 @@ Description
 
     where a is the wall acceleration and, with viscousTerm yes,
 
-        viscous term = laplacian(nuEff, U) + div(nuEff*dev2(T(grad(U))))
+        viscous term = div(nuEff*(grad(U) + T(grad(U))))
 
-    is evaluated in the cells next to the wall at the current iterate, with
-    nuEff from the fluid's turbulence (momentum transport) model, as in the
-    fluid momentum equation; on OpenFOAM.com it includes the momentum source
-    of the fvOptions (see wallNormalMomentum). The gradient is multiplied by
-    the fluid density when the pressure has the dimensions of pressure; rho
-    is then the rho field, if registered, or else the rho entry of
-    transportProperties.
+    is evaluated at the wall faces at the current iterate, with nuEff from
+    the fluid's turbulence (momentum transport) model, so that the wall
+    pressure is second-order accurate; on OpenFOAM.com it includes the
+    momentum source of the fvOptions (see wallNormalMomentum). The gradient
+    is multiplied by the fluid density when the pressure has the dimensions
+    of pressure; rho is then the rho field, if registered, or else the rho
+    entry of transportProperties.
 
     The acceleration is that of a newMovingWallVelocity patch; for any other
     velocity condition it is the time derivative of the boundary velocity
@@ -107,12 +107,8 @@ class movingWallPressureFvPatchScalarField
         tmp<scalarField> patchDensity() const;
 
         //- Return the normal gradient from the wall-normal momentum
-        //  equation; viscousPtr is the viscous term field, or null if it is
-        //  not needed
-        tmp<scalarField> momentumGradient
-        (
-            const volVectorField* viscousPtr
-        ) const;
+        //  equation
+        tmp<scalarField> momentumGradient() const;
 
 
 public:

@@ -109,22 +109,17 @@ tmp<scalarField> movingWallPressureFvPatchScalarField::patchDensity() const
 }
 
 
-tmp<scalarField> movingWallPressureFvPatchScalarField::momentumGradient
-(
-    const volVectorField* viscousPtr
-) const
+tmp<scalarField> movingWallPressureFvPatchScalarField::momentumGradient() const
 {
     const vectorField n(patch().nf());
+    const vectorField acceleration(wallAcceleration());
 
-    vectorField momentum(-wallAcceleration());
+    tmp<scalarField> tgrad(new scalarField(-(n & acceleration)));
 
     if (viscousTerm_)
     {
-        momentum +=
-            viscousPtr->boundaryField()[patch().index()].patchInternalField();
+        tmpRef(tgrad) += wallNormalMomentum::patchNormal(patch(), "U");
     }
-
-    tmp<scalarField> tgrad(new scalarField(n & momentum));
 
 #ifdef OPENFOAM_NOT_EXTEND
     const word& fieldName = internalField().name();
@@ -220,19 +215,7 @@ void movingWallPressureFvPatchScalarField::updateCoeffs()
         return;
     }
 
-    if (viscousTerm_)
-    {
-        const volVectorField viscousField
-        (
-            wallNormalMomentum::field(db(), "U", patch().name())
-        );
-
-        gradient() = momentumGradient(&viscousField);
-    }
-    else
-    {
-        gradient() = momentumGradient(nullptr);
-    }
+    gradient() = momentumGradient();
 
     fixedGradientFvPatchScalarField::updateCoeffs();
 }

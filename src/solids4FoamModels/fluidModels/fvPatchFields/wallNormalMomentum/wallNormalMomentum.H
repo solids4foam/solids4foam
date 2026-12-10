@@ -21,7 +21,8 @@ Namespace
 Description
     The viscous and source terms of the wall-normal momentum equation,
     shared by the wall pressure conditions movingWallPressure and
-    elasticWallPressure.
+    elasticWallPressure and by the wall pressure gradient of newtonIcoFluid
+    (momentumBalanceWallPressure).
 
     At a no-slip wall the convective term vanishes, so the normal momentum
     equation gives
@@ -30,21 +31,65 @@ Description
 
     with the viscous term of the incompressible momentum equation
 
-        laplacian(nuEff, U) + div(nuEff*dev2(T(grad(U))))
+        div(nuEff*(grad(U) + T(grad(U))))
+      = -nuEff*curl(curl(U)) + 2*symm(grad(U)) & grad(nuEff)
 
-    and, on OpenFOAM.com, the momentum source of the fvOptions (e.g. a body
-    force), evaluated in the cells next to the wall at the current iterate,
-    with nuEff from the fluid's turbulence (momentum transport) model. The
-    transpose part is the Gauss linear divergence of linearly interpolated
-    face values, so that it needs no scheme of its own. The fvModels of
+    for a divergence-free velocity. The viscous term is evaluated at the wall
+    faces, not in the cells next to the wall: the finite volume Laplacian of
+    a wall cell uses the one-sided wall snGrad, so its normal component has
+    an O(1) truncation error (and on a non-orthogonal moving wall an
+    O(1/h) one), which makes the wall pressure p_P + g/deltaCoeffs at best
+    first-order accurate. At the wall face, by Stokes' theorem,
+
+        n & curl(omega) = (1/|Sf|) * (circulation of omega round the face)
+
+    with omega = curl(U) the vorticity, which needs only the derivatives of
+    omega along the wall. The face vorticity comes from the velocity
+    gradient at the face: the surface gradient grad_s(U_w) of the wall
+    velocity, and the normal derivative
+
+        (U_w - U_P - (k & grad_s(U_w)))/(n & d)
+
+    with d the vector from the cell centre to the face centre and
+    k = d - (n & d)*n. Only wall values and the wall-cell velocity are used,
+    so the evaluation does not depend on the gradient scheme.
+
+    The values of U_w and omega at the patch points are those of the
+    least-squares linear fit to the faces that share the point, synchronised
+    across processor and cyclic boundaries. At the points on the edge of the
+    patch, where it meets another patch (other than empty or wedge), they
+    are the average over the adjacent faces of the face value and the value
+    of the face mirrored through the point, from a quadratic fit to the
+    faces within two rings on the same processor, which keeps the error of
+    the point values smooth up to the edge. Where the faces do not determine
+    that fit (e.g. a processor boundary cuts the stencil), the value is
+    extrapolated linearly from the face and its other points instead, which
+    is first-order consistent there only (and not consistent for a face
+    that is alone on its processor at a corner of the patch), so the term
+    near the edge of the patch depends on the decomposition. On
+    axisymmetric (wedge) meshes the point values on a wedge plane are
+    rotated to that plane, and those on the axis keep their axial component
+    only. The surface gradient of a face is that of the Gauss theorem with
+    the point values.
+
+    On smooth meshes, also with curved and non-orthogonal walls, the
+    prescribed gradient is then first-order accurate up to the edges of the
+    patch, and the wall pressure second order. At a re-entrant corner the
+    exact pressure gradient is singular and no evaluation converges there
+    pointwise.
+
+    For a uniform viscosity the term is -nuEff*n & curl(omega). nuEff is the
+    wall value of the fluid's turbulence (momentum transport) model; its
+    gradient, if it is not uniform, is the Gauss linear gradient in the wall
+    cells. nuEff gives the stress of laminar flow and of linear
+    eddy-viscosity models; for other models, e.g. Reynolds-stress or
+    nonlinear eddy-viscosity models, the term is an approximation.
+
+    On OpenFOAM.com the source term is the momentum source of the fvOptions
+    (e.g. a body force) in the cells next to the wall. The fvModels of
     OpenFOAM.org are not included, nor are momentum sources that the solver
     adds itself, e.g. the Boussinesq buoyancy of pimpleFluid with the energy
-    equation. nuEff gives the stress of laminar flow and of linear
-    eddy-viscosity models; for other models, e.g. Reynolds-stress or
-    nonlinear eddy-viscosity models, the term is an approximation. The
-    transpose part uses dev2, as the OpenFOAM.com and OpenFOAM.org models;
-    the dev of the foam-extend laminar model differs from it by a multiple
-    of div(U), which vanishes for incompressible flow.
+    equation.
 
     With a registered rho field (variable density, e.g. interFluid) the
     viscous term is that of rho*nuEff, divided by rho, and the fvOptions,
@@ -53,8 +98,8 @@ Description
     the corresponding interface flux, the terms are omitted (zero) for
     variable density.
 
-    The evaluation uses finite volume operators on the whole field, i.e.
-    processor-boundary communication: all processors must call it together.
+    The evaluation communicates across processor boundaries: all processors
+    must call it together, for the same patch.
 
 SourceFiles
     wallNormalMomentum.C
@@ -75,21 +120,23 @@ namespace Foam
 namespace wallNormalMomentum
 {
 
-//- Return the viscous and source terms of the momentum equation of the
-//  velocity field UName in all cells; patchName is used in error messages
-tmp<volVectorField> field
-(
-    const objectRegistry& db,
-    const word& UName,
-    const word& patchName
-);
-
-//- Return the normal component of the given term in the cells next to the
-//  patch
+//- Return the normal component of the viscous and source terms of the
+//  momentum equation of the velocity field UName at the faces of the
+//  no-slip patch, per unit mass (acceleration)
 tmp<scalarField> patchNormal
 (
     const fvPatch& patch,
-    const volVectorField& term
+    const word& UName
+);
+
+//- Return n & div(mu*(grad(U) + T(grad(U)))) at the faces of a patch where
+//  U is the velocity of a no-slip wall, evaluated at the faces; mu is the
+//  (kinematic or dynamic) viscosity
+tmp<scalarField> faceViscousNormal
+(
+    const fvPatch& patch,
+    const volVectorField& U,
+    const volScalarField& mu
 );
 
 } // End namespace wallNormalMomentum
