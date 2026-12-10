@@ -35,7 +35,8 @@ writeInterval   1;
 
 purgeWrite      0;
 
-writeFormat     ascii;
+// Binary, so that decomposePar keeps the points exact for the parallel check
+writeFormat     binary;
 
 writePrecision  12;
 
