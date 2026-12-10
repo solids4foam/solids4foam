@@ -7,42 +7,58 @@ workflow selects `claude-opus-5-5` with explicit `high` effort. Reports show the
 requested API model and effort. This meets the intended single-reviewer model
 selection; numerical review quality still needs evaluation on real PRs.
 
-The MEDIUM/HIGH two-reviewer target below is **not automated**. As an interim
-step, MEDIUM/HIGH and failed reports ask a core maintainer to run
-`.github/scripts/secondReview.cjs`. It sends the same prompt to Codex
-(`gpt-6-astra`, `xhigh`) without the first report and posts a separate,
-validated comment. When Codex is unavailable, `--model fable` uses Claude
-Fable 5.2 (`high`) instead; it shares the first report's family, so it suits
-MEDIUM risk and borderline HIGH only, and a fallback to another model fails
-the run. Two separate comments are not yet one
-consolidated report;
-the [README](README.md#second-independent-ai-review-interim-manual) gives
-details. These manual pairs will show how often the reviewers agree and differ,
-which informs the automated extension below.
+The AI risk label is advisory input to the approval policy in
+CONTRIBUTING.md, and core developers can override it: a medium- or high-risk
+PR needs approving reviews from two core developers who are not its author
+(from all of them if fewer than two exist), and a low-risk PR needs an
+approving review from one core developer who is not its author. The core
+developers are listed by login in [`core-developers.json`](core-developers.json),
+read from the trusted base branch; the report names nobody. No risk level
+requires a second AI review. A core developer may run
+`.github/scripts/secondReview.cjs` when they want a second opinion. It sends
+the same prompt to Codex (`gpt-6-astra`, `xhigh`) without the first report and
+posts a separate, validated comment. When Codex is unavailable,
+`--model fable` uses Claude Fable 5.2 (`high`) instead; it shares the first
+report's family, so agreement is weaker evidence, and a fallback to another
+model fails the run. The second review's risk never changes the label; a
+different rating adds `ai-risk: disputed`. Two separate comments are not yet
+one consolidated report; the
+[README](README.md#second-independent-ai-review-optional-manual) gives
+details. These manual pairs, and the disputed label, show how often the
+reviewers agree, which informs the automated extension below.
 
 Classification, execution, presentation, and merge decisions are separate:
 
-1. The collector obtains one bounded PR snapshot and deterministic numerical
-   and security path floors. No PR code is executed.
+1. The collector obtains one bounded PR snapshot, the deterministic floors
+   (trust-boundary paths and changed regression references) and the fixed
+   checks triggered by the diff. No PR code is executed.
 2. One Messages API request (plus at most one retry to fix an invalid report)
-   performs the assessment and proposes a risk. There is no separate
-   classifier call and no risk-based execution branch.
-3. `classifyRisk` applies the conservative floor. Missing or invalid risk/floor
-   data means HIGH. An invalid report or failed execution remains INCOMPLETE;
-   HIGH fallback is a routing precaution, not a successful classification.
+   performs the assessment and reports the risk components (blast radius,
+   likelihood, coverage). There is no separate classifier call and no
+   risk-based execution branch.
+3. `componentRisk` computes the level from the components in code, and
+   `classifyRisk` applies the floor; missing floor data means HIGH. An
+   invalid report or failed execution remains INCOMPLETE, with no risk
+   assessed and no risk label set.
 4. Findings have kind, severity, category, location, claim, evidence, and a
    suggested check. `formatAssessment` presents every finding without AI
    synthesis. The publisher validates and escapes data and updates one sticky
    report per PR, including on failure. Each update identifies its SHA.
-5. Human reviewers assess the evidence. Core maintainers decide integration
-   and merging. AI risk or completion never supplies merge authority.
+5. Human reviewers assess the evidence and make the listed design
+   decisions; mechanical checks are listed separately for CI or an agent.
+   Core developers decide integration and merging. AI risk or completion
+   never supplies merge authority.
 
 Keeping a fixed strong reviewer avoids a failed classifier selecting a weaker
 review path. Before enabling routing, move classification ahead of independent
-review execution and use HIGH for every failure or unknown result. Reviewers
-and humans may raise risk; a lower model suggestion must not override the floor.
+review execution and route every failure or unknown result to the strongest
+path. A lower model assessment must not override the floor.
 
 ## Target policy (planned)
+
+This is a plan for which reviewers run, not a merge rule; approvals follow
+CONTRIBUTING.md, with the label as advisory input that core developers can
+override.
 
 | Risk | Independent reviewers |
 | --- | --- |

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {collect, changed, formatSecond, runFable, labelRaise, parseArgs, marker, fable} =
+const {collect, changed, formatSecond, runFable, disputeChange, parseArgs, marker, fable} =
   require('./secondReview.cjs');
 const {buildPrompt, inputFile} = require('./claudeReview.cjs');
 
@@ -40,7 +40,8 @@ test('second review builds the CI prompt from the base branch on GitHub, not the
   assert.match(c.prompt, /Latest released version in CHANGELOG.md: v9\.9/);
   assert.match(c.prompt, /BASE SKILL/);
   assert.equal(c.prompt, buildPrompt(pr, files, endpoint => api.raw(`x/${endpoint}?ref=development`)).prompt);
-  assert.equal(c.floor, 'HIGH');
+  assert.equal(c.floor, 'LOW');
+  assert.deepEqual(c.triggered, []);
   assert.ok(!c.prompt.includes('Claude advisory review'));
 });
 
@@ -83,21 +84,34 @@ test('second review is not posted if the PR changed in any way CI also checks', 
   await assert.rejects(collect(7, api), /changed during collection/);
 });
 
+// A report whose components give LOW.
+const lowReport = (extra = {}) => JSON.stringify({summary: 'S', reason: 'R', findings: [],
+  verification: 'V', blast_radius: {level: 'one_case', evidence: []},
+  likelihood: {level: 'low', reason: 'One tutorial.'},
+  coverage: {existing_regression_exercises_change: 'yes', new_test: false}, human_checks: [],
+  automated_checks: [], ...extra});
+
 test('second review report is validated, escaped and applies the path floor', () => {
-  const raw = JSON.stringify({risk: 'LOW', summary: 'Ping @someone <b>x</b>', reason: 'R',
-    findings: [], verification: 'V', human_review: ['Check']});
+  const raw = lowReport({summary: 'Ping @someone <b>x</b>'});
   const body = formatSecond({pr, coverage: {status: 'complete', omitted: []}, floor: 'HIGH'}, raw);
   assert.ok(body.startsWith(`${marker}\n## Second independent AI review`));
   assert.match(body, /gpt-6-astra/);
   assert.match(body, /\*\*Risk: HIGH\*\*/);
   assert.ok(!body.includes('@someone') && !body.includes('<b>'));
+  assert.match(body, /components give LOW; automatic floor HIGH applies/);
   assert.ok(!body.includes('Required for HIGH risk'));
   assert.throws(() => formatSecond({pr, coverage: {status: 'complete', omitted: []}, floor: 'LOW'},
     '{"risk":"LOW"}'));
+  // The fixed checks triggered by the diff are listed in the second review too.
+  const triggered = [{id: 'parallel', check: 'Run in parallel.', pass_criterion: 'Same.',
+    locations: [{file: 'src/a.C', line: 3}], count: 1}];
+  const withChecks = formatSecond({pr, coverage: {status: 'complete', omitted: []}, floor: 'LOW',
+    triggered}, raw);
+  assert.match(withChecks, /\*\*Risk: LOW\*\*/);
+  assert.match(withChecks, /- Fixed check \*\*parallel\*\* \(src\/a\\\.C:3\): Run in parallel\./);
 });
 
-const report = JSON.stringify({risk: 'LOW', summary: 'S', reason: 'R', findings: [],
-  verification: 'V', human_review: ['Check']});
+const report = lowReport();
 
 test('Fable second review runs the CI analysis with separate system and untrusted data', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 's4f-fable-'));
@@ -151,12 +165,15 @@ test('options are parsed strictly; a mistyped option never changes the reviewer 
   }
 });
 
-test('a second review only ever raises the ai-risk label', () => {
-  assert.deepEqual(labelRaise(['bug'], 'MEDIUM'), {remove: [], add: 'ai-risk: medium'});
-  assert.deepEqual(labelRaise(['ai-risk: medium', 'bug'], 'HIGH'),
-    {remove: ['ai-risk: medium'], add: 'ai-risk: high'});
-  assert.equal(labelRaise(['ai-risk: high'], 'MEDIUM'), null);
-  assert.equal(labelRaise(['ai-risk: medium'], 'MEDIUM'), null);
-  assert.deepEqual(labelRaise(['ai-risk: low', 'ai-review: incomplete'], 'HIGH'),
-    {remove: ['ai-risk: low'], add: 'ai-risk: high'});
+test('a second review never changes the ai-risk label; disputed follows agreement', () => {
+  assert.equal(disputeChange(['bug'], ['HIGH']), null);  // no CI report yet
+  assert.equal(disputeChange(['ai-risk: medium', 'bug'], ['MEDIUM']), null);
+  assert.equal(disputeChange(['ai-risk: medium'], ['HIGH']), 'add');
+  assert.equal(disputeChange(['ai-risk: medium'], ['MEDIUM', 'LOW']), 'add');
+  assert.equal(disputeChange(['ai-risk: medium', 'ai-risk: disputed'], ['HIGH']), null);
+  // A rerun that now agrees clears it.
+  assert.equal(disputeChange(['ai-risk: medium', 'ai-risk: disputed'], ['MEDIUM']), 'remove');
+  assert.equal(disputeChange(['ai-risk: low', 'ai-review: incomplete'], ['HIGH']), 'add');
+  // Ambiguous label state: leave it to the next CI report.
+  assert.equal(disputeChange(['ai-risk: low', 'ai-risk: high'], ['HIGH']), null);
 });
