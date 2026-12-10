@@ -139,14 +139,16 @@ release. For complete commit-level details and contributor information, see the
   row scaling could end a step before the solid residual had
   converged (#824), is selected with `s4f_block_convergence "false"` in the
   PETSc options; the per-block tolerances and the other options are
-  described in the coupling's README. The monolithic results of the
-  `ringAddedMass`, `cavityFlexibleBottom` and `blobInTreacle` tutorials agree
-  with their recorded references to the written digits, with about the same
-  number of Newton iterations per step. These tutorials and
-  `applications/test/quasiMonolithicBodyForce` use `systemScaling
-  forceBalanced`, the recommended row scaling, instead of
-  `fluidSystemScaleFactor 1e+08`; under the per-block test their results and
-  iteration counts do not change.
+  described in the coupling's README. The monolithic variants of the
+  `ringAddedMass`, `cavityFlexibleBottom`, `blobInTreacle`,
+  `collapsibleChannel`, `TurekHron2006`, `womersleyTube` and `3dTube`
+  tutorials and `applications/test/quasiMonolithicBodyForce` use
+  `systemScaling forceBalanced`, the recommended row scaling, instead of
+  `fluidSystemScaleFactor 1e+08`; under the per-block test a constant factor
+  of a block cancels, so the scaling does not change their results. All
+  agree with their recorded references. The per-block test needs about the
+  same number of Newton iterations per step in the first three, and 2.3 to
+  3 instead of 2 in the last four, whose solid residual it now converges.
 - Added the `pointLeastSquares` high-order reconstruction scheme: the stored
   cell values are point values at the cell centres, one polynomial per cell
   is fitted to them and evaluated at the face quadrature points. It is
