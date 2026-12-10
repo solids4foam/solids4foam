@@ -288,8 +288,24 @@ class newtonIcoFluid
         mutable label cachedTimeIndex_;
         mutable scalar cachedDeltaT_;
 
+        //- The inputs of the last evaluation outside the key: the boundary
+        //  snGrad of the velocity that the gradient scheme took, on the
+        //  non-coupled patches, and the flux
+        mutable List<vectorField> cachedUSnGrad_;
+        mutable scalarField cachedPhiInternal_;
+        mutable List<scalarField> cachedPhiBoundary_;
+
         //- False after invalidateViscousCache, until the next evaluation
         mutable bool viscousCacheValid_;
+
+        //- True after unpackSolution, until the next use of the cache, which
+        //  then also compares the inputs outside the key
+        mutable bool viscousCacheUnpacked_;
+
+        //- True after the high-order residual replaced gradU() by the
+        //  least-squares gradient, until the next unpackSolution, which then
+        //  invalidates the cache
+        bool viscousCacheGradUReplaced_;
 
 
     // Private Member Functions
@@ -331,6 +347,12 @@ class newtonIcoFluid
 
         //- True if the surface-fit geometry is for the current mesh points
         bool fitGeometryCurrent() const;
+
+        //- True if the inputs of the cached fields outside the key are those
+        //  of the last evaluation: the snGrad of the velocity conditions on
+        //  the non-coupled patches, which a condition may evaluate with the
+        //  registered gradU(), and the flux
+        bool unkeyedInputsCurrent() const;
 
         //- Evaluate the surface-fit geometry (wallFits_, wedgeT_) for the
         //  current mesh points
@@ -589,7 +611,8 @@ public:
             //- Mark the cached viscous fields as out of date. The cache also
             //  checks the velocity, the mesh points, the time index and the
             //  time step itself; this is for changes it cannot see, such as
-            //  a new effective viscosity
+            //  a new effective viscosity or a gradU() replaced after the
+            //  evaluation (the high-order residual, at the next unpackSolution)
             void invalidateViscousCache() const;
 
 #ifdef OPENFOAM_COM

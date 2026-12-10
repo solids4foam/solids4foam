@@ -538,12 +538,25 @@ The gradient, the transpose stress, its divergence, the viscous Laplacian and
 `ddt(U)` are evaluated once per velocity state and cached: the cache compares
 the velocity (internal and boundary values), the mesh points, the time index
 and the time step with those of the last evaluation, with the decision agreed
-across processors, and is invalidated explicitly where the velocity or the
-viscosity is changed by the model (`unpackSolution`, `restoreOldTimeState`,
-the transport and turbulence corrections). The gradient is written to the
-registered `grad(U)` of the fluid model before the other fields are
-evaluated, because boundary conditions may look it up in their `snGrad`
-(the non-orthogonal correction of `decayingTaylorGreenVortexVelocity`), which
+across processors. At the first use after the solution is unpacked
+(`unpackSolution`), it also compares the inputs it does not hold: the boundary
+`snGrad` of the velocity, from which the gradient schemes take the boundary
+normal gradient, and which a condition may evaluate with the registered
+`grad(U)` that the last evaluation replaced (`fixedValueCorrected`,
+`newMovingWallVelocity`), and the flux, with which a scheme may interpolate.
+The fields are then reused only if a new evaluation would give the same. The
+cache is invalidated explicitly for changes it cannot see: the old-time state
+restored by `restoreOldTimeState`, the viscosity after the transport and
+turbulence corrections, and, at the next `unpackSolution`, the registered
+`grad(U)` that the high-order residual replaced by the least-squares gradient.
+A residual at an unchanged state, such as the one the quasi-monolithic
+coupling evaluates just after the interface pressure gradient, reuses the
+cached fields, unless a velocity condition's `snGrad` depends on `grad(U)`
+(`newMovingWallVelocity` on a non-orthogonal mesh), when the fields are
+evaluated again. The gradient is written
+to the registered `grad(U)` of the fluid model before the other fields are
+evaluated, because boundary conditions may look it up in their `snGrad` (the
+non-orthogonal correction of `decayingTaylorGreenVortexVelocity`), which
 the viscous Laplacian calls on the walls: evaluated with the gradient of the
 previous iterate, the Laplacian is inconsistent with the Newton iterate and
 the line search fails (decayingTaylorGreenVortex). The momentum residual, the
