@@ -71,8 +71,8 @@ or newer and takes a few seconds on the 50 x 50 mesh.
 Setting `coupled yes;` in `constant/solidProperties` solves the `M` and `w`
 equations with their edge conditions as one linear system with PETSc instead
 of the segregated corrector loop; see the `cantileverPlate` tutorial. It gives
-the same solution in two outer iterations and requires solids4foam to be
-compiled with PETSc.
+the same solution in one solve and requires solids4foam to be compiled with
+PETSc.
 
 ---
 

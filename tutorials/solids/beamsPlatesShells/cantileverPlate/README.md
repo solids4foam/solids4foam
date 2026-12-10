@@ -112,9 +112,9 @@ explicitly and needs thousands of under-relaxed correctors. Setting
 `coupled yes;` in `constant/solidProperties` instead assembles the `M` and `w`
 equations with their edge conditions into one linear system and solves it with
 PETSc (a direct solve with MUMPS by default; a `petscOptions` file in the case
-directory can select another solver). This gives the same solution in two
-outer iterations and a fraction of a second, and requires solids4foam to be
-compiled with PETSc.
+directory can select another solver). This gives the same solution in one
+solve and a fraction of a second, and requires solids4foam to be compiled
+with PETSc.
 
 ---
 

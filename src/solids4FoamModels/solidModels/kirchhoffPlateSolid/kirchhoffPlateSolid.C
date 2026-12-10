@@ -40,6 +40,8 @@ License
 #include "leastSquaresFaVectors.H"
 #include "fixedGradientFaPatchFields.H"
 #include "freeEdgeStencil.H"
+#include "checkConvergence.H"
+#include "IOmanip.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -95,121 +97,6 @@ struct kirchhoffPlateSolid::coupledSystem
 
 
 // * * * * * * * * * * *  Private Member Functions * * * * * * * * * * * * * //
-
-bool kirchhoffPlateSolid::converged
-(
-    const int iCorr,
-#ifdef OPENFOAM_NOT_EXTEND
-    const SolverPerformance<scalar>& solverPerfM,
-    const SolverPerformance<scalar>& solverPerfw,
-#else
-    const lduSolverPerformance& solverPerfM,
-    const lduSolverPerformance& solverPerfw,
-#endif
-    const areaScalarField& M,
-    const areaScalarField& w
-)
-{
-    // We will check a number of different residuals for convergence
-    bool converged = false;
-
-    // Calculate relative residuals
-    const scalar residualM =
-        gMax
-        (
-            (
-                mag(M - M.prevIter())
-               /max
-                (
-                    gMax(mag(M - M.oldTime())()), SMALL
-                )
-            )()
-        );
-
-    const scalar residualw =
-        gMax
-        (
-            (
-                mag(w - w.prevIter())
-               /max
-                (
-                    gMax(mag(w - w.oldTime())()), SMALL
-                )
-            )()
-        );
-
-    // This model admits only a linearElastic material, whose material
-    // residual is zero, so it is not asked for and not tested
-    if (iCorr > 1)
-    {
-        bool convergedM = false;
-        bool convergedw = false;
-
-        if
-        (
-            (
-                solverPerfM.initialResidual() < solutionTol()
-             && residualM < solutionTol()
-            )
-         || solverPerfM.initialResidual() < alternativeTol()
-         || residualM < alternativeTol()
-        )
-        {
-            convergedM = true;
-        }
-
-        if
-        (
-            (
-                solverPerfw.initialResidual() < solutionTol()
-             && residualw < solutionTol()
-            )
-         || solverPerfw.initialResidual() < alternativeTol()
-         || residualw < alternativeTol()
-        )
-        {
-            convergedw = true;
-        }
-
-
-        if (convergedM && convergedw)
-        {
-            Info<< "    The residuals have converged" << endl;
-            converged = true;
-        }
-    }
-
-    // Print residual information
-    if (iCorr == 0)
-    {
-        Info<< "    Corr, res (M & w), relRes (M & w), iters (M & w)"
-            << endl;
-    }
-    else if (iCorr % infoFrequency() == 0 || converged)
-    {
-        Info<< "    " << iCorr
-            << ", " << solverPerfM.initialResidual()
-            << ", " << solverPerfw.initialResidual()
-            << ", " << residualM
-            << ", " << residualw
-            << ", " << solverPerfM.nIterations()
-            << ", " << solverPerfw.nIterations() << endl;
-
-        if (converged)
-        {
-            Info<< endl;
-        }
-    }
-    else if (iCorr == nCorr() - 1)
-    {
-        maxIterReached()++;
-        Warning
-            << "Max iterations reached within the M-w loop" << endl;
-    }
-
-    return converged;
-}
-
 
 const fvPatch& kirchhoffPlateSolid::areaPatch() const
 {
@@ -1227,8 +1114,7 @@ void kirchhoffPlateSolid::solveCoupled()
         << (reuse ? ", factorisation reused" : "") << endl;
 
     // The system is linear and implicit apart from the deferred correction
-    // of the edge rows: where that vanishes the second iteration only
-    // confirms the solution of the first
+    // of the edge rows: where that vanishes the first solve is the solution
     const areaScalarField& w0 = w_.oldTime();
     const areaScalarField& w00 = w0.oldTime();
 
@@ -1239,9 +1125,55 @@ void kirchhoffPlateSolid::solveCoupled()
     w_.storeOldTimes();
     M_.storeOldTimes();
 
-    bool converged = false;
+    // The solution vector starts from the current fields, so that the
+    // residual of the first iteration is that of the fields the time step
+    // starts from
+    {
+        PetscScalar* xArray;
+        AssertPETSc(VecGetArray(x, &xArray));
 
-    for (label iter = 0; iter < nCorr(); ++iter)
+        forAll(S, i)
+        {
+            xArray[mCell(i)] = M_[i];
+            xArray[wCell(i)] = D*w_[i];
+        }
+
+        forAll(bm, patchI)
+        {
+            if (bStart[patchI] < 0)
+            {
+                continue;
+            }
+
+            const faPatchField<scalar>& Mp = M_.boundaryField()[patchI];
+            const faPatchField<scalar>& wp = w_.boundaryField()[patchI];
+
+            forAll(Mp, e)
+            {
+                xArray[mEdge(patchI, e)] = Mp[e];
+                xArray[wEdge(patchI, e)] = D*wp[e];
+            }
+        }
+
+        AssertPETSc(VecRestoreArray(x, &xArray));
+    }
+
+    // M and w are checked separately and silently, with the residual of the
+    // system for both; one line is written for each iteration below
+    const convergenceParameters convParam =
+        readConvergenceParameters(solidModelDict());
+    convergenceParameters fieldConvParam = convParam;
+    fieldConvParam.writeResidualFrequency_ = 0;
+    fieldConvParam.writeConvergedReason_ = false;
+
+    label iter = 0;
+    scalar maxResidualNorm = 0;
+    scalar deltaXNormM = 0;
+    scalar xNormM = 0;
+    scalar deltaXNormW = 0;
+    scalar xNormW = 0;
+
+    while (true)
     {
         scalarField rhs(rhsBoundary);
         forAll(S, i)
@@ -1275,6 +1207,69 @@ void kirchhoffPlateSolid::solveCoupled()
             AssertPETSc(VecRestoreArray(b, &bArray));
         }
 
+        // Residual of the system at the current solution, relative to the
+        // right-hand side. After the first solve it is the change of the
+        // deferred correction
+        PetscReal normR;
+        PetscReal normB;
+        AssertPETSc(MatMult(A, x, r));
+        AssertPETSc(VecAXPY(r, -1.0, b));
+        AssertPETSc(VecNorm(r, NORM_2, &normR));
+        AssertPETSc(VecNorm(b, NORM_2, &normB));
+        const scalar residualNorm = normR/(normB + VSMALL);
+
+        // The residual is measured against the largest of the earlier
+        // iterations, or against itself in the first
+        const scalar refResidualNorm =
+            (maxResidualNorm > 0) ? maxResidualNorm : residualNorm;
+        maxResidualNorm = max(maxResidualNorm, residualNorm);
+
+        if (iter == 0)
+        {
+            Info<< "    Initial Residual Norm = " << residualNorm << endl;
+        }
+        else
+        {
+            // Both checks are evaluated, so that either can stop the run on
+            // divergence or at nCorrectors
+            const bool stopM =
+                checkConvergence
+                (
+                    residualNorm,
+                    refResidualNorm,
+                    deltaXNormM,
+                    xNormM,
+                    iter,
+                    fieldConvParam
+                );
+            const bool stopW =
+                checkConvergence
+                (
+                    residualNorm,
+                    refResidualNorm,
+                    deltaXNormW,
+                    xNormW,
+                    iter,
+                    fieldConvParam
+                );
+
+            if (stopM && stopW)
+            {
+                if
+                (
+                    convParam.writeConvergedReason_
+                 && iter < convParam.maxIterations_
+                )
+                {
+                    Info<< "    " << iter
+                        << ": Converged - M and w tolerances met, "
+                        << "residual norm: " << residualNorm << endl;
+                }
+
+                break;
+            }
+        }
+
         // The factorisation packages can raise harmless floating point
         // exceptions, so the OpenFOAM trap is suspended during the solve
         {
@@ -1295,12 +1290,9 @@ void kirchhoffPlateSolid::solveCoupled()
         }
 
         // True residual of the linear solve
-        PetscReal normR;
-        PetscReal normB;
         AssertPETSc(MatMult(A, x, r));
         AssertPETSc(VecAXPY(r, -1.0, b));
         AssertPETSc(VecNorm(r, NORM_2, &normR));
-        AssertPETSc(VecNorm(b, NORM_2, &normB));
         const scalar relResidual = normR/(normB + VSMALL);
 
         if (relResidual > 1e-4)
@@ -1311,26 +1303,32 @@ void kirchhoffPlateSolid::solveCoupled()
                 << "solver in the PETSc options file" << abort(FatalError);
         }
 
-        // Retrieve the solution and measure the change
+        // Retrieve the solution and measure the L2 norms of the fields and
+        // of their changes
         const PetscScalar* xArray;
         AssertPETSc(VecGetArrayRead(x, &xArray));
 
-        scalar maxDeltaM = 0.0;
-        scalar maxDeltaW = 0.0;
-        scalar maxM = SMALL;
-        scalar maxW = SMALL;
+        deltaXNormM = 0;
+        xNormM = 0;
+        deltaXNormW = 0;
+        xNormW = 0;
 
         forAll(S, i)
         {
             const scalar Mi = xArray[mCell(i)];
             const scalar wi = xArray[wCell(i)]/D;
-            maxDeltaM = max(maxDeltaM, mag(Mi - M_[i]));
-            maxDeltaW = max(maxDeltaW, mag(wi - w_[i]));
-            maxM = max(maxM, mag(Mi));
-            maxW = max(maxW, mag(wi));
+            deltaXNormM += sqr(Mi - M_[i]);
+            xNormM += sqr(Mi);
+            deltaXNormW += sqr(wi - w_[i]);
+            xNormW += sqr(wi);
             M_[i] = Mi;
             w_[i] = wi;
         }
+
+        deltaXNormM = sqrt(deltaXNormM);
+        xNormM = sqrt(xNormM);
+        deltaXNormW = sqrt(deltaXNormW);
+        xNormW = sqrt(xNormW);
 
         forAll(bm, patchI)
         {
@@ -1377,19 +1375,20 @@ void kirchhoffPlateSolid::solveCoupled()
         theta_ = -fac::grad(w_);
         gradTheta_ = fac::grad(theta_);
 
-        const scalar relDeltaM = maxDeltaM/maxM;
-        const scalar relDeltaW = maxDeltaW/maxW;
+        ++iter;
 
-        Info<< "    Coupled iteration " << iter + 1
-            << ", KSP iterations: " << label(nIters)
-            << ", true residual: " << relResidual
-            << ", max relative change M: " << relDeltaM
-            << ", w: " << relDeltaW << endl;
-
-        if (relDeltaM < solutionTol() && relDeltaW < solutionTol())
+        if
+        (
+            convParam.writeResidualFrequency_ > 0
+         && (iter == 1 || iter % convParam.writeResidualFrequency_ == 0)
+        )
         {
-            converged = true;
-            break;
+            Info<< "    Coupled iteration " << iter
+                << ", KSP iterations: " << label(nIters)
+                << ", linear residual: " << relResidual
+                << ", residual norm: " << residualNorm
+                << ", step norm M: " << deltaXNormM
+                << ", w: " << deltaXNormW << endl;
         }
     }
 
@@ -1400,14 +1399,6 @@ void kirchhoffPlateSolid::solveCoupled()
     // and return the coupled solution
     M_.correctBoundaryConditions();
     w_.correctBoundaryConditions();
-
-    if (!converged)
-    {
-        maxIterReached()++;
-        WarningInFunction
-            << "The coupled solver did not reach the solution tolerance in "
-            << nCorr() << " outer iterations" << endl;
-    }
 
 #else
 
@@ -1605,6 +1596,24 @@ kirchhoffPlateSolid::kirchhoffPlateSolid
     nu_ = mech.nu();
     bendingStiffness_ = E_*pow(h_, 3)/(12*(1 - pow(nu_, 2)));
 
+    // Stop rather than silently run with the default tolerances
+    if
+    (
+        solidModelDict().found("solutionTolerance")
+     || solidModelDict().found("alternativeTolerance")
+    )
+    {
+        FatalIOErrorInFunction(solidModelDict())
+            << "solutionTolerance and alternativeTolerance are no longer "
+            << "used by " << typeName << "." << nl
+            << "Set the convergence tolerances with rTol, aTol and sTol "
+            << "instead, for example:" << nl << nl
+            << "    rTol    1e-06;" << nl
+            << "    aTol    1e-50;" << nl
+            << "    sTol    1e-10;" << nl
+            << exit(FatalIOError);
+    }
+
     if
     (
         !coupled_
@@ -1638,13 +1647,26 @@ bool kirchhoffPlateSolid::evolve()
     do
     {
         int iCorr = 0;
+        bool stop = false;
+        scalar residualNormM = 0;
+        scalar maxResidualNormM = 0;
+        scalar deltaXNormM = 0;
+        scalar xNormM = 0;
+        scalar residualNormw = 0;
+        scalar maxResidualNormw = 0;
+        scalar deltaXNormw = 0;
+        scalar xNormw = 0;
+        const convergenceParameters convParam =
+            readConvergenceParameters(solidModelDict());
+
+        // M and w are checked separately and silently; the residuals of
+        // both are written together below
+        convergenceParameters fieldConvParam = convParam;
+        fieldConvParam.writeResidualFrequency_ = 0;
+        fieldConvParam.writeConvergedReason_ = false;
 #ifdef OPENFOAM_NOT_EXTEND
-        SolverPerformance<scalar> solverPerfM;
-        SolverPerformance<scalar> solverPerfw;
         SolverPerformance<scalar>::debug = 0;
 #else
-        lduSolverPerformance solverPerfM;
-        lduSolverPerformance solverPerfw;
         blockLduMatrix::debug = 0;
 #endif
 
@@ -1698,8 +1720,32 @@ bool kirchhoffPlateSolid::evolve()
                 // Relax the linear system
                 MEqn.relax();
 
-                // Solve the linear system
-                solverPerfM = MEqn.solve();
+                // Solve the linear system and store the residual
+                residualNormM = mag(MEqn.solve().initialResidual());
+
+                // Norms of the M correction and of M
+                deltaXNormM =
+                    sqrt
+                    (
+                        gSum
+                        (
+                            magSqr
+                            (
+#ifdef OPENFOAM_NOT_EXTEND
+                                M_.primitiveField()
+                              - M_.prevIter().primitiveField()
+#else
+                                M_.internalField()
+                              - M_.prevIter().internalField()
+#endif
+                            )
+                        )
+                    );
+#ifdef OPENFOAM_NOT_EXTEND
+                xNormM = sqrt(gSum(magSqr(M_.primitiveField())));
+#else
+                xNormM = sqrt(gSum(magSqr(M_.internalField())));
+#endif
 
                 // Relax the field
                 M_.relax();
@@ -1716,8 +1762,56 @@ bool kirchhoffPlateSolid::evolve()
                 // Relax the linear system
                 wEqn.relax();
 
-                // Solve the linear system
-                solverPerfw = wEqn.solve();
+                // Solve the linear system and store the residual
+                residualNormw = mag(wEqn.solve().initialResidual());
+
+                // Norms of the w correction and of w
+                deltaXNormw =
+                    sqrt
+                    (
+                        gSum
+                        (
+                            magSqr
+                            (
+#ifdef OPENFOAM_NOT_EXTEND
+                                w_.primitiveField()
+                              - w_.prevIter().primitiveField()
+#else
+                                w_.internalField()
+                              - w_.prevIter().internalField()
+#endif
+                            )
+                        )
+                    );
+#ifdef OPENFOAM_NOT_EXTEND
+                xNormw = sqrt(gSum(magSqr(w_.primitiveField())));
+#else
+                xNormw = sqrt(gSum(magSqr(w_.internalField())));
+#endif
+
+                // The residuals are measured against the largest of the
+                // earlier iterations in this time step, not only the first.
+                // The M equation sees the update of w one iteration late,
+                // through the edge conditions and the inertia, so M can have
+                // no residual in the first iteration: a plate loaded only
+                // through its edge conditions is an example. Until a field
+                // has a residual, the current one is its reference. The
+                // current residual is not part of the maximum, so that
+                // divTol can detect a residual that grows
+                const scalar refResidualNormM =
+                    (maxResidualNormM > 0) ? maxResidualNormM : residualNormM;
+                const scalar refResidualNormw =
+                    (maxResidualNormw > 0) ? maxResidualNormw : residualNormw;
+                maxResidualNormM = max(maxResidualNormM, residualNormM);
+                maxResidualNormw = max(maxResidualNormw, residualNormw);
+
+                if (iCorr == 0)
+                {
+                    Info<< "Initial Residual Norm (M, w) = " << residualNormM
+                        << ", " << residualNormw << nl
+                        << "Initial Solution Norm (M, w) = " << xNormM
+                        << ", " << xNormw << endl;
+                }
 
                 // Relax the field
                 w_.relax();
@@ -1728,12 +1822,66 @@ bool kirchhoffPlateSolid::evolve()
                 // Update the gradient of rotation field, used for the
                 // non-orthogonal correction in clamped boundary conditions
                 gradTheta_ = fac::grad(theta_);
+
+                ++iCorr;
+
+                if (convParam.writeResidualFrequency_ > 0)
+                {
+                    if (iCorr == 1)
+                    {
+                        Info<< setw(10) << "Iteration"
+                            << setw(20) << "Residual Norm (M)"
+                            << setw(20) << "Step Norm (M)"
+                            << setw(20) << "Residual Norm (w)"
+                            << setw(20) << "Step Norm (w)" << endl;
+                    }
+
+                    if (iCorr % convParam.writeResidualFrequency_ == 0)
+                    {
+                        Info<< setw(10) << iCorr
+                            << setw(20) << residualNormM
+                            << setw(20) << deltaXNormM
+                            << setw(20) << residualNormw
+                            << setw(20) << deltaXNormw << endl;
+                    }
+                }
+
+                // Evaluate both checks, so that either field can stop the
+                // run on divergence or at nCorrectors
+                const bool stopM =
+                    checkConvergence
+                    (
+                        residualNormM,
+                        refResidualNormM,
+                        deltaXNormM,
+                        xNormM,
+                        iCorr,
+                        fieldConvParam
+                    );
+                const bool stopw =
+                    checkConvergence
+                    (
+                        residualNormw,
+                        refResidualNormw,
+                        deltaXNormw,
+                        xNormw,
+                        iCorr,
+                        fieldConvParam
+                    );
+                stop = stopM && stopw;
+
+                if
+                (
+                    stop
+                 && convParam.writeConvergedReason_
+                 && iCorr < convParam.maxIterations_
+                )
+                {
+                    Info<< setw(10) << iCorr
+                        << ": Converged - M and w tolerances met." << endl;
+                }
             }
-            while
-            (
-                !converged(iCorr, solverPerfM, solverPerfw, M_, w_)
-             && ++iCorr < nCorr()
-            );
+            while (!stop);
         }
 
         // Map area fields to vol fields

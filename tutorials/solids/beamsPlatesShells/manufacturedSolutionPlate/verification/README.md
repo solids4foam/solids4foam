@@ -115,10 +115,11 @@ The `clampedMoment` and the default `freeEdgeDisplacement` conditions correct
 the normal slope of a boundary cell whose centre is offset along the edge from
 the edge centre. The correction is a second gradient of `w`, which the coupled
 solver adds as a deferred correction with the same factorisation: on the
-`skewHex` and `tri` meshes it takes 9 to 13 solves with the default conditions
-and 5 or 6 with the strong condition, which keeps the correction on the
-clamped edge only, and two, the second confirming the first, on the `hex`
-mesh, where the offset vanishes. The segregated solver gives the same default
+`skewHex` and `tri` meshes it takes 8 to 12 solves with the default conditions
+and 4 to 6 with the strong condition, which keeps the correction on the
+clamped edge only, and one on the `hex` mesh, where the offset vanishes. The
+finest `hex` level takes a second solve, as the residual of the direct solve
+is above the tolerance after the first. The segregated solver gives the same default
 values to better than $$10^{-4}$$ relative (checked on the two coarsest levels
 of every variant).
 

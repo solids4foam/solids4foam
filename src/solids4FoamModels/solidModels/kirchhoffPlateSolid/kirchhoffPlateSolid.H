@@ -46,7 +46,7 @@ Description
     clampedMoment and freeEdgeDisplacement conditions, for boundary cell
     centres that are offset along the plate edge, is a second gradient of w
     and is added as a deferred correction, so the coupled solver needs a
-    few outer iterations on such meshes and two otherwise. The matrix and its
+    few outer iterations on such meshes and one otherwise. The matrix and its
     factorisation are kept between outer iterations and time steps and
     reused as long as the coefficients do not change.
 
@@ -177,21 +177,6 @@ class kirchhoffPlateSolid
 
 
     // Private Member Functions
-
-        //- Check if the momentum equation is converged
-        bool converged
-        (
-            const int iCorr,
-#ifdef OPENFOAM_NOT_EXTEND
-            const SolverPerformance<scalar>& solverPerfM,
-            const SolverPerformance<scalar>& solverPerfw,
-#else
-            const lduSolverPerformance& solverPerfM,
-            const lduSolverPerformance& solverPerfw,
-#endif
-            const areaScalarField& M,
-            const areaScalarField& w
-        );
 
         //- Solve the M and w equations, with their edge conditions, as one
         //  block-coupled linear system using PETSc

@@ -25,7 +25,7 @@ W_MIN=4.93e-2
 W_MAX=5.03e-2
 
 # The value recorded on OpenFOAM.com v2606, written to eight figures. The
-# segregated solver converges to a relative tolerance of 1e-8, so a round-off
+# segregated solver converges to a relative residual of 1e-8, so a round-off
 # difference on another machine moves the last figures only
 REF_MAX_W=0.049839989
 REF_REL_TOL=1e-4
@@ -126,7 +126,8 @@ fi
 solver_log=$(find "${CASE_DIR}" -name 'log.solids4Foam' | tail -n 1)
 
 if [[ -n "${solver_log}" ]] \
-    && grep -q "The residuals have converged" "${solver_log}"
+    && grep -q "Converged - M and w tolerances met" "${solver_log}" \
+    && ! grep -q "Maximum iterations reached\|Diverged" "${solver_log}"
 then
     echo "PASS: the correctors converged"
 else
@@ -213,13 +214,15 @@ check_coupled_value() {
     fi
 }
 
-# The coupled solver must have reached the solution tolerance in all time steps
+# The coupled solver must have met its tolerances; with stopOnError no a run
+# also completes when it reaches nCorrectors or diverges
 check_coupled_converged() {
     local label="$1"
     local solver_log="$2/log.solids4Foam"
 
     if [[ -f "${solver_log}" ]] \
-        && grep -q "converged in all time-steps" "${solver_log}"
+        && grep -q "Converged - M and w tolerances met" "${solver_log}" \
+        && ! grep -q "Maximum iterations reached\|Diverged" "${solver_log}"
     then
         echo "PASS: ${label}: the coupled iterations converged"
     else

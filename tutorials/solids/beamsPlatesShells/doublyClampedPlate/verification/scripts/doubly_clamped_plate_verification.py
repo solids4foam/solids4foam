@@ -210,19 +210,16 @@ def check_solver_log(solver_log: Path, label: str) -> tuple[int, float]:
         raise RuntimeError(
             f"{label} did not reach the end of the run; see {solver_log}"
         )
-    coupled = re.findall(r"^\s*Coupled iteration (\d+),", text, re.MULTILINE)
-    if not coupled and "The residuals have converged" not in text:
+    # The M-w loop of the segregated and of the coupled solver ends with
+    # this line; with stopOnError no a run also completes when the loop
+    # reaches nCorrectors or diverges
+    correctors = re.findall(
+        r"^\s*(\d+): Converged - M and w tolerances met", text, re.MULTILINE
+    )
+    if not correctors or re.search(r"Maximum iterations reached|Diverged", text):
         raise RuntimeError(
-            f"{label} ran out of correctors before converging; see {solver_log}"
+            f"{label} did not meet the convergence tolerances; see {solver_log}"
         )
-    if coupled and "converged in all time-steps" not in text:
-        raise RuntimeError(
-            f"{label} ran out of coupled iterations before converging; "
-            f"see {solver_log}"
-        )
-    correctors = re.findall(r"^\s*(\d+), [-+0-9.eE]+, ", text, re.MULTILINE)
-    if coupled:
-        correctors = coupled
     clock = re.findall(r"ClockTime\s*=\s*([0-9.eE+-]+)", text)
     return (
         int(correctors[-1]) if correctors else -1,

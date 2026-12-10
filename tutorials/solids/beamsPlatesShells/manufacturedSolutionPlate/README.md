@@ -105,8 +105,8 @@ Setting `coupled yes;` in `constant/solidProperties` assembles the `M` and
 solved with PETSc (a direct solve with MUMPS by default). The non-orthogonal
 correction of the Laplacians is part of the matrix, so one solve gives the
 solution in a fraction of a second; on the `skewHex` and `tri` meshes the
-clamped and free edge conditions add a deferred correction, which takes five
-to thirteen solves with the same factorisation. This requires solids4foam to
+clamped and free edge conditions add a deferred correction, which takes four
+to twelve solves with the same factorisation. This requires solids4foam to
 be compiled with PETSc.
 
 ---

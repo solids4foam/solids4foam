@@ -24,7 +24,7 @@ WF_MIN=1.59e-3
 WF_MAX=1.62e-3
 
 # The value recorded on OpenFOAM.com v2606, written to eight figures. The
-# segregated solver converges to a relative tolerance of 1e-8, so a round-off
+# segregated solver converges to a relative residual of 1e-8, so a round-off
 # difference on another machine moves the last figures only
 REF_MAX_W=0.0016050875
 REF_REL_TOL=1e-4
@@ -126,7 +126,8 @@ fi
 solver_log=$(find "${CASE_DIR}" -name 'log.solids4Foam' | tail -n 1)
 
 if [[ -n "${solver_log}" ]] \
-    && grep -q "The residuals have converged" "${solver_log}"
+    && grep -q "Converged - M and w tolerances met" "${solver_log}" \
+    && ! grep -q "Maximum iterations reached\|Diverged" "${solver_log}"
 then
     echo "PASS: the correctors converged"
 else

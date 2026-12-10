@@ -122,8 +122,8 @@ observed order falls towards one as the free-edge error takes over.
 Richardson extrapolation of the three finest meshes gives an observed order of
 1.43 and an extrapolated tip deflection of 0.0704781 m, 0.005% above the
 finite element reference, which confirms that the scheme converges to the
-reference solution. The same values are obtained with `--coupled`, in two
-outer iterations per level.
+reference solution. The same values are obtained with `--coupled`, in one or
+two solves per level.
 
 With `--strong` the coupled solver imposes the vanishing bending moment on
 the free edges through the edge value of `M` (`strongFreeEdgeMoment yes;`):

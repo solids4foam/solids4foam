@@ -39,11 +39,9 @@ kirchhoffPlateCoeffs
     // default extrapolation of the edge displacement
     strongFreeEdgeMoment no;
 
-    // Solution tolerance for displacement
-    solutionTolerance 1e-8;
-
-    // Alternative solution tolerance for displacement
-    alternativeTolerance 1e-10;
+    // Convergence tolerance of M and of w: residual relative to the
+    // largest residual of the earlier correctors
+    rTol              1e-8;
 
     // Write frequency for the residuals
     infoFrequency     500;

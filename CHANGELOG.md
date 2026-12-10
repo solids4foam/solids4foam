@@ -738,6 +738,12 @@ release. For complete commit-level details and contributor information, see the
   It used the current time step, which gave a wrong acceleration after the
   time step changed. Runs with a constant time step, and with the
   `steadyState` scheme, are unchanged.
+- `kirchhoffPlate` checks the convergence of `M` and `w` with the same `rTol`,
+  `aTol` and `sTol` criteria as the total displacement solid models, each
+  field on its own, in the segregated loop and in the coupled solver (#606).
+  `solutionTolerance` and `alternativeTolerance` are no longer read by this
+  model, and a case that still sets them stops with an error naming the new
+  entries. Its tutorials use `rTol`.
 - `thermalSolid` checks the convergence of its heat equation with the same
   `rTol`, `aTol` and `sTol` criteria as the total displacement solid models
   (#606). `solutionTolerance`, `alternativeTolerance` and

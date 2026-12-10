@@ -122,7 +122,7 @@ converges faster. Richardson extrapolation of the three finest meshes gives
 an observed order of 1.39 and an extrapolated free-edge deflection of
 0.00158885 m, 0.04% above the finite element reference, which confirms that
 the scheme converges to the reference solution. The same values are obtained
-with `--coupled`, in two outer iterations per level.
+with `--coupled`, in one or two solves per level.
 
 With `--strong` the coupled solver imposes the vanishing bending moment on
 the free edges through the edge value of `M` (`strongFreeEdgeMoment yes;`):
