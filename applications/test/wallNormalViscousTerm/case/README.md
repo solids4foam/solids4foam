@@ -1,0 +1,68 @@
+# Normal viscous term of the wall pressure conditions
+
+`Test-wallNormalViscousTerm` checks the normal viscous term of the
+wall-normal momentum equation, `wallNormalMomentum::faceViscousNormal`, which
+sets the pressure gradient of `movingWallPressure`, `elasticWallPressure` and
+the `momentumBalanceWallPressure` walls of `newtonIcoFluid`. At a no-slip wall
+the pressure gradient is
+
+```text
+n & grad(p) = n & (div(nu*(grad(U) + T(grad(U)))) + f - a)
+```
+
+and the condition gives the wall pressure `p_P + g/deltaCoeffs`. The term is
+evaluated at the wall faces from the circulation of the vorticity round each
+face, `n & laplacian(U) = -n & curl(curl(U))` for a divergence-free velocity.
+
+## The case
+
+The mesh is an annular sector, the wall `r = 1` and the outer boundary
+`r = 1.5`, with the outer arc rotated by 0.25 rad so that the cell faces
+across the wall layer are about 30 degrees from the wall normal, and graded
+along and away from the wall. The velocity is set to a closed-form
+divergence-free field with `laplacian(u) = -K^2 u` (a stream function in 2-D,
+the curl of a vector potential in 3-D), at the cell centres and on every
+boundary face, so the wall moves. With `-variableMu` the viscosity is
+`1 + 0.5 x - 0.3 y`.
+
+A second mesh is an axisymmetric wedge (5 degrees about the z axis) of the
+annulus `0.5 < r < 1`, `0 < z < 1`, with the wall `z = 0`, and the
+axisymmetric field `u_r = -r f'(z)/2`, `u_z = f(z) + r^2`,
+`f = sin(2 z + 0.3)`, whose radial variation needs the rotation of the point
+values to the wedge planes.
+
+## Checks
+
+`regressionTest.sh` runs the application on 2-D meshes of 10 to 160 cells
+along the wall (uniform and variable viscosity), on 3-D meshes of 8 to 64
+cells and on wedge meshes of 10 to 80 cells, and checks, on the two finest
+meshes of each series:
+
+1. that the face term converges at least at order 0.8 (L2 and maximum over
+   the wall), and the wall pressure increment it gives, `g/deltaCoeffs`, at
+   least at order 1.8;
+2. that the face term is consistent: its projection on the exact term,
+   `sum(g g_exact)/sum(g_exact^2)`, is within 2 % of 1.
+
+The errors of the finite volume operators in the wall cells, which the
+conditions used before, are printed for comparison: their normal component
+does not converge (`oldRatio` is the fraction of the exact term they give),
+so the wall pressure they give is only first-order accurate.
+
+With `mpirun`, the 2-D case of 20 cells and the 3-D case of 16 cells are also
+run on two processors, with the processor boundary across the wall. In 2-D
+the boundary is away from the edges of the wall patch and the errors must
+equal the serial ones to a relative `1e-8`. In 3-D it also crosses the edges
+of the patch, where the quadratic fits of the edge points use the faces on
+their own processor only, and the errors must agree to 2 %.
+
+The result lines, and the observed orders, are in
+`regressionTests/log.checks`.
+
+Run it with:
+
+```bash
+./regressionTest.sh
+```
+
+`tutorials/Alltest-regression` runs it with the tutorial regression tests.
