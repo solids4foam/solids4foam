@@ -18,6 +18,15 @@ initialiseTaylorGreenVortex -cellAverage.
   proportional to h^2, so that the second-order time error falls like h^4.
   The velocity error is checked.
 
+With --convection, both studies solve the Navier-Stokes equations instead.
+The steady source of initialiseTaylorGreenVortex -steadyNavierStokesSource
+also balances the convection, so the exact solution is unchanged. The
+Taylor-Green convection is a gradient, (u0 & grad) u0 = -grad p0, so the
+unsteady vortex keeps its velocity and its exact pressure becomes A(t)^2 p0,
+which is checked too. A convection error that is a gradient, such as a
+wrongly scaled term, moves only the pressure, and other errors move both
+fields. Only the second-order residual includes convection so far.
+
 By default the steady study runs the second-order, k = 2 and k = 3 residuals,
 and the unsteady study the second-order and k = 3 residuals.
 
@@ -40,7 +49,7 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve()
 VERIFICATION = SCRIPT.parents[1]
 TUTORIAL = VERIFICATION.parent
-WORK_ROOT = VERIFICATION / "work" / "stokes"
+WORK = VERIFICATION / "work"
 OUTPUT_ROOT = VERIFICATION / "postProcessing"
 
 STEADY_TIME = 0.1
@@ -67,6 +76,13 @@ EXPECTED = {
         "k2": (2, None),
         "k3": (4, None),
     },
+}
+
+# Minimum orders with convection. The high-order residual does not include
+# convection yet
+EXPECTED_CONVECTION = {
+    "steady": {"secondOrder": (2, 2)},
+    "unsteady": {"secondOrder": (2, 2)},
 }
 
 DEFAULT_LEVELS = {"steady": [2, 3, 4, 5], "unsteady": [2, 3, 4]}
@@ -156,13 +172,24 @@ def set_entry(path: Path, key: str, value: str) -> None:
     path.write_text(text)
 
 
-def build() -> None:
-    WORK_ROOT.mkdir(parents=True, exist_ok=True)
+def equations(convection: bool) -> str:
+    return "navierStokes" if convection else "stokes"
+
+
+def work_root(convection: bool) -> Path:
+    return WORK / equations(convection)
+
+
+def build(convection: bool) -> None:
+    root = work_root(convection)
+    root.mkdir(parents=True, exist_ok=True)
     # Builds the libraries and initialiseTaylorGreenVortex
-    run(["./Allwmake"], TUTORIAL / "src", WORK_ROOT / "log.Allwmake")
+    run(["./Allwmake"], TUTORIAL / "src", root / "log.Allwmake")
 
 
-def prepare_case(case: Path, study: str, config: str, level: int) -> float:
+def prepare_case(
+    case: Path, study: str, config: str, level: int, convection: bool
+) -> float:
     """Set up one case and return its end time."""
     if case.exists():
         shutil.rmtree(case)
@@ -180,7 +207,7 @@ def prepare_case(case: Path, study: str, config: str, level: int) -> float:
         fluid_properties, "            type    RhieChow;\n",
         "            type    alpha;\n",
     )
-    extra = "\n    convection no;\n"
+    extra = f"\n    convection {'yes' if convection else 'no'};\n"
     if CONFIGS[config]:
         extra += HIGH_ORDER_COEFFS.format(k=CONFIGS[config])
     replace_once(
@@ -218,7 +245,11 @@ def prepare_case(case: Path, study: str, config: str, level: int) -> float:
     )
     command = ["initialiseTaylorGreenVortex", "-cellAverage"]
     if study == "steady":
-        command += ["-steadyStokesSource", f"{STEADY_TIME:.12g}"]
+        option = (
+            "-steadyNavierStokesSource" if convection
+            else "-steadyStokesSource"
+        )
+        command += [option, f"{STEADY_TIME:.12g}"]
     run(command, case, case / "log.initialiseTaylorGreenVortex")
     return end_time
 
@@ -254,7 +285,9 @@ def read_nu(case: Path) -> float:
     return float(match.group(1))
 
 
-def errors(case: Path, study: str, end_time: float) -> tuple[float, float]:
+def errors(
+    case: Path, study: str, end_time: float, convection: bool
+) -> tuple[float, float]:
     """L2 errors of U and of p (up to a constant), uniform cell volumes."""
     u_exact0 = read_internal(case / "0" / "U")
     p_exact = read_internal(case / "0" / "p")
@@ -270,10 +303,17 @@ def errors(case: Path, study: str, end_time: float) -> tuple[float, float]:
         )/len(u)
     )
 
-    if study != "steady":
+    # The exact pressure is the initial one in the steady studies, A^2 times
+    # it in the unsteady Navier-Stokes study, and constant in the unsteady
+    # Stokes study
+    if study == "steady":
+        p_scale = 1.0
+    elif convection:
+        p_scale = scale**2
+    else:
         return u_error, math.nan
 
-    diff = [pi[0] - pe[0] for pi, pe in zip(p, p_exact)]
+    diff = [pi[0] - p_scale*pe[0] for pi, pe in zip(p, p_exact)]
     mean = sum(diff)/len(diff)
     p_error = math.sqrt(sum((d - mean)**2 for d in diff)/len(diff))
     return u_error, p_error
@@ -293,17 +333,20 @@ def observed_orders(n_cells: list[int], values: list[float]) -> list[float]:
     return orders
 
 
-def run_study(study: str, configs: list[str], levels: list[int]) -> list[dict]:
+def run_study(
+    study: str, configs: list[str], levels: list[int], convection: bool
+) -> list[dict]:
     rows = []
     for config in configs:
         for level in levels:
-            case = WORK_ROOT / study / f"{config}.{level}"
+            case = work_root(convection) / study / f"{config}.{level}"
             print(f"Running {study} {config} level {level}", flush=True)
-            end_time = prepare_case(case, study, config, level)
+            end_time = prepare_case(case, study, config, level, convection)
             run(["solids4Foam"], case, case / "log.solids4Foam")
-            u_error, p_error = errors(case, study, end_time)
+            u_error, p_error = errors(case, study, end_time, convection)
             rows.append(
                 {
+                    "equations": equations(convection),
                     "study": study,
                     "config": config,
                     "level": level,
@@ -315,13 +358,17 @@ def run_study(study: str, configs: list[str], levels: list[int]) -> list[dict]:
     return rows
 
 
-def report(study: str, configs: list[str], rows: list[dict]) -> bool:
+def report(
+    study: str, configs: list[str], rows: list[dict], convection: bool
+) -> bool:
     passed = True
-    print(f"\n{study} Stokes study")
+    name = "Navier-Stokes" if convection else "Stokes"
+    expected_orders = EXPECTED_CONVECTION if convection else EXPECTED
+    print(f"\n{study} {name} study")
     for config in configs:
         selected = [r for r in rows if r["config"] == config]
         n_cells = [r["nCells"] for r in selected]
-        expected_u, expected_p = EXPECTED[study][config]
+        expected_u, expected_p = expected_orders[study][config]
         for field, expected in (("U", expected_u), ("p", expected_p)):
             if expected is None:
                 continue
@@ -339,9 +386,9 @@ def report(study: str, configs: list[str], rows: list[dict]) -> bool:
     return passed
 
 
-def write_csv(rows: list[dict]) -> Path:
+def write_csv(rows: list[dict], convection: bool) -> Path:
     OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
-    path = OUTPUT_ROOT / "stokes_errors.csv"
+    path = OUTPUT_ROOT / f"{equations(convection)}_errors.csv"
     with path.open("w", newline="") as output:
         writer = csv.DictWriter(output, fieldnames=list(rows[0].keys()))
         writer.writeheader()
@@ -363,9 +410,22 @@ def main() -> int:
         "--levels", nargs="+", type=int,
         help="uniform mesh levels (blockMeshDict.uniform.<level>)",
     )
+    parser.add_argument(
+        "--convection", action="store_true",
+        help="solve the Navier-Stokes equations (convection yes)",
+    )
     args = parser.parse_args()
 
-    build()
+    if args.convection:
+        for study in args.studies:
+            for config in args.configs or []:
+                if config not in EXPECTED_CONVECTION[study]:
+                    parser.error(
+                        f"{config} does not include convection yet; "
+                        "use secondOrder"
+                    )
+
+    build(args.convection)
 
     rows = []
     passed = True
@@ -373,12 +433,16 @@ def main() -> int:
         levels = sorted(args.levels or DEFAULT_LEVELS[study])
         if len(levels) < 2:
             parser.error("at least two levels are needed for an order")
-        configs = args.configs or DEFAULT_CONFIGS[study]
-        study_rows = run_study(study, configs, levels)
+        configs = args.configs or (
+            list(EXPECTED_CONVECTION[study]) if args.convection
+            else DEFAULT_CONFIGS[study]
+        )
+        study_rows = run_study(study, configs, levels, args.convection)
         rows += study_rows
-        passed = report(study, configs, study_rows) and passed
+        passed = report(study, configs, study_rows, args.convection) \
+            and passed
 
-    print(f"\nErrors written to {write_csv(rows)}")
+    print(f"\nErrors written to {write_csv(rows, args.convection)}")
     print("\nOverall result:", "PASSED" if passed else "FAILED")
     return 0 if passed else 1
 
