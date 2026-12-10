@@ -8,24 +8,24 @@ residual for polynomialOrder k = 1, 2 and 3. All fields start from, and are
 compared with, exact cell averages written by
 initialiseTaylorGreenVortex -cellAverage.
 
-- steady: the forced Stokes problem of initialiseTaylorGreenVortex
-  -steadyStokesSource, solved in one step of the steadyState time scheme.
-  The exact velocity is the Taylor-Green velocity at that time and the exact
-  pressure is the non-constant initial pressure. The velocity and pressure
-  errors are checked (the pressure up to a constant).
+- steady: the forced Stokes problem of the taylorGreenVortexSource fvOption
+  (verification/fvOptions.steady), solved in one step of the steadyState time
+  scheme. The exact velocity is the Taylor-Green velocity at that time and
+  the exact pressure is the non-constant initial pressure. The velocity and
+  pressure errors are checked (the pressure up to a constant).
 - unsteady: the decaying Taylor-Green vortex of the Stokes equations, whose
   exact pressure is constant, with the backward time scheme and a time step
   proportional to h^2, so that the second-order time error falls like h^4.
   The velocity error is checked.
 
 With --convection, both studies solve the Navier-Stokes equations instead.
-The steady source of initialiseTaylorGreenVortex -steadyNavierStokesSource
-also balances the convection, so the exact solution is unchanged. The
-Taylor-Green convection is a gradient, (u0 & grad) u0 = -grad p0, so the
-unsteady vortex keeps its velocity and its exact pressure becomes A(t)^2 p0,
-which is checked too. A convection error that is a gradient, such as a
-wrongly scaled term, moves only the pressure, and other errors move both
-fields. The high-order residual uses a central convective flux.
+The steady source, with convection yes, also balances the convection, so
+the exact solution is unchanged. The Taylor-Green convection is a gradient,
+(u0 & grad) u0 = -grad p0, so the unsteady vortex keeps its velocity and its
+exact pressure becomes A(t)^2 p0, which is checked too. A convection error
+that is a gradient, such as a wrongly scaled term, moves only the pressure,
+and other errors move both fields. The high-order residual uses a central
+convective flux.
 
 By default the steady study runs the second-order, k = 2 and k = 3 residuals,
 and the unsteady study the second-order and k = 3 residuals. With
@@ -240,18 +240,21 @@ def prepare_case(
     set_entry(control_dict, "writePrecision", "15")
     set_entry(control_dict, "timePrecision", "12")
 
+    if study == "steady":
+        fv_options = case / "constant" / "fvOptions"
+        shutil.copyfile(VERIFICATION / "fvOptions.steady", fv_options)
+        if convection:
+            replace_once(fv_options, "convection      no;",
+                         "convection      yes;")
+
     run(
         ["blockMesh", "-dict", f"system/blockMeshDict.uniform.{level}"],
         case, case / "log.blockMesh",
     )
-    command = ["initialiseTaylorGreenVortex", "-cellAverage"]
-    if study == "steady":
-        option = (
-            "-steadyNavierStokesSource" if convection
-            else "-steadyStokesSource"
-        )
-        command += [option, f"{STEADY_TIME:.12g}"]
-    run(command, case, case / "log.initialiseTaylorGreenVortex")
+    run(
+        ["initialiseTaylorGreenVortex", "-cellAverage"],
+        case, case / "log.initialiseTaylorGreenVortex",
+    )
     return end_time
 
 
