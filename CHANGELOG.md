@@ -8,6 +8,12 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- `correctedGauss` gradient scheme: Gauss with skewness-corrected face values
+  (Syrakos et al. 2017), normalised by the tensor sum of the face area vectors
+  times the centre offsets, so that its fixed point is exact for linear fields
+  on any mesh. By default it starts from the stored gradient of the same name,
+  so one correction per call (`correctedGauss 1 0.5`) converges with the outer
+  iteration. A compact face-neighbour alternative to `leastSquaresS4f`.
 - Quasi-monolithic (`NewtonQuasiMonolithic`) variants of the
   `collapsibleChannel`, `TurekHron2006` (FSI3), `womersleyTube` and `3dTube`
   tutorials, selected with `./Allrun monolithic` and restored by `Allclean`.
