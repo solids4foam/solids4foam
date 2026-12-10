@@ -720,6 +720,19 @@ release. For complete commit-level details and contributor information, see the
   `heatedPlatePlaneStress` after one iteration with `D = 0`. The `hotSphere`
   and `hotTJunction` regression references were re-recorded: the old check
   stopped early, and the old code converged tightly gives the new answers.
+- `nonLinGeomUpdatedLagSolid` checks the convergence of its segregated loop
+  with the same `rTol`, `aTol` and `sTol` criteria as the total displacement
+  solid models (#606). `solutionTolerance` and `alternativeTolerance` are no
+  longer read by this model, and a case that still sets them stops with an
+  error naming the new entries. Its tutorials set `aTol` and `sTol` to their
+  former `solutionTolerance` and `alternativeTolerance`; the eight that run on
+  OpenFOAM.com need 0.80 to 1.00 times the correctors they needed before.
+  `rTol` does not suit them: the residual of these elastoplastic cases stops
+  falling well above `rTol` times the first one, and they needed up to eight
+  times more correctors with it. `cylinderCrush` (elastoplasticity),
+  `neckingBar`, `pipeCrush` and `upsetBillet` set `stopOnError no`, because
+  some of their steps reach `nCorrectors`, as before. With this model,
+  `residualFile` no longer writes anything to `residual.dat`.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,
