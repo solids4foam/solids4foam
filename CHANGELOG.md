@@ -8,6 +8,11 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- The `radialTorsionalRing` fluid-solid interaction tutorial: a neo-Hookean
+  ring in a viscous annulus, driven in torsion at its inner surface and by a
+  pressure ramp at the outer fluid boundary, with a semi-analytical
+  finite-amplitude reference solution, a regression test and an opt-in
+  `verification/` mesh and drive study.
 - Navier-Stokes order studies for the `decayingTaylorGreenVortex`
   verification, run with `verification/Allverify navierStokes`.
   `initialiseTaylorGreenVortex -steadyNavierStokesSource` writes a body force
