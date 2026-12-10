@@ -1326,6 +1326,19 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- FSI interface mappings (`AMI`, `GGI`, `RBF`, `directMap`) print the
+  "Interpolating face values using ..." and "Interpolating point values
+  using ..." messages, and the `directMap` "Mapping face values" message,
+  only when the mapping's debug switch is on. They were printed on every
+  transfer, so at least once in every coupling iteration.
+- The `Make/options` of the utilities and boundary conditions inside tutorial
+  cases use `SOLIDS4FOAM_ROOT` from the environment when it is set. They
+  overrode it with the root found from the case (by searching upwards, or a
+  relative path), so a copy of a case outside the solids4foam tree could not
+  build them.
+- `collapsibleChannel`: the `Allrun` stops with an error if `setPoiseuilleFlow`
+  does not build or does not run. It carried on, and the solver started from
+  a fluid at rest instead of the Poiseuille flow.
 - `nonLinearGeometryUpdatedLagrangian` with `highOrderResidual` applies the
   pressure of a `solidTraction` boundary along the deformed face normal. It
   applied it along the normal at the start of the time step, so the load
