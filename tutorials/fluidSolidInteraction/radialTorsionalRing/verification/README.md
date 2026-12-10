@@ -48,9 +48,9 @@ to `work/convergence.{txt,json,csv}`.
   ```
 
 A run that stops before its end time is analysed over the time levels it
-reached, with `"complete": false` in `analysis.json` and its balance windows
-marked incomplete; `convergence.py` reports a window as incomplete if any of
-its cases stops before the window ends.
+reached, with `"complete": false` in `analysis.json` and the balance windows
+it does not reach reported as not covered; `convergence.py` reports a window as
+incomplete if any of its cases stops before the window ends.
 
 The interface of the mesh is a polygon of $$n_\theta$$ faces with vertices on
 the circle $$R = B$$, so its face centres lie at

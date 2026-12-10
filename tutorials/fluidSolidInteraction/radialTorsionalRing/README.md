@@ -203,20 +203,23 @@ each M3 run 45-70 minutes.
 <!-- markdownlint-enable MD013 -->
 
 - **Torsion:** the rotational quantities converge at close to second order.
-- **Radial motion:** in every drive, the interface displacement and velocity,
-  the wall pressure and the normal traction converge at about first order
-  (orders 0.8-0.9; 1.2-1.3 for the small radial motion of the torsion
-  drive). The transmitted viscous normal wall stress is 0.90, 0.96 and 0.98
-  of the reference on M1, M2 and M3 (combined drive), so its deficit also
-  halves with each refinement.
-- **Combined:** the torque and shear traction converge at close to second
-  order. The rotation, wall velocity and angular momenta converge at close to
-  second order between M1 and M2 but at 1.3-1.4 between M2 and M3, although
-  their self-convergence orders stay at 1.7-2.0. On M3, these errors are
-  about 1-2e-3 of max|reference|. Halving the time step on M2 changes the
-  rotation by 2e-5 of max|reference|, so the reduced order is not a time-step
-  effect. A likely cause is the first-order error of the radial motion, which
-  the stretch-rotation coupling carries into the rotation in this drive, but
-  this has not been shown.
+- **Radial motion:** in every drive, the interface displacement, the wall
+  pressure and the normal traction converge at about first order (orders
+  0.8-0.9 in the radial and combined drives, 1.1-1.3 in the torsion drive),
+  and so does the interface velocity of the radial drive. In the torsion
+  drive these quantities are second-order effects of the rotation, and their
+  errors are larger: the wall pressure error is 0.34, 0.14 and 0.07 of
+  max|reference| on M1, M2 and M3. The transmitted viscous normal wall
+  stress is 0.90, 0.96 and 0.98 of the reference on M1, M2 and M3 (combined
+  drive), so its deficit also halves with each refinement.
+- **Combined:** the wall torque and shear traction converge at orders
+  1.7-1.9 and the drive torque at 2.2-2.3. The rotation, wall velocity and
+  angular momenta converge at orders 1.5-1.8 between M1 and M2 but at 1.3-1.4
+  between M2 and M3, although their self-convergence orders stay at 1.7-2.0.
+  On M3, these errors are 1.3-2.3e-3 of max|reference|. Halving the time
+  step on M2 changes the rotation by 2e-5 of max|reference|, so the reduced
+  order is not a time-step effect. A likely cause is the first-order error
+  of the radial motion, which the stretch-rotation coupling carries into the
+  rotation in this drive, but this has not been shown.
 
 The time step is the same on all meshes, so no temporal order is claimed.

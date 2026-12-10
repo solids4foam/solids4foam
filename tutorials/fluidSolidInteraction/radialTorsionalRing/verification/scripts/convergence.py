@@ -55,7 +55,7 @@ def load_case(work, config, mesh):
         return None
     try:
         t, num, ref, meta = AC.load(c)
-    except ValueError as err:
+    except (OSError, KeyError, ValueError) as err:
         print(f"WARNING: {err}; the case is treated as missing", file=sys.stderr)
         return None
     return dict(t=t, num=num, ref=ref, dt=float(t[1] - t[0]))

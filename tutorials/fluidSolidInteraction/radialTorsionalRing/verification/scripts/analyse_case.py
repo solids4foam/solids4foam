@@ -37,7 +37,7 @@ def load(C, dz=0.1):
     The fluid and solid histories must hold the same time levels. A run that
     stops between the two function objects of its last time step leaves one
     extra row in one file; that row is dropped. Any other mismatch, a time
-    level outside the reference, or non-finite or unordered times raise
+    level outside the reference, non-finite values or unordered times raise
     ValueError, as np.interp would otherwise hold the reference constant.
     """
     F = np.loadtxt(os.path.join(C, "rtDiagFluid.dat"), ndmin=2)
@@ -49,8 +49,8 @@ def load(C, dz=0.1):
     n = min(len(F), len(S))
     F, S = F[:n], S[:n]
     t = F[:, 0]
-    if n < 3 or not np.all(np.isfinite(t)) or np.any(np.diff(t) <= 0):
-        raise ValueError(f"{C}: fewer than 3 time levels, or non-finite or unordered times")
+    if n < 3 or not np.all(np.isfinite(F)) or not np.all(np.isfinite(S)) or np.any(np.diff(t) <= 0):
+        raise ValueError(f"{C}: fewer than 3 time levels, non-finite values or unordered times")
     if not np.allclose(t, S[:, 0], rtol=0, atol=1e-9):
         raise ValueError(f"{C}: the fluid and solid diagnostics are at different times")
     ref = json.load(open(os.path.join(C, "reference.json")))
@@ -123,7 +123,7 @@ def main():
     win = {}
     for a, b in WINDOWS:
         if t[-1] + 0.5 * dt0 < b:
-            win[f"{a:g}-{b:g}"] = {"status": f"incomplete: the run ends at t = {t[-1]:g}"}
+            win[f"{a:g}-{b:g}"] = {"status": f"not covered: the run ends at t = {t[-1]:g}"}
             continue
         s_ = (t > max(a, 2 * dt0) + 1e-9) & (t <= b + 1e-9)
         Ts = float(np.max(np.abs(refq["T_B"][s_])))
