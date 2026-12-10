@@ -56,8 +56,8 @@ for arg in "$@"; do
     esac
 done
 
-# Copy the case, with the record of a selected variant, so that Allclean can
-# restore it, and set the end time
+# Copy the case, restore the stored case in the copy if a variant is selected
+# in the source, and set the end time
 prepare_case() {
     local case_dir="$1"
     local end_time="$2"
@@ -72,11 +72,9 @@ prepare_case() {
         fi
         cp -a "${item}" "${case_dir}/"
     done
-    if [[ -f "${SCRIPT_DIR}/.solids4FoamCaseVariant" ]]; then
-        cp -a "${SCRIPT_DIR}/.solids4FoamCaseVariant" "${case_dir}/"
-    fi
+    solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${case_dir}"
 
-    # Edit the stored controlDict files, not the links to them
+    # Edit the stored controlDict files only, never a link
     local file
     for file in "${case_dir}"/system/controlDict*; do
         if [[ -f "${file}" && ! -L "${file}" ]]; then
