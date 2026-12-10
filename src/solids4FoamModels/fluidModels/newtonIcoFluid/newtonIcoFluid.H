@@ -589,7 +589,8 @@ public:
             //- Mark the cached viscous fields as out of date. The cache also
             //  checks the velocity, the mesh points, the time index and the
             //  time step itself; this is for changes it cannot see, such as
-            //  a new effective viscosity
+            //  a new effective viscosity or a gradU() overwritten after the
+            //  evaluation (the high-order residual)
             void invalidateViscousCache() const;
 
 #ifdef OPENFOAM_COM

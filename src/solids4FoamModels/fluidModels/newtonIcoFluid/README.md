@@ -538,9 +538,12 @@ The gradient, the transpose stress, its divergence, the viscous Laplacian and
 `ddt(U)` are evaluated once per velocity state and cached: the cache compares
 the velocity (internal and boundary values), the mesh points, the time index
 and the time step with those of the last evaluation, with the decision agreed
-across processors, and is invalidated explicitly where the velocity or the
-viscosity is changed by the model (`unpackSolution`, `restoreOldTimeState`,
-the transport and turbulence corrections). The gradient is written to the
+across processors, and is invalidated explicitly for changes it cannot see:
+the old-time state restored by `restoreOldTimeState`, the viscosity after the
+transport and turbulence corrections, and the registered `grad(U)` after the
+high-order residual replaces it by the least-squares gradient. A residual at an
+unchanged state, such as the one the quasi-monolithic coupling evaluates just
+after the interface pressure gradient, reuses the cached fields. The gradient is written to the
 registered `grad(U)` of the fluid model before the other fields are
 evaluated, because boundary conditions may look it up in their `snGrad`
 (the non-orthogonal correction of `decayingTaylorGreenVortexVelocity`), which

@@ -2844,6 +2844,13 @@ label newtonIcoFluid::formResidual
             (
                 (fvc::div(mesh.magSf()*traction) - cachedDdtU())()
             );
+
+        // gradU() now holds the least-squares gradient, not the gradient the
+        // cached fields were evaluated with, which the cache leaves in gradU()
+        // for the boundary conditions and the other users of the cache. The
+        // cache is therefore re-evaluated at its next use, which also resets
+        // gradU()
+        invalidateViscousCache();
     }
     else
     {

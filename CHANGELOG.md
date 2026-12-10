@@ -696,6 +696,14 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- `newtonIcoFluid` no longer re-evaluates its cached viscous fields (`grad(U)`,
+  the transpose stress and its divergence, the viscous Laplacian and
+  `ddt(U)`) every time a residual unpacks the solution; the cache's own check
+  of the velocity, the mesh points, the time index and the time step decides.
+  In the quasi-monolithic coupling the fluid residual then reuses the
+  evaluation made for the interface pressure gradient at the same state, which
+  halves the viscous-field evaluations per residual. Results are unchanged
+  (#854).
 - `thermalSolid` checks the convergence of its heat equation with the same
   `rTol`, `aTol` and `sTol` criteria as the total displacement solid models
   (#606). `solutionTolerance`, `alternativeTolerance` and
