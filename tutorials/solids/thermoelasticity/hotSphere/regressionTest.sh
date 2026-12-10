@@ -130,24 +130,14 @@ FRAMEWORK_D_REL_TOL=1e-6
 COMPARISON_END_TIME=5
 
 # The final D, as the max and mean component magnitude of the field written
-# to fourteen figures. These were first the removed legacy mechanicalModel's,
-# from the last commit that had it (mcl-stage8-coverage, c3a92b3d), and were
-# re-recorded when thermalLinearGeometry started to impose the boundary
-# traction on the complete face traction, stabilisation included (#578): the
-# stabilisation flux is now replaced by the prescribed load on the traction
-# patches and loses its shear part on the symmetry patches, which moved the
-# max of D by 1.7e-5 relative, and again when the gradient scheme changed from
-# pointCellsLeastSquares to leastSquares (#572), which moved it by 1.4e-2
-# (0.00015702235246175 before). OpenFOAM.com v2412's; OpenFOAM.org 9 agrees
-# to 2e-8. foam-extend is not compared, as below. Re-recorded on
-# OpenFOAM.com v2512 when solidSymmetry and fixedTemperature started to take
-# their non-orthogonal correction from Cf - Cn (#748): on OpenFOAM.com and
-# OpenFOAM.org it had been zero, and this mesh is non-orthogonal on the
-# symmetry planes. The max of D moved by 7.9e-5 relative and the mean by
-# 7.7e-6 (0.00015474908009917 and 7.75003220351214e-05 before, which v2412
-# and v2512 both gave)
-REF_D_MAX=0.0001547612387615
-REF_D_MEAN=7.74997248241152e-05
+# to fourteen figures, from OpenFOAM.com v2412 with the comparison run at
+# COMPARISON_RTOL. OpenFOAM.com v2512 and OpenFOAM.org 9 agree to 1e-8.
+# foam-extend is not compared, as below
+REF_D_MAX=0.00015476013114352
+REF_D_MEAN=7.74996818064561e-05
+# The tutorial's rTol 1e-6 leaves D about 5e-6 from the converged answer,
+# above FRAMEWORK_D_REL_TOL, so the comparison converges further
+COMPARISON_RTOL=1e-8
 
 run_reference_comparison() {
     # Not on foam-extend, where the framework and the legacy model differed by
@@ -195,6 +185,17 @@ run_reference_comparison() {
             "${dir}/system/controlDict"
     else
         echo "writePrecision  14;" >> "${dir}/system/controlDict"
+    fi
+
+    "${SOLIDS4FOAM_SED}" -i \
+        "s|^\([[:space:]]*rTol[[:space:]]\+\).*|\1${COMPARISON_RTOL};|" \
+        "${dir}/constant/solidProperties"
+
+    if ! grep -qE "^[[:space:]]*rTol[[:space:]]+${COMPARISON_RTOL};" \
+        "${dir}/constant/solidProperties"
+    then
+        echo "FAIL: could not set rTol ${COMPARISON_RTOL} for the comparison"
+        return 1
     fi
 
     ( cd "${dir}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || {
