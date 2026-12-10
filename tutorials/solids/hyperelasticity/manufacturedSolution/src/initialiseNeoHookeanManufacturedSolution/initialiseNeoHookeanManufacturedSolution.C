@@ -134,7 +134,7 @@ void setExactValues
 
         forAll(cellValues, cellI)
         {
-            vector integral = Zero;
+            vector integral = vector::zero;
 
             forAll(quadPoints[cellI], qI)
             {
@@ -331,7 +331,7 @@ int main(int argc, char *argv[])
                     false
                 ),
                 mesh,
-                dimensionedVector("zero", dims[i], Zero),
+                dimensionedVector("zero", dims[i], vector::zero),
                 patchTypes
             );
 
