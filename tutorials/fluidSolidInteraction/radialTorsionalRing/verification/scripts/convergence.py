@@ -5,7 +5,7 @@ Reads the case directories WORK/<config>_<mesh> (config = torsion|radial|combine
 mesh = M1|M2|M3) produced by verification/Allverify (or by ./Allrun, copied or linked
 there), using analyse_case.load for the QoIs and the reference of each case.
 
-Conventions (identical to the study):
+Conventions:
   E_m    = max_{t in W, t > 2 dt} |q_m - q_ref| / max_{t in W, t > 2 dt} |q_ref|   (max-norm)
   order  p12 = log2(E1/E2), p23 = log2(E2/E3), reported only if E1 > E2 > E3 > 0
   self   d12 = max|q1 - q2|, d23 = max|q2 - q3| on the common grid, normalised with the
@@ -16,8 +16,8 @@ Conventions (identical to the study):
          error/signal = max|mixed_num - mixed_ref| / max|mixed_ref|
 Windows W: 0-2 s and 0-1.8 s.
 Primary rotational QoIs (order claims): alpha_B, w_wall, T_B, sig_rt, T_A, H_s, H_f,
-P_wall, KE_s. Secondary (reported, EXCLUDED from order claims because of the
-normal-traction discrepancy): sig_rr, p_b, u_B.
+P_wall, KE_s. Secondary (reported, EXCLUDED from order claims because the
+radial motion and normal traction converge at about first order): sig_rr, p_b, u_B.
 
 Usage: convergence.py [WORK_DIR]   (default: ./work next to this tutorial's verification/)
 Writes WORK_DIR/convergence.json and WORK_DIR/convergence.csv.
@@ -53,7 +53,11 @@ def load_case(work, config, mesh):
     c = os.path.join(work, f"{config}_{mesh}")
     if not os.path.isfile(os.path.join(c, "rtDiagFluid.dat")):
         return None
-    t, num, ref, meta = AC.load(c)
+    try:
+        t, num, ref, meta = AC.load(c)
+    except ValueError as err:
+        print(f"WARNING: {err}; the case is treated as missing", file=sys.stderr)
+        return None
     return dict(t=t, num=num, ref=ref, dt=float(t[1] - t[0]))
 
 
@@ -79,7 +83,7 @@ def common_grid(cases, a, b):
     return [np.array([round(x, 9) in common for x in S["t"]]) & select(S, a, b) for S in cases]
 
 
-NOISE = {"torsion": {"default": 2.4e-4}, "combined": {"default": 1.3e-3}}   # max-norm noise of E in units of max|ref| per QoI (study estimate)
+NOISE = {"torsion": {"default": 2.4e-4}, "combined": {"default": 1.3e-3}}   # estimated max-norm noise of E in units of max|ref| per QoI
 
 
 def delta_for(config, q):

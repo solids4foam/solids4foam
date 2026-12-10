@@ -45,7 +45,7 @@ $$n = 0$$ branch). The reference solution (`verification/scripts/
 rt_reference.py`) solves the reduced 1-D problem with Gauss-Lobatto-Legendre
 modes in the solid and Chebyshev collocation in the fluid. It has been checked
 against an independently coded coupled solver, symbolic derivations and
-several limiting cases (solids4foam pull request #637).
+several limiting cases.
 
 ### Table 1: Problem Parameters
 
@@ -88,9 +88,10 @@ on mesh M1; `verification/Allverify` generates the others.
   so `outerCorrAbsoluteTolerance` is set explicitly (1e-12 m on M1 and M2,
   1e-10 m on M3).
 - **Fluid:** `pimpleFluid`, laminar, `newMovingWallVelocity` on the interface
-  (with its default continuity-based wall-normal gradient, #671),
-  `displacementLaplacian` mesh motion, `backward` in time, 2 outer and 3
-  pressure correctors with `nNonOrthogonalCorrectors 2`.
+  with its default continuity-based wall-normal velocity gradient,
+  `leastSquares` gradients, `displacementLaplacian` mesh motion, `backward`
+  in time, 2 outer and 3 pressure correctors with
+  `nNonOrthogonalCorrectors 2`.
 - **Solid:** `nonLinearGeometryTotalLagrangianTotalDisplacement` solved with
   PETSc SNES, `diffStencilLaplacian` stabilisation.
 - **Outer boundary:** `outerPressureSeeded` (`codedFixedValue` for `p`) reads
@@ -139,44 +140,83 @@ See `verification/README.md`.
 
 ## Expected Results
 
-Errors against the reference are max-norm over 0-2 s, as fractions of
-max|reference|. For the **torsion** drive the rotational quantities converge
-at close to second order:
+The tables give the errors against the reference, as max-norm over 0-2 s
+divided by max|reference|, and the observed orders
+$$\log_2(E_{M1}/E_{M2})$$ and $$\log_2(E_{M2}/E_{M3})$$, from
+
+```bash
+cd verification
+./Allverify torsion radial combined M1 M2 M3
+```
+
+with OpenFOAM-v2512 and PETSc (M1 and M2 in serial, M3 on 4 ranks). The
+interface displacement and rotation are compared with the reference at the
+face-centre radius of the polygonal interface (see `verification/README.md`).
+The self-convergence order $$p_{self}$$ compares the meshes with each other,
+without the reference. On an Apple-silicon desktop, with the three drives run
+at the same time, each M1 run took about 4 minutes, each M2 run 15 minutes and
+each M3 run 45-70 minutes.
+
+![Figure 2: errors against the mesh spacing](images/meshConvergence.png)
+
+**Figure 2:** Errors against the mesh spacing for the three drives.
 
 <!-- markdownlint-disable MD013 -->
 
-| Quantity | M1 | M2 | M3 | Observed orders |
-| :-- | :-: | :-: | :-: | :-: |
-| interface rotation $$\alpha_B$$ | 1.17e-2 | 2.97e-3 | 7.6e-4 | 1.98, 1.98 |
-| wall torque $$T_B$$ | 2.84e-2 | 7.24e-3 | 1.9e-3 | 1.97, 1.94 |
-| shear traction $$\sigma_{r\theta}$$ | 2.76e-2 | 7.04e-3 | 1.9e-3 | 1.97, 1.92 |
-| drive torque $$T_A$$ | 2.83e-2 | 6.75e-3 | 1.6e-3 | 2.07, 2.04 |
-| fluid angular momentum $$H_f$$ | 2.19e-2 | 5.86e-3 | 1.8e-3 | 1.90, 1.72 |
+### Table 3: Torsion drive
+
+| Quantity | M1 | M2 | M3 | Observed orders | $$p_{self}$$ |
+| :-- | :-: | :-: | :-: | :-: | :-: |
+| interface rotation $$\alpha_B$$ | 1.19e-2 | 3.08e-3 | 8.22e-4 | 1.95, 1.91 | 1.97 |
+| wall velocity $$b\,\omega_B$$ | 1.71e-2 | 4.55e-3 | 1.26e-3 | 1.91, 1.85 | 1.93 |
+| wall torque $$T_B$$ | 2.76e-2 | 6.92e-3 | 1.77e-3 | 1.99, 1.97 | 2.00 |
+| shear traction $$\sigma_{r\theta}$$ | 2.68e-2 | 6.73e-3 | 1.75e-3 | 1.99, 1.94 | 2.00 |
+| drive torque $$T_A$$ | 2.82e-2 | 6.82e-3 | 1.71e-3 | 2.05, 2.00 | 2.03 |
+| fluid angular momentum $$H_f$$ | 2.20e-2 | 5.90e-3 | 1.81e-3 | 1.89, 1.70 | 1.97 |
+| solid angular momentum $$H_s$$ | 1.76e-2 | 4.58e-3 | 1.22e-3 | 1.94, 1.91 | 1.95 |
+| interface displacement $$u_B$$ | 7.78e-2 | 3.16e-2 | 1.42e-2 | 1.30, 1.16 | 1.55 |
+
+### Table 4: Combined drive
+
+| Quantity | M1 | M2 | M3 | Observed orders | $$p_{self}$$ |
+| :-- | :-: | :-: | :-: | :-: | :-: |
+| interface rotation $$\alpha_B$$ | 1.03e-2 | 3.18e-3 | 1.32e-3 | 1.69, 1.26 | 1.97 |
+| wall velocity $$b\,\omega_B$$ | 1.58e-2 | 5.18e-3 | 2.00e-3 | 1.61, 1.37 | 1.76 |
+| wall torque $$T_B$$ | 2.40e-2 | 6.28e-3 | 1.78e-3 | 1.94, 1.82 | 1.94 |
+| shear traction $$\sigma_{r\theta}$$ | 2.38e-2 | 6.51e-3 | 1.99e-3 | 1.87, 1.71 | 1.90 |
+| drive torque $$T_A$$ | 1.97e-2 | 4.27e-3 | 8.55e-4 | 2.21, 2.32 | 2.11 |
+| fluid angular momentum $$H_f$$ | 1.93e-2 | 5.36e-3 | 2.03e-3 | 1.84, 1.40 | 1.96 |
+| solid angular momentum $$H_s$$ | 1.64e-2 | 5.65e-3 | 2.34e-3 | 1.54, 1.27 | 1.72 |
+| interface displacement $$u_B$$ | 1.70e-2 | 8.99e-3 | 4.77e-3 | 0.92, 0.92 | 0.93 |
+| normal traction $$\sigma_{rr}$$ | 1.37e-2 | 7.49e-3 | 4.08e-3 | 0.87, 0.88 | 0.86 |
+| wall pressure $$p_b$$ | 1.75e-2 | 9.30e-3 | 5.03e-3 | 0.91, 0.89 | 0.89 |
+
+### Table 5: Radial drive
+
+| Quantity | M1 | M2 | M3 | Observed orders | $$p_{self}$$ |
+| :-- | :-: | :-: | :-: | :-: | :-: |
+| interface displacement $$u_B$$ | 1.59e-2 | 8.58e-3 | 4.60e-3 | 0.89, 0.90 | 0.88 |
+| interface velocity $$\dot b$$ | 4.45e-2 | 2.42e-2 | 1.30e-2 | 0.88, 0.89 | 0.87 |
+| normal traction $$\sigma_{rr}$$ | 1.25e-2 | 7.04e-3 | 3.89e-3 | 0.83, 0.85 | 0.80 |
+| wall pressure $$p_b$$ | 1.39e-2 | 7.69e-3 | 4.17e-3 | 0.86, 0.88 | 0.83 |
 
 <!-- markdownlint-enable MD013 -->
 
-These values were obtained before #671 and have not been regenerated with it.
-The torsion drive also moves the interface radially (second-order
-stretch-rotation coupling), so the table may change slightly.
+- **Torsion:** the rotational quantities converge at close to second order.
+- **Radial motion:** in every drive, the interface displacement and velocity,
+  the wall pressure and the normal traction converge at about first order
+  (orders 0.8-0.9; 1.2-1.3 for the small radial motion of the torsion
+  drive). The transmitted viscous normal wall stress is 0.90, 0.96 and 0.98
+  of the reference on M1, M2 and M3 (combined drive), so its deficit also
+  halves with each refinement.
+- **Combined:** the torque and shear traction converge at close to second
+  order. The rotation, wall velocity and angular momenta converge at close to
+  second order between M1 and M2 but at 1.3-1.4 between M2 and M3, although
+  their self-convergence orders stay at 1.7-2.0. On M3, these errors are
+  about 1-2e-3 of max|reference|. Halving the time step on M2 changes the
+  rotation by 2e-5 of max|reference|, so the reduced order is not a time-step
+  effect. A likely cause is the first-order error of the radial motion, which
+  the stretch-rotation coupling carries into the rotation in this drive, but
+  this has not been shown.
 
-In the **combined** drive the rotational errors stopped decreasing between M2
-and M3 before #671, at about 3-7e-3 of max|reference|. Halving or quartering
-the time step and tightening the coupling tolerance by three orders did not
-change this floor, whereas a Gauss linear instead of `leastSquares` pressure
-gradient removed it (M3 $$\alpha_B$$ error 7.6e-4 instead of 3.1e-3), which
-points to the pressure-gradient discretisation.
-
-Before #671 the viscous normal wall stress was transmitted at about one third of
-the reference, without converging with the mesh. With the continuity-based
-wall-normal gradient of #671, the stored M1 combined case gives:
-
-| Quantity (M1, combined) | Before #671 | With #671 |
-| :-- | :-: | :-: |
-| transmitted viscous normal stress / reference | 0.29 | 0.90 |
-| wall pressure $$p_b$$ error | 2.62e-2 | 1.74e-2 |
-| normal traction $$\sigma_{rr}$$ error | 1.48e-2 | 1.38e-2 |
-| interface displacement $$u_B$$ error | 1.78e-2 | 1.70e-2 |
-| rotation $$\alpha_B$$ error | 1.27e-2 | 1.05e-2 |
-| wall torque $$T_B$$ error | 2.28e-2 | 2.41e-2 |
-
-The M2 and M3 combined and radial runs have not yet been repeated with #671.
+The time step is the same on all meshes, so no temporal order is claimed.

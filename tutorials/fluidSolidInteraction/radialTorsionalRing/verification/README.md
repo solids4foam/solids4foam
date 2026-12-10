@@ -40,6 +40,26 @@ to `work/convergence.{txt,json,csv}`.
 - `scripts/analyse_case.py`: quantities of interest, errors against the
   reference, and the angular-momentum and energy balances of one case.
 - `scripts/convergence.py`: the mesh-convergence and mixed-term analysis.
+- `scripts/plotConvergence.py`: plots the errors of `work/convergence.json`
+  against the mesh spacing (needs matplotlib):
+
+  ```bash
+  python3 scripts/plotConvergence.py work work/convergence.png
+  ```
+
+A run that stops before its end time is analysed over the time levels it
+reached, with `"complete": false` in `analysis.json` and its balance windows
+marked incomplete; `convergence.py` reports a window as incomplete if any of
+its cases stops before the window ends.
+
+The interface of the mesh is a polygon of $$n_\theta$$ faces with vertices on
+the circle $$R = B$$, so its face centres lie at
+$$R_f = B\cos(\pi/n_\theta)$$. The solid diagnostics average the face-centre
+displacement and rotation, and they are compared with the reference
+displacement and rotation at $$R_f$$; the fluid wall velocities are divided by
+$$\cos(\pi/n_\theta)$$ before comparison with the reference at $$b$$. The
+difference between the reference at $$R_f$$ and at $$B$$ is
+$$O(n_\theta^{-2})$$, the order of the discretisation error.
 
 Errors are $$E = \max_t |q - q_{ref}| / \max_t |q_{ref}|$$ over
 $$t > 2\Delta t$$, and observed orders $$\log_2(E_1/E_2)$$ are reported only

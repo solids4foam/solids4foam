@@ -11,8 +11,8 @@ checked against an independently coded coupled solver, symbolic derivations and
 limiting cases; that evidence is kept with the verification paper (see
 verification/README.md).
 
-Tested with Python 3.12.3, numpy 1.26.4, scipy 1.11.4 (the versions of the accepted
-study; other versions change the reference only at the integrator tolerance level).
+Tested with Python 3.12.3, numpy 1.26.4, scipy 1.11.4, and Python 3.14.3, numpy 2.5.5,
+scipy 1.18.1; the versions change the reference only at the integrator tolerance level.
 Run time: about 2 s.
 
 Usage: make_reference.py CASE_DIR [--config torsion|radial|combined] [--mesh M1|M2|M3]

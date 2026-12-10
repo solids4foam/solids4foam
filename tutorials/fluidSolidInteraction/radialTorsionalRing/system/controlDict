@@ -17,23 +17,37 @@ FoamFile
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 application     solids4Foam;
+
 startFrom       startTime;
+
 startTime       0;
+
 stopAt          endTime;
+
 endTime         2.0;
+
 deltaT          0.0025;
+
 writeControl    adjustableRunTime;
+
 writeInterval   0.1;
+
 purgeWrite      0;
+
 writeFormat     ascii;
+
 writePrecision  14;
+
 writeCompression off;
+
 timeFormat      general;
+
 timePrecision   10;
+
 runTimeModifiable no;
+
 functions
 {
-
     rtDiag
     {
         type            coded;
@@ -42,11 +56,13 @@ functions
         name            rtDiagFluid;
         executeControl  timeStep;
         writeControl    timeStep;
+
         codeInclude
         #{
             #include "fvc.H"
             #include <fstream>
         #};
+
         codeExecute
         #{
             const scalar rho = 1000.0;
@@ -174,11 +190,13 @@ functions
         name            rtDiagSolid;
         executeControl  timeStep;
         writeControl    timeStep;
+
         codeInclude
         #{
             #include "fvc.H"
             #include <fstream>
         #};
+
         codeExecute
         #{
             const scalar rho = 1000.0;
@@ -322,7 +340,6 @@ functions
                 << ' ' << hi[2] << ' ' << hi[3] << std::endl;
         #};
     }
-
 }
 
 // ************************************************************************* //

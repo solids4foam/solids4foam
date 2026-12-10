@@ -6,8 +6,11 @@ Usage: analyse_case.py CASE_DIR        (writes CASE_DIR/analysis.json and CASE_D
 
 Inputs (case dir): rtDiagFluid.dat, rtDiagSolid.dat, reference.json.
 All extensive quantities are converted to per radian, per unit depth (divide by 2 pi dz).
-Errors: E = max_t |num - ref| / max_t |ref| over t > 2 dt (max-norm, same convention as the
-study). Conservation-balance residuals are also reported per time window.
+Errors: E = max_t |num - ref| / max_t |ref| over t > 2 dt (max-norm, the convention of
+convergence.py), over the time levels reached; "complete" is false, and a warning is
+printed, if the run stops before the end time of its reference. Conservation-balance
+residuals are also reported per time window; a window the run does not reach to its end
+is reported as incomplete.
 
 Derived balances (all from the CFD's own data):
   fluid AM:     T_bal = -dH_f/dt + T_c - F_c            (torque of the fluid on the wall)
@@ -29,14 +32,33 @@ WINDOWS = [(0, 0.5), (0.5, 1.0), (1.0, 1.5), (1.5, 1.8), (1.8, 2.0), (0, 2.0)]
 
 
 def load(C, dz=0.1):
+    """Diagnostics and reference of case C on the solver time levels.
+
+    The fluid and solid histories must hold the same time levels. A run that
+    stops between the two function objects of its last time step leaves one
+    extra row in one file; that row is dropped. Any other mismatch, a time
+    level outside the reference, or non-finite or unordered times raise
+    ValueError, as np.interp would otherwise hold the reference constant.
+    """
     F = np.loadtxt(os.path.join(C, "rtDiagFluid.dat"), ndmin=2)
     S = np.loadtxt(os.path.join(C, "rtDiagSolid.dat"), ndmin=2)
+    if abs(len(F) - len(S)) > 1:
+        raise ValueError(
+            f"{C}: rtDiagFluid.dat has {len(F)} rows and rtDiagSolid.dat "
+            f"{len(S)}; the histories do not match")
     n = min(len(F), len(S))
     F, S = F[:n], S[:n]
+    t = F[:, 0]
+    if n < 3 or not np.all(np.isfinite(t)) or np.any(np.diff(t) <= 0):
+        raise ValueError(f"{C}: fewer than 3 time levels, or non-finite or unordered times")
+    if not np.allclose(t, S[:, 0], rtol=0, atol=1e-9):
+        raise ValueError(f"{C}: the fluid and solid diagnostics are at different times")
     ref = json.load(open(os.path.join(C, "reference.json")))
     tr = np.array(ref["t"])
-    t = F[:, 0]
-    assert np.allclose(t, S[:, 0])
+    if t[0] < tr[0] - 1e-9 or t[-1] > tr[-1] + 1e-9:
+        raise ValueError(
+            f"{C}: the run (t = {t[0]:g}..{t[-1]:g}) is not inside the reference "
+            f"(t = {tr[0]:g}..{tr[-1]:g})")
     k2 = 2 * math.pi * dz
     R = {k: np.interp(t, tr, np.array(ref[k])) for k in ref if isinstance(ref[k], list) and len(ref[k]) == len(tr)}
     N = ref["args"]["ntheta"]
@@ -66,8 +88,16 @@ def load(C, dz=0.1):
 def main():
     C = sys.argv[1]
     t, num, refq, ref = load(C)
-    out = {"case": os.path.basename(os.path.abspath(C)), "args": ref["args"], "t_end_reached": float(t[-1])}
-    sel = t > 2 * (t[1] - t[0])
+    dt0 = float(t[1] - t[0])
+    t_end = float(ref["args"]["tend"])
+    complete = bool(t[-1] + 0.5 * dt0 >= t_end)
+    out = {"case": os.path.basename(os.path.abspath(C)), "args": ref["args"], "t_end_reached": float(t[-1]),
+           "t_end_expected": t_end, "complete": complete,
+           "error_window": [2 * dt0, float(t[-1])]}
+    if not complete:
+        print(f"WARNING: the run ends at t = {t[-1]:g}, before t = {t_end:g}; "
+              "the errors cover only the time levels reached", file=sys.stderr)
+    sel = t > 2 * dt0
     for k in num:
         if k not in refq:
             continue
@@ -88,13 +118,14 @@ def main():
     E = np.max(np.abs(refq["KE_f"])) + np.max(np.abs(refq["KE_s"])) + np.max(np.abs(refq["W_s"]))
     out["fluid_energy_residual_max_rel_to_power"] = float(np.max(np.abs(num["res_Ef"][sel])) / max(np.max(np.abs(refq["P_wall"])), 1e-300))
     out["notes"] = {"torque_units": "T_B, T_A, T_c, H_f, H_s are per radian and per metre of depth (rtDiag value / (2 pi dz)); multiply by 2 pi for the whole annulus per metre of depth"}
-    # momentum / energy balance windows (relative to the reference torque / interface power in the window)
-    dt0 = float(t[1] - t[0])
+    # momentum / energy balance windows (relative to the reference torque / interface power in the window);
+    # a window that the run does not reach to its end is marked incomplete
     win = {}
     for a, b in WINDOWS:
-        s_ = (t > max(a, 2 * dt0) + 1e-9) & (t <= b + 1e-9)
-        if not s_.any():
+        if t[-1] + 0.5 * dt0 < b:
+            win[f"{a:g}-{b:g}"] = {"status": f"incomplete: the run ends at t = {t[-1]:g}"}
             continue
+        s_ = (t > max(a, 2 * dt0) + 1e-9) & (t <= b + 1e-9)
         Ts = float(np.max(np.abs(refq["T_B"][s_])))
         Ps = float(np.max(np.abs(refq["P_wall"][s_])))
         win[f"{a:g}-{b:g}"] = dict(

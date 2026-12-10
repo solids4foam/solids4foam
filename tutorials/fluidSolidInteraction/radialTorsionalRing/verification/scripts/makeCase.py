@@ -5,15 +5,14 @@ Writes every dictionary of the coupled radial-torsional ring case (full 2-D annu
 solid A <= R <= B, fluid B <= r <= c, conformal interface at r = B): blockMeshDicts for
 the three verification meshes, drive tables, coupling and solver settings, the coded
 boundary conditions and the rtDiagFluid/rtDiagSolid conservation function objects.
-The text of the dictionaries is identical to what the study's accepted runs used
-(see the tutorial README, "Provenance").
+The stored tutorial dictionaries are its M1 combined output.
 
 Meshes (ntheta x nrs x nrf):  M1 64x8x16,  M2 128x16x32,  M3 256x32x64.
 Configurations:               torsion (theta0=0.1, P0=0), radial (theta0=0, P0=-3000 Pa),
                               combined (theta0=0.1, P0=-3000 Pa).
-Per-mesh outerCorrAbsoluteTolerance (explicit setting of the accepted runs): 1e-12 for
-M1/M2, 1e-10 for M3; override with --absTol.
-nNonOrthogonalCorrectors: 2 (the verification setting; 0 fails on M3 torsion near 1.81 s).
+Per-mesh outerCorrAbsoluteTolerance: 1e-12 for M1/M2, 1e-10 for M3; override with
+--absTol.
+nNonOrthogonalCorrectors: 2 (with 0, the M3 torsion run fails near t = 1.81 s).
 
 Usage (needs numpy, scipy for the drive tables and the reference):
   makeCase.py CASE_DIR [--mesh M1|M2|M3] [--config torsion|radial|combined]
@@ -152,11 +151,13 @@ FLUID_DIAG = r'''
         name            rtDiagFluid;
         executeControl  timeStep;
         writeControl    timeStep;
+
         codeInclude
         #{
             #include "fvc.H"
             #include <fstream>
         #};
+
         codeExecute
         #{
             const scalar rho = RHO;
@@ -286,11 +287,13 @@ SOLID_DIAG = r'''
         name            rtDiagSolid;
         executeControl  timeStep;
         writeControl    timeStep;
+
         codeInclude
         #{
             #include "fvc.H"
             #include <fstream>
         #};
+
         codeExecute
         #{
             const scalar rho = RHOS;
@@ -526,23 +529,38 @@ IQNILSCoeffs
     diag = (FLUID_DIAG.replace("RHO", str(p.rho_f)).replace("NU", str(p.nu_f))
             + SOLID_DIAG.replace("RHOS", str(p.rho_s)).replace("MUS", repr(p.G)).replace("KAPPAS", repr(p.kappa)))
     w(f"{C}/system/controlDict", "dictionary", "controlDict", f"""application     solids4Foam;
+
 startFrom       startTime;
+
 startTime       0;
+
 stopAt          endTime;
+
 endTime         {a.tend};
+
 deltaT          {a.dt};
+
 writeControl    adjustableRunTime;
+
 writeInterval   {a.write};
+
 purgeWrite      0;
+
 writeFormat     ascii;
+
 writePrecision  14;
+
 writeCompression off;
+
 timeFormat      general;
+
 timePrecision   10;
+
 runTimeModifiable no;
+
 functions
 {{
-{diag}
+{diag.strip(chr(10))}
 }}
 """)
     # ------------------------------------------------------------- solid

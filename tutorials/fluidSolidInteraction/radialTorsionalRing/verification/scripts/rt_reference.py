@@ -18,7 +18,7 @@ Problem (plane strain, rotationally symmetric, per unit depth, per radian):
          sigma_rr(b) = -p(b) - 2 mu Q/b^2,  sigma_rt = mu (L_r/r - 2L/r^2),
          p(b) = p_c + rho[Qdot ln(c/b) + Q^2/2 (1/c^2 - 1/b^2)] - rho int_b^c L^2/r^3 dr.
 
-Discretisation (independent of the earlier radial-only reference):
+Discretisation:
   solid: discrete Lagrangian on Legendre-Gauss-Lobatto nodes (Galerkin with GLL
          quadrature: diagonal mass, exact discrete rotational invariance);
   fluid: Chebyshev collocation in xi = (r - b)/(c - b);

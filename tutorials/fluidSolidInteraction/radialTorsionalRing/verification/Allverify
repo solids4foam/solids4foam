@@ -12,8 +12,8 @@
 #   ./Allverify combined M1 endTime=0.5 # shortened run
 #   ./Allverify analyse                 # only analyse the cases in work/
 #
-# M1 and M2 run in serial, M3 in parallel. Indicative serial wall times on a
-# desktop: M1 about 100 s, M2 about 400 s; M3 on 4 ranks about 1200 s.
+# M1 and M2 run in serial, M3 in parallel. Indicative wall times per drive on
+# a desktop: M1 about 4 min, M2 about 15 min; M3 on 4 ranks 45-70 min.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
