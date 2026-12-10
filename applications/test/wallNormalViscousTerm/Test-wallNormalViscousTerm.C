@@ -209,7 +209,7 @@ int main(int argc, char *argv[])
             IOobject::NO_WRITE
         ),
         mesh,
-        dimensionedScalar("mu", dimViscosity, 1.0)
+        dimensionedScalar("mu", dimensionSet(0, 2, -1, 0, 0, 0, 0), 1.0)
     );
 
     // Set the exact fields
