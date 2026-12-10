@@ -523,6 +523,27 @@ reduction() {
     fi
 }
 
+# check_reduction <label> <stabilised peak> <beta = 0 peak> <min>: the
+# reduction is in [min, 1]; a beta = 0 run without backflow has nothing to
+# reduce, which fails with its own message
+check_reduction() {
+    local label=$1
+    local value=$2
+    local reference=$3
+    local minimum=$4
+
+    if [[ -n "${reference}" ]] \
+        && awk -v r="${reference}" 'BEGIN { exit !(r <= 0) }'
+    then
+        echo "FAIL: ${label}: the beta = 0 run has no backflow to reduce"
+        failures=$((failures + 1))
+        return
+    fi
+
+    check_range "${label}" "$(reduction "${value}" "${reference}")" \
+        "${minimum}" 1
+}
+
 pressure_ran=true
 
 for name in shortOutletPressure shortOutletPressureBeta0; do
@@ -543,20 +564,18 @@ if [[ "${pressure_ran}" == "true" ]]; then
     else
         stabilised_dir="${REGRESSION_ROOT}/shortOutletPressure"
         reference_dir="${REGRESSION_ROOT}/shortOutletPressureBeta0"
-        check_range "shortOutletPressure: peak backflow reduction" \
-            "$(reduction \
+        check_reduction "shortOutletPressure: peak backflow reduction" \
             "$(peak_over_times "${stabilised_dir}" outlet_backflow \
             || true)" \
             "$(peak_over_times "${reference_dir}" outlet_backflow \
-            || true)")" \
-            "${PRESSURE_BACKFLOW_REDUCTION_MIN}" 1
-        check_range "shortOutletPressure: peak energy backflow reduction" \
-            "$(reduction \
+            || true)" \
+            "${PRESSURE_BACKFLOW_REDUCTION_MIN}"
+        check_reduction "shortOutletPressure: peak energy backflow reduction" \
             "$(peak_over_times "${stabilised_dir}" outlet_energy_backflow \
             || true)" \
             "$(peak_over_times "${reference_dir}" outlet_energy_backflow \
-            || true)")" \
-            "${PRESSURE_ENERGY_REDUCTION_MIN}" 1
+            || true)" \
+            "${PRESSURE_ENERGY_REDUCTION_MIN}"
     fi
     clean_case shortOutletPressure
     clean_case shortOutletPressureBeta0

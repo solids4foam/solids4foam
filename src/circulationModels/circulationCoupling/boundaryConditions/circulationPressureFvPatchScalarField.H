@@ -72,7 +72,15 @@ Description
 
     phi is the flux of the latest pressure correction, the one the coupler
     samples, so within a time step c lags by one corrector; it is consistent
-    once the outer iteration has converged.
+    once the outer iteration has converged, and so are the energy statements
+    above, which hold for the flux c is computed from. With unconverged
+    outer correctors, e.g. a single one, the work done with the final flux
+    can differ, and the option can then add energy. On a moving mesh
+    pimpleFoam and pimpleFluid hold phi relative to the mesh motion, so u_n
+    is the velocity of the fluid across the face. newtonIcoFluid treats the
+    patch pressure as fixed in its Jacobian, so with the option the
+    dependence of the face pressures on the flux is left out there (an
+    approximate Jacobian); its residual evaluates the condition in full.
 
     Reference:
         Esmaily Moghadam, M., Bazilevs, Y., Hsia, T.-Y., Vignon-Clementel,

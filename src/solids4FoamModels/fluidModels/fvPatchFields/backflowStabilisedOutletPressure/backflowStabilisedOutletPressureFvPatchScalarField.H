@@ -59,10 +59,25 @@ Description
     derivative are continuous where a face changes between outflow and
     backflow, so no smoothing is needed.
 
-    phi is the flux of the latest pressure correction, so within a time step
-    c lags by one corrector. Before phi is registered, at start-up, the
-    condition is a fixed pressure p0. A kinematic pressure, [m2/s2], and a
+    phi is the flux as the solver holds it when the condition is evaluated,
+    that of the latest pressure correction, so within a time step c lags by
+    one corrector. On a moving mesh pimpleFoam and pimpleFluid hold it
+    relative to the mesh motion, so u_n is the velocity of the fluid across
+    the face. The energy statements above hold for the flux c is computed
+    from, so they hold for a converged time step; with unconverged outer
+    correctors, e.g. a single one, the work done with the final flux can
+    differ, and the condition can then add energy.
+
+    Before phi is registered, at start-up, the condition is a fixed pressure
+    p0; a flux still missing after the first time step, e.g. a misspelt phi
+    name, is reported by a warning. A kinematic pressure, [m2/s2], and a
     volumetric flux are required; other dimensions stop with an error.
+
+    newtonIcoFluid treats a pressure condition that fixes the value as fixed
+    in its Jacobian, so the dependence of the face pressures on the flux is
+    left out there: an approximate Jacobian, by design. The residual
+    evaluates the condition in full, so a converged solution is unchanged,
+    but the Newton iterations can converge more slowly under strong backflow.
 
     Reference:
         M. Esmaily Moghadam, Y. Bazilevs, T.-Y. Hsia, I. E. Vignon-Clementel,
@@ -128,6 +143,9 @@ class backflowStabilisedOutletPressureFvPatchScalarField
         //- Stabilisation coefficient: a fraction 2*beta of the backflow
         //  kinetic energy influx is cancelled
         scalar beta_;
+
+        //- Whether the missing flux has been reported
+        bool phiWarned_;
 
 
 public:
@@ -213,7 +231,6 @@ public:
             //- Update the coefficients associated with the patch field:
             //  the face pressures from the current flux
             virtual void updateCoeffs();
-
 
         //- Write
         virtual void write(Ostream&) const;

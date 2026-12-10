@@ -296,7 +296,7 @@ release. For complete commit-level details and contributor information, see the
   alone. The network and the flux it is given are unchanged; at the patch
   the option only removes energy. It is the correction of
   `backflowStabilisedOutletPressure` with `beta = 0.5`, with the network
-  pressure as the mean.
+  pressure as the mean. The `pipeWindkessel` regression test runs it.
 - Added the `BDF` ddt scheme, `default BDF 3;` in `ddtSchemes`, which applies
   the backward differentiation formula of order 1 to 6 to `fvm::ddt` and
   `fvc::ddt`, including the `ddtCorr` flux corrections used by the
