@@ -31,6 +31,19 @@ release. For complete commit-level details and contributor information, see the
   edges, closed-form solutions) and `manufacturedSolutionPlate` (method of
   manufactured solutions on uniform, skewed and triangular meshes). Each has
   a regression test and an opt-in `verification/` mesh-convergence study.
+- Quasi-monolithic (`NewtonQuasiMonolithic`) variants of the
+  `collapsibleChannel`, `TurekHron2006` (FSI3), `womersleyTube` and `3dTube`
+  tutorials, selected with `./Allrun monolithic` and restored by `Allclean`.
+  They use a fixed time step, a PETSc SNES mesh-motion solid and the
+  second-order backward time scheme. `collapsibleChannel` and `TurekHron2006`
+  couple non-conformal interfaces by AMI, the former with the conservative
+  traction transfer and a coloured finite-difference solid block, and the FSI3
+  mesh motion is stiffened by the inverse distance to the plate and the
+  cylinder. The `womersleyTube`, `TurekHron2006` and `3dTube` verification
+  drivers can run their studies with the coupling, the `collapsibleChannel`,
+  `womersleyTube` and `3dTube` regression tests check the monolithic results,
+  and the new `quasiMonolithicParallelRestart` test checks that a restarted
+  parallel run of the FSI3 variant continues as the uninterrupted run does.
 - Navier-Stokes order studies for the `decayingTaylorGreenVortex`
   verification, run with `verification/Allverify navierStokes`.
   `initialiseTaylorGreenVortex -steadyNavierStokesSource` writes a body force
@@ -790,6 +803,23 @@ release. For complete commit-level details and contributor information, see the
   the outlet layer goes and the fluid velocity and pressure converge at
   second order (#750). A new tutorial, `fluids/stagnationPointFlow`, checks
   it against an exact unsteady solution. Patches not listed are unchanged.
+- `poroLinGeomSolid` checks the convergence of its pore pressure and
+  displacement with the same `rTol`, `aTol` and `sTol` criteria as the total
+  displacement solid models, each field on its own (#606). Each residual is
+  measured against the largest one of the earlier iterations in the time step,
+  because a field can have no residual in the first iteration, before the
+  other field's update reaches it; a residual that grows by `divTol` over that
+  stops the run. `solutionTolerance` and `alternativeTolerance` are no longer
+  read by this model, and a case that still sets them stops with an error
+  naming the new entries. Its tutorials (`stripFooting`, `rodAndSeabed`,
+  `suctionCaission`) use `rTol`. `suctionCaission`, and `stripFooting` on
+  OpenFOAM, do not reach it within `nCorrectors` on any step, so they set
+  `stopOnError no` to warn and go on, as before (#844). On foam-extend,
+  `stripFooting` now meets `rTol` in its first 28 steps and stops there, which
+  moves its final D by 4e-4 relative; its foam-extend regression reference was
+  re-recorded. The OpenFOAM.com `suctionCaission` regression reference was
+  re-recorded: it no longer matched `development` before this change, which
+  leaves the results unchanged (#844).
 - The cell condition-number field written by the high-order schemes with
   `calcConditionNumber true` is now named after the scheme,
   `kExactLeastSquaresCellConditionNumber` or

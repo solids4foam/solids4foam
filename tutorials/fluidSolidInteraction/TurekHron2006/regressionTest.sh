@@ -72,6 +72,7 @@ prepare_case() {
         fi
         cp -a "${item}" "${CASE_DIR}/"
     done
+    solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${CASE_DIR}"
 
     "${SOLIDS4FOAM_SED}" -i "s/^\(endTime[[:space:]]*\).*/\1${REG_END_TIME};/" "${CASE_DIR}/system/controlDict"
 }
