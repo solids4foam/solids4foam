@@ -213,6 +213,7 @@ REGRESSION_TESTS=(
     "../applications/test/newMovingWallVelocity/case"
     "../applications/test/parallelPointDisplacement/case"
     "../applications/test/quasiMonolithicBodyForce/case"
+    "../applications/test/quasiMonolithicParallelRestart/case"
 )
 
 # The known slow cases, which start first, so that with -j the longest case

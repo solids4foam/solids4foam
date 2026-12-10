@@ -8,6 +8,19 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- Quasi-monolithic (`NewtonQuasiMonolithic`) variants of the
+  `collapsibleChannel`, `TurekHron2006` (FSI3), `womersleyTube` and `3dTube`
+  tutorials, selected with `./Allrun monolithic` and restored by `Allclean`.
+  They use a fixed time step, a PETSc SNES mesh-motion solid and the
+  second-order backward time scheme. `collapsibleChannel` and `TurekHron2006`
+  couple non-conformal interfaces by AMI, the former with the conservative
+  traction transfer and a coloured finite-difference solid block, and the FSI3
+  mesh motion is stiffened by the inverse distance to the plate and the
+  cylinder. The `womersleyTube`, `TurekHron2006` and `3dTube` verification
+  drivers can run their studies with the coupling, the `collapsibleChannel`,
+  `womersleyTube` and `3dTube` regression tests check the monolithic results,
+  and the new `quasiMonolithicParallelRestart` test checks that a restarted
+  parallel run of the FSI3 variant continues as the uninterrupted run does.
 - Navier-Stokes order studies for the `decayingTaylorGreenVortex`
   verification, run with `verification/Allverify navierStokes`.
   `initialiseTaylorGreenVortex -steadyNavierStokesSource` writes a body force
