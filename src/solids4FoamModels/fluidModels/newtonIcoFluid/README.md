@@ -549,9 +549,11 @@ cache is invalidated explicitly for changes it cannot see: the old-time state
 restored by `restoreOldTimeState`, the viscosity after the transport and
 turbulence corrections, and, at the next `unpackSolution`, the registered
 `grad(U)` that the high-order residual replaced by the least-squares gradient.
-A residual at an unchanged
-state, such as the one the quasi-monolithic coupling evaluates just after the
-interface pressure gradient, reuses the cached fields. The gradient is written
+A residual at an unchanged state, such as the one the quasi-monolithic
+coupling evaluates just after the interface pressure gradient, reuses the
+cached fields, unless a velocity condition's `snGrad` depends on `grad(U)`
+(`newMovingWallVelocity` on a non-orthogonal mesh), when the fields are
+evaluated again. The gradient is written
 to the registered `grad(U)` of the fluid model before the other fields are
 evaluated, because boundary conditions may look it up in their `snGrad` (the
 non-orthogonal correction of `decayingTaylorGreenVortexVelocity`), which
