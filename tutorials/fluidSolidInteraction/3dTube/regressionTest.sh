@@ -94,6 +94,7 @@ copy_case() {
         fi
         cp -a "${item}" "${destination}/"
     done
+    solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${destination}"
 }
 
 prepare_case() {

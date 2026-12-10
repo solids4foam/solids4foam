@@ -3,14 +3,37 @@ set -euo pipefail
 IFS=$'\n\t'
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-source "${SCRIPT_DIR}/../../../applications/scripts/solids4FoamScripts.sh"
+
+# Source solids4Foam scripts. From PATH, as a tutorial's Allrun does, since
+# this case is run both in place and from a copy at a different depth
+source solids4FoamScripts.sh
+
+# The case is the TurekHron2006 tutorial of this source tree, found by
+# searching upwards from this directory: the test is run in place and from a
+# copy in tutorialsTest-regression, one level deeper
+TUTORIAL_DIR=""
+searchDir="${SCRIPT_DIR}"
+while [[ "${searchDir}" != "/" ]]; do
+    if [[ -d "${searchDir}/tutorials/fluidSolidInteraction/TurekHron2006" ]]
+    then
+        TUTORIAL_DIR="${searchDir}/tutorials/fluidSolidInteraction"
+        TUTORIAL_DIR="${TUTORIAL_DIR}/TurekHron2006"
+        break
+    fi
+    searchDir=$(dirname "${searchDir}")
+done
+if [[ -z "${TUTORIAL_DIR}" ]]; then
+    echo "FAIL: the TurekHron2006 tutorial was not found above ${SCRIPT_DIR}"
+    exit 1
+fi
 
 # ============================================================
 # Restart consistency of the quasi-monolithic coupling
 # ============================================================
 # A run restarted from a written time must continue as the uninterrupted run
-# does. The quasi-monolithic FSI3 case is run in parallel to
-# END_TIME, and again from RESTART_TIME:
+# does. The quasi-monolithic variant of the TurekHron2006 (FSI3) tutorial,
+# copied from the tutorial, is run on N_PROCS processes to END_TIME, and again
+# from RESTART_TIME:
 #   - on the same decomposition: the tip displacement must agree with the
 #     continuous run to SAME_REL_TOL (the solver tolerance), as the fields
 #     are written with full precision;
@@ -33,7 +56,7 @@ METHOD_REDECOMP=simple
 SAME_REL_TOL=1e-6
 REDECOMP_REL_TOL=1e-5
 
-TEST_ROOT="${SCRIPT_DIR}/regressionTests/restart"
+TEST_ROOT="${SCRIPT_DIR}/regressionTests"
 
 if [[ "${WM_PROJECT_VERSION:-}" != v* || -z "${PETSC_DIR:-}" ]]; then
     echo "Skipping the restart test: it needs OpenFOAM.com and PETSc"
@@ -95,7 +118,7 @@ prepare_case() {
     rm -rf "${caseDir}"
     mkdir -p "${caseDir}"
     local item base_item
-    for item in "${SCRIPT_DIR}"/*; do
+    for item in "${TUTORIAL_DIR}"/*; do
         base_item=$(basename "${item}")
         if [[ "${base_item}" == "regressionTests" \
            || "${base_item}" == "verification" ]]; then
@@ -103,10 +126,7 @@ prepare_case() {
         fi
         cp -a "${item}" "${caseDir}/"
     done
-    # The record of a selected variant, so that Allclean can restore it
-    if [[ -f "${SCRIPT_DIR}/.solids4FoamCaseVariant" ]]; then
-        cp -a "${SCRIPT_DIR}/.solids4FoamCaseVariant" "${caseDir}/"
-    fi
+    solids4Foam::restoreCaseVariantInCopy "${TUTORIAL_DIR}" "${caseDir}"
     (
         cd "${caseDir}"
         # A copy of a tutorial that has been run holds its output

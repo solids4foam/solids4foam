@@ -78,6 +78,7 @@ prepare_case() {
         fi
         cp -a "${item}" "${case_dir}/"
     done
+    solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${case_dir}"
 
     "${SOLIDS4FOAM_SED}" -i \
         "s/^\(endTime[[:space:]]*\).*/\1${REG_END_TIME};/" \

@@ -19,8 +19,8 @@ release. For complete commit-level details and contributor information, see the
   cylinder. The `womersleyTube`, `TurekHron2006` and `3dTube` verification
   drivers can run their studies with the coupling, the `collapsibleChannel`,
   `womersleyTube` and `3dTube` regression tests check the monolithic results,
-  and `TurekHron2006/restartTest.sh` checks that a restarted parallel run
-  continues as the uninterrupted run does.
+  and the new `quasiMonolithicParallelRestart` test checks that a restarted
+  parallel run of the FSI3 variant continues as the uninterrupted run does.
 - Navier-Stokes order studies for the `decayingTaylorGreenVortex`
   verification, run with `verification/Allverify navierStokes`.
   `initialiseTaylorGreenVortex -steadyNavierStokesSource` writes a body force

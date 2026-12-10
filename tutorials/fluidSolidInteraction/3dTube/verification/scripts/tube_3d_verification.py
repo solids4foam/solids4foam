@@ -337,9 +337,24 @@ def configure_parallel(case: Path, cores: int) -> None:
     ))
 
 
+def check_time_scheme(coupling: str, scheme: str) -> None:
+    """Refuse a time scheme that the coupling's solid model cannot use.
+
+    The quasi-monolithic variant solves the solid for its velocity
+    (linearGeometryVelocity). The model applies the second-order backward
+    (BDF2) scheme itself, to the acceleration and to the displacement update,
+    and stops unless the ddt(U) scheme is backward, so that every other
+    evaluation of ddt(U) agrees with it.
+    """
+    if coupling == "monolithic" and scheme != "backward":
+        fail(f"the monolithic coupling needs the backward (BDF2) time scheme, "
+             f"not {scheme}: its velocity solid requires backward for ddt(U)")
+
+
 def prepare_case(name: str, coupling: str, factor: int, delta_t: float,
                  end_time: float, args: argparse.Namespace,
                  reference: dict, cores: int) -> Path:
+    check_time_scheme(coupling, args.time_scheme)
     if coupling == "monolithic":
         # The quasi-monolithic variant keeps its own PETSc settings in
         # system/fvSolution.monolithic, with BoomerAMG on the solid block
@@ -1164,6 +1179,7 @@ def run_sweep(args: argparse.Namespace, reference: dict) -> bool:
         # The published finite element results use first-order implicit
         # Euler with dt = 1e-4 s, which damps the pulse appreciably.
         args.time_scheme = reference["literature"]["time_scheme"]
+    check_time_scheme(args.coupling, args.time_scheme)
     end_time = float(reference["quick"]["end_time_s"] if args.quick
                      else reference["end_time_s"])
     suffix = run_suffix(args)
@@ -1352,6 +1368,8 @@ def run_coupling_study(args: argparse.Namespace, reference: dict) -> bool:
     couplings = args.couplings or list(spec["default_couplings"])
     if "robin" not in couplings or "iqnils" not in couplings:
         fail("the coupling study needs at least the robin and iqnils couplings")
+    for coupling in couplings:
+        check_time_scheme(coupling, args.time_scheme)
     suffix = run_suffix(args)
     rows, history_files, results = [], [], {}
     for coupling in couplings:
@@ -1501,7 +1519,9 @@ def main() -> int:
     parser.add_argument(
         "--time-scheme", choices=("backward", "Euler"), default="backward",
         help="time scheme of the fluid and solid (default: backward; the "
-             "tutorial uses Euler)",
+             "tutorial uses Euler). The monolithic coupling needs backward "
+             "(BDF2), as its velocity solid requires it for ddt(U), so it "
+             "refuses Euler and the literature study, which uses Euler",
     )
     parser.add_argument(
         "--solid-preconditioner", choices=("hypre", "lu"), default="hypre",

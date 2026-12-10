@@ -577,11 +577,15 @@ def run_level(args: argparse.Namespace, spec: dict, factor: int, coupling: str,
     row: dict = {"case": name, "coupling": coupling, "mesh_level": index + 1,
                  "refinement": factor, "delta_t": delta_t, "cores": cores,
                  "end_time": end_time, "window": window}
-    if spec.get("benchmark") == "fsi2":
+    if spec.get("benchmark") == "fsi2" or coupling == "monolithic":
         # A reused run keeps the rank count it was run with
         row["cores"] = len(list(case.glob("processor*"))) or 1
         row["execution_time"] = execution_time(case)
-        row.update(iqnils_iteration_summary(case))
+        # The quasi-monolithic coupling counts the Newton iterations of the
+        # coupled solve in place of the FSI iterations
+        row.update(monolithic_iteration_summary(case)
+                   if coupling == "monolithic"
+                   else iqnils_iteration_summary(case))
         if "coupled_time_steps" in row:
             row["mean_outer_iterations"] = (row["total_outer_iterations"]
                                             / row["coupled_time_steps"])
@@ -663,7 +667,9 @@ def mesh_study(args: argparse.Namespace, spec: dict) -> bool:
             notes[-1] += (
                 f", {row['cores']} core(s), {row['execution_time']:.0f} s, mean "
                 f"{row['mean_outer_iterations']:.2f} (maximum "
-                f"{row['maximum_outer_iterations']:.0f}) FSI iterations per step"
+                f"{row['maximum_outer_iterations']:.0f}) "
+                f"{'Newton' if row['coupling'] == 'monolithic' else 'FSI'} "
+                "iterations per step"
             )
     title = f"{prefix.upper().replace('_', ' ')}{args.coupling} mesh study"
     write_summary(title, passed, notes, table, csv_name)

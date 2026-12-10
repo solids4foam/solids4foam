@@ -102,11 +102,7 @@ prepare_case() {
         cp -a "${item}" "${case_dir}/"
     done
 
-    # Copy the record of a selected case variant too, so that the Allclean of
-    # the copy can restore the default variant
-    if [[ -f "${SCRIPT_DIR}/.solids4FoamCaseVariant" ]]; then
-        cp -a "${SCRIPT_DIR}/.solids4FoamCaseVariant" "${case_dir}/"
-    fi
+    solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${case_dir}"
 
     "${SOLIDS4FOAM_SED}" -i \
         "s/^\(endTime[[:space:]]*\).*/\1${REG_END_TIME};/" \

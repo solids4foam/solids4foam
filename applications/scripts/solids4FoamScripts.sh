@@ -920,6 +920,36 @@ function solids4Foam::restoreCaseVariant()
 }
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# restoreCaseVariantInCopy
+#     Restores the stored case in a copy of a case in which a variant may be
+#     selected. A copy made with "<case>"/* misses the hidden record of the
+#     variant, so the copy would hold the variant links and the kept
+#     <file>.default originals with nothing to undo them. The record is copied,
+#     if there is one, and the variant is undone in the copy, before a script
+#     edits the copy's dictionaries: editing a variant link in place would
+#     replace it with a regular file that restoreCaseVariant refuses to
+#     overwrite.
+# Arguments:
+#     1: SOURCE_CASE_DIR
+#     2: TARGET_CASE_DIR
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::restoreCaseVariantInCopy()
+{
+    # Check number of input parameters is correct
+    if [[ $# -ne 2 ]]
+    then
+        solids4Foam::err \
+            "restoreCaseVariantInCopy: incorrect number of parameters"
+    fi
+
+    if [[ -f "$1/.solids4FoamCaseVariant" ]]
+    then
+        \cp -a "$1/.solids4FoamCaseVariant" "$2/"
+        solids4Foam::restoreCaseVariant "$2"
+    fi
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # Print error message to stderr
 # Arguments:
 #     1. error message

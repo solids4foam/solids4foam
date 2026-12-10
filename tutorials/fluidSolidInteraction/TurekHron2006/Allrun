@@ -117,6 +117,17 @@ then
     exit 1
 fi
 
+# Start from the stored case: the links of a variant selected by an earlier
+# run are removed before the benchmark dictionaries below are backed up or
+# edited, as editing a link in place would replace it with a regular file
+solids4Foam::restoreCaseVariant .
+
+if [[ "$meshMotion" == "RBF" && "${coupling}" == "monolithic" ]]
+then
+    echo "The rbf option applies to the partitioned couplings only"
+    exit 1
+fi
+
 if [[ -n "$benchmark" ]]
 then
     case "$benchmark" in
@@ -180,15 +191,6 @@ then
             -e "s/^\(\s*tolerance\s\+\)[^;]*;/\1${fluidTolerance};/" \
             system/fluid/fvSolution
     fi
-fi
-
-# Start from the stored case
-solids4Foam::restoreCaseVariant .
-
-if [[ "$meshMotion" == "RBF" && "${coupling}" == "monolithic" ]]
-then
-    echo "The rbf option applies to the partitioned couplings only"
-    exit 1
 fi
 
 if [[ "$meshMotion" == "RBF" ]]

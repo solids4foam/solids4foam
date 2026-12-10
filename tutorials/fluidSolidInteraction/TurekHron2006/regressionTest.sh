@@ -72,6 +72,7 @@ prepare_case() {
         fi
         cp -a "${item}" "${CASE_DIR}/"
     done
+    solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${CASE_DIR}"
 
     "${SOLIDS4FOAM_SED}" -i "s/^\(endTime[[:space:]]*\).*/\1${REG_END_TIME};/" "${CASE_DIR}/system/controlDict"
 }
@@ -241,13 +242,6 @@ if awk "BEGIN {exit !(${final_fy_diff_rel} < ${FY_REL_TOL})}"; then
     printf "PASS: final Fy = %.6g\n" "${final_fy}"
 else
     printf "FAIL: final Fy = %.6g\n" "${final_fy}"
-    failures=$((failures + 1))
-fi
-
-# Restart consistency of the quasi-monolithic coupling (skipped without
-# OpenFOAM.com and PETSc)
-echo
-if ! "${SCRIPT_DIR}/restartTest.sh"; then
     failures=$((failures + 1))
 fi
 

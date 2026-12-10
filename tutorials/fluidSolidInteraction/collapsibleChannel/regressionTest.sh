@@ -51,10 +51,7 @@ prepare_case() {
         fi
         cp -a "${item}" "${CASE_DIR}/"
     done
-    # The record of a selected variant, so that Allclean can restore it
-    if [[ -f "${SCRIPT_DIR}/.solids4FoamCaseVariant" ]]; then
-        cp -a "${SCRIPT_DIR}/.solids4FoamCaseVariant" "${CASE_DIR}/"
-    fi
+    solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${CASE_DIR}"
 
     sed -i.bak "s/^endTime .*/endTime         ${END_TIME};/" \
         "${CASE_DIR}/system/controlDict"
@@ -187,10 +184,7 @@ if [ "$CHECK_ONLY" = false ]; then
         fi
         cp -a "${item}" "${QM_CASE_DIR}/"
     done
-    # The record of a selected variant, so that Allclean can restore it
-    if [[ -f "${SCRIPT_DIR}/.solids4FoamCaseVariant" ]]; then
-        cp -a "${SCRIPT_DIR}/.solids4FoamCaseVariant" "${QM_CASE_DIR}/"
-    fi
+    solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${QM_CASE_DIR}"
     sed -i.bak \
         -e "s/^endTime .*/endTime         ${QM_END_TIME};/" \
         -e "s/^deltaT .*/deltaT          ${QM_DELTA_T};/" \
