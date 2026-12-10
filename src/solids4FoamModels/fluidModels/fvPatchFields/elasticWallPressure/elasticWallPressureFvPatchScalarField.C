@@ -604,15 +604,10 @@ void elasticWallPressureFvPatchScalarField::updateCoeffs()
     const dimensionSet& pDims =
         mesh.lookupObject<volScalarField>(fieldName).dimensions();;
 
-    // Normal viscous term of the momentum equation in the wall cells
+    // Normal viscous term of the momentum equation at the wall faces
     if (viscousTerm_)
     {
-        viscousNormal_ =
-            wallNormalMomentum::patchNormal
-            (
-                patch(),
-                wallNormalMomentum::field(db(), "U", patch().name())()
-            );
+        viscousNormal_ = wallNormalMomentum::patchNormal(patch(), "U");
     }
 
     // The previous acceleration is updated at the end of each
