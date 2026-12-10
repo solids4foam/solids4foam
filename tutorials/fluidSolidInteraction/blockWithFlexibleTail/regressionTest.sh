@@ -16,7 +16,8 @@ solids4Foam::requireGnuSed
 # (./Allrun) and of the quasi-monolithic coupling (./Allrun monolithic). The
 # impulsive start of the flow sets the tail into an axial vibration: the
 # largest and smallest streamwise tail-tip displacements over the run are
-# checked against references recorded with OpenFOAM v2512. The cross-stream
+# checked against references recorded with OpenFOAM v2512 and, for the
+# partitioned run, OpenFOAM-9 and foam-extend-4.1. The cross-stream
 # displacement is at the level of the solver tolerances and is not checked.
 # The two couplings use different tail meshes (80 x 4 and 80 x 8 cells), so
 # their references differ
@@ -28,8 +29,30 @@ END_TIME=0.05
 DELTA_T=0.001
 
 # Partitioned run: largest and smallest tail-tip Dx (m)
-PART_REF_MAX_DX=1.85326248331e-06
-PART_REF_MIN_DX=-1.53085733576e-06
+# The forks give different partitioned results. The first time step and the
+# fluid loads agree closely on all forks, but the solid predictor differs from
+# the second time step, and the amplitude of the axial vibration that the
+# impulsive start excites is about 28% smaller on OpenFOAM-9 and
+# foam-extend-4.1 than on OpenFOAM v2512. This is consistent with the
+# different start-up of the backward scheme that gives the solid velocity:
+# OpenFOAM v2512 falls back to Euler by the time index, OpenFOAM-9 and
+# foam-extend-4.1 by the time indices of the old-time fields. Each fork
+# therefore has its own reference; those of OpenFOAM-9 and foam-extend-4.1
+# are from CI
+case "$(solids4Foam::foamFlavour)" in
+    foamextend)
+        PART_REF_MAX_DX=1.337190e-06
+        PART_REF_MIN_DX=-1.097245e-06
+        ;;
+    com)
+        PART_REF_MAX_DX=1.85326248331e-06
+        PART_REF_MIN_DX=-1.53085733576e-06
+        ;;
+    *)
+        PART_REF_MAX_DX=1.338288e-06
+        PART_REF_MIN_DX=-1.096340e-06
+        ;;
+esac
 
 # Quasi-monolithic run: largest and smallest tail-tip Dx (m)
 QM_REF_MAX_DX=1.33955142852e-06
