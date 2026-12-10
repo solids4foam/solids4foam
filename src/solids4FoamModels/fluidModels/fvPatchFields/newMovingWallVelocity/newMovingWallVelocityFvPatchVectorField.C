@@ -23,6 +23,7 @@ License
 #include "volFields.H"
 #include "surfaceFields.H"
 #include "fvcMeshPhi.H"
+#include "fvcGrad.H"
 #include "backwardDdtScheme.H"
 #ifdef OPENFOAM_COM
     #include "bdfDdtScheme.H"
@@ -575,11 +576,23 @@ gradientBoundaryCoeffs() const
     word UName = dimensionedInternalField().name();
 #endif
 
+    // The solids4foam fluid models register grad(U); a solver that does not,
+    // e.g. pimpleFoam on a moving mesh (OpenFOAM.com does not cache gradients
+    // on a changing mesh), gets it calculated here
+    const word gradUName("grad(" + UName + ")");
+    const bool registeredGradU = db().foundObject<volTensorField>(gradUName);
+
+    tmp<volTensorField> tgradU;
+
+    if (!registeredGradU)
+    {
+        tgradU = fvc::grad(db().lookupObject<volVectorField>(UName));
+    }
+
     const fvPatchField<tensor>& gradU =
-        patch().lookupPatchField<volTensorField, tensor>
-        (
-            "grad(" + UName + ")"
-        );
+        registeredGradU
+      ? patch().lookupPatchField<volTensorField, tensor>(gradUName)
+      : tgradU().boundaryField()[patch().index()];
 
     const vectorField n(patch().nf());
     const vectorField k(patchCorrectionVectors(patch()));

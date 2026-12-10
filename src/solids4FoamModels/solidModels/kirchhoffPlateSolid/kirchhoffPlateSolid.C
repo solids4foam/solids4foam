@@ -1758,8 +1758,11 @@ bool kirchhoffPlateSolid::evolve()
 
         // Velocity
         U() = fvc::ddt(D());
+
+        // A mesh owned by another model is not updated here: its update
+        // could solve this model again
     }
-    while (mesh().update());
+    while (!sharedMesh() && mesh().update());
 
     // Disable writing of the stress fields, as it is not calculated
     sigma().writeOpt() = IOobject::NO_WRITE;

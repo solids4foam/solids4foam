@@ -14,6 +14,8 @@ Usage:
 Where [approach] is one of:
   petscSnes         (default) Jacobian-free Newton-Krylov via PETSc SNES
   segregated        segregated (outer-iteration) approach
+  velocity          the velocity-based total Lagrangian solid model
+                    (nonLinearGeometryTotalLagrangianVelocity), PETSc SNES
 
 Where [timeScheme] is one of:
   bdf2              (default) second-order backward
@@ -28,6 +30,7 @@ Examples:
   ./Allrun
   ./Allrun petscSnes
   ./Allrun segregated
+  ./Allrun velocity
   ./Allrun petscSnes newmark
   ./Allrun petscSnes bossak
   ./Allrun petscSnes bdf3
@@ -45,13 +48,19 @@ APPROACH="${1:-petscSnes}"
 TIME_SCHEME="${2:-bdf2}"
 
 case "$APPROACH" in
-    petscSnes|segregated) ;;
+    petscSnes|segregated|velocity) ;;
     *)
         echo "Error: Unknown approach '$APPROACH'"
         usage
         exit 1
         ;;
 esac
+
+# The velocity solid model integrates with the backward (BDF2) scheme only
+if [[ "$APPROACH" == velocity && "$TIME_SCHEME" != bdf2 ]]; then
+    echo "Error: the velocity approach supports only the bdf2 time scheme"
+    exit 1
+fi
 
 case "$TIME_SCHEME" in
     bdf2|newmark|bossak|bdf3|all) ;;
@@ -63,7 +72,7 @@ case "$TIME_SCHEME" in
 esac
 
 if [[ "$TIME_SCHEME" == all ]]; then
-    if [[ "$APPROACH" == petscSnes ]]; then
+    if [[ "$APPROACH" == petscSnes || "$APPROACH" == velocity ]]; then
         solids4Foam::requirePetscOrExitSilently
     fi
     for scheme in bdf2 newmark bossak; do
@@ -111,12 +120,19 @@ link_files_for_suffix() {
 case "$APPROACH" in
     petscSnes)
         echo "Using the petscSnes approach"
+        [ -L 0/U ] && rm -f 0/U
         solids4Foam::requirePetscOrExitSilently
         link_files_for_suffix petscSnes
         ;;
     segregated)
         echo "Using the segregated approach"
+        [ -L 0/U ] && rm -f 0/U
         link_files_for_suffix segregated
+        ;;
+    velocity)
+        echo "Using the velocity-based solid model"
+        solids4Foam::requirePetscOrExitSilently
+        link_files_for_suffix velocity
         ;;
 esac
 

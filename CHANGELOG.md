@@ -31,6 +31,47 @@ release. For complete commit-level details and contributor information, see the
   edges, closed-form solutions) and `manufacturedSolutionPlate` (method of
   manufactured solutions on uniform, skewed and triangular meshes). Each has
   a regression test and an opt-in `verification/` mesh-convergence study.
+- Navier-Stokes order studies for the `decayingTaylorGreenVortex`
+  verification, run with `verification/Allverify navierStokes`.
+  `initialiseTaylorGreenVortex -steadyNavierStokesSource` writes a body force
+  that also balances the convection, and the unsteady study checks the
+  pressure, which the Taylor-Green convection sets. They verify the
+  second-order `newtonIcoFluid` residual with convection, as the reference for
+  a high-order convection term.
+- A high-order residual for `newtonIcoFluid`, for the Stokes equations.
+  With `highOrderCoeffs` (the solid models' format, with `velocity` in place
+  of `displacement`), the viscous stress, the pressure and the volume flux are
+  integrated over the face quadrature points of `kExactLeastSquares`
+  reconstructions of U and p, the `alpha` pressure stabilisation uses its
+  high-order form, and the second-order Jacobian is kept as the
+  preconditioner. It needs `convection no`, a new switch that drops the
+  convection term on static meshes (the default keeps it), a static mesh, a
+  serial run, no momentum stabilisation or `addDivPhiUDamping`, the same
+  `polynomialOrder` for U and p, a velocity condition that fixes the value on
+  every patch that is not empty, and `snes_mf_operator`.
+  `newtonIcoFluid` also reads an optional `momentumSource` field, and the
+  `leastSquaresReconstruction` registry gains a `velocity` role. The
+  `decayingTaylorGreenVortex` verification has steady (forced) and unsteady
+  Stokes studies, run with `verification/Allverify stokes`, and the
+  tutorial's regression test runs the steady k = 3 study on two coarse
+  meshes. The results of existing cases are unchanged.
+- A high-order test bench for the `decayingTaylorGreenVortex` tutorial, to
+  verify the boundary data and initial fields that a k-exact fluid scheme
+  needs. `initialiseTaylorGreenVortex -cellAverage` writes the exact cell
+  averages of U and p (the default output is unchanged), the
+  `decayingTaylorGreenVortexVelocity` condition gives the exact velocity at
+  the face quadrature points (`quadratureValuePatchField`), and the new
+  `checkTaylorGreenVortexReconstruction` utility in `verification/`
+  measures the errors of the `kExactLeastSquares` reconstruction of U and p
+  from the exact averages.
+  The opt-in `verification/Allverify` study checks the observed orders on the
+  uniform and graded meshes, and that the condition's values at the wall
+  quadrature points are exact to round-off. The condition, the check
+  utility and the error function object take the viscosity from
+  `constant/transportProperties` instead of a fixed Re = 10.
+  `initialiseTaylorGreenVortex` moves into the tutorial's `src/` folder,
+  whose `Allwmake` builds it with the libraries.
+  The solver results are unchanged.
 - The `perforatedPlate` elastoplastic tutorial can be solved with PETSc SNES,
   `./Allrun petscSnes`, which uses the matrix-free Jacobian action
   (`-snes_mf_operator`) with the compact approximate Jacobian as the
@@ -47,6 +88,54 @@ release. For complete commit-level details and contributor information, see the
   `meshMotionTotalDisplacement` from #798 (which builds on #794); options
   `--prepare-only` and `--reuse` prepare the cases and run or continue them,
   e.g. on a cluster.
+- The quasi-monolithic Newton fluid-solid coupling
+  (`fluidSolidInterface NewtonQuasiMonolithic`, OpenFOAM.com with PETSc),
+  which solves the fluid velocity and pressure (`newtonIcoFluid`, with
+  `momentumBalanceWallPressure yes`) and the solid velocity
+  (`linearGeometryVelocity` or `nonLinearGeometryTotalLagrangianVelocity`)
+  together with PETSc SNES in every time step, following Jaiman and Joshi
+  (2022), so that there are no partitioned sub-iterations and no added-mass
+  instability. The interface traction is the fluid pressure and the wall
+  flux of the fluid momentum equation's viscous terms, so that the force on
+  the solid is the momentum the fluid loses. It accepts conformal
+  (`directMap`) and non-conformal (`AMI`) interfaces, using the same face
+  weights (the new `interfaceToInterfaceMapping::zoneToZoneFaceWeights`) in
+  the residual and the Jacobian, with an optional transfer of the interface
+  forces that balances the total force and power to round-off
+  (`conservativeTractionTransfer`). It runs in parallel, also with
+  `decomposeParMonolithic`, which now also pairs non-conformal patches and
+  runs Scotch with one thread (unless `SCOTCH_PTHREAD_NUMBER` is set), so
+  that the decomposition, and hence the parallel results, are repeatable;
+  patches that do not match one-to-one stop it unless their interface is
+  declared `nonConformal yes`. It
+  needs a fixed time step, as the extrapolation of the convecting flux
+  assumes a constant `deltaT`: `adjustTimeStep yes` or a change of `deltaT`
+  stops the run, and a time step whose Newton solve fails is not retried
+  with a smaller one. The solid block of the Jacobian can be the coloured
+  finite-difference Jacobian (`solidJacobian`). The fluid mesh is moved by a
+  solid model (`solids4foamSolidModel`, solved with PETSc SNES) or by a
+  velocity- or displacement-based OpenFOAM motion solver such as
+  `velocityLaplacian` or `displacementLaplacian`. `fvOptions` momentum
+  sources are applied in both regions on OpenFOAM.com (#746). The coupling
+  checks its configuration when it is constructed, before any
+  `couplingStartTime`, and refuses `separatePressureTransfer`, and interface
+  conditions that would set their own values: conditions merely derived from
+  the ones it sets, such as a `newMovingWallVelocity` fluid velocity or a
+  `solidForce` solid traction; a `solidTraction` with a traction or pressure
+  series or field, a nonzero `pressure` or an under-relaxation factor; and a
+  mesh-motion `fixedDisplacement` with a `displacementSeries` or
+  `enforcePointPatchField yes`.
+  `./Allrun monolithic` runs it in the `ringAddedMass`, `blobInTreacle` and
+  `cavityFlexibleBottom` tutorials, whose files are stored as `*.monolithic`
+  variants selected with the new `solids4Foam::selectCaseVariant` (and undone
+  with `solids4Foam::restoreCaseVariant`), and the new test case
+  `applications/test/quasiMonolithicBodyForce` checks body forces. The
+  regression tests of `blobInTreacle` and `cavityFlexibleBottom` have
+  monolithic arms, and that of `ringAddedMass` has conformal,
+  non-conformal, parallel (`decomposeParMonolithic`) and restart arms;
+  `ringAddedMass/verification/Allverify --study monolithic` and
+  `--study nonconformal` verify the coupling against the exact added-mass
+  solution.
 - Added the `pointLeastSquares` high-order reconstruction scheme: the stored
   cell values are point values at the cell centres, one polynomial per cell
   is fitted to them and evaluated at the face quadrature points. It is
@@ -67,6 +156,76 @@ release. For complete commit-level details and contributor information, see the
   can be used as sub-laws, through a new `evaluateElasticPredictor` interface.
   `Test-logStrainMechanicalConstitutiveLaw` checks it at a material point,
   including simple shear against `neoHookeanElasticMisesPlastic`.
+- `newtonIcoFluid` has an opt-in time history of the Rhie–Chow pressure
+  stabilisation (`RhieChowTimeHistory yes`, OpenFOAM.com with PETSc), for
+  which a converged steady solution does not depend on the time step
+  (#749). The history uses the same pressure gradient as the residual and is
+  written and read for restarts.
+- `newtonIcoFluid` can set the gradient of a `fixedGradient` or
+  `fixedGradientCorrected` pressure on a wall with fixed velocity from the
+  wall-normal momentum equation, `momentumBalanceWallPressure yes;` (default
+  `no`, which keeps the given gradient). With `fixedGradientCorrected`,
+  `leastSquaresS4f` for `grad(U)` and `grad(p)` and `fixedValueCorrected`
+  velocities, this keeps the wall pressure and traction second order on
+  non-orthogonal wall cells (#747, #716). The quasi-monolithic coupling of
+  #233 needs it on its interface.
+- `newtonIcoFluid` applies `fvOptions` momentum sources on OpenFOAM.com
+  (#746), per unit mass, in the momentum residual and, with
+  `momentumBalanceWallPressure`, in the wall pressure gradient.
+- `newtonIcoFluid` retries a failed time step: it restores the old-time state
+  and, with `adjustTimeStep`, repeats the step with a smaller time step
+  (standalone runs only; within any fluid-solid coupling, two-way or one-way,
+  the run stops). With `adjustTimeStep yes`, `stopOnPetscError false`
+  retries instead of accepting the step.
+- The velocity-based solid models `nonLinearGeometryTotalLagrangianVelocity`
+  and `linearGeometryVelocity`, solved with PETSc SNES. The unknown is the
+  velocity; the displacement follows from it with the backward (BDF2)
+  scheme, and the stress is evaluated at the new time, which is second order
+  in time and damps high-frequency modes. The model forms the time
+  derivative of the velocity itself, with the coefficients of the
+  displacement update and a backward Euler first step, so that the start-up
+  is the same on every fork. They work on axisymmetric (wedge) meshes, and
+  are the solid models of the quasi-monolithic fluid-solid coupling of #233.
+  `nonLinearGeometryTotalLagrangianVelocity` also works with
+  `highOrderResidual`; `linearGeometryVelocity` does not, and stops if it is
+  set. They need the `backward` scheme for `ddt(U)`, `leastSquaresS4f` for
+  `grad(D)`, `grad(DImplicit)` and (with
+  `velocityBasedMomentumStabilisation`) `grad(U)`, and `restart yes` to be
+  restarted; the run stops otherwise, as it does with `solvePressure`. With
+  `restart yes` they write the implicit stiffness (`impK`,
+  `interpolate(impK)`) and read it back on a restart (the latter as its
+  magnitude), as `nonLinearGeometryTotalLagrangianTotalDisplacement` does,
+  so that a
+  restarted run solves the same equations as an uninterrupted one. The
+  `cantileverVibration` tutorial runs one with `./Allrun velocity`, and its
+  regression test checks it against the displacement formulation, checks
+  that the first step is a backward Euler step, measures the order of
+  accuracy under a ramped load, and checks a parallel run and a restart.
+- `nonLinearGeometryTotalLagrangianTotalDisplacement`: the optional
+  `tractionPatchSurfaceGradient yes;` takes the tangential rows of the
+  displacement gradient on traction patches from the surface gradient over
+  the face (`solidModel::correctTractionPatchGradient`), so that the deformed
+  area and normal with which the traction is applied are second-order
+  accurate (#755). The default is unchanged. On foam-extend it does not
+  support processor or cyclic patches (the run stops).
+- `meshMotionTotalDisplacement` can be solved with PETSc SNES
+  (`solutionAlgorithm PETScSNES`; the segregated corrector loop stays the
+  default), with the same residual on the current mesh and the implicit
+  stiffness Laplacian as the preconditioner; cell displacement constraints
+  are not supported with it, and the run stops if any are given. On a 2-D
+  mesh it solves the x and y components, so it stops unless z is the empty
+  direction. The experimental `incremental yes;` evaluates the small-strain
+  law from the displacement increment of the time step (see the model README
+  for its limitations). The `beamInCrossFlow` tutorial runs the SNES form
+  with `./Allrun diffusionElasticSnes`.
+- Coloured finite-difference Jacobian for the cell-centred PETSc SNES solid
+  models (`linearGeometryTotalDisplacement`,
+  `nonLinearGeometryTotalLagrangianTotalDisplacement`,
+  `nonLinearGeometryUpdatedLagrangian`): `jacobian colouredFiniteDifference;`
+  replaces the compact approximate Jacobian by the Jacobian of the residual,
+  computed by coloured finite differences on the two-layer stencil. It
+  reduces the Krylov iterations for slender, bending solids. The default
+  (`jacobian compact`) is unchanged.
 - Cardiac elastodynamics benchmark tutorials of Aróstica et al. (2025),
   `tutorials/solids/hyperelasticity/ArosticaEtAl2025`: `benchmark1`, an
   idealised left ventricle (steps 0A, 0B, 1 and the blinded 2A to 2C) on an
@@ -144,12 +303,18 @@ release. For complete commit-level details and contributor information, see the
   `displacementLaplacian` does, optionally with current-configuration
   finite-strain kinematics, so the mesh for a given boundary motion does not
   depend on its path, without a copy of the reference mesh. The
-  `solids4foamSolidModel` mesh motion solver uses it on the fluid mesh, and
-  calculates the `stiffnessScaleFactor` field from an optional mesh motion
-  `diffusivity`. A solid model on a mesh owned by another model
-  (`solidModel::sharedMesh()`) does not clear the mesh's moving flag or the
-  owner's solver performance records, and its `U`, `p`, `rho`, `g`, `rAUf`
-  and `useBoundaryFaceValues_p` fields are private to it.
+  `solids4foamSolidModel` mesh motion solver uses it on the fluid mesh in the
+  partitioned couplings, and calculates the `stiffnessScaleFactor` field from
+  an optional mesh motion `diffusivity`, on the current mesh before each
+  solution. With the other solid models, which the quasi-monolithic coupling
+  accepts, the factor is calculated once, from the mesh at construction, and
+  written at every write time, so that a restart reads it; the optional
+  `updateStiffnessScaleFactor` entry overrides the default. Solid models that
+  move their own mesh (the updated Lagrangian ones) are refused. A solid
+  model on a mesh owned by another model (`solidModel::sharedMesh()`) does
+  not clear the mesh's moving flag or the owner's solver performance records,
+  and its `U`, `p`, `rho`, `g`, `rAUf` and `useBoundaryFaceValues_p` fields
+  are private to it.
 - Ported the `diffusionElastic` and `diffusionHyperElastic` laws, removed
   with the legacy mechanical laws, to the `mechanicalConstitutiveLaw`
   framework, for mesh motion with `solids4foamSolidModel`: `linearElastic`
@@ -573,6 +738,30 @@ release. For complete commit-level details and contributor information, see the
   It used the current time step, which gave a wrong acceleration after the
   time step changed. Runs with a constant time step, and with the
   `steadyState` scheme, are unchanged.
+- `thermalSolid` checks the convergence of its heat equation with the same
+  `rTol`, `aTol` and `sTol` criteria as the total displacement solid models
+  (#606). `solutionTolerance`, `alternativeTolerance` and
+  `absoluteTemperatureTolerance` are no longer read by this model, and a case
+  that still sets them stops with an error naming the new entries. The
+  `thermalCavity` and `flowOverHeatedPlate` tutorials use `rTol`.
+- The matrix-free PETSc SNES options of the `wobblyNewton` and
+  `LandEtAl2015/problem2` tutorials (`petscOptions.mf.hypre`,
+  `petscOptions.hypre`) use GMRES with a restart of 100 and an inexact Newton
+  step (`-ksp_rtol 1e-3`) instead of `lgmres` at its defaults. The answers are
+  unchanged; Krylov iterations fall by 19-39% and run times by 6-20%.
+- `thermalLinGeomSolid` checks the convergence of its temperature and
+  displacement with the same `rTol`, `aTol` and `sTol` criteria as the total
+  displacement solid models, each field on its own (#606).
+  `solutionTolerance`, `alternativeTolerance` and
+  `absoluteTemperatureTolerance` are no longer read by this model, and a case
+  that still sets them stops with an error naming the new entries. Its
+  tutorials (`hotCylinder`, `hotTJunction`, `heatedPlatePlaneStress`,
+  `hotSphere`, `slabCooling`) use `rTol`. The stress is now also updated after
+  the temperature solve, so the displacement equation sees the thermal load in
+  the same iteration; without this, the new check stopped
+  `heatedPlatePlaneStress` after one iteration with `D = 0`. The `hotSphere`
+  and `hotTJunction` regression references were re-recorded: the old check
+  stopped early, and the old code converged tightly gives the new answers.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,
@@ -611,6 +800,138 @@ release. For complete commit-level details and contributor information, see the
   was set. The midpoint peak, trough and mean of the tutorial change by at
   most 0.21%; the regression references and the recorded verification results
   are updated.
+- `newtonIcoFluid`, also in standalone runs:
+  - the momentum residual includes the transpose part of the viscous
+    stress, `div(nuEff*dev2(T(grad(U))))`, as in `pimpleFluid`; on walls with
+    fixed velocity its value is taken from a least-squares surface gradient
+    of the wall velocity;
+  - the continuity residual uses the convecting face flux
+    `interpolate(U) & Sf` instead of `fvc::div(U)`, so the `div(U)` scheme is
+    no longer used; with a different `interpolate(U)` scheme the convecting
+    flux was not divergence-free, which damped vortex shedding;
+  - the pressure-reference residual is `pRefValue - p[pRefCell]`;
+  - the Rhie–Chow coefficient `rAUf` of the residual is taken from a
+    momentum operator whose `div(phi,U)` uses the `jacobian-div(phi,U)`
+    scheme, as in the Jacobian, instead of the `div(phi,U)` scheme;
+  - a momentum stabilisation set in `stabilisation/momentum` is applied in
+    the residual; it was ignored in standalone runs (the default
+    `scaleFactor` is 0, so cases that do not set it are unchanged);
+  - the Jacobian contains the segregated upwind `fvm::div(phi,U)`, inserted
+    by the model; the Newton tensor terms of `div(phi,U)` are added with the
+    new `addNewtonDivPhiU`, unless the flux is extrapolated. The Rhie–Chow
+    part of the pressure block has no contribution from non-coupled
+    boundary faces, where the residual's face flux is zero. With
+    `-snes_mf_operator` the Jacobian changes alter iteration counts, not the
+    converged solution;
+  - with `leastSquaresS4f`, the boundary values of `grad(p)` and `grad(U)`
+    are corrected to the boundary conditions, so the Rhie–Chow flux on
+    non-coupled patches, the momentum stabilisation and the viscous patch
+    force change;
+  - the viscous patch force is `nuEff*snGrad(U)` plus the wall value of the
+    transpose stress, taken from a least-squares fit of the velocity on
+    every `fixedValue` velocity patch (inlets included), instead of
+    `n & -devReff`, so FSI tractions and force outputs change;
+  - a `div((nuEff*dev2(T(grad(U)))))` entry is needed in `divSchemes`;
+  - the wall face flux is set to zero only on a moving mesh, the Jacobian
+    relaxation is applied after `div(phi,U)` is added, `p[pRefCell]` is no
+    longer overwritten in the residual, and the
+    `formResidual(f, x, solidModel)` overload is removed;
+  - `fixedGradientCorrected` on a momentum-balance wall needs
+    `leastSquaresS4f` for `grad(p)`, and the run stops otherwise;
+  - without `adjustTimeStep`, `stopOnPetscError false` accepts a
+    non-converged step.
+  The `cylinderInChannel` Newton regression bands change accordingly.
+- `foamPetscMeshAssembly` (used by every PETSc SNES model):
+  - the assembly operators take a `scale` factor instead of `flipSign`
+    (defaults unchanged; passing a `bool` is a compile error, in the helper
+    and in the assembly, as it would be converted silently);
+    `InsertFvmDivPhiUIntoPETScMatrix` no longer inserts the segregated
+    `fvm::div(phi,U)` itself, the caller does;
+  - `initialiseJacobian` can preallocate the neighbours of the neighbours of
+    each cell (`wideStencil`), for the pressure stabilisation of
+    `newtonIcoFluid`, which uses it (about 3.5 times the Jacobian memory on a
+    hexahedral mesh); the solid models keep the compact stencil;
+  - the Jacobian of the least-squares pressure gradient uses the owner-cell
+    coefficient across processor boundaries and the boundary condition's
+    value coefficients on boundary faces, and the divergence Jacobian is
+    assembled across processor boundaries;
+  - new `InsertFvcDivGradInterpolateIntoPETScMatrix`, which inserts nothing
+    on non-coupled boundary faces (there the boundary normal gradient is the
+    boundary snGrad, so the Rhie–Chow face flux is zero); on processor faces
+    it omits the neighbour-side part and `InsertFvmDivPhiUIntoPETScMatrix`
+    omits the Newton tensor terms (Jacobian approximations; with
+    `-snes_mf_operator` they change iteration counts only).
+- `foamPetscSnesSolver`: the PETSc options are read on the first solve
+  rather than at construction; `solve(true)` returns the negative SNES
+  converged reason for `SNES_DIVERGED_FUNCTION_DOMAIN` too (it returned 0);
+  the solver can reset its retry state (`resetSnesSolverState`);
+  `-pc_physics_type operator` preconditions with the assembled matrix
+  instead of the model; and the residual callback restores the solution and
+  residual arrays before it returns after a residual error, as SNES may
+  reuse the vectors.
+- `fixedValueCorrected` keeps its `nonOrthogonalCorrections` setting when it
+  is copied or mapped.
+- `meshMotionTotalDisplacement` accepts only the `implicitSegregated` and
+  `PETScSNES` solution algorithms. The keyword was ignored before, so a case
+  that sets `solutionAlgorithm PETScSNES` for it now uses PETSc SNES.
+- In parallel, the processor copies of a constrained point displacement
+  (`pointD`) are synchronised (`solidModel`, OpenFOAM.com and OpenFOAM.org):
+  where a processor boundary meets the edge of a fixed-value or symmetry
+  patch, a processor that holds none of the patch's faces at a point kept the
+  value interpolated from the cells, so the copies differed and a mesh moved
+  with the field no longer matched across the processor boundary. Every copy
+  now takes the value of a serial run: the fixed value where any copy has
+  one, otherwise the value of a copy on a symmetry plane, with the
+  components of every symmetry plane through the point set to zero. Results
+  of parallel solid and FSI runs can change at such points; the new test case
+  `applications/test/parallelPointDisplacement` checks it.
+- The fluid model's `U` and `p` take back their names in the registry from a
+  mesh-motion solid model that read the same files first on a restart
+  (`fluidModel`), so that function objects and boundary conditions find the
+  fluid's fields and the fluid's `U` is written. This is a safeguard: a solid
+  model on the fluid mesh creates these fields unregistered.
+- `foamPetscSnesSolver` takes an optional directory of the fvSolution in which
+  its PETSc options are looked up (`fvSolutionLocation`), for a system that
+  spans several regions: the quasi-monolithic coupling reads them from
+  `system/fvSolution`.
+- `foamPetscSnesHelper` is split into `petscSnesSystem` (the residual,
+  Jacobian and solver hooks of a nonlinear system), `foamPetscSnesSolver`
+  (the SNES object, vectors and options) and `foamPetscMeshAssembly` (the
+  numbering and matrix assembly for one mesh). The helper keeps its public
+  interface and its behaviour, so the models in solids4foam that use it are
+  unchanged. Classes outside solids4foam that derive from it may need
+  changes:
+  - the private virtual `initialiseSnes()` is gone; the SNES object is now
+    built by `foamPetscSnesSolver`. A class that overrode it to set up the
+    SNES, KSP or PC should override `customiseSolver(SNES)` instead, which
+    is called before every `SNESSolve()`, after the PETSc options are
+    applied (not once, when the SNES is created), so it should be
+    idempotent; set-up of the Jacobian or the solution vector belongs in
+    `initialiseJacobian(Mat&)` and `initialiseSolution(Vec&)`, which are
+    called when the SNES object is built;
+  - `initialiseJacobian(jac, mesh, ...)`, `initialiseSolution(x, mesh, ...)`
+    and the assembly operators stop with an error if given a mesh other than
+    the helper's own;
+  - `resetCustomSolverState()` is a new hook, called by `resetSnes()` between
+    destroying the old SNES objects and building the new ones.
+- `nonLinearGeometryTotalLagrangianTotalDisplacement` with `restart yes`
+  writes the implicit stiffness and its interpolation (`impK`,
+  `interpolate(impK)`) and reads them on a restart, if they were written,
+  instead of recomputing them from the mesh read, which for a solid that
+  moves a fluid mesh is the deformed mesh. They are read as written, so a
+  change of the material between the runs is not taken into account, except
+  that the magnitude of `interpolate(impK)` is taken: `decomposePar` of
+  OpenFOAM.org and foam-extend negates every `surfaceScalarField` on the
+  processor faces it flips. The implicit stiffness is still evaluated on a
+  restart, before the read values replace it, since that creates the old
+  times of the deformation gradient and the constitutive state of the law at
+  the start time: a restarted segregated run takes its first increment from
+  the deformation of the start time, and finds the state written there.
+- `solidModel` creates its momentum and pressure stabilisation through
+  `resetMomentumStabilisation` and `resetPressureStabilisation`, so models
+  that solve for another field (e.g. velocity) can set the stabilisation
+  dimensions; `interpolatePointDisplacement` is public, and `shearModulus()`
+  returns the initial shear modulus from the constitutive law framework.
 - `womersleyTube` verification (`verification/Allverify --reuse`): a stored
   run is now reused only if, in addition to the case and tutorial files, the
   time schedule, the case inputs as the driver writes them and the content of
@@ -1017,6 +1338,52 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `nonLinearGeometryUpdatedLagrangian` with `highOrderResidual` applies the
+  pressure of a `solidTraction` boundary along the deformed face normal. It
+  applied it along the normal at the start of the time step, so the load
+  direction lagged one time step behind the deformation. The low-order
+  residual and the total-Lagrangian models were not affected. With the
+  `blockPunch` `highOrder` settings, `polynomialOrder 3`, on the tetrahedral
+  mesh and switched to this model, the lag made the solution unstable at the
+  punch, and the run stopped with a negative Jacobian at t = 0.9 s. It now
+  runs to t = 1 s. Results with a pressure on a boundary that rotates change:
+  with `polynomialOrder 2` the `blockPunch` punch displacement at t = 1 s
+  moves from 0.3770 to 0.3809, against 0.3793 with
+  `nonLinearGeometryTotalLagrangianTotalDisplacement`.
+- `nonLinearGeometryUpdatedLagrangian` with the implicit segregated algorithm
+  updates the `DD` boundary conditions at the start of each time step, as the
+  total displacement models do. The first corrector of a step used the
+  boundary values of the previous step, so a time-varying load, such as the
+  prescribed displacement of `cylinderExpansion`, gave it a zero residual. The
+  current convergence check hid this by always running at least three
+  correctors; `checkConvergence`, which this model is to use (#606), stopped
+  the first time step after one corrector with `DD = 0`. Iteration counts and
+  results are otherwise unchanged.
+- FSI with the `RBFMeshMotionSolver` fluid mesh motion solver: the fluid
+  interface points now follow the solid interface point motion exactly. The
+  solver interpolated the motion from the interface face centres, or from the
+  subset of control points the coarsening kept, so the fluid and solid
+  interfaces did not match and the coupling iterations could stall:
+  `perpendicularFlap` stopped in its first time step after 100 coupling
+  iterations, with the residual held at 0.029. It now takes 1.3 iterations per
+  time step on average. The RBF coupler passes the point motion, and the solver
+  imposes it on the moving patch points, consistently across processors.
+  `faceCellCenters no`, which stopped on an assertion with the coupler, also
+  works. `perpendicularFlap` and `TurekHron2006` gain an `./Allrun rbf`
+  option, and the `perpendicularFlap` regression test an `rbf` arm. Results
+  of cases that use the RBF solver change slightly: the `channelLeaflet` tip
+  displacement at t = 1 s moves by up to 1.1%, and its regression references
+  are updated. Fix by Željko Tuković.
+- `linGeomTotalDispSolid` with `solutionAlgorithm PETScSNES` stops on a 2-D
+  mesh whose empty direction is not z. Its SNES unknowns are the x and y
+  components of `D`, so on, e.g., an x-z mesh it solved the empty y
+  component and never the z component.
+- `newMovingWallVelocity` runs with solvers that do not register `grad(U)`,
+  such as OpenFOAM's `pimpleFoam` on a moving mesh, where OpenFOAM.com never
+  caches gradients. It stopped on the first step with "failed lookup of
+  grad(U)"; it now calculates the gradient itself when none is registered.
+  Results with the solids4foam fluid models, which register `grad(U)`, are
+  unchanged.
 - The `tutorials/Alltest` smoke test also limits the solver settings in the
   variants of `fvSolution` and `solidProperties`, such as
   `solidProperties.segregated`. A case whose `Allrun` copied a variant over
@@ -1052,6 +1419,12 @@ release. For complete commit-level details and contributor information, see the
   synchronise points shared between processors, so of its parallel runs only
   those in which one processor holds all the cells are supported. Serial runs
   and decompositions in which every processor holds cells are unchanged.
+- The PETSc SNES solution vector of `linearGeometryTotalDisplacement` and
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` is seeded from the
+  displacement (and pressure) on every time step, not only after a
+  predictor, so that initial conditions, restarts and fields set from
+  outside (e.g. fluid-solid mesh motion) are no longer overwritten by a stale
+  solution vector; on a restart the vector was zero.
 - `womersleyTube`: the initial solid displacement on the `interface` and
   `outer` patches read the face centres through a dangling reference to a
   temporary, which intermittently gave NaN or wrong values and stopped the
