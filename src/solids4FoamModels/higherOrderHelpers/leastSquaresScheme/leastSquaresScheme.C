@@ -151,6 +151,83 @@ leastSquaresScheme::neighbourFaceCentreValueCoeffs() const
 }
 
 
+void leastSquaresScheme::makeCellAverageValueCoeffs() const
+{
+    if (cellAverageValueCoeffsPtr_.valid())
+    {
+        FatalErrorInFunction
+            << "Pointer already set" << abort(FatalError);
+    }
+
+    auto& cellStencils =
+        compactListListCRef(stencil().cellsStencil());
+    auto& quadPoints =
+        compactListListCRef(quadrature().cellQuadPoints());
+    auto& quadWeights =
+        compactListListCRef(quadrature().cellQuadWeights());
+    const scalarField& cellVolumes = mesh_.V();
+
+    labelList rowSizes(mesh_.nCells(), 0);
+
+    forAll(rowSizes, cellI)
+    {
+        rowSizes[cellI] = cellStencils[cellI].size() + 1;
+    }
+
+    cellAverageValueCoeffsPtr_.set(new CompactListList<scalar>(rowSizes));
+
+    CompactListList<scalar>& coeffs =
+        autoPtrRef(cellAverageValueCoeffsPtr_);
+
+    // The value of the cell polynomial at a point is a weighted sum of the
+    // cell values, with weights that depend on the geometry only. The cell
+    // average of the polynomial, (1/V) sum_q w_q u(x_q), is therefore also a
+    // weighted sum of the cell values, with the quadrature-weighted sum of
+    // the point weights. The quadrature weights are cell volumes, so V times
+    // the average is the quadrature integral over the cell
+    scalarList pointCoeffs;
+
+    forAll(rowSizes, cellI)
+    {
+        UList<scalar> cellCoeffs = coeffs[cellI];
+        cellCoeffs = 0.0;
+
+        pointCoeffs.setSize(rowSizes[cellI]);
+
+        forAll(quadPoints[cellI], qI)
+        {
+            cellValueCoeffsAtPoint(cellI, quadPoints[cellI][qI], pointCoeffs);
+
+            const scalar w = quadWeights[cellI][qI];
+
+            forAll(cellCoeffs, coeffI)
+            {
+                cellCoeffs[coeffI] += w*pointCoeffs[coeffI];
+            }
+        }
+
+        const scalar rV = 1.0/cellVolumes[cellI];
+
+        forAll(cellCoeffs, coeffI)
+        {
+            cellCoeffs[coeffI] *= rV;
+        }
+    }
+}
+
+
+const CompactListList<scalar>&
+leastSquaresScheme::cellAverageValueCoeffs() const
+{
+    if (cellAverageValueCoeffsPtr_.empty())
+    {
+        makeCellAverageValueCoeffs();
+    }
+
+    return autoPtrRef(cellAverageValueCoeffsPtr_);
+}
+
+
 template<class Type, class GlobalCells>
 inline Type leastSquaresScheme::fieldValue
 (
@@ -352,6 +429,67 @@ void leastSquaresScheme::evaluateFaceCentreValues
 }
 
 
+template<class Type>
+tmp<GeometricField<Type, fvPatchField, volMesh>>
+leastSquaresScheme::evaluateCellAverageValues
+(
+    const GeometricField<Type, fvPatchField, volMesh>& vf
+) const
+{
+    // The boundary values are copied from vf: there is no cell polynomial on
+    // a boundary face
+    tmp<GeometricField<Type, fvPatchField, volMesh>> tresult
+    (
+        new GeometricField<Type, fvPatchField, volMesh>
+        (
+            IOobject
+            (
+                "cellAverage(" + vf.name() + ')',
+                mesh_.time().timeName(),
+                mesh_,
+                IOobject::NO_READ,
+                IOobject::NO_WRITE
+            ),
+            vf
+        )
+    );
+
+    // Cell-average unknowns: the field already holds the cell averages
+    if (cellAverageUnknowns())
+    {
+        return tresult;
+    }
+
+    auto& coeffs = compactListListCRef(cellAverageValueCoeffs());
+
+    const leastSquaresStencil& cellStencil = stencil();
+    const globalIndex& globalCells = cellStencil.globalCells();
+    const Map<FixedList<label, 2>>& remoteLocation =
+        cellStencil.remoteCellLocation();
+
+    const UList<Type>& vfI = vf.internalField();
+    const List<Field<Type>> remoteField =
+        cellStencil.remoteFieldPerProc(vfI);
+
+    Field<Type>& resultI = Foam::primitiveFieldRef(Foam::tmpRef(tresult));
+
+    forAll(resultI, cellI)
+    {
+        resultI[cellI] = evaluateCellValueCoeffs
+        (
+            cellI,
+            coeffs[cellI],
+            globalCells,
+            remoteLocation,
+            vfI,
+            remoteField
+        );
+    }
+
+    return tresult;
+}
+
+
 // * * * * * * * * * * * * * * * * Selectors * * * * * * * * * * * * * * * //
 
 autoPtr<leastSquaresScheme> leastSquaresScheme::New
@@ -483,7 +621,8 @@ leastSquaresScheme::leastSquaresScheme(const fvMesh& mesh)
 :
     mesh_(mesh),
     ownerFaceCentreValueCoeffsPtr_(),
-    neighbourFaceCentreValueCoeffsPtr_()
+    neighbourFaceCentreValueCoeffsPtr_(),
+    cellAverageValueCoeffsPtr_()
 {
     checkMeshSupported(mesh_);
 }
@@ -497,10 +636,11 @@ leastSquaresScheme::~leastSquaresScheme()
 
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * //
 
-void leastSquaresScheme::clearFaceCentreValueCoeffs() const
+void leastSquaresScheme::clearValueCoeffs() const
 {
     ownerFaceCentreValueCoeffsPtr_.clear();
     neighbourFaceCentreValueCoeffsPtr_.clear();
+    cellAverageValueCoeffsPtr_.clear();
 }
 
 
@@ -523,6 +663,24 @@ void leastSquaresScheme::faceCentreValues
 ) const
 {
     evaluateFaceCentreValues<vector>(vf, ownerValues, neighbourValues);
+}
+
+
+tmp<volScalarField> leastSquaresScheme::cellAverageValues
+(
+    const volScalarField& vf
+) const
+{
+    return evaluateCellAverageValues<scalar>(vf);
+}
+
+
+tmp<volVectorField> leastSquaresScheme::cellAverageValues
+(
+    const volVectorField& vf
+) const
+{
+    return evaluateCellAverageValues<vector>(vf);
 }
 
 

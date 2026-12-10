@@ -1617,6 +1617,7 @@ Foam::solidModel::solidModel
     ),
     highOrderJacobian_(false),
     highOrderResidual_(false),
+    highOrderTimeTerms_(false),
     pPtr_(),
     hydrostaticSmoothingRead_(false),
     hydrostaticSmoothingRequested_(false),
@@ -1854,6 +1855,18 @@ Foam::solidModel::solidModel
 
     highOrderResidual_ =
         hoDict.lookupOrDefault<Switch>("highOrderResidual", false);
+
+    // Inertia and damping terms of the high-order residual: the cell averages
+    // of the reconstructed acceleration and velocity, or (default) their
+    // values at the cell centres, second order in space for point-value
+    // reconstructions and preconditioned by the diagonal mass matrix
+    highOrderTimeTerms_ =
+        hoDict.lookupOrDefault<Switch>("highOrderTimeTerms", false);
+
+    if (highOrderResidual_)
+    {
+        Info<< "    high-order time terms: " << highOrderTimeTerms_ << endl;
+    }
 
     if (highOrderJacobian_ || highOrderResidual_)
     {

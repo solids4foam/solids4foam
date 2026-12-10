@@ -1308,22 +1308,30 @@ label nonLinGeomUpdatedLagSolid::formResidual
     // F = div(sigma) + rho*g
     //     - rho*d2dt2(D) - dampingCoeff*rho*ddt(D) + stabilisationTerm
     // where, here, we roll the stabilisationTerm into the div(sigma)
-    vectorField residual
-    (
-        fvc::div(force)
-      + rho()
-       *(
-           g() - dampingCoeff()*fvc::ddt(D())
-        )
-    );
+    vectorField residual(fvc::div(force));
 
     if (highOrderResidual())
     {
-        residual -= rho()*hofvc::d2dt2(D());
+        // Inertia and damping: with highOrderTimeTerms, the cell averages of
+        // the reconstructed acceleration and velocity (unchanged for
+        // cell-average unknowns), otherwise the cell values. The damping
+        // term is evaluated only if there is damping
+        residual += rho()*(g() - hofvc::d2dt2(D()));
+
+        if (dampingCoeff().value() > SMALL)
+        {
+            residual -= dampingCoeff()*rho()*hofvc::ddt(D());
+        }
     }
     else
     {
-        residual -= rho()*fvcD2dt2Compat(D());
+        residual +=
+            rho()
+           *(
+                g()
+              - fvcD2dt2Compat(D())
+              - dampingCoeff()*fvc::ddt(D())
+            );
     }
 
     // Make residual extensive as fvc operators are intensive (per unit volume)

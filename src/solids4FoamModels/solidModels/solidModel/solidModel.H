@@ -343,6 +343,10 @@ private:
         //- High-order residual calculation
         Switch highOrderResidual_;
 
+        //- Cell averages of the reconstructed acceleration and velocity in
+        //  the inertia and damping terms of the high-order residual
+        Switch highOrderTimeTerms_;
+
         //- Pressure
         //  Hydrostatic component of the stress tensor: p = -hyd(sigma)
         mutable autoPtr<volScalarField> pPtr_;
@@ -894,6 +898,16 @@ public:
                 return
                     solutionAlg() == solutionAlgorithm::PETSC_SNES
                  && highOrderResidual_;
+            }
+
+            //- Return true if the inertia and damping terms of the high-order
+            //  residual are the cell averages of the reconstructed
+            //  acceleration and velocity (highOrderTimeTerms). Otherwise they
+            //  are the values at the cell centres, which limits the transient
+            //  terms to second order in space for point-value reconstructions
+            bool highOrderTimeTerms() const
+            {
+                return highOrderResidual() && highOrderTimeTerms_;
             }
 
             //- Return true if the high-order Jacobian is active

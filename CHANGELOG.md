@@ -8,6 +8,41 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- `highOrderTimeTerms` switch in `highOrderCoeffs` of the solid models with
+  a high-order residual (`linearGeometryTotalDisplacement`,
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` and
+  `nonLinearGeometryUpdatedLagrangian`). With `true`, the inertia and damping
+  terms are the cell averages of the reconstructed acceleration and velocity,
+  from the new `leastSquaresScheme::cellAverageValues()`, instead of their
+  values at the cell centres. With the point-value schemes,
+  `pointLeastSquares` and `movingLeastSquares`, the centre values limit the
+  transient terms to second order in space. In the dynamic hyperelastic
+  `manufacturedSolution` case (p = 3, BDF4 with 160 time steps), the
+  displacement order between the 10^3 and 15^3 meshes rises from 2.4 to 3.9
+  (`pointLeastSquares`) and from 2.7 to 4.6 (`movingLeastSquares`), as in the
+  steady case, and the errors on 15^3 fall about five times. The time scheme
+  and the cell average are both weighted sums with constant weights, so any
+  `d2dt2Schemes` and `ddtSchemes` scheme can be used. The default, `false`,
+  keeps the previous behaviour: the approximate Jacobian (the preconditioner)
+  still has the diagonal mass matrix, so with `true` the Krylov iterations
+  rise by 30-80 % at small time steps (20-30 % longer runs in that case); a
+  consistent preconditioner is to follow. The two settings are the same for
+  `kExactLeastSquares` and in steady cases. The high-order tutorials set the
+  switch with a comment: `true` in the hyperelastic `manufacturedSolution`,
+  `false` elsewhere. `Test-highOrderGrad` also checks that
+  `cellAverageValues()` reproduces the exact cell averages of polynomials up
+  to the reconstruction order.
+- The `dynamic` mode of the hyperelastic `manufacturedSolution` tutorial
+  starts from the exact solution history, so that the time scheme runs at its
+  full order from the first time step. The new
+  `initialiseNeoHookeanManufacturedSolution` utility in the tutorial's `src/`
+  folder, built by `src/Allwmake` and run by `Allrun` before the solver,
+  writes the exact displacement at the old time levels `D_0`, `D_0_0`, ...
+  (one level for `Euler`, three for `backward`, 2k - 1 for `BDF k`), or the
+  exact initial velocity and acceleration, `NewmarkV(D)` and `NewmarkA(D)`,
+  for `NewmarkBeta`. With `-cellAverage`, used for `kExactLeastSquares`, the
+  cell values are exact cell averages. `neoHookeanManufacturedSolution`
+  gains `acceleration()`. The steady mode is unchanged.
 - Quasi-monolithic (`NewtonQuasiMonolithic`) variants of the
   `collapsibleChannel`, `TurekHron2006` (FSI3), `womersleyTube` and `3dTube`
   tutorials, selected with `./Allrun monolithic` and restored by `Allclean`.

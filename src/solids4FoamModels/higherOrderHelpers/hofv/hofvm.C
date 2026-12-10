@@ -295,8 +295,11 @@ Foam::tensor Foam::hofvm::laplacianTraceCoeff
 
 Foam::tmp<Foam::fvVectorMatrix> Foam::hofvm::d2dt2(const volVectorField& D)
 {
-    // Default to second-order method for now
-    // In the future, a consistent, higher-order scheme will be added
+    // The inertia block of the approximate Jacobian: the acceleration of the
+    // cell values. The coupling to the stencil cells that the cell averaging
+    // in the residual (hofvc::d2dt2) adds is neglected, which affects only
+    // the convergence rate when this matrix preconditions a Jacobian-free
+    // Newton-Krylov solution
     return fvm::d2dt2(D);
 }
 

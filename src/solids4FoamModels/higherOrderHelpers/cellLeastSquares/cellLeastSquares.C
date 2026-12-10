@@ -2346,7 +2346,7 @@ cellLeastSquares::faceGradCoeffs() const
 
 void cellLeastSquares::clear() const
 {
-    clearFaceCentreValueCoeffs();
+    clearValueCoeffs();
     stencilPtr_.clear();
     quadraturePtr_.clear();
     weightFuncPtr_.clear();

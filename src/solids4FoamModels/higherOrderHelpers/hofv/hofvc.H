@@ -112,7 +112,42 @@ namespace hofvc
         const fvMesh& mesh
     );
 
+    //- Cell average of the reconstructed acceleration, for the inertia term
+    //  (per unit volume), using the given least squares scheme.
+    //  The d2dt2Schemes scheme gives the acceleration of the cell values,
+    //  which is then averaged over each cell with the cell polynomial.
+    //  The time scheme and the reconstruction are both weighted sums with
+    //  constant weights, so this equals the time scheme applied to the cell
+    //  averages of the displacement, at any order, on a fixed mesh. With
+    //  cell-average unknowns (k-exact) the acceleration is returned unchanged
     tmp<volVectorField> d2dt2
+    (
+        const leastSquaresScheme& ls,
+        const volVectorField& D
+    );
+
+    //- As above, using the displacement least squares scheme of the solid
+    //  model, if its highOrderTimeTerms switch is on; otherwise the
+    //  acceleration of the cell values, i.e. at the cell centres for
+    //  point-value reconstructions
+    tmp<volVectorField> d2dt2
+    (
+        const volVectorField& D
+    );
+
+    //- Cell average of the reconstructed velocity, for the damping term
+    //  (per unit volume), using the given least squares scheme; the ddtSchemes
+    //  scheme gives the velocity of the cell values
+    tmp<volVectorField> ddt
+    (
+        const leastSquaresScheme& ls,
+        const volVectorField& D
+    );
+
+    //- As above, using the displacement least squares scheme of the solid
+    //  model, if its highOrderTimeTerms switch is on; otherwise the
+    //  velocity of the cell values
+    tmp<volVectorField> ddt
     (
         const volVectorField& D
     );
