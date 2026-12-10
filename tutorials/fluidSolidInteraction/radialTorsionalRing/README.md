@@ -217,8 +217,10 @@ each M3 run 45-70 minutes.
   angular momenta converge at orders 1.5-1.8 between M1 and M2 but at 1.3-1.4
   between M2 and M3, although their self-convergence orders stay at 1.7-2.0.
   On M3, these errors are 1.3-2.3e-3 of max|reference|. Halving the time
-  step on M2 changes the rotation by 2e-5 of max|reference|, so the reduced
-  order is not a time-step effect. A likely cause is the first-order error
+  step on M2 changes these quantities by at most 1.5e-4 of max|reference|
+  (the rotation by 2e-5), much less than these errors, so the time-step error
+  is unlikely to explain the reduced order; this was not checked on M3. A
+  likely cause is the first-order error
   of the radial motion, which the stretch-rotation coupling carries into the
   rotation in this drive, but this has not been shown.
 

@@ -126,6 +126,9 @@ def main():
             win[f"{a:g}-{b:g}"] = {"status": f"not covered: the run ends at t = {t[-1]:g}"}
             continue
         s_ = (t > max(a, 2 * dt0) + 1e-9) & (t <= b + 1e-9)
+        if not s_.any():
+            win[f"{a:g}-{b:g}"] = {"status": "no time levels in the window"}
+            continue
         Ts = float(np.max(np.abs(refq["T_B"][s_])))
         Ps = float(np.max(np.abs(refq["P_wall"][s_])))
         win[f"{a:g}-{b:g}"] = dict(

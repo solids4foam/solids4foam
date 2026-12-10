@@ -58,8 +58,8 @@ $$R_f = B\cos(\pi/n_\theta)$$. The solid diagnostics average the face-centre
 displacement and rotation, and they are compared with the reference
 displacement and rotation at $$R_f$$; the fluid wall velocities are divided by
 $$\cos(\pi/n_\theta)$$ before comparison with the reference at $$b$$. The
-difference between the reference at $$R_f$$ and at $$B$$ is
-$$O(n_\theta^{-2})$$, the order of the discretisation error.
+difference between the reference at $$R_f$$ and at $$B$$ is a second-order
+geometric correction, $$O(n_\theta^{-2})$$.
 
 Errors are $$E = \max_t |q - q_{ref}| / \max_t |q_{ref}|$$ over
 $$t > 2\Delta t$$, and observed orders $$\log_2(E_1/E_2)$$ are reported only
