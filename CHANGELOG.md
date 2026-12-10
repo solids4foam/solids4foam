@@ -142,7 +142,11 @@ release. For complete commit-level details and contributor information, see the
   described in the coupling's README. The monolithic results of the
   `ringAddedMass`, `cavityFlexibleBottom` and `blobInTreacle` tutorials agree
   with their recorded references to the written digits, with about the same
-  number of Newton iterations per step.
+  number of Newton iterations per step. These tutorials and
+  `applications/test/quasiMonolithicBodyForce` use `systemScaling
+  forceBalanced`, the recommended row scaling, instead of
+  `fluidSystemScaleFactor 1e+08`; under the per-block test their results and
+  iteration counts do not change.
 - Added the `pointLeastSquares` high-order reconstruction scheme: the stored
   cell values are point values at the cell centres, one polynomial per cell
   is fitted to them and evaluated at the face quadrature points. It is
