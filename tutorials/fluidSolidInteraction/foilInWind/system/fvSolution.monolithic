@@ -26,7 +26,7 @@ solvers
         {
             snes_type newtonls;
             // A backtracking line search: the l2 line search diverges after
-            // about 0.1 s with the default time step
+            // about 0.1 s
             snes_linesearch_type bt;
             snes_rtol "1e-6";
             snes_stol "1e-6";

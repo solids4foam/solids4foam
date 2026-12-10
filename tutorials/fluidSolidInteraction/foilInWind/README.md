@@ -64,7 +64,7 @@ laminar, and the fluid velocity is initialised with a potential flow solution
 
 The fluid mesh is created with `blockMesh` and refined once around the foil
 with `setSet` and `refineMesh`, so that the fluid `flag` patch conforms to the
-solid `interface` patch, giving 176 248 fluid cells. The solid mesh has
+solid `interface` patch, giving 176,248 fluid cells. The solid mesh has
 $$32 \times 6 \times 24$$ cells. The interface quantities are transferred with
 the `directMap` method.
 

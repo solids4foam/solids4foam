@@ -113,8 +113,8 @@ and 3.804 Hz:
 | 80 x 4 | 2 | 0.7900 | +30.1% | 4.8875 | +28.5% |
 | 80 x 4 | 3 | 0.6068 | -0.0% | 3.7795 | -0.6% |
 
-The tutorial uses the 80 x 4 mesh with the cubic discretisation. The large
-errors of order 2 are not explained.
+The `highOrder` option uses the 80 x 4 mesh with the cubic discretisation.
+The large errors of order 2 are not explained.
 
 ### Quasi-monolithic coupling
 
@@ -204,7 +204,8 @@ Table 1.**
 
 Table 3 gives the tail-tip response computed on four ranks with the 80 x 4
 partitioned and the 80 x 8 quasi-monolithic tails. None of these runs reaches
-a limit cycle: the amplitude is still growing slowly when they stop.
+a limit cycle: the amplitude is still growing slowly when they stop. The
+default partitioned setup (`./Allrun`) has not been run to 10 s.
 
 **Table 3: Computed tail-tip response. Amplitudes are half the peak-to-peak
 vertical displacement.**
