@@ -53,6 +53,28 @@ the St. Venant-Kirchhoff constitutive law specified by the benchmark.
 For FSI3, both use `outerCorrTolerance 1e-5`; at `1e-6`, the IQN-ILS
 residual occasionally stalls just above the tolerance during longer runs.
 
+The fluid mesh is the level-0 mesh of the Gmsh family of the verification
+study (`verification/gmsh/fsi3_gmsh_mesh.py`): 27 610 quadrilateral-dominant
+cells, with structured layer collars, five cells across their 4 mm thickness,
+around the cylinder and the plate, structured layer strips along the channel
+walls, and an unstructured mesh elsewhere whose size grows with the distance
+from the cylinder and plate, up to `7 mm` in the wake and `16 mm` elsewhere.
+The first cell next to the cylinder, the plate and the channel walls is
+`0.3`, `0.3` and `0.4 mm` high, and each long side of the plate is lined by
+222 faces, 215 of them uniform. The mesh is stored, gzipped, in `constant/fluid/polyMesh.orig`,
+which `Allrun` copies to `constant/fluid/polyMesh`. It is regenerated, with
+Gmsh 4.11.1, by
+
+```bash
+python3 verification/gmsh/fsi3_gmsh_mesh.py --level 0 --out L0
+python3 verification/gmsh/extrude_msh.py L0/mesh2d.msh L0/mesh.msh --dz 0.015
+```
+
+followed by `gmshToFoam` and the boundary changes the verification driver
+makes (`frontAndBackPlanes` empty, no `physicalType` entries). The solid mesh
+is the two-block plate of the verification study, with `(31 + 184) x 12`
+uniform cells of about the fluid spacing along the plate, made by `blockMesh`.
+
 ![Figure 1: Computational domain with a structural detail for the elas\
 tic plate case. All dimensions are in m.](./images/HronTurekFsi3-geometry.pdf)
 
@@ -80,15 +102,17 @@ The benchmark reports the displacement of the plate tip point A at
 depth. For the periodic variants they are given as `mean ± amplitude
 [frequency]`, where the mean and amplitude are calculated from the maximum and
 the minimum over the last period. Table 2 gives the Featflow reference values
-[4] and the results of the verification study of this tutorial on its 2x mesh
-(see [Verification Study](#verification-study)).
+[4] and results of an earlier verification study of this tutorial on
+block-structured fluid meshes, which the tutorial does not contain, so the
+results cannot be reproduced with it. The FSI3 results on the Gmsh family are
+in the verification README (see [Verification Study](#verification-study)).
 
 **Table 2: Displacement of point A and the force on the cylinder and plate.
 The displacements are in mm and the forces in N/m. The periodic values are
 given as mean ± amplitude [frequency in Hz]. For FSI3, only the quantities
-recorded in the verification README are shown.**
+recorded for that study are shown.**
 
-| Variant | Quantity | solids4foam, 2x mesh | Featflow [4] |
+| Variant | Quantity | solids4foam, earlier block mesh (2x) | Featflow [4] |
 | :-----: | :------: | :------------------: | :----------: |
 | FSI1 | $$u_x$$ | 0.02248 | 0.02270 |
 | FSI1 | $$u_y$$ | 0.7828 | 0.8209 |
@@ -103,10 +127,9 @@ recorded in the verification README are shown.**
 | FSI3 | drag | 459.3 ± 28.1 | 460.5 ± 27.7 [10.93] |
 | FSI3 | lift | ± 174.4 | 2.50 ± 153.9 [5.46] |
 
-On the 2x mesh, the displacements, drag and frequencies are within about
-`2–5%` of the reference, and the lift amplitude, which converges slowest, is
-`8%` (FSI2) and `13%` (FSI3) high. The verification README gives the
-acceptance criteria, the 1x results and the convergence between the meshes.
+On that 2x block mesh, the displacements, drag and frequencies were within
+about `2–5%` of the reference, and the lift amplitude, which converges
+slowest, was `8%` (FSI2) and `13%` (FSI3) high.
 
 ### FSI3
 
@@ -115,13 +138,12 @@ point (A) is at its highest position. Video 1 shows the time evolution of the
 pressure field in the fluid and the displacement magnitude field in the solid.
 Figures 3 and 4 show the plate tip displacement and the total force on the
 plate and cylinder, after the periodic solution has been reached, from
-Tuković et al. [2]. Figure 5 overlays the closing periods of the verification
-run on the 2x mesh on the published reference history.
+Tuković et al. [2].
 
 ```note
 Figures 3 and 4 were generated with the mesh and time settings used in
 Tuković et al. [2], whereas Figure 2 and Video 1 were generated using the
-default settings in the tutorial case.
+default settings of the tutorial on its earlier block-structured mesh.
 ```
 
 ![Figure 2: Snapshot of the pressure field in the fluid and the equivalent (von Mises) stress field in the solid](./images/HronTurekFsi3-results.png)
@@ -146,44 +168,28 @@ rigid cylinder case](./images/HronTurekFsi3-force.pdf)
 **Figure 4: Force on the plate and the cylinder for the elastic plate behind a
 rigid cylinder case**
 
-![Figure 5: FSI3 verification run on the 2x mesh against the Turek-Hron
-reference history](./verification/reference/iqnils_mesh_2x_history.png)
-
-**Figure 5: FSI3 verification run on the 2x mesh (red) against the Turek-Hron
-reference history (black), with time measured from the last maximum of
-$$u_y$$**
-
 ### FSI2
 
 The plate flaps with a tip amplitude of about 80 mm at about 1.9 Hz. The
-flapping grows from rest after the coupling starts and saturates after about
-7.5 s. Figure 6 overlays the closing periods of the verification run on the
-2x mesh on the published reference history.
-
-The fluid mesh distorts slowly while the plate flaps, and IQN-ILS eventually
-stops converging: after about 11.4 s on the 2x mesh and 18.7 s on the 1x
-mesh. The FSI2 variant therefore stops at 10.5 s.
-
-![Figure 6: FSI2 verification run on the 2x mesh against the Turek-Hron
-reference history](./verification/reference/fsi2_iqnils_mesh_2x_history.png)
-
-**Figure 6: FSI2 verification run on the 2x mesh (red) against the Turek-Hron
-reference history (black), with time measured from the last maximum of
-$$u_y$$**
+flapping grows from rest after the coupling starts and saturated after about
+7.5 s on the earlier block-structured meshes, on which the variant was set up
+to stop at 10.5 s: with the `velocityLaplacian` mesh motion used there, the
+fluid mesh distorted slowly while the plate flapped, and IQN-ILS stopped
+converging after about 11.4 s on the 2x mesh.
 
 ### FSI1
 
-The plate settles to a steady deflection of about 0.8 mm. Figure 7 shows the
-tip displacement of the tutorial run with `./Allrun fsi1` on the tutorial
-(1x) mesh, which is within `0.1%` of its final value from about `t = 9 s`.
-The steady `u_y(A)` of `0.705 mm` is `14%` below the Featflow value (dashed);
-the error falls to `4.6%` on the 2x mesh of the verification study (Table 2).
-The run took about 13 minutes in serial.
+The plate settles to a steady deflection of about 0.8 mm. Figure 5 shows the
+tip displacement of a run with `./Allrun fsi1` on the earlier block-structured
+tutorial mesh, which was within `0.1%` of its final value from about
+`t = 9 s`. Its steady `u_y(A)` of `0.705 mm` was `14%` below the Featflow value
+(dashed), and `4.6%` below it on the 2x block mesh (Table 2).
 
-![Figure 7: FSI1 tip displacement history of the tutorial run](./images/HronTurekFsi1-displacement.png)
+![Figure 5: FSI1 tip displacement history of a tutorial run on the earlier
+block-structured mesh](./images/HronTurekFsi1-displacement.png)
 
-**Figure 7: FSI1 tip displacement history of the tutorial run, computed with
-the tutorial settings.**
+**Figure 5: FSI1 tip displacement history of a tutorial run on the earlier
+block-structured mesh.**
 
 ---
 
@@ -192,9 +198,12 @@ the tutorial settings.**
 The tutorial case is located at
 `solids4foam/tutorials/fluidSolidInteraction/TurekHron2006`. The case can be
 run using the included `Allrun` script, i.e. `> ./Allrun`, which runs the `FSI3`
-variant. The `Allrun` script first executes `blockMesh` for both `solid` and
-`fluid` domains (`> blockMesh -region fluid` and `> blockMesh -region solid`),
-and the `solids4foam` solver is used to run the case (`> solids4Foam`).
+variant. The `Allrun` script creates the solid mesh with `blockMesh`
+(`> blockMesh -region solid`), copies the stored fluid mesh into
+`constant/fluid/polyMesh`, and runs the case with the `solids4foam` solver
+(`> solids4Foam`). On OpenFOAM.com with PETSc, the default `FSI3` run takes
+about 2.2 hours in serial on an Apple M1 Ultra: 8 minutes for the 2 s with
+the plate held fixed, and about 1.8 s per coupled time step afterwards.
 Optionally, if `gnuplot` is installed, a file `deflection.pdf` will be created
 with the displacement history of point A and a file `force.pdf` will be
 created with the history of the force on the cylinder and plate.
@@ -207,6 +216,7 @@ The variant is selected with `fsi1`, `fsi2` or `fsi3` (the default):
 ./Allrun fsi2 parallel     # FSI2 in parallel
 ./Allrun fsi3 robin        # FSI3 with Robin-Neumann coupling
 ./Allrun rbf               # FSI3 with the RBF fluid mesh motion solver
+./Allrun monolithic        # FSI3 with the quasi-monolithic Newton coupling
 ```
 
 The case is stored as `FSI3`. For `fsi1` and `fsi2`, `Allrun` edits the inlet
@@ -220,9 +230,9 @@ Its loads are 30 to 40 times smaller than those of `FSI3`, so it also tightens
 the fluid solver tolerances to `1e-9` and uses an interface tolerance
 `outerCorrTolerance` of `1e-5`. `FSI2` runs with
 `Δt = 0.001 s` to `t = 10.5 s` with `outerCorrTolerance 1e-6`. These
-settings are those of the 1x level of
-the verification study. If a run was interrupted, `Allrun` refuses to start
-until `Allclean` has restored the stored files.
+settings were chosen on the earlier block-structured meshes. If a run was
+interrupted, `Allrun` refuses to start until `Allclean` has restored the
+stored files.
 
 By default, the case uses Dirichlet-Neumann coupling accelerated with the
 IQN-ILS algorithm. The Robin-Neumann coupling of Tuković et al. [3], where the
@@ -231,8 +241,8 @@ automatically selected coefficient and the interface iterations are unrelaxed
 fixed-point iterations, can be selected with `robin`. Any variant can be run
 in parallel by appending `parallel`. The Robin-Neumann variant is included for
 comparison rather than for routine use: on `FSI3`, with a thin plate wetted on
-both sides, every coupled time step needs of the order of 150 fixed-point
-iterations against about 9 IQN-ILS iterations. The plate is wetted on both
+both sides, coupled time steps need of the order of 150 fixed-point
+iterations against a few IQN-ILS iterations. The plate is wetted on both
 faces, so its interface has two very different impedances: about
 10 kg/m$$^2$$ when both faces are pushed the same way (translation and
 bending), and about 540 kg/m$$^2$$ when the plate is squeezed through its
@@ -240,45 +250,54 @@ thickness. A single Robin coefficient cannot match both, and the squeeze modes
 contract by at best about 0.96 per iteration (see the `elasticWallPressure`
 documentation and the verification README).
 
-The fluid mesh moves with the finite volume `velocityLaplacian` mesh motion
-solver. With `rbf`, which can be combined with the other options on
-OpenFOAM.com, it moves with the radial basis function `RBFMeshMotionSolver`
-instead: `Allrun` copies `constant/fluid/dynamicMeshDict.rbf` to
+`monolithic` selects the quasi-monolithic Newton coupling, stored as the
+`*.monolithic` files (`FSI3` only, OpenFOAM.com with PETSc). The fluid and
+solid interface faces do not match, so the interface data are transferred
+with AMI.
+
+On OpenFOAM.com with PETSc, the fluid mesh moves with a linear elastic
+pseudo-solid (`solids4foamSolidModel` with `meshMotionTotalDisplacement`, the
+`*.pseudoSolid` files, which `Allrun` selects), whose stiffness is scaled by
+the inverse distance from the plate and the cylinder. On OpenFOAM.org and
+foam-extend, which do not build that model, and on OpenFOAM.com without
+PETSc, `Allrun` uses the finite volume `velocityLaplacian` mesh motion solver
+instead. It folds cells of the Gmsh fluid meshes at the full plate amplitude of
+`FSI2` and `FSI3`, so on these builds only short runs, such as that of the
+regression test, are supported, not the full `FSI2` and `FSI3` runs. With
+`rbf`, which can be combined with the other options on OpenFOAM.com, the mesh
+moves with the radial basis function `RBFMeshMotionSolver` instead: `Allrun`
+copies `constant/fluid/dynamicMeshDict.rbf` to
 `constant/fluid/dynamicMeshDict`, and restores it when it exits. The `plate`
 patch points follow the solid interface, and the inlet, outlet, cylinder and
-channel walls are fixed. On `FSI3`, the first 0.4 s of coupling take about 3.4
-IQN-ILS iterations per time step, as with `velocityLaplacian`. The solver
-settings are described in `src/RBFMeshMotionSolver/README.md`.
+channel walls are fixed. The solver settings are described in
+`src/RBFMeshMotionSolver/README.md`.
+
+The regression test (`regressionTest.sh`) runs 100 time steps of `FSI3`,
+coupled from the start, with the inflow ramped up over the run, instead of
+the 2 s with the plate held fixed that the benchmark starts with.
 
 ---
 
 ## Verification Study
 
-The opt-in [`verification/`](verification/) directory runs each variant
-through a mesh sweep and compares the results with the Featflow reference
-values [4]. For `FSI2` and `FSI3`, it compares the mean, amplitude and
-frequency of the point-A displacement and of the drag and lift on the
-cylinder and plate, and overlays the published time history. For `FSI1`, it
-compares the steady values. The verification copies use the St.
-Venant-Kirchhoff law of the benchmark and integrate the force over both the
-cylinder and the plate.
+The opt-in [`verification/`](verification/) directory runs the `FSI3` study
+of the solids4foam verification paper on the Gmsh fluid mesh family, levels
+1 to 3, of which the tutorial mesh is the coarser level 0. It compares the
+mean, amplitude and frequency of the point-A displacement and of the drag and
+lift on the cylinder and plate between the levels, with the recorded values
+and with the Featflow reference values [4].
 
 ```bash
 cd verification
-./Allverify                          # FSI3 IQN-ILS sweep over the 1x and 2x meshes
-./Allverify --benchmark fsi1         # the same for FSI1
-./Allverify --benchmark fsi2         # the same for FSI2
-./Allverify --coupling robin         # the FSI3 sweep with Robin-Neumann coupling
-./Allverify --study coupling         # Robin-Neumann vs IQN-ILS on FSI3
-./Allverify --mesh-family gmsh       # FSI3 on the Gmsh family (expensive)
+./Allverify                          # IQN-ILS, levels 1-3 (expensive)
+./Allverify --coupling robin         # Robin-Neumann coupling
+./Allverify --coupling monolithic    # quasi-monolithic Newton coupling
 ```
 
-The study is separate from `regressionTest.sh`, which checks the `FSI3`
-variant, and it is not run by the normal tutorial test suites. See the
-verification README for the mesh levels, options, acceptance criteria and
-recorded results. `--mesh-family gmsh` runs the FSI3 study of the
-solids4foam verification paper, on an unstructured Gmsh fluid mesh family
-with three levels; it needs Gmsh and is meant for a cluster.
+The study is separate from `regressionTest.sh`, and it is not run by the
+normal tutorial test suites. It needs Gmsh 4.11.1 and OpenFOAM.com with
+PETSc, and is meant for a cluster. See the verification README for the mesh
+levels, options, acceptance criteria and recorded results.
 
 ---
 

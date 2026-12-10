@@ -68,10 +68,11 @@ release. For complete commit-level details and contributor information, see the
   preconditioner. Its regression test gains a `petscSnes` arm, the first
   regression coverage of a plastic law on the PETSc SNES path. The arm
   requires the segregated answer and caps the Newton and Krylov iterations.
-- `TurekHron2006` verification: `./Allverify --mesh-family gmsh` runs the
-  FSI3 study of the solids4foam verification paper on its unstructured,
+- `TurekHron2006` verification: `./Allverify` runs the FSI3 study of the
+  solids4foam verification paper on its unstructured,
   quadrilateral-dominant Gmsh fluid mesh family (levels 1-3, 96 712 to
-  387 219 cells) with IQN-ILS or Robin-Neumann coupling. The Gmsh generator,
+  387 219 cells) with IQN-ILS, Robin-Neumann or quasi-monolithic
+  (`--coupling monolithic`) coupling. The Gmsh generator,
   the case, the analysis (five-period benchmark quantities, window
   sensitivity, observed orders) and the recorded results of the paper are
   included. It needs Gmsh 4.11.1, `numpy` and the PETSc SNES solution of
@@ -709,6 +710,21 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- `TurekHron2006` uses a coarse level-0 member of the Gmsh fluid mesh family
+  of the verification study (27 610 cells, stored gzipped in
+  `constant/fluid/polyMesh.orig` and copied by `Allrun`, so Gmsh is not
+  needed to run the tutorial) in place of its block-structured fluid meshes,
+  which are removed, and the two-block solid plate of the study. On
+  OpenFOAM.com with PETSc the fluid mesh follows the plate with the
+  pseudo-solid `meshMotionTotalDisplacement` motion; elsewhere it keeps
+  `velocityLaplacian`, which supports only the short regression run, not
+  full FSI2 or FSI3 runs. The regression test now couples from `t = 0`
+  with the inflow ramped up over its 100 steps, and its OpenFOAM.com
+  references change (tip `u_y` `-1.43503e-4 m`, force on the plate and
+  cylinder `Fx 7.55377 N` and `Fy -0.0479641 N`). The verification driver
+  drops the block-structured FSI1, FSI2, FSI3 and coupling studies and the
+  `--mesh-family` option; their recorded results are kept in the
+  verification README for reference.
 - `thermalSolid` checks the convergence of its heat equation with the same
   `rTol`, `aTol` and `sTol` criteria as the total displacement solid models
   (#606). `solutionTolerance`, `alternativeTolerance` and
