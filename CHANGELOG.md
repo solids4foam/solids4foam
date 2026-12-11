@@ -709,6 +709,17 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- The `3dTube` tutorial meshes give the wall vertices and arc points to 15
+  significant digits instead of four, so the fluid wall and the inner wall of
+  the solid coincide to round-off on every refinement level. With four digits
+  they were up to 1e-6 m apart, more than the `directMap` matching tolerance
+  on verification level 3, where the quasi-monolithic variant stopped at
+  start-up; it now starts there. The wall moves by at most 1e-6 m (0.02% of the
+  radius). The regression references were recorded again with OpenFOAM v2512.
+  The meshes change the regression results by at most 2e-4 (relative); the
+  partitioned references had also drifted from the current solver's answers,
+  by up to 1.7%, within their tolerances. The final displacement reference is
+  the middle of the fork spread, which is now 0.7%.
 - `thermalSolid` checks the convergence of its heat equation with the same
   `rTol`, `aTol` and `sTol` criteria as the total displacement solid models
   (#606). `solutionTolerance`, `alternativeTolerance` and
