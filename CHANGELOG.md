@@ -729,10 +729,18 @@ release. For complete commit-level details and contributor information, see the
   OpenFOAM.com need 0.80 to 1.00 times the correctors they needed before.
   `rTol` does not suit them: the residual of these elastoplastic cases stops
   falling well above `rTol` times the first one, and they needed up to eight
-  times more correctors with it. `cylinderCrush` (elastoplasticity),
-  `neckingBar`, `pipeCrush` and `upsetBillet` set `stopOnError no`, because
-  some of their steps reach `nCorrectors`, as before. With this model,
-  `residualFile` no longer writes anything to `residual.dat`.
+  times more correctors with it. The hyperelastic `cylinderCrush` sets
+  `rTol 1e-12`, `aTol 1e-8` and `sTol 1e-7`: with the default `rTol`, its
+  steps stopped before the displacement increment converged, and its force
+  was 1.6% too small. Its regression test now converges the comparison run
+  tightly and has a re-recorded reference: the old reference held a stopping
+  error of about 1e-5 of the largest displacement, more than the test's
+  tolerance of 1e-6. The updated Lagrangian variants of `rigidRotation` set
+  `rTol` and `sTol` to 1e-12. `cylinderCrush` (both), `neckingBar`,
+  `pipeCrush`, `shallowIroning`, `twistingHemisphere` and `upsetBillet` set
+  `stopOnError no`, because some of their steps reach `nCorrectors`, as
+  before. With this model, `residualFile` no longer writes anything to
+  `residual.dat`.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,

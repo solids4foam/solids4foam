@@ -26,11 +26,20 @@ solidModel     nonLinearGeometryUpdatedLagrangian;
     // Maximum number of momentum correctors
     nCorrectors             20000;
 
+    // The residual falls below 1e-6 of its first value, the default rTol,
+    // well before the displacement increment stops changing, so convergence
+    // is decided by the change in DD
+    rTol                    1e-12;
+
     // Absolute residual tolerance
-    aTol                    1e-07;
+    aTol                    1e-08;
 
     // Change in DD over a corrector, relative to DD
-    sTol                    1e-08;
+    sTol                    1e-07;
+
+    // Some time steps do not converge within nCorrectors: warn and go on
+    // to the next time step rather than stop
+    stopOnError             no;
 
     // Write frequency for the residuals
     infoFrequency           100;

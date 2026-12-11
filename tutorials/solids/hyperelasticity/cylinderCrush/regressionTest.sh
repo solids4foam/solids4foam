@@ -90,30 +90,31 @@ if [[ -z "${final_force_y}" || -z "${final_disp_y}" ]]; then
     exit 1
 fi
 
-# Against the removed legacy mechanicalModel.
+# The comparison run checks the MooneyRivlin law on its own.
 #
-# The comparison run turns the pressure equation off. The case ships with
-# solvePressureEqn yes and a smoothing scale factor; the legacy law smoothed the
-# hydrostatic stress itself, and on the framework the solid model does it
-# instead. Turning it off here checks the MooneyRivlin law on its own. The
-# shipped configuration, smoothing included, is covered by the force band
-# above - without the smoothing the final force is about -497 N, outside it -
-# and by the log line checked below.
+# It turns the pressure equation off. The case ships with solvePressureEqn yes
+# and a smoothing scale factor, and the solid model then smooths the
+# hydrostatic stress. That configuration is covered by the force band above -
+# without the smoothing the final force is about -497 N, outside it - and by
+# the log line checked below.
 #
-# Two of the thirty steps. The legacy solver reached its corrector limit from
-# the third step onwards, so past that it was an unconverged answer
+# Two of the thirty steps: from the third step onwards, the corrector loop does
+# not converge within nCorrectors
 COMPARISON_END_TIME=2
 
+# Each step of the comparison run is converged tightly, so that D is the
+# solution of the discrete equations rather than wherever the corrector loop
+# stopped. On OpenFOAM.com, the shipped aTol and sTol leave D 1.3e-5 of its
+# largest value from that solution, and sTol 1e-9 moves it by only 5e-8
+COMPARISON_N_CORRECTORS=40000
+COMPARISON_ATOL=1e-10
+COMPARISON_STOL=1e-8
+
 # The norms of the comparison run's final D, max and mean component magnitude,
-# on the removed legacy mechanicalModel, from the last commit that had it
-# (mcl-stage8-coverage, c3a92b3d), on foam-extend 4.1, the one fork this case
-# runs on. The framework reproduced the legacy D field to round-off, 1e-10 of
-# its largest value. These are
-# recorded numbers, though, and another compiler, CPU or MPI build moves an
-# iterative solution by round-off at the solver tolerance: CI measures up to
-# 3e-8 relative against values recorded on macOS. The tolerance, 1e-6 of the
-# largest value, allows for that, and is ten times below the 1e-5 that a
-# 0.001% change in a material constant makes
+# on foam-extend 4.1, the one fork this case runs on. Another compiler, CPU or
+# MPI build moves an iterative solution by round-off at the solver tolerance.
+# The tolerance, 1e-6 of the largest value, allows for that, and is ten times
+# below the 1e-5 that a 0.001% change in a material constant makes
 REF_D_MAX=0.0066666666744038
 REF_D_MEAN=0.00116545530838457
 REF_D_REL_TOL=1e-6
@@ -135,7 +136,7 @@ check_completed() {
     local actual_time
 
     if ! grep -q "^End" "${case_dir}/${SOLVER_LOGFILE}" \
-      || grep -qE "Nonlinear solve did not converge|SNES convergence error|FOAM FATAL" \
+      || grep -qE "Nonlinear solve did not converge|SNES convergence error|FOAM FATAL|Failed - Maximum iterations reached" \
           "${case_dir}/${SOLVER_LOGFILE}"
     then
         echo "FAIL: ${case_dir} did not complete and converge"
@@ -171,6 +172,19 @@ run_reference_comparison() {
 
         "${SOLIDS4FOAM_SED}" -i 's|solvePressureEqn[[:space:]]*yes;|solvePressureEqn no;|' \
             "${dir}/constant/mechanicalProperties"
+
+        "${SOLIDS4FOAM_SED}" -i \
+            -e "s|^\([[:space:]]*nCorrectors[[:space:]]\+\).*;|\1${COMPARISON_N_CORRECTORS};|" \
+            -e "s|^\([[:space:]]*aTol[[:space:]]\+\).*;|\1${COMPARISON_ATOL};|" \
+            -e "s|^\([[:space:]]*sTol[[:space:]]\+\).*;|\1${COMPARISON_STOL};|" \
+            "${dir}/constant/solidProperties"
+
+        if ! grep -qE "^[[:space:]]*sTol[[:space:]]+${COMPARISON_STOL};" \
+            "${dir}/constant/solidProperties"
+        then
+            echo "FAIL: could not set the comparison run's tolerances"
+            return 1
+        fi
 
         if grep -q "^writePrecision" "${dir}/system/controlDict"; then
             "${SOLIDS4FOAM_SED}" -i 's|^writePrecision.*|writePrecision  14;|' \
