@@ -1113,9 +1113,12 @@ int main(int argc, char *argv[])
         reconstruction
     );
 
-    // Use third-order quadrature to calculate exact cell averages for all
-    // three polynomial degrees, independently of the reconstruction order
-    const fvMeshQuadrature exactQuadrature(mesh, 3, 2, true);
+    // Calculate the exact cell averages of all three polynomial degrees with
+    // a degree-6 cell quadrature, the highest available. It differs from the
+    // cell quadrature of any reconstruction (degree = polynomial order, at
+    // most 3), so the cellAverageValues() check does not compare a
+    // quadrature with itself
+    const fvMeshQuadrature exactQuadrature(mesh, 6, 2, true);
 
     const scalar gradTolerance = 1e-10;
     const scalar fGradTolerance = 1e-10;

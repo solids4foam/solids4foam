@@ -74,7 +74,12 @@ finite and positive.
 The case is run in the `dynamic` mode on a fixed 10x10x10 hexahedral mesh to the
 end time 0.05 s with 10, 20, 40, 80, 160, 320, and 640 time steps by default,
 for the first-order Euler, second-order backward (BDF2), and trapezoidal
-Newmark-beta second time derivative schemes. Because the spatial error is fixed,
+Newmark-beta second time derivative schemes. A variant can set its own
+`time_steps` list in the reference JSON, which `--levels` overrides. Like the
+tutorial's `dynamic` mode, each case starts from the exact solution history
+written by `initialiseNeoHookeanManufacturedSolution`: the old-time
+displacements for Euler and backward, and the initial velocity and
+acceleration for `NewmarkBeta`. Because the spatial error is fixed,
 the errors with respect to the exact solution level off once the temporal error
 falls below it. The temporal order is therefore measured from the differences
 between the final displacement fields of successive time-step sizes: with `e_k =
@@ -90,15 +95,14 @@ volume-weighted norms on this uniform mesh.
 Each temporal variant sets the `timeFunction` in the dynamic parameters file of
 the copied case. The default variants use `cosineSquared`,
 `T = 0.5*(1 - cos(omegaT*t))^2`, whose displacement, velocity, and
-acceleration are all zero at `t = 0`, consistent with the zero initial state of
-the time schemes, so that each scheme shows its design order. The
-`*-cosine` variants use the `cosine` time function of the dynamic mode,
-`T = 1 - cos(omegaT*t)`, whose initial acceleration is nonzero. The three-level
-Euler and backward schemes are self-starting and keep their orders, but
-`NewmarkBeta` starts from a zero stored acceleration and its error then
-converges at first order only; its `minimum_order` is 0.8 in those variants. To
-recover second order with `cosine`, the exact initial acceleration would have to
-be supplied in the `NewmarkA(D)` field at the start time.
+acceleration are all zero at `t = 0`. The `*-cosine` variants use the `cosine`
+time function of the dynamic mode, `T = 1 - cos(omegaT*t)`, whose initial
+acceleration is nonzero. With the exact history, every scheme shows its
+design order with both time functions, including `NewmarkBeta` with `cosine`,
+which converged at first order only when it started from a zero stored
+acceleration. With `cosine`, the Euler error converges at about second order
+on the coarse levels and reaches its first-order range only beyond 640 time
+steps, so the `Euler-*-cosine` variants run up to 2560 time steps.
 
 The study is not run by `tutorials/Alltest`.
 

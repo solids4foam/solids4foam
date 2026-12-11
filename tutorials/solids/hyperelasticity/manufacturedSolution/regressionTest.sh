@@ -14,12 +14,15 @@ STEADY_STRESS_TOL=1.8e4
 DYNAMIC_DISP_TOL=2.0e-3
 DYNAMIC_STRESS_TOL=1.9e4
 
-# Both high-order reconstructions (cubic) share the same tolerances
+# The three high-order reconstructions (cubic) share the same tolerances
 STEADY_HIGH_ORDER_DISP_TOL=8e-5
 STEADY_HIGH_ORDER_STRESS_TOL=1e3
 
-DYNAMIC_HIGH_ORDER_DISP_TOL=8e-4
-DYNAMIC_HIGH_ORDER_STRESS_TOL=4e3
+# The dynamic high-order cases start from the exact history and use
+# highOrderTimeTerms. Their largest errors, movingLeastSquares on
+# OpenFOAM.org 9 and foam-extend 4.1, are 2.10e-4 m and 965 Pa
+DYNAMIC_HIGH_ORDER_DISP_TOL=2.5e-4
+DYNAMIC_HIGH_ORDER_STRESS_TOL=1.1e3
 
 APPROACHES=(
     segregated

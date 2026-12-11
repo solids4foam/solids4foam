@@ -271,8 +271,10 @@ int main(int argc, char *argv[])
         scalar maxStart = 0;
         forAll(mesh.C(), cellI)
         {
-            maxStart =
-                max(maxStart, mag(mms.displacement(mesh.C()[cellI], startTime)));
+            const vector DStart =
+                mms.displacement(mesh.C()[cellI], startTime);
+
+            maxStart = max(maxStart, mag(DStart));
         }
         reduce(maxStart, maxOp<scalar>());
 
@@ -345,7 +347,9 @@ int main(int argc, char *argv[])
     else
     {
         const label nOldTimes =
-            setOldTimes ? nOldTimesOption : schemeOldTimes(scheme, schemeStream);
+            setOldTimes
+          ? nOldTimesOption
+          : schemeOldTimes(scheme, schemeStream);
 
         // The start-time field, whose patch types the old-time fields take:
         // the high-order schemes reconstruct the old-time fields too

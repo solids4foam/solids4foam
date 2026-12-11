@@ -42,7 +42,13 @@ release. For complete commit-level details and contributor information, see the
   exact initial velocity and acceleration, `NewmarkV(D)` and `NewmarkA(D)`,
   for `NewmarkBeta`. With `-cellAverage`, used for `kExactLeastSquares`, the
   cell values are exact cell averages. `neoHookeanManufacturedSolution`
-  gains `acceleration()`. The steady mode is unchanged.
+  gains `acceleration()`. The steady mode is unchanged. In the temporal
+  verification (`verification/Allverify`, re-run on OpenFOAM.com v2606),
+  `NewmarkBeta` with the `cosine` time function now converges at second
+  order instead of first; a variant can set its own `time_steps` in the
+  reference JSON, and the `Euler-*-cosine` variants run up to 2560 time steps,
+  as their error reaches the first-order range only beyond 640. The dynamic
+  high-order regression tolerances are tightened to 2.5e-4 m and 1.1e3 Pa.
 - Quasi-monolithic (`NewtonQuasiMonolithic`) variants of the
   `collapsibleChannel`, `TurekHron2006` (FSI3), `womersleyTube` and `3dTube`
   tutorials, selected with `./Allrun monolithic` and restored by `Allclean`.

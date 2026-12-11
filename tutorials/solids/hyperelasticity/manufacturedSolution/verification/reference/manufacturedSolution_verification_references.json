@@ -206,7 +206,18 @@
         "mesh": "hex",
         "time_function": "cosine",
         "nominal_order": 1,
-        "minimum_order": 0.6
+        "minimum_order": 0.8,
+        "time_steps": [
+          10,
+          20,
+          40,
+          80,
+          160,
+          320,
+          640,
+          1280,
+          2560
+        ]
       },
       "Euler-petscSnes": {
         "scheme": "Euler",
@@ -222,7 +233,18 @@
         "mesh": "hex",
         "time_function": "cosine",
         "nominal_order": 1,
-        "minimum_order": 0.6
+        "minimum_order": 0.8,
+        "time_steps": [
+          10,
+          20,
+          40,
+          80,
+          160,
+          320,
+          640,
+          1280,
+          2560
+        ]
       },
       "backward-segregated": {
         "scheme": "backward",
@@ -269,8 +291,8 @@
         "approach": "segregated",
         "mesh": "hex",
         "time_function": "cosine",
-        "nominal_order": 1,
-        "minimum_order": 0.8
+        "nominal_order": 2,
+        "minimum_order": 1.5
       },
       "NewmarkBeta-petscSnes": {
         "scheme": "NewmarkBeta",
@@ -285,8 +307,8 @@
         "approach": "petscSnes",
         "mesh": "hex",
         "time_function": "cosine",
-        "nominal_order": 1,
-        "minimum_order": 0.8
+        "nominal_order": 2,
+        "minimum_order": 1.5
       },
       "backward-highOrder-movingLeastSquares": {
         "scheme": "backward",
