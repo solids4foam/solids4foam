@@ -14,7 +14,8 @@ release. For complete commit-level details and contributor information, see the
   reconstructions, the same face velocity as the volume flux. The steady and
   unsteady Navier-Stokes studies of the `decayingTaylorGreenVortex`
   verification check k = 3, which converges at fourth order in the velocity
-  and the pressure.
+  and the pressure. The flux has no upwind dissipation, and the steady k = 3
+  study keeps its order down to ν = 0.001, a cell Reynolds number of 25.
 - Navier-Stokes order studies for the `decayingTaylorGreenVortex`
   verification, run with `verification/Allverify navierStokes`. The steady
   body force also balances the convection (`convection yes` in the

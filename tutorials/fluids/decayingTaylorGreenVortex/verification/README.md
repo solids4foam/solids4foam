@@ -241,5 +241,17 @@ observed orders between the two finest meshes.
 The errors are close to the Stokes ones. Both fields converge at second order
 with the second-order residual and at fourth order with k = 3. Newton needs
 three iterations on the steady problem, against two for Stokes, and two per
-time step in the unsteady one, as for Stokes. Each study takes about 4 to 7
-minutes on one core, most of it in the k = 3 run on the finest mesh.
+time step in the unsteady one, as for Stokes. The steady study takes 4 to 12
+minutes on one core, depending on how many GMRES iterations the second Newton
+step of the k = 3 run on the finest mesh needs, and the unsteady one about 7.
+
+The central flux has no upwind dissipation, so it relies on the viscosity to
+damp what the mesh does not resolve. Lowering ν in
+`constant/transportProperties`, which the initialiser, the source, the
+velocity condition and the error check all read, shows how far that goes. The
+steady k = 3 study keeps fourth order or better down to ν = 0.001, a cell
+Reynolds number h|u|/ν of 25 on 40 cells per side, and the grid-scale part of
+its error shrinks as the mesh is refined. On 20 cells per side, where the cell
+Reynolds number reaches 50 at ν = 0.001, the GMRES solves do not converge in
+10000 iterations and Newton stops. An upwind term for the high-order flux is
+left for later.
