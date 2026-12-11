@@ -311,9 +311,10 @@ class newtonIcoFluid
             const GeometricField<Type, fvPatchField, volMesh>& field
         );
 
-        //- Calculate the face traction (the stress integrated over each face
-        //  with the face quadrature, divided by the face area) and the face
-        //  volume flux from the high-order reconstructions of U and p
+        //- Calculate the face traction (the stress, less the convective flux
+        //  when convection is on, integrated over each face with the face
+        //  quadrature and divided by the face area) and the face volume flux
+        //  from the high-order reconstructions of U and p
         void highOrderFaceFluxes
         (
             const volVectorField& U,
