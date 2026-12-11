@@ -395,6 +395,11 @@ nonLinearGeometryTotalLagrangianTotalDisplacementCoeffs
     highOrderCoeffs
     {
         highOrderResidual true;
+        // Inertia and damping terms: false for the standard second-order
+        // integration, with the acceleration and velocity at the cell centre;
+        // true for high-order integration over the cell volume. Both are the
+        // same for kExactLeastSquares, whose unknowns are cell averages
+        highOrderTimeTerms false;
         highOrderJacobian true;
         displacement
         {

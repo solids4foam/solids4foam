@@ -211,6 +211,9 @@ public:
         //- Return the manufactured velocity at a point and time
         vector velocity(const vector& X, const scalar t) const;
 
+        //- Return the manufactured acceleration at a point and time
+        vector acceleration(const vector& X, const scalar t) const;
+
         //- Return the deformation gradient at a point and time
         tensor deformationGradient(const vector& X, const scalar t) const;
 

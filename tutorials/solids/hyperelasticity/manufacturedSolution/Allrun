@@ -150,4 +150,19 @@ case "$MESH" in
         ;;
 esac
 
+if [[ "$MODE" == "dynamic" ]]; then
+    # Write the exact solution before the start time: the old-time
+    # displacements for Euler, backward and BDF, or the initial velocity and
+    # acceleration for NewmarkBeta. The time scheme then runs at its full
+    # order from the first time step, as if the solid had followed the
+    # manufactured solution before the start time. k-exact stores cell
+    # averages; the other approaches store cell-centre values
+    if [[ "$APPROACH" == "highOrder-kExactLeastSquares" ]]; then
+        solids4Foam::runApplication \
+            initialiseNeoHookeanManufacturedSolution -cellAverage
+    else
+        solids4Foam::runApplication initialiseNeoHookeanManufacturedSolution
+    fi
+fi
+
 solids4Foam::runApplication solids4Foam

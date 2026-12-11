@@ -74,8 +74,8 @@ namespace hofvm
         const vector& faceNormal
     );
 
-    //- High-order version of the d2dt2 term
-    //  Currently I use fvm::d2dt2 here
+    //- Inertia term of the approximate Jacobian: fvm::d2dt2, without the
+    //  stencil coupling of the cell averaging in hofvc::d2dt2
     tmp<fvVectorMatrix> d2dt2(const volVectorField& D);
 
     //- Initialise the Jacobian matrix

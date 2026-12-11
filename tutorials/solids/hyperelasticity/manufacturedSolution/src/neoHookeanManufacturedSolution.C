@@ -374,6 +374,21 @@ Foam::vector Foam::neoHookeanManufacturedSolution::velocity
 }
 
 
+Foam::vector Foam::neoHookeanManufacturedSolution::acceleration
+(
+    const vector& X,
+    const scalar t
+) const
+{
+    scalar T = 0;
+    scalar dTdt = 0;
+    scalar d2Tdt2 = 0;
+    timeFactor(t, T, dTdt, d2Tdt2);
+
+    return a_*spatialFactor(X)*d2Tdt2;
+}
+
+
 Foam::tensor Foam::neoHookeanManufacturedSolution::deformationGradient
 (
     const vector& X,

@@ -68,7 +68,9 @@ $$
   at the patch faces;
 - `neoHookeanManufacturedSolution` function object: the error norms of the
   cell displacement, point displacement, and Cauchy stress at every time
-  step, and the analytical and difference fields at write times.
+  step, and the analytical and difference fields at write times;
+- `initialiseNeoHookeanManufacturedSolution` utility: the exact solution
+  before the start time, for the `dynamic` mode (see below).
 
 All parameters are set once in
 `constant/neoHookeanManufacturedSolutionProperties`, which
@@ -85,12 +87,20 @@ The case runs in one of two modes, selected by `Allrun`, which differ only in
   spatial discretisation error.
 - `dynamic`: $T = 1 - \cos(\omega_t t)$ with $\omega_t = 20\pi$ rad/s and
   $\boldsymbol{a} = (0.04, 0.03, 0.02)$ m, so that the solid starts from
-  rest, consistent with the solver, and the displacement reaches its peak
-  $2\boldsymbol{a}S$ at the end time $t = 0.05$ s. With the mesh fixed, the
-  errors measure the temporal discretisation error. The alternative
+  rest and the displacement reaches its peak $2\boldsymbol{a}S$ at the end
+  time $t = 0.05$ s. With the mesh fixed, the errors measure the temporal
+  discretisation error. Before the solver, `Allrun` runs
+  `initialiseNeoHookeanManufacturedSolution`, which writes the exact
+  solution before the start time: the old-time displacements `D_0`,
+  `D_0_0`, ... for the `Euler`, `backward`, and BDF schemes, or the initial
+  velocity and acceleration, `NewmarkV(D)` and `NewmarkA(D)`, for
+  `NewmarkBeta` (cell averages for `kExactLeastSquares`). The time scheme
+  then runs at its full order from the first time step, as if the solid had
+  followed the manufactured solution before $t = 0$. The high-order
+  approaches set `highOrderTimeTerms true`, so that the inertia term is the
+  cell average of the reconstructed acceleration. The alternative
   `timeFunction cosineSquared`, $T = \tfrac{1}{2}(1 - \cos(\omega_t t))^2$,
-  also has zero initial acceleration, which matters for the Newmark scheme
-  (see below).
+  also has zero initial acceleration.
 
 ---
 
@@ -150,11 +160,12 @@ the uniform hexahedral mesh the two coincide.
 
 ## Expected Results
 
-The tables below come from `verification/Allverify` on OpenFOAM.com v2412,
-run with `--levels 5,10,20,40` for the hexahedral meshes; the default sweep
-uses 5, 10, 15, and 20 cells per side. The segregated and PETSc SNES
-approaches give the same errors to at least five significant digits, so only
-the segregated results are shown for the second-order discretisation.
+The spatial tables below come from `verification/Allverify` on OpenFOAM.com
+v2412, run with `--levels 5,10,20,40` for the hexahedral meshes; the default
+sweep uses 5, 10, 15, and 20 cells per side. The temporal table comes from
+OpenFOAM.com v2606, with the exact solution history. The segregated and PETSc
+SNES approaches give the same errors to at least five significant digits, so
+only the segregated results are shown for the second-order discretisation.
 
 ### Spatial convergence (`steady` mode)
 
@@ -219,22 +230,25 @@ time steps:
 | Scheme | Time function | 20-40-80 | 40-80-160 | 80-160-320 | 160-320-640 |
 | --- | --- | --- | --- | --- | --- |
 | Euler | cosineSquared | 0.62 | 0.77 | 0.88 | 0.94 |
-| backward | cosineSquared | 0.54 | 1.57 | 1.84 | 1.93 |
+| backward | cosineSquared | 0.49 | 1.57 | 1.84 | 1.93 |
 | NewmarkBeta | cosineSquared | 1.90 | 1.97 | 1.99 | 2.00 |
-| Euler | cosine | 3.59 | -0.69 | 0.22 | 0.70 |
-| backward | cosine | 1.84 | 1.98 | 2.00 | 2.01 |
-| NewmarkBeta | cosine | -0.45 | 0.52 | 0.83 | 0.93 |
+| Euler | cosine | 2.09 | 2.15 | 0.35 | 0.48 |
+| backward | cosine | 1.88 | 1.93 | 1.98 | 1.99 |
+| NewmarkBeta | cosine | 1.98 | 1.99 | 2.00 | 2.00 |
 
-With the `cosineSquared` time function, whose displacement, velocity, and
-acceleration are all zero at $t = 0$, every scheme shows its design order:
-first for `Euler` and second for `backward` and `NewmarkBeta`. With the
-`cosine` time function of the dynamic mode, the initial acceleration is
-nonzero, $\rho_0 \boldsymbol{a} S \omega_t^2$. The three-level `Euler` and
-`backward` schemes are self-starting and keep their orders, although `Euler`
-needs more than 320 steps to reach its asymptotic range, while `NewmarkBeta`
-starts from a zero stored acceleration and the resulting velocity error makes
-its displacement error first order. The exact initial acceleration can be
-supplied to the Newmark scheme in a `NewmarkA(D)` field at the start time.
+Every scheme shows its design order with both time functions: first for
+`Euler` and second for `backward` and `NewmarkBeta`. With the `cosine` time
+function of the dynamic mode, the initial acceleration is nonzero,
+$\boldsymbol{a} S \omega_t^2$; `NewmarkBeta` keeps second order because it
+starts from the exact initial acceleration, whereas from a zero stored
+acceleration its displacement error would be first order. The `Euler` error
+with `cosine` converges at about second order on the coarse levels and
+reaches its first-order range only beyond 640 time steps: the orders are 0.74
+between 320, 640, and 1280 time steps and 0.87 between 640, 1280, and 2560, so
+this variant is run up to 2560 time steps. The `backward` cases with
+`movingLeastSquares` and `kExactLeastSquares` (`highOrderTimeTerms true`) give
+1.94 between 160, 320, and 640 time steps, with displacement errors about 20
+times lower than with the second-order discretisation.
 
 ---
 
