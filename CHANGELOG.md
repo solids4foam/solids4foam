@@ -736,11 +736,12 @@ release. For complete commit-level details and contributor information, see the
   tightly and has a re-recorded reference: the old reference held a stopping
   error of about 1e-5 of the largest displacement, more than the test's
   tolerance of 1e-6. The updated Lagrangian variants of `rigidRotation` set
-  `rTol` and `sTol` to 1e-12. `cylinderCrush` (both), `neckingBar`,
-  `pipeCrush`, `shallowIroning`, `twistingHemisphere` and `upsetBillet` set
-  `stopOnError no`, because some of their steps reach `nCorrectors`, as
-  before. With this model, `residualFile` no longer writes anything to
-  `residual.dat`.
+  `rTol` and `sTol` to 1e-12. A time step that reaches `nCorrectors` now
+  stops the run unless `stopOnError no` is set; before, the run went on with
+  a warning. `cylinderCrush` (both), `neckingBar`, `pipeCrush`,
+  `shallowIroning`, `twistingHemisphere` and `upsetBillet` set
+  `stopOnError no`, because some of their steps reach `nCorrectors`. With
+  this model, `residualFile` no longer writes anything to `residual.dat`.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,

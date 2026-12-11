@@ -102,21 +102,26 @@ fi
 # not converge within nCorrectors
 COMPARISON_END_TIME=2
 
-# Each step of the comparison run is converged tightly, so that D is the
-# solution of the discrete equations rather than wherever the corrector loop
-# stopped. On OpenFOAM.com, the shipped aTol and sTol leave D 1.3e-5 of its
-# largest value from that solution, and sTol 1e-9 moves it by only 5e-8
+# Each step of the comparison run is converged until the corrector loop no
+# longer changes DD, so that D is the solution of the discrete equations
+# rather than wherever the loop stopped. On foam-extend, sTol 1e-11 gives the
+# same D; sTol 1e-9 leaves it 1.3e-7 of its largest value away, and the
+# shipped aTol and sTol 9.5e-6
 COMPARISON_N_CORRECTORS=40000
-COMPARISON_ATOL=1e-10
-COMPARISON_STOL=1e-8
+COMPARISON_ATOL=1e-14
+COMPARISON_STOL=1e-10
 
 # The norms of the comparison run's final D, max and mean component magnitude,
 # on foam-extend 4.1, the one fork this case runs on. Another compiler, CPU or
 # MPI build moves an iterative solution by round-off at the solver tolerance.
 # The tolerance, 1e-6 of the largest value, allows for that, and is ten times
-# below the 1e-5 that a 0.001% change in a material constant makes
-REF_D_MAX=0.0066666666744038
-REF_D_MEAN=0.00116545530838457
+# below the 1e-5 that a 0.001% change in a material constant makes.
+#
+# The removed legacy mechanicalModel (last in c3a92b3d) gave max
+# 0.0066666666744038 and mean 0.00116545530838457. Its corrector loop stopped
+# 1.3e-5 of the largest value short of this solution
+REF_D_MAX=0.0066666666667579
+REF_D_MEAN=0.0011653710054151
 REF_D_REL_TOL=1e-6
 
 # The latest written time directory.
