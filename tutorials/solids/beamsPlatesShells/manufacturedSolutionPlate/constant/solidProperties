@@ -1,0 +1,51 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      solidProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+solidModel     kirchhoffPlate;
+
+kirchhoffPlateCoeffs
+{
+    // Plate thickness
+    plateThickness    plateThickness [ 0 1 0 0 0 0 0 ] 0.1;
+
+    // Maximum number of momentum correctors: the free and clamped edge
+    // conditions are coupled explicitly and need many under-relaxed
+    // correctors
+    nCorrectors       100000;
+
+    // Solve the M and w equations with their edge conditions as one
+    // block-coupled linear system with PETSc instead of the segregated
+    // corrector loop (requires solids4foam compiled with PETSc)
+    coupled           no;
+
+    // Experimental, coupled solver only: impose the vanishing bending
+    // moment on free edges through the edge value of M, and correct the
+    // fluxes through free edges for the offset between the edge centre and
+    // the foot of the normal from the cell centre on non-orthogonal meshes
+    strongFreeEdgeMoment no;
+
+    // Convergence tolerance of M and of w: residual relative to the
+    // largest residual of the earlier correctors
+    rTol              1e-8;
+
+    // Write frequency for the residuals
+    infoFrequency     500;
+}
+
+// ************************************************************************* //

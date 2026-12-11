@@ -20,7 +20,7 @@ be used.
 
 ```warning
 This model requires a **finite area** mesh and OpenFOAM.com **v2412 or newer**.
-The shipped tutorial explicitly excludes OpenFOAM.org and foam-extend. The
+The shipped tutorials explicitly exclude OpenFOAM.org and foam-extend. The
 class itself is compiled for all forks, but the finite-area machinery it needs
 is not available everywhere.
 ```
@@ -46,9 +46,11 @@ density, and the bending stiffness is
 bendingStiffness = E*h^3/(12*(1 - nu^2))
 ```
 
-The two equations are solved segregated, one after the other, inside an outer
-loop. The rotation field `theta = -grad(w)` is updated each iteration and used
-by the clamped boundary condition.
+By default the two equations are solved segregated, one after the other,
+inside an outer loop. The rotation field `theta = -grad(w)` is updated each
+iteration and used by the clamped and free edge conditions. With
+`coupled yes;` both equations and their edge conditions are solved as one
+linear system instead.
 
 ### Restrictions
 
@@ -70,9 +72,20 @@ Beyond that:
 
 ### Supported solution algorithms
 
-A single segregated implicit loop over the two scalar equations. There is a
-commented-out sketch in the source for solving them block-coupled, which is
-not implemented. This model does not read `solutionAlgorithm`.
+This model does not read `solutionAlgorithm`. It has two solvers:
+
+- the default segregated implicit loop over the two scalar equations. The
+  clamped and free edge conditions couple `M` and `w` explicitly and are
+  under-relaxed, so the loop can need thousands of correctors;
+- with `coupled yes;`, a block-coupled solver that assembles both equations
+  and their edge conditions into one matrix and solves it with PETSc, a direct
+  solve by default. It needs OpenFOAM.com and solids4foam compiled with PETSc,
+  runs in serial, and supports the `Euler` and `steadyState` schemes for
+  `ddt(w)`. The system is linear, apart from a deferred non-orthogonal
+  correction of the clamped and free edge rows where the boundary cell
+  centres are offset along the edge. One solve is enough where that
+  correction vanishes, and a few outer iterations with the same factorisation
+  are needed otherwise.
 
 ### Model options
 
@@ -81,18 +94,56 @@ not implemented. This model does not read `solutionAlgorithm`.
 | `plateThickness` | `[0 1 0 0 0 0 0]` | Plate thickness `h`; required |
 
 `plateThickness` is read with `lookup()`, so the model fails at construction if
-it is missing.
+it is missing. The optional entries are:
 
-The relevant inherited `solidModel` entries are:
-
-| Entry | Default | Relevance |
+| Entry | Default | Description |
 | --- | --- | --- |
+| `coupled` | `no` | Solve `M` and `w` as one block-coupled system |
+| `strongFreeEdgeMoment` | `no` | Experimental free edge form, coupled only |
+
+`strongFreeEdgeMoment yes;` imposes the vanishing bending moment on a free
+edge through the edge value of `M`. It requires `w` to vanish where a free
+edge meets a fixed-value edge, and the model stops with an error if it is set
+without `coupled yes;`.
+
+Both solvers use the same convergence check as the total displacement solid
+models, applied to `M` and to `w` separately:
+
+| Entry | Default | Description |
+| --- | --- | --- |
+| `rTol` | `1e-06` | Residual relative to the largest earlier one |
+| `aTol` | `1e-50` | Absolute residual |
+| `sTol` | `1e-10` | Change in a field relative to the field, as L2 norms |
+| `divTol` | `1e6` | Stop if a residual exceeds this times the largest earlier |
 | `nCorrectors` | `10000` | Maximum number of outer correctors |
-| `solutionTolerance` | `1e-06` | Primary convergence tolerance, `w` and `M` |
-| `alternativeTolerance` | `1e-07` | Secondary convergence tolerance |
+| `stopOnError` | `yes` | Stop on divergence or at `nCorrectors` |
 | `infoFrequency` | `100` | Frequency for solver progress output |
 
-Tight tolerances are usual here; the shipped tutorial uses `1e-10` for both.
+A field passes when any of `rTol`, `aTol` and `sTol` is met, and the loop
+stops when `M` and `w` both pass. The norms of `sTol` are those of the field
+over the area faces and of its change since the previous corrector, taken
+before under-relaxation. The residual depends on the solver:
+
+- segregated: the initial residual of the linear solver of the field's
+  equation, which OpenFOAM normalises;
+- coupled: the residual of the whole block system at the current solution,
+  divided by the norm of its right-hand side, so `M` and `w` share one
+  residual. It is taken before each solve, since it is one matrix-vector
+  product: after the first solve it measures the change of the deferred
+  correction, and where that vanishes the loop stops after one solve.
+
+`rTol` and `divTol` are relative to the largest residual of the earlier
+iterations in the time step, rather than to the first as in the total
+displacement models. In the segregated loop the `M` equation sees the update
+of `w` one iteration late, through the edge conditions and the inertia, so
+`M` can have no residual in the first iteration; a plate loaded only through
+its edge conditions is an example. Until a field has a residual, its current
+residual is the reference. The older `solutionTolerance` and
+`alternativeTolerance` entries are no longer read; a case that sets them
+stops with an error.
+
+Tight tolerances are usual here; the tutorials use `rTol` of `1e-8` or
+`1e-10`.
 
 ### Required input files
 
@@ -121,8 +172,7 @@ kirchhoffPlateCoeffs
     plateThickness       plateThickness [0 1 0 0 0 0 0] 0.1;
 
     nCorrectors          1000;
-    solutionTolerance    1e-10;
-    alternativeTolerance 1e-10;
+    rTol                 1e-10;
 }
 ```
 
@@ -133,17 +183,22 @@ equations do not use them.
 ### Boundary conditions
 
 The boundary conditions are finite-area patch fields on `w` and `M`, not the
-usual `fvPatchField` types. Two are provided by this model:
+usual `fvPatchField` types. Three are provided by this model:
 
 | Patch type | Field | Purpose |
 | --- | --- | --- |
 | `clampedMoment` | `M` | Clamped edge; sets the moment from the rotation |
-| `freeEdgeDisplacement` | `w` | Free edge |
+| `freeEdgeDisplacement` | `w` | Free edge; vanishing bending moment |
+| `freeEdgeMoment` | `M` | Free edge; vanishing Kirchhoff shear force |
 
-A simply supported edge is `fixedValue` on `M` with `fixedValue` on `w`; a
-symmetry edge is `zeroGradient` on both. The transverse pressure `p` is
-normally `zeroGradient` on all edges, with its internal field setting the
-load.
+A free edge takes `freeEdgeDisplacement` on `w` together with
+`freeEdgeMoment` on `M`, and the model stops with an error if a patch has
+only one of them. The two conditions run in serial only, a smooth free edge
+has to be one patch, and it needs at least two edges between two corners of
+the plate. A simply supported edge is `fixedValue` on `M` with `fixedValue`
+on `w`; a symmetry edge is `zeroGradient` on both. The transverse pressure
+`p` is normally `zeroGradient` on all edges, with its
+internal field setting the load.
 
 ### Field glossary
 
@@ -194,17 +249,38 @@ which is the check that the mesh is one cell thick.
 
 ### `evolve()`
 
-An outer mesh-update loop wrapping an inner equation loop. Each inner
-iteration:
+An outer mesh-update loop wrapping either `solveCoupled()` or the segregated
+equation loop. Each iteration of the segregated loop:
 
 1. assembles and solves the `M` equation. `fac::d2dt2` is not available, so
    the second time derivative is formed manually as
-   `(fac::ddt(w) - fac::ddt(w.oldTime()))/deltaT`, and all terms are moved to
-   the left-hand side because `==` is not supported for `faScalarMatrix` here;
+   `(fac::ddt(w) - fac::ddt(w.oldTime())*deltaT/deltaT0)/deltaT`, where
+   `deltaT0` is the previous time step, and all terms are moved to the
+   left-hand side because `==` is not supported for `faScalarMatrix` here.
+   The two derivatives take the `ddt(w)` and `ddt(w_0)` schemes of
+   `faSchemes`, and the model stops with an error if these differ;
 2. relaxes and solves the `w` equation
    `fam::laplacian(bendingStiffness, w) + M`;
 3. updates `theta = -fac::grad(w)` and `gradTheta`, the latter being used for
-   the non-orthogonal correction in the clamped boundary condition.
+   the non-orthogonal correction in the clamped and free edge conditions.
+
+After each iteration `checkConvergence()`
+(`solidModels/solidModel/checkConvergence.H`) is called once for `M` and once
+for `w`, with its own output turned off, given the initial residual of the
+field's linear solve, the largest such residual of the earlier iterations in
+the time step (or the current one while those were all zero), and the L2 norms
+of the field and of its change since the previous corrector, taken before
+under-relaxation. Both are always evaluated, so either can stop the run on
+divergence or at `nCorrectors`. The model writes the residuals of both fields
+in one table.
+
+`solveCoupled()` assembles the block system once, with `M` and
+`bendingStiffness*w` in every area face and on every boundary edge as the
+unknowns, and keeps the matrix and its factorisation while the coefficients
+do not change. Its outer loop evaluates the residual of the system at the
+current solution, calls `checkConvergence()` for `M` and for `w` with that
+residual and the L2 norms of the last change of each field, and solves again
+only if the check does not pass.
 
 After convergence, `M`, `w`, `theta` and `p` are mapped to their volume
 counterparts with `mapAreaFieldToSingleLayerVolumeField()`, `D` is built as
@@ -213,9 +289,9 @@ follow. Finally `sigma().writeOpt()` is set to `NO_WRITE`.
 
 ### Extension points
 
-- the commented-out block-coupled branch in `evolve()`, which would solve `w`
-  and `M` simultaneously as a `BlockLduSystem<vector2, vector2>`; this is
-  sketched but not implemented;
+- `solveCoupled()`, which handles the edge conditions by their type names: a
+  new edge condition needs its rows there as well as its finite-area patch
+  field for the segregated loop;
 - `setTraction()` and the finite-area patch fields for new edge conditions;
 - `tractionBoundarySnGrad()`, currently `notImplemented`, if the model is ever
   to participate in fluid-solid interaction.
@@ -232,3 +308,11 @@ Cases that select `kirchhoffPlate`:
 - `solids/beamsPlatesShells/squarePlate` — a clamped square plate under
   uniform pressure, compared against an analytical solution built by the
   case's own `squarePlateAnalyticalSolution` utility.
+- `solids/beamsPlatesShells/cantileverPlate` — a plate clamped on one edge
+  and free on the other three.
+- `solids/beamsPlatesShells/doublyClampedPlate` — a plate clamped on two
+  opposite edges and free on the other two.
+- `solids/beamsPlatesShells/annularPlate` — an annular plate with a curved
+  free edge, compared against closed-form solutions.
+- `solids/beamsPlatesShells/manufacturedSolutionPlate` — a manufactured
+  solution on uniform, skewed and triangular meshes.

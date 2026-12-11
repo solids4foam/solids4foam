@@ -8,6 +8,31 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- `kirchhoffPlate` solid model: free plate edges. The finite area conditions
+  `freeEdgeDisplacement` (for `w`, rewritten, see Changed) and the new
+  `freeEdgeMoment` (for `M`) impose the vanishing bending moment and
+  Kirchhoff shear force on straight and curved edges, including the corners
+  with clamped, supported and other free edges. They run in serial only and
+  stop with an error in parallel. A smooth free edge has to be one patch: the
+  conditions stop with an error where two free edge patches join without a
+  corner of the plate. The model also stops with an error if a patch has only
+  one of the two conditions, or fewer than two edges between two corners.
+- `kirchhoffPlate` solid model: `coupled yes;` solves the `M` and `w`
+  equations with their edge conditions as one block-coupled linear system
+  with PETSc (a direct solve by default) instead of the segregated corrector
+  loop, which takes seconds where the segregated loop takes thousands of
+  correctors. It needs OpenFOAM.com and solids4foam compiled with PETSc, runs
+  in serial, and supports the `Euler` and `steadyState` schemes for `ddt(w)`.
+  An experimental option of the coupled solver, `strongFreeEdgeMoment`, off
+  by default, raises the accuracy of free edges from first to second order on
+  uniform meshes and lets skewed and triangular meshes converge. It requires
+  `w` to vanish where a free edge meets a fixed-value edge, and stops with an
+  error without `coupled yes;`.
+- Kirchhoff plate tutorials in `tutorials/solids/beamsPlatesShells`:
+  `cantileverPlate`, `doublyClampedPlate`, `annularPlate` (curved free
+  edges, closed-form solutions) and `manufacturedSolutionPlate` (method of
+  manufactured solutions on uniform, skewed and triangular meshes). Each has
+  a regression test and an opt-in `verification/` mesh-convergence study.
 - Quasi-monolithic (`NewtonQuasiMonolithic`) variants of the
   `collapsibleChannel`, `TurekHron2006` (FSI3), `womersleyTube` and `3dTube`
   tutorials, selected with `./Allrun monolithic` and restored by `Allclean`.
@@ -710,6 +735,32 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- The finite area condition `freeEdgeDisplacement` of the `kirchhoffPlate`
+  solid model is rewritten. It was unfinished and no tutorial used it: it
+  incremented the edge slope from the edge value of `M`. It now sets the
+  slope from the rotation of the adjacent cell and the normal curvature
+  `nu/(1 - nu) M/D` of that cell, with a non-orthogonal correction and a
+  corner treatment, and it must be paired with `freeEdgeMoment` for `M`.
+  It stops with an error in parallel runs, where it used to run. Cases that
+  use it give different results.
+- `clampedMoment` and `freeEdgeDisplacement` take the solid model from the
+  mesh that the finite area mesh is built on, instead of looking for a mesh
+  named `solid` or `region0`, so they also work for other region names.
+- The moment sum `MVf` written by the `kirchhoffPlate` solid model for
+  visualisation has the dimensions of a moment per unit length,
+  `[1 1 -2 0 0 0 0]`; it was written with `[1 -3 -2 0 0 0 0]`.
+- The inertia term of the `kirchhoffPlate` solid model takes the old velocity
+  over the previous time step, also in the first time step after a restart.
+  It used the current time step, which gave a wrong acceleration after the
+  time step changed. Runs with a constant time step, and with the
+  `steadyState` scheme, are unchanged. The segregated solver stops with an
+  error if the `ddt(w)` and `ddt(w_0)` schemes differ.
+- `kirchhoffPlate` checks the convergence of `M` and `w` with the same `rTol`,
+  `aTol` and `sTol` criteria as the total displacement solid models, each
+  field on its own, in the segregated loop and in the coupled solver (#606).
+  `solutionTolerance` and `alternativeTolerance` are no longer read by this
+  model, and a case that still sets them stops with an error naming the new
+  entries. Its tutorials use `rTol`.
 - The `3dTube` tutorial meshes give the wall vertices and arc points to 15
   significant digits instead of four, so the fluid wall and the inner wall of
   the solid coincide to round-off on every refinement level. With four digits

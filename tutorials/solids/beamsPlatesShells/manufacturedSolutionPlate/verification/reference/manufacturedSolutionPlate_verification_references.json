@@ -1,0 +1,64 @@
+{
+  "comment": "The manufactured solution and the plate data are defined in scripts/manufactured_solution.py, which the driver imports and checks against the fields written by the tutorial utility setManufacturedPlateSolution",
+  "default_levels": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "default_variants": [
+    "hex",
+    "skewHex",
+    "tri"
+  ],
+  "tutorial_level": 2,
+  "cells_per_side_level_1": 25,
+  "variants": {
+    "hex": {
+      "mesh": "hex",
+      "description": "uniform quadrilateral mesh from blockMesh"
+    },
+    "skewHex": {
+      "mesh": "skewHex",
+      "description": "blockMesh mesh skewed by a fixed smooth mapping (non-orthogonality up to about 35 degrees, 14 degrees on average)"
+    },
+    "tri": {
+      "mesh": "tri",
+      "description": "unstructured triangular mesh from Gmsh with the same target spacing"
+    }
+  },
+  "clamped_moment_relaxation": {
+    "comment": "clampedMoment relaxationFactor per level for the segregated solver; its loop gain grows with refinement",
+    "1": 0.01,
+    "2": 0.01,
+    "3": 0.002,
+    "4": 0.001
+  },
+  "acceptance": {
+    "comment": "per free edge condition (default: the segregated and the --coupled runs; strong: --strong) and variant. A variant without an entry is not expected to converge with that condition and must only complete with finite errors",
+    "default": {
+      "hex": {
+        "minimum_net_order_w_l2": 0.95,
+        "minimum_net_order_M_l2": 0.8,
+        "finest_w_l2_tolerance": 0.003
+      }
+    },
+    "strong": {
+      "hex": {
+        "minimum_net_order_w_l2": 1.8,
+        "minimum_net_order_M_l2": 1.8,
+        "finest_w_l2_tolerance": 0.0001
+      },
+      "skewHex": {
+        "minimum_net_order_w_l2": 1.5,
+        "minimum_net_order_M_l2": 1.1,
+        "finest_w_l2_tolerance": 0.0004
+      },
+      "tri": {
+        "minimum_net_order_w_l2": 0.8,
+        "minimum_net_order_M_l2": 0.6,
+        "finest_w_l2_tolerance": 0.0025
+      }
+    }
+  }
+}
