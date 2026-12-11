@@ -188,6 +188,7 @@ REGRESSION_TESTS=(
     "thermoFluidSolidInteraction/hotTJunction"
     "fluidSolidInteraction/3dTube"
     "fluidSolidInteraction/beamInCrossFlow"
+    "fluidSolidInteraction/blockWithFlexibleTail"
     "fluidSolidInteraction/blobInTreacle"
     "fluidSolidInteraction/cavityFlexibleBottom"
     "fluidSolidInteraction/collapsibleChannel"
@@ -202,6 +203,7 @@ REGRESSION_TESTS=(
     "fluidSolidInteraction/membraneRoof"
     "fluidSolidInteraction/ringAddedMass"
     "fluidSolidInteraction/womersleyTube"
+    "fluidSolidInteraction/foilInWind"
     "fluids/circulationModels/pipeWindkessel"
     "fluids/circulationModels/healthyHuman"
     # Not tutorials: test applications' cases, run the same way

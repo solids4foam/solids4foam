@@ -28,6 +28,15 @@ release. For complete commit-level details and contributor information, see the
   pressure, which the Taylor-Green convection sets. They verify the
   second-order `newtonIcoFluid` residual with convection, as the reference for
   a high-order convection term.
+- Two fluid-solid interaction tutorials, each with a partitioned setup and a
+  quasi-monolithic (`NewtonQuasiMonolithic`) variant selected with
+  `./Allrun monolithic`: `foilInWind`, a 3-D flexible foil behind a block in
+  an air flow (IQN-ILS or Aitken coupling), and `blockWithFlexibleTail`, the
+  Wall-Ramm benchmark of a block with a flexible tail (IQN-ILS coupling, with
+  an optional cubic high-order solid). The quasi-monolithic variants use a
+  fixed time step, BDF2, a PETSc SNES mesh-motion solid and
+  `systemScaling forceBalanced`. Their regression tests check short runs of
+  both couplings.
 - A high-order residual for `newtonIcoFluid`, for the Stokes equations.
   With `highOrderCoeffs` (the solid models' format, with `velocity` in place
   of `displacement`), the viscous stress, the pressure and the volume flux are

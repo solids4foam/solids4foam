@@ -1,0 +1,45 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      fsiProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+fluidSolidInterface NewtonQuasiMonolithic;
+
+NewtonQuasiMonolithicCoeffs
+{
+    // Solid and fluid interface patches
+    solidPatch interface;
+    fluidPatch flag;
+
+    // Enable coupling
+    coupled         yes;
+
+    // Mapping data across the solid-fluid interface
+    interfaceTransferMethod directMap;
+
+    // PETSc SNES options for the monolithic UpU system are defined in
+    // system/fvSolution
+
+    // Pass the viscous forces, as well as the pressure, from the fluid to the
+    // solid interface
+    passViscousStress yes;
+
+    // Row scaling: the fluid rows times the fluid density, so that the fluid
+    // and solid momentum residuals are both forces; the solid rows unscaled
+    systemScaling forceBalanced;
+}
+
+// ************************************************************************* //

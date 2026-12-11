@@ -378,7 +378,12 @@ monolithic variant are:
   `meshMotionTotalDisplacement` fluid mesh motion stiffened near the plate and
   the cylinder;
 - `womersleyTube`, against the exact Womersley solution;
-- `3dTube`, a 3-D pressure wave in an elastic tube.
+- `3dTube`, a 3-D pressure wave in an elastic tube;
+- `foilInWind`, a 3-D flexible foil behind a block in an air flow, decomposed
+  with `decomposeParMonolithic` in a parallel run;
+- `blockWithFlexibleTail`, the Wall-Ramm block with a flexible tail, with a
+  hyperelastic fluid mesh motion (`diffusionHyperElastic`) stiffened near the
+  tail and the block.
 
 The verification drivers of `womersleyTube` (`Allverify --monolithic`),
 `TurekHron2006` (`Allverify --coupling monolithic`) and `3dTube`
