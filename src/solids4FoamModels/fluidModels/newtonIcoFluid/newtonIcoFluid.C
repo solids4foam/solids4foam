@@ -1252,6 +1252,13 @@ newtonIcoFluid::newtonIcoFluid
         }
 
         Info<< "    Using the high-order residual" << endl;
+
+        if (convection_)
+        {
+            Info<< "    The high-order convective flux is central, without "
+                << "upwind dissipation, so the mesh must resolve the flow "
+                << "(see the decayingTaylorGreenVortex verification)" << endl;
+        }
     }
 
 #ifdef OPENFOAM_NOT_EXTEND
