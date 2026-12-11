@@ -17,23 +17,19 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-//solidModel     weakThermalLinearGeometry;
 solidModel     thermalLinearGeometry;
 //solidModel     linearGeometryTotalDisplacement;
 
-"linearGeometryCoeffs|thermalLinearGeometryCoeffs|weakThermalLinearGeometryCoeffs"
+"linearGeometryCoeffs|thermalLinearGeometryCoeffs"
 {
     // Maximum number of correctors
     nCorrectors    1000;
 
-    // Solution tolerance
-    solutionTolerance 1e-06;
-
-    // Alternative solution tolerance
-    alternativeTolerance 1e-07;
+    // Relative residual tolerance
+    rTol           1e-06;
 
     // Write frequency for the residuals
-    infoFrequencyT  100;
+    infoFrequency  100;
 }
 
 linearGeometryTotalDisplacementCoeffs
@@ -41,14 +37,8 @@ linearGeometryTotalDisplacementCoeffs
     // Maximum number of correctors
     nCorrectors     10000;
 
-    // Solution tolerance for displacement
-    solutionTolerance 1e-06;
-
-    // Alternative solution tolerance for displacement
-    alternativeTolerance 1e-07;
-
-    // Material law solution tolerance
-    materialTolerance 1e-05;
+    // Relative residual tolerance
+    rTol            1e-06;
 
     // Write frequency for the residuals
     infoFrequency   100;

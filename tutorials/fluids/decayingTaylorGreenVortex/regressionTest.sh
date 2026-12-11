@@ -113,6 +113,84 @@ else
     failures=$((failures + 1))
 fi
 
+# Check the order of accuracy and the time-level handling of the BDF ddt
+# scheme on the mesh of the case. Test-fvcDdt uses its own fields and
+# schemes, so it does not read or change the solver results.
+test_log="${CASE_DIR}/log.Test-fvcDdt"
+if [ "$CHECK_ONLY" = false ]; then
+    ( cd "${CASE_DIR}" && Test-fvcDdt > log.Test-fvcDdt 2>&1 ) || true
+fi
+
+if grep -q '^Test-fvcDdt: SKIPPED' "${test_log}" 2>/dev/null; then
+    echo "SKIP: Test-fvcDdt, the BDF ddt scheme is not built here"
+elif grep -q '^Test-fvcDdt: PASSED' "${test_log}" 2>/dev/null; then
+    echo "PASS: Test-fvcDdt, BDF ddt order of accuracy and time levels"
+else
+    echo "FAIL: Test-fvcDdt; see ${test_log}"
+    grep '^FAIL' "${test_log}" 2>/dev/null || true
+    failures=$((failures + 1))
+fi
+
+# Check the high-order Stokes residual of newtonIcoFluid (convection no, the
+# taylorGreenVortexSource fvOption and highOrderCoeffs) with the steady forced
+# Stokes study of the verification, polynomialOrder 3 on 20 and 40 cells per
+# side. The L2 errors of the cell averages must be within HO_RELTOL of the
+# references
+HO_RELTOL=0.01
+HO_REFERENCES=(
+    "3 4.22309e-05 6.94981e-05"
+    "4 1.82078e-06 4.15630e-06"
+)
+ho_log="${CASE_DIR}/log.highOrderStokes"
+ho_csv="${CASE_DIR}/verification/postProcessing/stokes_errors.csv"
+
+if [ "$CHECK_ONLY" = false ] && command -v python3 > /dev/null 2>&1; then
+    rm -f "${ho_csv}"
+    (
+        cd "${CASE_DIR}" \
+     && ./verification/Allverify stokes --studies steady --configs k3 \
+            --levels 3 4 > log.highOrderStokes 2>&1
+    ) || true
+fi
+
+check_relative() {
+    local name="$1" value="$2" reference="$3"
+    if [[ -n "${value}" ]] && awk "BEGIN {
+        d = (${value} - ${reference})/${reference}
+        exit !(d <= ${HO_RELTOL} && d >= -${HO_RELTOL})
+    }"; then
+        printf "PASS: %s = %.6g (reference %.6g)\n" \
+            "${name}" "${value}" "${reference}"
+    else
+        printf "FAIL: %s = %s (reference %.6g)\n" \
+            "${name}" "${value:-missing}" "${reference}"
+        failures=$((failures + 1))
+    fi
+}
+
+if ! command -v python3 > /dev/null 2>&1; then
+    echo "SKIP: high-order Stokes check, python3 is not available"
+elif ! grep -q '^Overall result: PASSED' "${ho_log}" 2>/dev/null \
+  || [[ ! -f "${ho_csv}" ]]; then
+    echo "FAIL: high-order Stokes study; see ${ho_log}"
+    failures=$((failures + 1))
+else
+    for reference in "${HO_REFERENCES[@]}"; do
+        IFS=' ' read -r level u_ref p_ref <<< "${reference}"
+        IFS=' ' read -r u p <<< "$(awk -F, -v level="${level}" '
+            {sub(/\r$/, "")}
+            NR == 1 {for (i = 1; i <= NF; i++) col[$i] = i; next}
+            $col["config"] == "k3" && $col["level"] == level {
+                print $col["U_L2"], $col["p_L2"]
+            }
+        ' "${ho_csv}")"
+        check_relative "high-order Stokes level ${level} U L2" "${u:-}" \
+            "${u_ref}"
+        check_relative "high-order Stokes level ${level} p L2" "${p:-}" \
+            "${p_ref}"
+    done
+fi
+
 if [ "$CHECK_ONLY" = false ]; then
     ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
 fi

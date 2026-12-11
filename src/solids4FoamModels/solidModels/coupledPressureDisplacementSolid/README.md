@@ -63,7 +63,7 @@ There is a single block-coupled path. This model does not read
 | `K` | `0` | Mass-proportional damping coefficient |
 | `consistentRhieChow` | `false` | Consistent Rhie-Chow correction |
 | `composite` | `false` | Composite-material mode |
-| `stdDispGrad` | `true` | Standard displacement-gradient evaluation |
+| `stdDispGrad` | `true` | Deprecated; `false` is rejected |
 | `debug` | `false` | Extra per-iteration solver output |
 | `writeConvergenceData` | `false` | Write `convergData.dat` in the case |
 | `solutionTolerance` | inherited | Used here as a _relative_ tolerance |
@@ -72,8 +72,8 @@ There is a single block-coupled path. This model does not read
 interpolated face fields when enabled.
 
 ```warning
-As in `unsNonLinGeomTotalLagSolid`, `solutionTolerance` is used as a relative
-tolerance in this model, not an absolute one.
+`solutionTolerance` is used as a relative tolerance in this model, not an
+absolute one.
 ```
 
 `K` is unusual in that it is re-read from the dictionary inside
@@ -86,7 +86,6 @@ The relevant inherited `solidModel` entries are:
 | --- | --- | --- |
 | `nCorrectors` | `10000` | Maximum number of outer correctors |
 | `alternativeTolerance` | `1e-07` | Secondary convergence tolerance |
-| `materialTolerance` | `1e-05` | Mechanical-law convergence tolerance |
 | `infoFrequency` | `100` | Frequency for solver progress output |
 | `restart` | `false` | Writes extra fields needed for a consistent restart |
 | `stabilisation` | auto-created | Both sub-dictionaries are used |
@@ -95,9 +94,39 @@ The relevant inherited `solidModel` entries are:
 The stabilisation sub-models accept a `scaleFactorJacobian` alongside
 `scaleFactor`, so the stabilisation used when forming the block matrix can
 differ from the one used in the residual. Setting both to zero, as the
-`heartTissueBeam` tutorial does, disables stabilisation entirely; the comment
-there notes that momentum stabilisation contributes to `sigmaHyd`
+`LandEtAl2015/problem1` tutorial does, disables stabilisation entirely; the
+comment there notes that momentum stabilisation contributes to `sigmaHyd`
 oscillations.
+
+### The mechanicalConstitutiveLaw framework
+
+The constitutive response comes from the mechanicalConstitutiveLaw framework,
+read from `mechanicalProperties`. A law's `pressureDisplacement` entry, used
+by the former `mechanicalModel`, is ignored.
+
+The stress is the law's isochoric stress minus the solved pressure. The law's
+own volumetric response, `dU/dJ`, is discarded rather than added: the pressure
+is a solution variable, and compressibility enters only through the penalty
+`1/kappa` in the pressure equation, where `kappa` is the law's bulk modulus.
+So the pressure does not follow the law's `dU/dJ`. The law must be able to
+separate the two (`providesVolumetricSplit`) and evaluate at finite strain,
+as `neoHookeanElastic`, `GuccioneElastic` and `HolzapfelGasserOgdenElastic`
+do.
+
+This differs from the former `mechanicalModel`, now removed, where each
+law's `pressureDisplacement` mode supplied its own stress form, and they did
+not agree with each other: `neoHookeanElastic` used `-c*p*I + mu*(b - I)/J`
+with `c = 3*nu/(1 + nu)`, which is not deviatoric, while `GuccioneElastic`
+used the deviatoric form the framework uses. The linearised operator is the
+same, so in linear mode (`nonLinear false`) results agree with the former
+model's to round-off, and in nonlinear mode they differ by terms of the order
+of the compressibility. At `nu = 0.5` in `cylindricalPressureVessel` that is
+about 1e-4 in the probe displacement.
+
+`nu = 0.5` is supported: `neoHookeanElastic` then reports itself as
+incompressible, and the framework refuses any evaluation that would need its
+(infinite) bulk stiffness, so only a mixed formulation such as this one can
+use it. One material only.
 
 ### Required input files
 
@@ -124,7 +153,6 @@ coupledPressureDisplacementSolidCoeffs
     nCorrectors             2000;
     solutionTolerance       1e-7;
     alternativeTolerance    1e-06;
-    materialTolerance       1e-05;
     infoFrequency           1;
 
     stabilisation
@@ -149,7 +177,6 @@ coupledPressureDisplacementSolidCoeffs
 
     consistentRhieChow    false;
     composite             false;
-    stdDispGrad           true;
 
     restart               true;
 
@@ -264,9 +291,9 @@ less exercised than the defaults; treat them as experimental.
 
 Cases that select `coupledPressureDisplacementSolid`, all foam-extend only:
 
-- `solids/hyperelasticity/heartTissueBeam`
+- `solids/hyperelasticity/LandEtAl2015/problem1`
 - `solids/hyperelasticity/ratCarotid`
-- `solids/hyperelasticity/idealisedVentricle`
+- `solids/hyperelasticity/LandEtAl2015/problem2`
 - `solids/hyperelasticity/cylindricalPressureVessel`, in its
   `caseOptions/pressureDisplacement` variants
 - `solids/linearElasticity/plateHole`, in its

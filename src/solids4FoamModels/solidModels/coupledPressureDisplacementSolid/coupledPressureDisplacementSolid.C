@@ -25,6 +25,7 @@ License
 
 #include "wedgeFvPatchFields.H"
 #include "symmetryFvPatchFields.H"
+#include "emptyFvPatchFields.H"
 #include "blockSymmPlaneFvPatchVectorField.H"
 // #include "blockRadialSlipFvPatchVectorField.H"
 #include "tractionPressureDisplacementFvPatchVectorField.H"
@@ -48,6 +49,7 @@ License
 #include "fvcInterpolate.H"
 
 #include "stabLeastSquaresGrad.H"
+#include "mechanicalConstitutiveLawManager.H"
 #include "leastSquaresGrad.H"
 #include "gaussGrad.H"
 
@@ -84,7 +86,154 @@ addToRunTimeSelectionTable
 // * * * * * * * * * * *  Private Member Functions * * * * * * * * * * * * * //
 
 
-scalar coupledPressureDisplacementSolid::residual(const volVectorField& DD) const
+tmp<volScalarField> coupledPressureDisplacementSolid::momentumImpK() const
+{
+    if (lawImpKPtr_.empty())
+    {
+        // Announce where the stiffness is taken from
+        Info<< type() << ": taking the stiffness from the "
+            << "mechanicalConstitutiveLaw framework" << endl;
+
+        lawImpKPtr_.set
+        (
+            new volScalarField
+            (
+                IOobject
+                (
+                    "impK",
+                    mesh().time().timeName(),
+                    mesh(),
+                    IOobject::NO_READ,
+                    IOobject::NO_WRITE
+                ),
+                mesh(),
+                dimensionedScalar("zero", dimForce/dimArea, 0),
+                calculatedFvPatchScalarField::typeName
+            )
+        );
+
+        // A finite-strain tangent query, as the finite-strain laws this model
+        // runs with have no small-strain evaluation. It neither writes a
+        // stress nor disturbs history, and is taken at the current
+        // deformation gradient: the identity on a cold start and the restart
+        // value otherwise
+        const volTensorField F(I + gradD().T());
+        const volTensorField F0(I + gradD().oldTime().T());
+        const volScalarField J(det(F));
+        const volScalarField J0(det(F0));
+        const volTensorField Finv(inv(F));
+        const volTensorField Finv0(inv(F0));
+
+        mechanicalManager().updateScalarTangentFiniteStrain
+        (
+            F, F0, Finv, Finv0, J, J0,
+            mesh().time().deltaTValue(),
+            lawImpKPtr_(),
+            tangentRequest::scalarDeviatoric
+        );
+
+        lawImpKPtr_() *= 0.75;
+    }
+
+    return tmp<volScalarField>(new volScalarField(lawImpKPtr_()));
+}
+
+
+tmp<surfaceScalarField> coupledPressureDisplacementSolid::momentumImpKf() const
+{
+    // The framework has no separate face tangent: the face value is the
+    // interpolate of the cell one
+    return fvc::interpolate(momentumImpK());
+}
+
+
+tmp<volScalarField> coupledPressureDisplacementSolid::makeRKappa() const
+{
+    return 1.0/mechanicalManager().kappa();
+}
+
+
+void coupledPressureDisplacementSolid::updateStress(volSymmTensorField& sigma)
+{
+    // Total Lagrangian: the gradient is with respect to the reference
+    // configuration, as calcTraction.H takes it
+    const volTensorField F(I + gradD().T());
+    const volTensorField F0(I + gradD().oldTime().T());
+    const volScalarField J(det(F));
+    const volScalarField J0(det(F0));
+    const volTensorField Finv(inv(F));
+    const volTensorField Finv0(inv(F0));
+
+    // The law's volumetric response is asked for only so that it is kept out
+    // of the stress; the solved pressure takes its place
+    volScalarField volumetricResponse
+    (
+        IOobject
+        (
+            "volumetricResponse",
+            runTime().timeName(),
+            mesh(),
+            IOobject::NO_READ,
+            IOobject::NO_WRITE
+        ),
+        mesh(),
+        dimensionedScalar("0", dimPressure, 0)
+    );
+
+    mechanicalManager().updateStressFiniteStrainSplit
+    (
+        F, F0, Finv, Finv0, J, J0,
+        runTime().deltaTValue(),
+        sigma,
+        volumetricResponse
+    );
+
+    sigma = sigma - p_*I;
+}
+
+
+void coupledPressureDisplacementSolid::updateStress
+(
+    surfaceSymmTensorField& sigmaf
+)
+{
+    const surfaceTensorField F(I + gradDf_.T());
+    const surfaceTensorField F0(I + gradDf_.oldTime().T());
+    const surfaceScalarField J(det(F));
+    const surfaceScalarField J0(det(F0));
+    const surfaceTensorField Finv(inv(F));
+    const surfaceTensorField Finv0(inv(F0));
+
+    surfaceScalarField volumetricResponse
+    (
+        IOobject
+        (
+            "volumetricResponsef",
+            runTime().timeName(),
+            mesh(),
+            IOobject::NO_READ,
+            IOobject::NO_WRITE
+        ),
+        mesh(),
+        dimensionedScalar("0", dimPressure, 0)
+    );
+
+    mechanicalManager().updateStressFiniteStrainSplit
+    (
+        F, F0, Finv, Finv0, J, J0,
+        runTime().deltaTValue(),
+        sigmaf,
+        volumetricResponse
+    );
+
+    sigmaf = sigmaf - pf_*I;
+}
+
+
+scalar coupledPressureDisplacementSolid::residual
+(
+    const volVectorField& DD
+) const
 {
     scalar refRes =
         gMax
@@ -463,6 +612,7 @@ coupledPressureDisplacementSolid::coupledPressureDisplacementSolid
         mesh(),
         dimensionedVector("0", dimless, vector::zero)
     ),
+    lawImpKPtr_(),
     impKf_
     (
         IOobject
@@ -473,9 +623,9 @@ coupledPressureDisplacementSolid::coupledPressureDisplacementSolid
             IOobject::NO_READ,
             IOobject::NO_WRITE
         ),
-        mechanical().impKf()
+        momentumImpKf()
     ),
-    rKappa_(1.0/mechanical().bulkModulus()()),
+    rKappa_(makeRKappa()),
     nuCoeff_
     (
         IOobject
@@ -542,14 +692,6 @@ coupledPressureDisplacementSolid::coupledPressureDisplacementSolid
             false
         )
     ),
-    stdDispGrad_
-    (
-        solidModelDict().lookupOrDefault<Switch>
-        (
-            "stdDispGrad",
-            true
-        )
-    ),
     coeff_("coeff", dimless, 1.0),
     delta_
     (
@@ -595,9 +737,36 @@ coupledPressureDisplacementSolid::coupledPressureDisplacementSolid
     DDisRequired();
     // DisRequired();
 
+    // The point-based displacement gradient option (stdDispGrad false) has
+    // been removed: no case used it. Refuse it rather than silently change
+    // the scheme.
+    if (!solidModelDict().lookupOrDefault<Switch>("stdDispGrad", true))
+    {
+        FatalErrorIn
+        (
+            "coupledPressureDisplacementSolid::"
+            "coupledPressureDisplacementSolid(...)"
+        )   << "stdDispGrad false is no longer supported: the point-based "
+            << "displacement gradient has been removed. Remove the "
+            << "stdDispGrad entry from " << solidModelDict().name()
+            << abort(FatalError);
+    }
+
+    // One material only: on foam-extend - the only fork this model is built
+    // on - there is no per-material point interpolation
+    if (mechanicalManager().nLaws() > 1)
+    {
+        FatalErrorIn
+        (
+            "coupledPressureDisplacementSolid::"
+            "coupledPressureDisplacementSolid(...)"
+        )   << "More than one material is not supported in this solid model"
+            << abort(FatalError);
+    }
+
     if (runTime.timeIndex() == 0)
     {
-        Info << "Initialize curSf, deltas and weights" << endl;
+        Info<< "Initialize curSf, deltas and weights" << endl;
 
         curSf_ = mesh().Sf();
         weights_ = mesh().weights();
@@ -622,7 +791,7 @@ coupledPressureDisplacementSolid::coupledPressureDisplacementSolid
 
     // Calc. nuCoeff
     {
-        const volScalarField G = mechanical().impK();
+        const volScalarField G(momentumImpK());
 
         if (gMax(rKappa_.internalField())/10 < SMALL)
         {
@@ -636,9 +805,9 @@ coupledPressureDisplacementSolid::coupledPressureDisplacementSolid
 
         nuCoeff_ = 3*nu/(1+nu);
 
-        Info << "nuCoeff, max: " << gMax(nuCoeff_.internalField())
-             << ", avg: " << gAverage(nuCoeff_.internalField())
-             << ", min: " << gMin(nuCoeff_.internalField()) << endl;
+        Info<< "nuCoeff, max: " << gMax(nuCoeff_.internalField())
+            << ", avg: " << gAverage(nuCoeff_.internalField())
+            << ", min: " << gMin(nuCoeff_.internalField()) << endl;
     }
 
     if
@@ -676,8 +845,22 @@ coupledPressureDisplacementSolid::coupledPressureDisplacementSolid
             );
     }
 
+    // The pressure equation here is an incremental relation on the mesh,
+    // with the pressure starting from zero, while a prestressed law's
+    // volumetric response is that of J*det(Fpre), already non-zero at zero
+    // displacement. The two would describe different materials
+    if (mechanicalManager().prestressed())
+    {
+        FatalErrorInFunction
+            << type() << " does not support prestress: its pressure "
+            << "equation does not see Fpre." << nl
+            << "Use nonLinearGeometryTotalLagrangianTotalDisplacement, with or "
+            << "without solvePressure, for a prestressed case"
+            << exit(FatalError);
+    }
+
     // Prepare for consisten Rhie-Chow correction
-    if(consistentRhieChow_)
+    if (consistentRhieChow_)
     {
         interpDDfPtr_ =
             new surfaceVectorField
@@ -927,15 +1110,7 @@ bool coupledPressureDisplacementSolid::evolve()
         // Momentum equation
         {
             // Update gradient of displacement
-            if (stdDispGrad_)
-            {
-                #include "stdDispGrad.H"
-            }
-            else
-            {
-                mechanical().grad(DD(), pointDD(), gradDD());
-                mechanical().grad(DD(), pointDD(), gradDDf_);
-            }
+            #include "stdDispGrad.H"
 
             gradD() = gradD().oldTime() + gradDD();
             gradDf_ = gradDf_.oldTime() + gradDDf_;
@@ -944,7 +1119,7 @@ bool coupledPressureDisplacementSolid::evolve()
             // selectable mechanical law
             if (nonLinear_)
             {
-                mechanical().correct(sigma());
+                updateStress(sigma());
             }
 
             Dp_.boundaryField().updateCoeffs();
@@ -954,23 +1129,32 @@ bool coupledPressureDisplacementSolid::evolve()
             // selectable mechanical law
             if (nonLinear_)
             {
-                mechanical().correct(sigmaf_);
+                updateStress(sigmaf_);
             }
 
             surfaceVectorField nf = mesh().Sf()/mesh().magSf();
-            tGradDDn_ = ( (I-sqr(nf)) & (gradDDf_ & nf) );
-            nGradDDn_ = ((nf*nf) & fvc::snGrad(DD()));
+
+            // Named operands: a tmp operand with the type of the result would
+            // be reused as the storage of the inner product, which aliases an
+            // input of the loop and gives wrong results with some -O3 builds
+            // (see pimpleFluid::patchViscousForce)
+            const surfaceSymmTensorField nfPerp(I - sqr(nf));
+            const surfaceVectorField gradDDfn(gradDDf_ & nf);
+            const surfaceTensorField nfnf(nf*nf);
+            const surfaceVectorField snGradDD(fvc::snGrad(DD()));
+            tGradDDn_ = (nfPerp & gradDDfn);
+            nGradDDn_ = (nfnf & snGradDD);
 
             #include "calcTraction.H"
 
             Info << "Assembling momentum equaton" << endl;
-            momentumStabilisation().updateVector(DD(), &gradDD());
+            updateMomentumStabilisation(DD(), gradDD());
 
             // Construct momentum equation in total Lagrangian
             // form where gradients are calculated directly at the faces
             fvVectorMatrix DDEqn
             (
-              - fvm::laplacian(mechanical().impK(), DD(), "laplacian(DDD,DD)")
+              - fvm::laplacian(momentumImpK(), DD(), "laplacian(DDD,DD)")
               - fvc::div(impKf_*tGradDDn_*mesh().magSf())
               - fvc::div(nonLinForceCorrection_)
               - fvc::div(force_.oldTime())
@@ -1047,7 +1231,7 @@ bool coupledPressureDisplacementSolid::evolve()
 
         #include "calcPhi.H"
 
-        Info << "Assembling presure equation" << endl;
+        Info<< "Assembling presure equation" << endl;
         fvScalarMatrix DpEqn
         (
             fvm::Sp(rKappa_, Dp_)
@@ -1151,8 +1335,8 @@ bool coupledPressureDisplacementSolid::evolve()
          || maxIterReached() == nCorr()
         )
         {
-            Info << "Corr " << iCorr << ", relative residual = "
-                 << res << endl;
+            Info<< "Corr " << iCorr << ", relative residual = "
+                << res << endl;
         }
 
         if (maxIterReached() == nCorr())
@@ -1160,8 +1344,8 @@ bool coupledPressureDisplacementSolid::evolve()
             maxIterReached()++;
         }
 
-        // Interpolate D to pointD
-        mechanical().interpolate(DD(), pointDD(), false);
+        // Interpolate D to pointD. Only one material is allowed
+        volToPoint().interpolate(DD(), pointDD());
 
         // Total point displacement
         pointD() = pointD().oldTime() + pointDD();
@@ -1267,12 +1451,12 @@ bool coupledPressureDisplacementSolid::evolve()
     // Calculate the stress using run-time selectable mechanical law
     if (nonLinear_)
     {
-        mechanical().correct(sigma());
+        updateStress(sigma());
     }
     else
     {
         volSymmTensorField epsilon = symm(gradD());
-        volScalarField mu = mechanical().impK();
+        volScalarField mu(momentumImpK());
         sigma() = 2*mu*epsilon - nuCoeff_*p_*I;
     }
 
@@ -1513,7 +1697,7 @@ void coupledPressureDisplacementSolid::moveToCurConfig(const bool prevConfig)
 {
     if (refConfig_)
     {
-        Info << "Move mesh to current confguration" << endl;
+        Info<< "Move mesh to current confguration" << endl;
 
         pointVectorField newPointD = pointD().oldTime();
 
@@ -1544,7 +1728,7 @@ void coupledPressureDisplacementSolid::moveToRefConfig()
 {
     if (!refConfig_)
     {
-        Info << "Move mesh back to the initial confguration" << endl;
+        Info<< "Move mesh back to the initial confguration" << endl;
         mesh().movePoints(refPoints_);
         mesh().V00();
         mesh().moving(false);
@@ -1685,7 +1869,7 @@ faceZoneAcceleration
 void coupledPressureDisplacementSolid::updateTotalFields()
 {
     solidModel::updateTotalFields();
-    impKf_ = mechanical().impKf();
+    impKf_ = momentumImpKf();
 
     // Update settings
     {
@@ -1696,7 +1880,7 @@ void coupledPressureDisplacementSolid::updateTotalFields()
                 dimensionedScalar("K", dimless/dimTime, 0)
             );
 
-        Info << "K: " << K_ << endl;
+        Info<< "K: " << K_ << endl;
     }
 
     if (nonLinear_)
@@ -1731,9 +1915,9 @@ void coupledPressureDisplacementSolid::updateTotalFields()
             scalar initVolume = gSum(mesh().V().field());
             scalar volumeRelError = (curVolume - initVolume)/initVolume;
 
-            Info << "Initial total volume: " << initVolume << endl;
-            Info << "Current total volume: " << curVolume << endl;
-            Info << "Rel. volume error: " << volumeRelError << endl;
+            Info<< "Initial total volume: " << initVolume << endl;
+            Info<< "Current total volume: " << curVolume << endl;
+            Info<< "Rel. volume error: " << volumeRelError << endl;
         }
     }
 }

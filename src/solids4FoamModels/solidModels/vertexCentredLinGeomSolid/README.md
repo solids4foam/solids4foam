@@ -37,7 +37,8 @@ for the implicit path.
 - solves the linear momentum equation in linear-geometry form over the dual
   mesh, with the primary unknown at the mesh points;
 - computes the displacement gradient and the stress at the **dual mesh faces**
-  (`dualGradDf`, `dualSigmaf`), through a `dualMechanicalModel`;
+  (`dualGradDf`, `dualSigmaf`), through the `mechanicalConstitutiveLaw`
+  framework;
 - assembles the exact material tangent into the Jacobian by default, giving
   Newton-Raphson convergence;
 - enforces displacement boundary conditions as fixed degrees of freedom rather
@@ -178,6 +179,15 @@ With `solutionAlgorithm explicit`, `setDeltaT()` computes the stable time step
 from the elastic wave speed and the dual mesh `deltaCoeffs`, scaled by `maxCo`
 from `controlDict` (default `0.1`).
 
+### The mechanicalConstitutiveLaw framework
+
+The whole constitutive response comes from the `mechanicalConstitutiveLaw`
+framework, on the PETSc SNES and explicit paths alike, read from
+`constant/mechanicalProperties`.
+
+More than one material is supported, each dual face taking the law of the
+primary cell it lies in.
+
 ---
 
 ## Developer Notes
@@ -190,9 +200,8 @@ available, from `foamPetscSnesHelper`. The key design choices are:
 - the unknowns live at points, so `solutionD()` is `notImplemented`;
 - the dual mesh comes from the base class's `dualMesh()` and
   `dualMeshMap()`, built by `meshDualiser`;
-- constitutive evaluation goes through a `dualMechanicalModel`, which maps
-  dual faces back to primary cells so that ordinary mechanical laws can be
-  reused unchanged;
+- constitutive evaluation goes through the `mechanicalConstitutiveLaw`
+  framework (see below);
 - displacement constraints are held as `fixedDofs_`, `fixedDofValues_` and
   `fixedDofDirections_`, all sized by the number of points, rather than being
   applied through patch fields.
@@ -200,11 +209,11 @@ available, from `foamPetscSnesHelper`. The key design choices are:
 ### Construction
 
 The constructor initialises the PETSc SNES helper with `pointD` as the
-solution field and `solutionLocation::POINTS`, builds the
-`dualMechanicalModel`, computes `blockSize_`, allocates the fixed-degree-of-
-freedom lists, and reads `fixedDofScale` — whose default is derived from the
-average implicit stiffness and the mesh size, so that the constraint equations
-are conditioned like the momentum equations.
+solution field and `solutionLocation::POINTS`, computes `blockSize_`,
+allocates the
+fixed-degree-of-freedom lists, and reads `fixedDofScale` — whose default is
+derived from the average implicit stiffness and the mesh size, so that the
+constraint equations are conditioned like the momentum equations.
 
 ### PETSc SNES path
 
@@ -214,12 +223,14 @@ are conditioned like the momentum equations.
   the matrix's non-zero structure;
 - `formResidual()`, which extracts `pointD` from the solution vector, corrects
   the boundary conditions, computes `dualGradDf` via `vfvc::fGrad` with
-  `zeta`, evaluates `dualSigmaf`, and assembles `pointDivSigma`;
+  `zeta`, evaluates `dualSigmaf` through `correctDualStress()`, and assembles
+  `pointDivSigma`;
 - `formJacobian()`, which either adds the exact linearisation of `div(sigma)`
-  through `vfvm::divSigma` using the material tangent from
-  `materialTangentFaceField()`, or — when `approximateJacobian` is set — adds
-  a compact Laplacian through `vfvm::laplacian` with `zetaImplicit` and
-  `dualImpKf()`.
+  through `vfvm::divSigma` using the fourth-order material tangent, or — when
+  `approximateJacobian` is set — adds a compact Laplacian through
+  `vfvm::laplacian` with `zetaImplicit` and a scalar tangent at the dual
+  faces. The tangents come from
+  `mechanicalConstitutiveLawManager::updateTangentSmallStrain()`.
 
 Fixed degrees of freedom are removed from the system through
 `fixedDofRowsIS()`, a PETSc index set built from `fixedDofs_`.
@@ -232,6 +243,32 @@ the approximate one is cheaper per iteration and needs more of them.
 `evolveExplicit()` advances `pointU` and `pointD` with a central-difference
 update, using `pointDivSigma` and `pointGlobalVol`. `setDeltaT()` handles
 stability.
+
+### Constitutive evaluation
+
+Everything that needs a constitutive response goes through one of three
+private members:
+
+- `correctDualStress()`, the stress at the dual faces, which is the residual.
+  The internal dual faces are the integration points of a
+  `dualFaceIntegrationPointTopology` registered with the manager as
+  `dualFaces`, and the Jacobian tangent is evaluated on the same topology. The
+  boundary dual faces are a second topology of the same class, registered as
+  `dualBoundaryFaces` and built from the boundary part of the dual-face-to-cell
+  map, so that they keep their own constitutive state. Faces of empty patches
+  hold no values and are not evaluated, nor are faces of coupled patches,
+  whose tractions `updatePointDivSigma()` sets to zero. A boundary dual face
+  that `dualMeshToMeshMap` leaves unmapped has a zero gradient from
+  `vfvc::fGrad`, and takes the law of the first primary cell about its dual
+  cell's point;
+- `correctCellStress()`, the cell-centred `sigma` for output, through the
+  manager's `volTensorField` overload, so that each cell takes its own law;
+- `impK()`, the implicit stiffness behind the default `fixedDofScale` and the
+  explicit wave speed, through `solidModel::lawImpK()`.
+
+The constitutive state is rolled over by the manager at the first evaluation
+of each new time step, and `solidModel::updateTotalFields()` tells the manager
+that a step has ended, so the model commits nothing itself.
 
 ### Extension points
 
@@ -251,5 +288,7 @@ No tutorial selects `vertexCentredLinearGeometry` by default. Two cases are
 set up for it:
 
 - `solids/linearElasticity/cantilever2d`, which ships
-  `constant/solidProperties.vertexCentred` alongside its other variants;
+  `constant/solidProperties.vertexCentred` alongside its other variants. Its
+  regression test runs it on both implementations, with the PETSc SNES path
+  and with a short explicit run, and requires the two to agree;
 - `solids/linearElasticity/wobblyNewton`, where it is a commented alternative.

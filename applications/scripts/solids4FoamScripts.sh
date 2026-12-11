@@ -18,11 +18,33 @@
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 
 # On macOS, ensure OpenFOAM libraries remain discoverable for child processes.
+# The ":-" defaults keep sourcing safe under "set -u" when no OpenFOAM
+# environment is loaded, and empty entries are not added to the path.
 case "$(uname -s)" in
 Darwin)
-    export DYLD_LIBRARY_PATH="${FOAM_LIBBIN}:${FOAM_USER_LIBBIN}${DYLD_LIBRARY_PATH:+:${DYLD_LIBRARY_PATH}}"
+    for LIB_DIR in "${FOAM_USER_LIBBIN:-}" "${FOAM_LIBBIN:-}"
+    do
+        if [[ -n ${LIB_DIR} ]]
+        then
+            export DYLD_LIBRARY_PATH="${LIB_DIR}${DYLD_LIBRARY_PATH:+:${DYLD_LIBRARY_PATH}}"
+        fi
+    done
+    unset LIB_DIR
     ;;
 esac
+
+# Command used for GNU sed specific operations, e.g. in-place editing with
+# "-i" and no backup suffix. It is resolved lazily by
+# solids4Foam::requireGnuSed, but initialised here so that referencing it can
+# never fail under "set -u".
+SOLIDS4FOAM_SED="${SOLIDS4FOAM_SED:-}"
+export SOLIDS4FOAM_SED
+
+# Scotch 7 maps the graph with one thread per core by default, which does not
+# give a repeatable decomposition: the processor of each cell, and hence the
+# parallel results, can change from run to run. Use one thread unless
+# SCOTCH_PTHREAD_NUMBER is already set.
+export SCOTCH_PTHREAD_NUMBER="${SCOTCH_PTHREAD_NUMBER:-1}"
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # Case format
@@ -88,18 +110,46 @@ function solids4Foam::blockMeshDictDir()
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # requireGnuSed
-#     Exits if GNU sed is not available, as the conversion functions rely on it
+#     Resolves the GNU sed command once and stores it in SOLIDS4FOAM_SED, which
+#     every function requiring GNU sed then uses.
+#
+#     GNU sed exposed as "sed" is preferred, as is the case on Linux and on
+#     macOS when the Homebrew gnubin directory is first in the PATH; otherwise
+#     the Homebrew "gsed" command is used. Exits with a clear message if neither
+#     provides GNU sed.
+#
+#     The resolution is cached, so the function is cheap to call at the start of
+#     every function that needs GNU sed.
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 function solids4Foam::requireGnuSed()
 {
-    if sed --version 2>/dev/null | grep -q "GNU sed"
+    # Return immediately if GNU sed has already been resolved
+    if [[ -n "${SOLIDS4FOAM_SED:-}" ]]
     then
-        echo "GNU sed detected"
-    else
-        echo "Error: This script requires GNU sed. Please install it (e.g."
-        echo "via Homebrew: 'brew install gnu-sed') and use 'gsed' instead."
-        exit 1
+        return 0
     fi
+
+    local CANDIDATE
+
+    for CANDIDATE in sed gsed
+    do
+        if command -v "${CANDIDATE}" > /dev/null 2>&1 &&
+            "${CANDIDATE}" --version 2>/dev/null | grep -q "GNU sed"
+        then
+            SOLIDS4FOAM_SED="${CANDIDATE}"
+            export SOLIDS4FOAM_SED
+            echo "GNU sed detected: using '${SOLIDS4FOAM_SED}'"
+            return 0
+        fi
+    done
+
+    echo "Error: This script requires GNU sed, which was not found as 'sed'"
+    echo "or 'gsed'. On macOS, install it with 'brew install gnu-sed' and"
+    echo "either use the resulting 'gsed' command or place the GNU versions"
+    echo "first in the PATH, e.g. by adding"
+    echo "    export PATH=\"\$(brew --prefix gnu-sed)/libexec/gnubin:\$PATH\""
+    echo "to your shell profile."
+    exit 1
 }
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
@@ -233,6 +283,9 @@ function solids4Foam::applyFoamExtendTweaks()
     local FILE
     local DIR
 
+    # Ensure GNU sed is available and resolved into SOLIDS4FOAM_SED
+    solids4Foam::requireGnuSed
+
     # 1. symmetry in OpenFOAM becomes symmetryPlane in foam extend
     #    Patches are given as "symmetry;" in field files, boundary files and
     #    createPatchDict, and as "symmetry <patchName>" in blockMeshDict
@@ -242,8 +295,8 @@ function solids4Foam::applyFoamExtendTweaks()
         if grep -qE "symmetry;|^[[:space:]]*symmetry[[:space:]]" "${FILE}"
         then
             echo "Changing symmetry to symmetryPlane in ${FILE}"
-            sed -i 's|symmetry;|symmetryPlane;|g' "${FILE}"
-            sed -i -E 's|^([[:space:]]*)symmetry([[:space:]]+)|\1symmetryPlane\2|' \
+            "${SOLIDS4FOAM_SED}" -i 's|symmetry;|symmetryPlane;|g' "${FILE}"
+            "${SOLIDS4FOAM_SED}" -i -E 's|^([[:space:]]*)symmetry([[:space:]]+)|\1symmetryPlane\2|' \
                 "${FILE}"
         fi
     done < <(find "${CASE_DIR}" \( -name 'blockMeshDict*' -o -name boundary \
@@ -256,7 +309,7 @@ function solids4Foam::applyFoamExtendTweaks()
             if grep -q "symmetry;" "${FILE}"
             then
                 echo "Changing symmetry to symmetryPlane in ${FILE}"
-                sed -i 's|symmetry;|symmetryPlane;|g' "${FILE}"
+                "${SOLIDS4FOAM_SED}" -i 's|symmetry;|symmetryPlane;|g' "${FILE}"
             fi
         done < <(find "${DIR}" -type f -print0)
     done < <(solids4Foam::fieldDirs "${CASE_DIR}")
@@ -298,7 +351,7 @@ function solids4Foam::applyFoamExtendTweaks()
     then
         echo "Changing RAS to RASModel in turbulenceProperties"
         find "${CASE_DIR}" -name turbulenceProperties \
-            -exec sed -i "s/RAS;/RASModel;/g" {} +
+            -exec "${SOLIDS4FOAM_SED}" -i "s/RAS;/RASModel;/g" {} +
     fi
 
     # 4. Use the foam extend boundaryData, if present
@@ -318,10 +371,12 @@ function solids4Foam::applyFoamExtendTweaks()
     if [[ -n $(find "${CASE_DIR}" -name p) ]]
     then
         echo "Changing uniformFixedValue to timeVaryingUniformFixedValue in p"
+        # --follow-symlinks edits the target of a linked p, such as a case's
+        # p -> p.<variant>, instead of replacing the link with a copy
         find "${CASE_DIR}" -name p \
-            -exec sed -i "s|^\([[:space:]]*\)type\(.*\)uniformFixedValue;|\1//type\2uniformFixedValue;|g" {} +
+            -exec "${SOLIDS4FOAM_SED}" --follow-symlinks -i "s|^\([[:space:]]*\)type\(.*\)uniformFixedValue;|\1//type\2uniformFixedValue;|g" {} +
         find "${CASE_DIR}" -name p \
-            -exec sed -i "s|^\([[:space:]]*\)//type\(.*\)timeVaryingUniformFixedValue;|\1type\2timeVaryingUniformFixedValue;|g" {} +
+            -exec "${SOLIDS4FOAM_SED}" --follow-symlinks -i "s|^\([[:space:]]*\)//type\(.*\)timeVaryingUniformFixedValue;|\1type\2timeVaryingUniformFixedValue;|g" {} +
     fi
 
     # 7. Use the foam extend changeDictionaryDict, if present
@@ -346,36 +401,19 @@ function solids4Foam::applyFoamExtendTweaks()
             "${CASE_DIR}/system/createPatchDict"
     fi
 
-    # 9. pointCellsLeastSquares is used as the gradScheme for the solid in
-    #    OpenFOAM, as it is consistent with boundary non-orthogonal correction;
-    #    foam extend uses leastSquares
-    if [[ -f "${CASE_DIR}"/constant/solidProperties ]]
-    then
-        echo "foam extend specific: replacing 'pointCellsLeastSquares' with"
-        echo "'leastSquares' in system/fvSchemes"
-        sed -i "s/ pointCellsLeastSquares;/ leastSquares;/g" \
-            "${CASE_DIR}"/system/fvSchemes
-    elif [[ -f "${CASE_DIR}"/constant/solid/solidProperties ]]
-    then
-        echo "foam extend specific: replacing 'pointCellsLeastSquares' with"
-        echo "'leastSquares' in system/solid/fvSchemes"
-        sed -i "s/ pointCellsLeastSquares;/ leastSquares;/g" \
-            "${CASE_DIR}"/system/solid/fvSchemes
-    fi
-
-    # 10. foam extend writes forces.dat rather than force.dat
+    # 9. foam extend writes forces.dat rather than force.dat
     solids4Foam::useForcesDat "${CASE_DIR}"
 
-    # 11. foam extend samples to postProcessing/sets
-    # 12. foam extend writes surfaces to postProcessing/surfaces
+    # 10. foam extend samples to postProcessing/sets
+    # 11. foam extend writes surfaces to postProcessing/surfaces
     for FILE in $(find "${CASE_DIR}" -name plot.gnuplot)
     do
         echo "Updating ${FILE}"
-        sed -i "s@postProcessing/sample/@postProcessing/sets/@g" "${FILE}"
-        sed -i "s@postProcessing/sample.surfaces/@postProcessing/surfaces/@g" "${FILE}"
+        "${SOLIDS4FOAM_SED}" -i "s@postProcessing/sample/@postProcessing/sets/@g" "${FILE}"
+        "${SOLIDS4FOAM_SED}" -i "s@postProcessing/sample.surfaces/@postProcessing/surfaces/@g" "${FILE}"
     done
 
-    # 13. foam extend uses basePoint and normalVector in mirrorMeshDict
+    # 12. foam extend uses basePoint and normalVector in mirrorMeshDict
     for FILE in "${CASE_DIR}"/system/mirrorMeshDict \
         "${CASE_DIR}"/system/solid/mirrorMeshDict
     do
@@ -383,8 +421,24 @@ function solids4Foam::applyFoamExtendTweaks()
         then
             echo "foam extend specific: replacing 'point' and 'normal' with"
             echo "'basePoint' and 'normalVector' in ${FILE}"
-            sed -i -E 's/^([[:space:]]*)point([[:space:]])/\1basePoint\2/g' "${FILE}"
-            sed -i -E 's/^([[:space:]]*)normal([[:space:]])/\1normalVector\2/g' "${FILE}"
+            "${SOLIDS4FOAM_SED}" -i -E 's/^([[:space:]]*)point([[:space:]])/\1basePoint\2/g' "${FILE}"
+            "${SOLIDS4FOAM_SED}" -i -E 's/^([[:space:]]*)normal([[:space:]])/\1normalVector\2/g' "${FILE}"
+        fi
+    done
+
+    # 13. pointCellsLeastSquares does not exist in foam extend: a user case that
+    #     still uses it runs with leastSquaresS4f, the same scheme as on
+    #     OpenFOAM. This is not reversed by undoFoamExtendTweaks, as the
+    #     tutorials use leastSquaresS4f on every version
+    for FILE in "${CASE_DIR}"/system/fvSchemes* \
+        "${CASE_DIR}"/system/solid/fvSchemes*
+    do
+        if [[ -f ${FILE} ]] && grep -q "pointCellsLeastSquares" "${FILE}"
+        then
+            echo "foam extend specific: replacing 'pointCellsLeastSquares' with"
+            echo "'leastSquaresS4f' in ${FILE}"
+            "${SOLIDS4FOAM_SED}" -i "s/ pointCellsLeastSquares;/ leastSquaresS4f;/g" \
+                "${FILE}"
         fi
     done
 }
@@ -403,13 +457,16 @@ function solids4Foam::undoFoamExtendTweaks()
     local FILE
     local DIR
 
+    # Ensure GNU sed is available and resolved into SOLIDS4FOAM_SED
+    solids4Foam::requireGnuSed
+
     # 1. symmetryPlane in foam extend becomes symmetry in OpenFOAM
     while IFS= read -r -d '' FILE
     do
         if grep -q "symmetryPlane" "${FILE}"
         then
             echo "Changing symmetryPlane to symmetry in ${FILE}"
-            sed -i 's|symmetryPlane|symmetry|g' "${FILE}"
+            "${SOLIDS4FOAM_SED}" -i 's|symmetryPlane|symmetry|g' "${FILE}"
         fi
     done < <(find "${CASE_DIR}" \( -name 'blockMeshDict*' -o -name boundary \
         -o -name createPatchDict \) -print0)
@@ -421,7 +478,7 @@ function solids4Foam::undoFoamExtendTweaks()
             if grep -q "symmetryPlane;" "${FILE}"
             then
                 echo "Changing symmetryPlane to symmetry in ${FILE}"
-                sed -i 's|symmetryPlane;|symmetry;|g' "${FILE}"
+                "${SOLIDS4FOAM_SED}" -i 's|symmetryPlane;|symmetry;|g' "${FILE}"
             fi
         done < <(find "${DIR}" -type f -print0)
     done < <(solids4Foam::fieldDirs "${CASE_DIR}")
@@ -471,7 +528,7 @@ function solids4Foam::undoFoamExtendTweaks()
     then
         echo "Changing RASModel to RAS in turbulenceProperties"
         find "${CASE_DIR}" -name turbulenceProperties \
-            -exec sed -i "s/RASModel;/RAS;/g" {} +
+            -exec "${SOLIDS4FOAM_SED}" -i "s/RASModel;/RAS;/g" {} +
     fi
 
     # 4. Restore the OpenFOAM boundaryData, if it was replaced
@@ -492,9 +549,9 @@ function solids4Foam::undoFoamExtendTweaks()
     then
         echo "Changing timeVaryingUniformFixedValue to uniformFixedValue in p"
         find "${CASE_DIR}" -name p \
-            -exec sed -i "s|^\([[:space:]]*\)//type\(.*\)uniformFixedValue;|\1type\2uniformFixedValue;|g" {} +
+            -exec "${SOLIDS4FOAM_SED}" --follow-symlinks -i "s|^\([[:space:]]*\)//type\(.*\)uniformFixedValue;|\1type\2uniformFixedValue;|g" {} +
         find "${CASE_DIR}" -name p \
-            -exec sed -i "s|^\([[:space:]]*\)type\(.*\)timeVaryingUniformFixedValue;|\1//type\2timeVaryingUniformFixedValue;|g" {} +
+            -exec "${SOLIDS4FOAM_SED}" --follow-symlinks -i "s|^\([[:space:]]*\)type\(.*\)timeVaryingUniformFixedValue;|\1//type\2timeVaryingUniformFixedValue;|g" {} +
     fi
 
     # 7. Restore the OpenFOAM changeDictionaryDict, if it was replaced
@@ -519,36 +576,19 @@ function solids4Foam::undoFoamExtendTweaks()
             "${CASE_DIR}/system/createPatchDict"
     fi
 
-    # 9. Either pointCellsLeastSquares or edgeCellsLeastSquares should be used
-    #    as the gradScheme for the solid in OpenFOAM, as these are the only
-    #    schemes consistent with boundary non-orthogonal correction
-    if [[ -f "${CASE_DIR}"/constant/solidProperties ]]
-    then
-        echo "OpenFOAM specific: replacing 'leastSquares' with"
-        echo "'pointCellsLeastSquares' in system/fvSchemes"
-        sed -i "s/ leastSquares;/ pointCellsLeastSquares;/g" \
-            "${CASE_DIR}"/system/fvSchemes
-    elif [[ -f "${CASE_DIR}"/constant/solid/solidProperties ]]
-    then
-        echo "OpenFOAM specific: replacing 'leastSquares' with"
-        echo "'pointCellsLeastSquares' in system/solid/fvSchemes"
-        sed -i "s/ leastSquares;/ pointCellsLeastSquares;/g" \
-            "${CASE_DIR}"/system/solid/fvSchemes
-    fi
-
-    # 10. OpenFOAM.com writes force.dat rather than forces.dat
+    # 9. OpenFOAM.com writes force.dat rather than forces.dat
     solids4Foam::useForceDat "${CASE_DIR}"
 
-    # 11. OpenFOAM samples to postProcessing/sample
-    # 12. OpenFOAM writes surfaces to postProcessing/sample.surfaces
+    # 10. OpenFOAM samples to postProcessing/sample
+    # 11. OpenFOAM writes surfaces to postProcessing/sample.surfaces
     for FILE in $(find "${CASE_DIR}" -name plot.gnuplot)
     do
         echo "Updating ${FILE}"
-        sed -i "s@postProcessing/sets/@postProcessing/sample/@g" "${FILE}"
-        sed -i "s@postProcessing/surfaces/@postProcessing/sample.surfaces/@g" "${FILE}"
+        "${SOLIDS4FOAM_SED}" -i "s@postProcessing/sets/@postProcessing/sample/@g" "${FILE}"
+        "${SOLIDS4FOAM_SED}" -i "s@postProcessing/surfaces/@postProcessing/sample.surfaces/@g" "${FILE}"
     done
 
-    # 13. OpenFOAM uses point and normal in mirrorMeshDict
+    # 12. OpenFOAM uses point and normal in mirrorMeshDict
     for FILE in "${CASE_DIR}"/system/mirrorMeshDict \
         "${CASE_DIR}"/system/solid/mirrorMeshDict
     do
@@ -556,8 +596,8 @@ function solids4Foam::undoFoamExtendTweaks()
         then
             echo "OpenFOAM specific: replacing 'basePoint' and 'normalVector'"
             echo "with 'point' and 'normal' in ${FILE}"
-            sed -i -E 's/\bbasePoint\b/point/g' "${FILE}"
-            sed -i -E 's/\bnormalVector\b/normal/g' "${FILE}"
+            "${SOLIDS4FOAM_SED}" -i -E 's/\bbasePoint\b/point/g' "${FILE}"
+            "${SOLIDS4FOAM_SED}" -i -E 's/\bnormalVector\b/normal/g' "${FILE}"
         fi
     done
 }
@@ -573,20 +613,60 @@ function solids4Foam::applyOpenFOAMOrgTweaks()
 {
     local CASE_DIR="$1"
 
+    # Ensure GNU sed is available and resolved into SOLIDS4FOAM_SED
+    solids4Foam::requireGnuSed
+
     # 5. OpenFOAM.org renamed the uniform and face sampledSet types
     if [[ -f "${CASE_DIR}"/system/sample ]]
     then
         echo "OpenFOAM.org specific: replacing 'uniform' with 'lineUniform' in"
         echo "system/sample"
-        sed -i "s/type.*uniform;/type lineUniform;/g" "${CASE_DIR}"/system/sample
+        "${SOLIDS4FOAM_SED}" -i "s/type.*uniform;/type lineUniform;/g" "${CASE_DIR}"/system/sample
 
         echo "OpenFOAM.org specific: replacing 'face' with 'lineFace' in"
         echo "system/sample"
-        sed -i "s/type.*face;/type lineFace;/g" "${CASE_DIR}"/system/sample
+        "${SOLIDS4FOAM_SED}" -i "s/type.*face;/type lineFace;/g" "${CASE_DIR}"/system/sample
     fi
 
-    # 10. OpenFOAM.org writes forces.dat rather than force.dat
+    # 9. OpenFOAM.org writes forces.dat rather than force.dat
     solids4Foam::useForcesDat "${CASE_DIR}"
+
+    # 13. OpenFOAM.org reads the PIMPLE outer-corrector convergence controls
+    #     from outerCorrectorResidualControl: its residualControl, with a
+    #     single tolerance per field, is the criterion for ending the run.
+    #     Only a residualControl with the OpenFOAM.com sub-dictionaries
+    #     (tolerance and relTol) is renamed, so a case may still give the
+    #     OpenFOAM.org form. Symlinked fvSolution files are edited in place
+    #     so the links are kept
+    local FILE
+    for FILE in "${CASE_DIR}"/system/fvSolution "${CASE_DIR}"/system/*/fvSolution
+    do
+        if [[ -f ${FILE} ]] \
+        && awk '
+            /^PIMPLE/ { inPimple = 1; next }
+            inPimple && /^}/ { inPimple = 0 }
+            inPimple && /^[[:space:]]*residualControl([[:space:]]|$)/ \
+            {
+                inControl = 1; depth = 0; next
+            }
+            inControl \
+            {
+                nOpen = gsub(/\{/, "{"); nClose = gsub(/\}/, "}")
+                if (depth == 1 && nOpen > 0) { found = 1 }
+                depth += nOpen - nClose
+                if (depth <= 0 && nClose > 0) { inControl = 0 }
+            }
+            END { exit !found }
+        ' "${FILE}"
+        then
+            echo "OpenFOAM.org specific: replacing 'residualControl' with"
+            echo "'outerCorrectorResidualControl' in the PIMPLE dictionary of"
+            echo "${FILE}"
+            "${SOLIDS4FOAM_SED}" -i --follow-symlinks -E \
+                '/^PIMPLE\b/,/^}/ s/^([[:space:]]*)residualControl\b/\1outerCorrectorResidualControl/' \
+                "${FILE}"
+        fi
+    done
 }
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
@@ -600,18 +680,37 @@ function solids4Foam::undoOpenFOAMOrgTweaks()
 {
     local CASE_DIR="$1"
 
+    # Ensure GNU sed is available and resolved into SOLIDS4FOAM_SED
+    solids4Foam::requireGnuSed
+
     # 5. OpenFOAM.org renamed the uniform and face sampledSet types
     if [[ -f "${CASE_DIR}"/system/sample ]]
     then
         echo "Replacing 'lineUniform' with 'uniform' in system/sample"
-        sed -i "s/type.*lineUniform;/type uniform;/g" "${CASE_DIR}"/system/sample
+        "${SOLIDS4FOAM_SED}" -i "s/type.*lineUniform;/type uniform;/g" "${CASE_DIR}"/system/sample
 
         echo "Replacing 'lineFace' with 'face' in system/sample"
-        sed -i "s/type.*lineFace;/type face;/g" "${CASE_DIR}"/system/sample
+        "${SOLIDS4FOAM_SED}" -i "s/type.*lineFace;/type face;/g" "${CASE_DIR}"/system/sample
     fi
 
-    # 10. OpenFOAM.com writes force.dat rather than forces.dat
+    # 9. OpenFOAM.com writes force.dat rather than forces.dat
     solids4Foam::useForceDat "${CASE_DIR}"
+
+    # 13. OpenFOAM.com reads the PIMPLE outer-corrector convergence controls
+    #     from residualControl
+    local FILE
+    for FILE in "${CASE_DIR}"/system/fvSolution "${CASE_DIR}"/system/*/fvSolution
+    do
+        if [[ -f ${FILE} ]] \
+        && grep -qE '^[[:space:]]*outerCorrectorResidualControl\b' "${FILE}"
+        then
+            echo "Replacing 'outerCorrectorResidualControl' with"
+            echo "'residualControl' in ${FILE}"
+            "${SOLIDS4FOAM_SED}" -i --follow-symlinks -E \
+                's/^([[:space:]]*)outerCorrectorResidualControl\b/\1residualControl/' \
+                "${FILE}"
+        fi
+    done
 }
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
@@ -633,16 +732,19 @@ function solids4Foam::useForcesDat()
     local CASE_DIR="$1"
     local FILE
 
+    # Ensure GNU sed is available and resolved into SOLIDS4FOAM_SED
+    solids4Foam::requireGnuSed
+
     # Convert the OpenFOAM.com filename and total-force columns to the
     # foam-extend/OpenFOAM.org filename and pressure-plus-viscous columns
     for FILE in $(find "${CASE_DIR}" -name force.gnuplot)
     do
         echo "Changing force.dat to forces.dat in ${FILE}"
-        sed -i "s|force\.dat|forces.dat|g" "${FILE}"
+        "${SOLIDS4FOAM_SED}" -i "s|force\.dat|forces.dat|g" "${FILE}"
 
         echo "Summing the pressure and viscous forces in ${FILE}"
-        sed -i 's|(\$2)|($2+$5)|g' "${FILE}"
-        sed -i 's|(\$3)|($3+$6)|g' "${FILE}"
+        "${SOLIDS4FOAM_SED}" -i 's|(\$2)|($2+$5)|g' "${FILE}"
+        "${SOLIDS4FOAM_SED}" -i 's|(\$3)|($3+$6)|g' "${FILE}"
     done
 }
 
@@ -651,17 +753,206 @@ function solids4Foam::useForceDat()
     local CASE_DIR="$1"
     local FILE
 
+    # Ensure GNU sed is available and resolved into SOLIDS4FOAM_SED
+    solids4Foam::requireGnuSed
+
     # Reverse useForcesDat: restore the OpenFOAM.com filename and total-force
     # columns from the foam-extend/OpenFOAM.org form
     for FILE in $(find "${CASE_DIR}" -name force.gnuplot)
     do
         echo "Changing forces.dat to force.dat in ${FILE}"
-        sed -i "s|forces\.dat|force.dat|g" "${FILE}"
+        "${SOLIDS4FOAM_SED}" -i "s|forces\.dat|force.dat|g" "${FILE}"
 
         echo "Using the total force in ${FILE}"
-        sed -i 's|(\$2+\$5)|($2)|g' "${FILE}"
-        sed -i 's|(\$3+\$6)|($3)|g' "${FILE}"
+        "${SOLIDS4FOAM_SED}" -i 's|(\$2+\$5)|($2)|g' "${FILE}"
+        "${SOLIDS4FOAM_SED}" -i 's|(\$3+\$6)|($3)|g' "${FILE}"
     done
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# selectCaseVariant
+#     Selects a variant of a case, e.g. a monolithic FSI setup stored alongside
+#     the default partitioned setup. Every file named <file>.<VARIANT> in the
+#     initial field, constant and system directories is linked to <file>. A
+#     <file> or link that is replaced is kept as <file>.default, and the links
+#     made are recorded so that restoreCaseVariant can undo them.
+# Arguments:
+#     1: CASE_DIR
+#     2: VARIANT
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::selectCaseVariant()
+{
+    # Check number of input parameters is correct
+    if [[ $# -ne 2 ]]
+    then
+        solids4Foam::err "selectCaseVariant: incorrect number of parameters"
+    fi
+
+    local CASE_DIR="$1"
+    local VARIANT="$2"
+    local RECORD="${CASE_DIR}/.solids4FoamCaseVariant"
+    local FILE
+    local BASE
+    local DIR
+    local KEPT
+
+    # Start from the stored case
+    solids4Foam::restoreCaseVariant "${CASE_DIR}"
+
+    while IFS= read -r DIR
+    do
+        while IFS= read -r -d '' FILE
+        do
+            BASE="${FILE%."${VARIANT}"}"
+
+            # A <file>.default left by an interrupted selection holds the
+            # original file, so it is never overwritten: <file> may then only
+            # be missing, or a link to the variant or to <file>.default
+            if [[ -e ${BASE}.default || -L ${BASE}.default ]]
+            then
+                if [[ -e ${BASE} || -L ${BASE} ]] \
+                && [[ "$(readlink "${BASE}")" != "${FILE##*/}" ]] \
+                && [[ "$(readlink "${BASE}")" != "${BASE##*/}.default" ]]
+                then
+                    solids4Foam::err "$(printf '%s ' \
+                        "selectCaseVariant: both ${BASE} and" \
+                        "${BASE}.default exist: keep the original as" \
+                        "${BASE} and remove the other")"
+                fi
+            fi
+
+            # Record the path relative to the case, so that the case can be
+            # restored from any directory, or after it has been copied, the
+            # link target, and whether an original is kept as
+            # <file>.default. It is recorded before the case is changed, so
+            # that restoreCaseVariant can undo an interrupted selection
+            KEPT=0
+            if [[ -e ${BASE}.default || -L ${BASE}.default \
+               || -e ${BASE} || -L ${BASE} ]]
+            then
+                KEPT=1
+            fi
+            printf '%s\t%s\t%s\n' \
+                "${BASE#"${CASE_DIR}"/}" "${FILE##*/}" "${KEPT}" \
+                >> "${RECORD}"
+
+            # Keep the file or link being replaced
+            if [[ -e ${BASE}.default || -L ${BASE}.default ]]
+            then
+                rm -f "${BASE}"
+            elif [[ -e ${BASE} || -L ${BASE} ]]
+            then
+                \mv "${BASE}" "${BASE}.default"
+            fi
+
+            echo "Using ${FILE##*/} for ${BASE#"${CASE_DIR}"/}"
+            ln -nsf "${FILE##*/}" "${BASE}"
+        done < <(find "${DIR}" -name "*.${VARIANT}" -print0)
+    done < <(
+        solids4Foam::fieldDirs "${CASE_DIR}"
+        echo "${CASE_DIR}/constant"
+        echo "${CASE_DIR}/system"
+    )
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# restoreCaseVariant
+#     Undoes selectCaseVariant: removes the links it made and restores the
+#     files it replaced. The operation is idempotent.
+# Arguments:
+#     1: CASE_DIR
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::restoreCaseVariant()
+{
+    # Check number of input parameters is correct
+    if [[ $# -ne 1 ]]
+    then
+        solids4Foam::err "restoreCaseVariant: incorrect number of parameters"
+    fi
+
+    local CASE_DIR="$1"
+    local RECORD="${CASE_DIR}/.solids4FoamCaseVariant"
+    local BASE
+    local TARGET
+    local KEPT
+    local LINK
+
+    if [[ ! -f ${RECORD} ]]
+    then
+        return 0
+    fi
+
+    while IFS=$'\t' read -r BASE TARGET KEPT
+    do
+        BASE="${CASE_DIR}/${BASE}"
+
+        # An original that is not kept as <file>.default is in place: the
+        # selection was interrupted before it was moved, or an interrupted
+        # restoration has already put it back
+        if [[ ${KEPT} == 1 && ! -e ${BASE}.default && ! -L ${BASE}.default ]]
+        then
+            continue
+        fi
+
+        # Remove the link made by selectCaseVariant, or a link to the kept
+        # original
+        if [[ -L ${BASE} ]]
+        then
+            LINK="$(readlink "${BASE}")"
+
+            if [[ -z ${TARGET} || ${LINK} == "${TARGET}" \
+               || ${LINK} == "${BASE##*/}.default" ]]
+            then
+                rm -f "${BASE}"
+            fi
+        fi
+
+        # Never overwrite a file: it is not a link made by selectCaseVariant
+        if [[ -e "${BASE}.default" || -L "${BASE}.default" ]]
+        then
+            if [[ -e ${BASE} || -L ${BASE} ]]
+            then
+                solids4Foam::err "$(printf '%s ' \
+                    "restoreCaseVariant: both ${BASE} and" \
+                    "${BASE}.default exist: keep the original as" \
+                    "${BASE} and remove the other")"
+            fi
+
+            \mv "${BASE}.default" "${BASE}"
+        fi
+    done < "${RECORD}"
+
+    rm -f "${RECORD}"
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# restoreCaseVariantInCopy
+#     Restores the stored case in a copy of a case in which a variant may be
+#     selected. A copy made with "<case>"/* misses the hidden record of the
+#     variant, so the copy would hold the variant links and the kept
+#     <file>.default originals with nothing to undo them. The record is copied,
+#     if there is one, and the variant is undone in the copy, before a script
+#     edits the copy's dictionaries: editing a variant link in place would
+#     replace it with a regular file that restoreCaseVariant refuses to
+#     overwrite.
+# Arguments:
+#     1: SOURCE_CASE_DIR
+#     2: TARGET_CASE_DIR
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::restoreCaseVariantInCopy()
+{
+    # Check number of input parameters is correct
+    if [[ $# -ne 2 ]]
+    then
+        solids4Foam::err \
+            "restoreCaseVariantInCopy: incorrect number of parameters"
+    fi
+
+    if [[ -f "$1/.solids4FoamCaseVariant" ]]
+    then
+        \cp -a "$1/.solids4FoamCaseVariant" "$2/"
+        solids4Foam::restoreCaseVariant "$2"
+    fi
 }
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
@@ -771,10 +1062,76 @@ function solids4Foam::requirePetscOrExitSilently()
 
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# downloadFile
+#     Download a file once, e.g. a tutorial's mesh archive from the solids4foam
+#     website, and check its SHA-256 sum. A file already present with the right
+#     sum is kept, so a case can also be run offline by placing the file there
+#     first. Uses curl or wget, and sha256sum or shasum; exits cleanly (exit 0)
+#     with the usual skip message if none of either is available, and returns
+#     1 if the download fails or the sum does not match.
+# Arguments:
+#     1: URL
+#     2: FILE, the local path
+#     3: SHA256, the expected SHA-256 sum
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::downloadFile()
+{
+    local URL=$1
+    local FILE=$2
+    local SHA256=$3
+    local sumCmd
+
+    if command -v sha256sum > /dev/null 2>&1
+    then
+        sumCmd="sha256sum"
+    elif command -v shasum > /dev/null 2>&1
+    then
+        sumCmd="shasum -a 256"
+    else
+        echo
+        echo "sha256sum: command not found, which is required for this case"
+        echo
+        exit 0
+    fi
+
+    if [[ -f "${FILE}" ]] \
+    && [[ "$(${sumCmd} "${FILE}" | cut -d' ' -f1)" == "${SHA256}" ]]
+    then
+        return 0
+    fi
+
+    mkdir -p "$(dirname "${FILE}")"
+    echo "Downloading ${URL}"
+    if command -v curl > /dev/null 2>&1
+    then
+        curl -fsSL -o "${FILE}" "${URL}" || { rm -f "${FILE}"; return 1; }
+    elif command -v wget > /dev/null 2>&1
+    then
+        wget -q -O "${FILE}" "${URL}" || { rm -f "${FILE}"; return 1; }
+    else
+        echo
+        echo "curl: command not found, which is required for this case"
+        echo
+        exit 0
+    fi
+
+    if [[ "$(${sumCmd} "${FILE}" | cut -d' ' -f1)" != "${SHA256}" ]]
+    then
+        echo "${FILE}: SHA-256 sum does not match, download rejected"
+        rm -f "${FILE}"
+        return 1
+    fi
+
+    return 0
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # regressionCaseSkipped
 #     Return success when an Allrun log contains a known case-skip message.
 #     Regression scripts use this to exit cleanly when a tutorial is not
-#     intended to run in the current OpenFOAM flavour.
+#     intended to run in the current OpenFOAM flavour, or when a required
+#     dependency (PETSc, or a command such as cartesianMesh) is unavailable.
 # Arguments:
 #     1: LOG_FILE
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
@@ -787,7 +1144,7 @@ function solids4Foam::regressionCaseSkipped()
         return 1
     fi
 
-    if grep -Eq "This case currently only runs in foam-extend|This case currently does not run with foam-extend|This case currently does not run with OpenFOAM.org|Skipping this case as it does not currently (working|run) with OpenFOAM.org|OpenFOAM-v[0-9]+ or a newer version is required|Skipping this case as PETSc is not installed" "${LOG_FILE}"
+    if grep -Eq "This case currently only runs in foam-extend|This case currently does not run with foam-extend|This case currently does not run with OpenFOAM.org|Skipping this case as it does not currently (working|run) with OpenFOAM.org|OpenFOAM-v[0-9]+ or a newer version is required|Skipping this case as PETSc is not installed|command not found, which is required for this case" "${LOG_FILE}"
     then
         return 0
     fi
@@ -795,6 +1152,560 @@ function solids4Foam::regressionCaseSkipped()
     return 1
 }
 
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# requireTestApp
+#     Check that a test application a regression script runs is in PATH.
+#     Returns 0 if it is. If it is not, a local build may simply not have
+#     built it, so it prints SKIP and returns 1. In CI, where Allwmake always
+#     builds the test applications, a missing one means the check it serves
+#     would pass without running, so it prints FAIL and returns 2
+# Arguments:
+#     1: APPLICATION
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::requireTestApp()
+{
+    local APPLICATION=$1
+
+    if command -v "${APPLICATION}" > /dev/null 2>&1
+    then
+        return 0
+    fi
+
+    if [[ "${CI:-}" == "true" || "${GITHUB_ACTIONS:-}" == "true" ]]
+    then
+        echo "FAIL: ${APPLICATION} not found in PATH, which a CI run must"
+        echo "      not skip: it is built by Allwmake"
+        return 2
+    fi
+
+    echo "SKIP: ${APPLICATION} not found in PATH"
+    return 1
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# latestTime
+#     Print the latest time directory of a case other than 0, or nothing if the
+#     case has none, as foamListTimes -latestTime does. foam-extend has no
+#     foamListTimes. Always succeeds, so it is safe under set -eo pipefail
+# Arguments:
+#     1: CASE_DIR
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::latestTime()
+{
+    local CASE_DIR=$1
+    local dir name latest
+
+    # As foamListTimes reads them: directories that are not hidden and whose
+    # names read as numbers, negative ones included. The latest is taken
+    # first and dropped if it is 0, so a case whose latest time is 0 has none
+    latest=$(
+        for dir in "${CASE_DIR}"/*
+        do
+            [[ -d "${dir}" ]] || continue
+            name="${dir##*/}"
+            [[ "${name}" =~ ^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$ ]] \
+                || continue
+            echo "${name}"
+        done \
+            | sort -g \
+            | tail -n 1 \
+            || true
+    )
+
+    if [[ -n "${latest}" ]] && awk "BEGIN {exit !(${latest} + 0 != 0)}"
+    then
+        echo "${latest}"
+    fi
+
+    return 0
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# internalFieldValues
+#     Print every component of a field file's internal values, one per line, in
+#     the order written. Reads the uniform, nonuniform and N{value} forms. The
+#     boundary values and the header are not read. Returns 1, with a message
+#     on stderr, when the file has no internalField or it holds no values
+# Arguments:
+#     1: FIELD_FILE
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::internalFieldValues()
+{
+    local FIELD_FILE=$1
+
+    awk -v file="${FIELD_FILE}" '
+        { text = text " " $0 }
+        END {
+            i = index(text, "internalField")
+            if (i == 0) {
+                print "no internalField in " file > "/dev/stderr"
+                exit 1
+            }
+
+            # Everything up to the semicolon that closes the entry: a list
+            # body holds none
+            body = substr(text, i + length("internalField"))
+            body = substr(body, 1, index(body, ";") - 1)
+
+            # The keyword, the list type and, for a nonuniform list, the count
+            # in front of it
+            if (sub(/^[ \t]*nonuniform/, "", body)) {
+                sub(/^[ \t]*List<[^>]*>/, "", body)
+                sub(/^[ \t]*[0-9]+/, "", body)
+            } else {
+                sub(/^[ \t]*uniform/, "", body)
+            }
+
+            gsub(/[(){}]/, " ", body)
+            n = split(body, values, " ")
+            if (n == 0) {
+                print "empty internalField in " file > "/dev/stderr"
+                exit 1
+            }
+            for (k = 1; k <= n; k++) {
+                print values[k]
+            }
+        }
+    ' "${FIELD_FILE}"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# internalFieldNorms
+#     Print the largest magnitude of any component of a field file's internal
+#     values, and the mean magnitude, as "max<TAB>mean". Returns 1 when the
+#     values cannot be read
+# Arguments:
+#     1: FIELD_FILE
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::internalFieldNorms()
+{
+    local FIELD_FILE=$1
+    local VALUES
+
+    VALUES=$(solids4Foam::internalFieldValues "${FIELD_FILE}") || return 1
+
+    awk '
+        { v = ($1 < 0 ? -$1 : $1); if (v > max) max = v; sum += v; n++ }
+        END { printf "%.15g\t%.15g\n", max, sum/n }
+    ' <<< "${VALUES}"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# checkFieldNorms
+#     Compare a field file's internal values with a reference, through the
+#     norms of internalFieldNorms. Both differences are bounded by the largest
+#     pointwise difference, so a field that agrees with the reference to TOL
+#     times its largest value passes, and one that does not is caught by at
+#     least one of the two in all but contrived cases. Prints PASS or FAIL and
+#     returns 0 or 1
+# Arguments:
+#     1: LABEL
+#     2: FIELD_FILE
+#     3: REF_MAX
+#     4: REF_MEAN
+#     5: TOL, relative to REF_MAX
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::checkFieldNorms()
+{
+    local LABEL=$1
+    local FIELD_FILE=$2
+    local REF_MAX=$3
+    local REF_MEAN=$4
+    local TOL=$5
+    local NORMS FIELD_MAX FIELD_MEAN
+
+    if [[ ! -f "${FIELD_FILE}" ]] \
+        || ! NORMS=$(solids4Foam::internalFieldNorms "${FIELD_FILE}")
+    then
+        echo "FAIL: ${LABEL}: no field to compare with the reference"
+        return 1
+    fi
+
+    read -r FIELD_MAX FIELD_MEAN <<< "${NORMS}"
+
+    if awk "BEGIN {
+            a = ${FIELD_MAX} - ${REF_MAX}; if (a < 0) a = -a
+            b = ${FIELD_MEAN} - ${REF_MEAN}; if (b < 0) b = -b
+            exit !(${FIELD_MAX} > 0 && a <= ${TOL}*${REF_MAX} \
+                && b <= ${TOL}*${REF_MAX})
+        }"
+    then
+        printf "PASS: %s matches the reference: max %.15g (%.15g), mean %.15g (%.15g)\n" \
+            "${LABEL}" "${FIELD_MAX}" "${REF_MAX}" "${FIELD_MEAN}" "${REF_MEAN}"
+        return 0
+    fi
+
+    printf "FAIL: %s differs from the reference: max %.15g (%.15g), mean %.15g (%.15g), tolerance %s\n" \
+        "${LABEL}" "${FIELD_MAX}" "${REF_MAX}" "${FIELD_MEAN}" "${REF_MEAN}" "${TOL}"
+    return 1
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# setDictEntry
+#     Set the value of the first "KEY value;" entry of a dictionary file,
+#     keeping its indentation, whatever spaces or tabs separate the key from
+#     the value. When there is no such entry and AFTER_KEY is given, the entry
+#     is added after the first AFTER_KEY entry, at the same indentation. Only
+#     entries on one line are matched. Returns 1, with a message, when there
+#     is nothing to set or add, so a failed edit is never silent
+# Arguments:
+#     1: FILE
+#     2: KEY
+#     3: VALUE
+#     4: AFTER_KEY (optional)
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::setDictEntry()
+{
+    local FILE=$1
+    local KEY=$2
+    local VALUE=$3
+    local AFTER_KEY=${4:-}
+    local TMP
+
+    if [[ ! -f "${FILE}" ]]
+    then
+        echo "setDictEntry: no file ${FILE}"
+        return 1
+    fi
+
+    # Edit the file in place, through a symbolic link if it is one
+    TMP=$(mktemp) || return 1
+
+    if ! awk -v key="${KEY}" -v value="${VALUE}" -v after="${AFTER_KEY}" '
+        # The first word of an entry on one line, or "" if the line is not one
+        function entryKey(line,    rest, w)
+        {
+            rest = line
+            sub(/^[ \t]*/, "", rest)
+            if (index(rest, ";") == 0) return ""
+            split(rest, w, /[ \t;]+/)
+            return w[1]
+        }
+        function indent(line)
+        {
+            match(line, /^[ \t]*/)
+            return substr(line, 1, RLENGTH)
+        }
+        {
+            lines[NR] = $0
+        }
+        END {
+            set = 0
+            for (i = 1; i <= NR && !set; i++) {
+                if (entryKey(lines[i]) == key) {
+                    lines[i] = indent(lines[i]) key " " value ";"
+                    set = i
+                }
+            }
+            for (i = 1; i <= NR && !set && after != ""; i++) {
+                if (entryKey(lines[i]) == after) {
+                    lines[i] = lines[i] "\n" indent(lines[i]) key " " value ";"
+                    set = i
+                }
+            }
+            for (i = 1; i <= NR; i++) {
+                print lines[i]
+            }
+            exit !set
+        }
+    ' "${FILE}" > "${TMP}"
+    then
+        rm -f "${TMP}"
+        echo "setDictEntry: could not set ${KEY} in ${FILE}"
+        return 1
+    fi
+
+    cat "${TMP}" > "${FILE}" && rm -f "${TMP}"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# solverTimes
+#     Print the time of every step a solver log reports, one per line, in the
+#     order run
+# Arguments:
+#     1: LOG_FILE
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::solverTimes()
+{
+    awk '$1 == "Time" && $2 == "=" && NF == 3 {print $3}' "$1"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# firstSnesNorm
+#     Print the initial PETSc SNES residual norm of the step at the given time
+#     in a solver log, or nothing if there is none
+# Arguments:
+#     1: LOG_FILE
+#     2: TIME
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::firstSnesNorm()
+{
+    awk -v t="$2" '
+        $1 == "Time" && $2 == "=" && NF == 3 {
+            d = $3 - t
+            found = (d*d <= 1e-18*(1 + t*t))
+        }
+        found && /SNES Function norm/ {print $NF; exit}
+    ' "$1"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# restartCase
+#     Copy a case that has run to its end time and continue the copy from an
+#     earlier written time: the later times, the solver log and the
+#     postProcessing output are removed, startFrom is set to latestTime, and
+#     the solver is run, in parallel if NPROCS is given, the result then being
+#     reconstructed. Checks that the time continued from is the latest left.
+#     The case must have been run with "restart yes". Prints a FAIL message and
+#     returns 1 on failure
+# Arguments:
+#     1: FULL_CASE_DIR
+#     2: RESTART_CASE_DIR
+#     3: RESTART_TIME
+#     4: NPROCS (optional)
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::restartCase()
+{
+    local FULL=$1
+    local REST=$2
+    local RESTART_TIME=$3
+    local NPROCS=${4:-}
+    local dir name latest
+
+    rm -rf "${REST}" && cp -a "${FULL}" "${REST}" || return 1
+    rm -rf "${REST}/postProcessing" "${REST}"/log.solids4Foam* \
+        "${REST}"/log.reconstructPar* || return 1
+
+    # The times after the restart time, in the case and in every processor
+    # directory
+    for dir in "${REST}"/* "${REST}"/processor*/*
+    do
+        [[ -d "${dir}" ]] || continue
+        name="${dir##*/}"
+        [[ "${name}" =~ ^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$ ]] \
+            || continue
+        if awk "BEGIN {exit !(${name} > ${RESTART_TIME} + 1e-9)}"
+        then
+            rm -rf "${dir}" || return 1
+        fi
+    done
+
+    if [[ -n "${NPROCS}" ]]
+    then
+        latest=$(solids4Foam::latestTime "${REST}/processor0")
+    else
+        latest=$(solids4Foam::latestTime "${REST}")
+    fi
+
+    if [[ -z "${latest}" ]] \
+        || ! awk "BEGIN {d = ${latest} - ${RESTART_TIME}; exit !(d*d < 1e-18)}"
+    then
+        echo "FAIL: restart: the latest time left is '${latest}', not" \
+            "${RESTART_TIME}"
+        return 1
+    fi
+
+    if ! solids4Foam::setDictEntry "${REST}/system/controlDict" \
+        startFrom latestTime
+    then
+        echo "FAIL: restart: could not set startFrom"
+        return 1
+    fi
+
+    if [[ -n "${NPROCS}" ]]
+    then
+        (
+            cd "${REST}" || exit 1
+            set +u
+            solids4Foam::runParallel -o -n "${NPROCS}" solids4Foam \
+                > /dev/null || exit 1
+            grep -q "^End" log.solids4Foam || exit 1
+            solids4Foam::runApplication -o reconstructPar > /dev/null
+        )
+    else
+        ( cd "${REST}" && solids4Foam > log.solids4Foam 2>&1 )
+    fi || {
+        echo "FAIL: restart: the restarted run failed (see ${REST})"
+        return 1
+    }
+
+    return 0
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# compareFieldFiles
+#     Compare the internal values of two files of the same field, component by
+#     component: the largest difference must be at most TOL times the largest
+#     magnitude of the first, which must not be zero. Every value must be a
+#     finite number. Prints PASS or FAIL and returns 0 or 1
+# Arguments:
+#     1: LABEL
+#     2: FIELD_FILE_A
+#     3: FIELD_FILE_B
+#     4: TOL
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::compareFieldFiles()
+{
+    local LABEL=$1
+    local A=$2
+    local B=$3
+    local TOL=$4
+    local VA VB RESULT
+
+    if [[ ! -f "${A}" || ! -f "${B}" ]] \
+        || ! VA=$(solids4Foam::internalFieldValues "${A}") \
+        || ! VB=$(solids4Foam::internalFieldValues "${B}")
+    then
+        echo "FAIL: ${LABEL}: a field file is missing or unreadable"
+        return 1
+    fi
+
+    # Prints "max|a| max|a - b|", or nothing if the lengths differ or a value
+    # is not a finite number (nan, inf or empty)
+    RESULT=$(
+        paste <(echo "${VA}") <(echo "${VB}") \
+            | awk -F '\t' '
+                function isNumber(v)
+                {
+                    return v ~ /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/
+                }
+                NF != 2 || !isNumber($1) || !isNumber($2) {bad = 1}
+                {
+                    a = ($1 < 0 ? -$1 : $1); if (a > m) m = a
+                    d = $1 - $2; if (d < 0) d = -d; if (d > e) e = d
+                }
+                END {if (!bad && NR > 0) printf "%.6g %.6g\n", m, e}
+            '
+    )
+
+    if [[ -z "${RESULT}" ]]
+    then
+        echo "FAIL: ${LABEL}: the fields differ in size or hold a value" \
+            "that is not a finite number"
+        return 1
+    fi
+
+    local MAX ERR
+    IFS=" " read -r MAX ERR <<< "${RESULT}"
+
+    if awk "BEGIN {exit !(${MAX} > 0 && ${ERR} <= ${TOL}*${MAX})}"
+    then
+        echo "PASS: ${LABEL}: largest difference ${ERR}, largest value ${MAX}"
+        return 0
+    fi
+
+    echo "FAIL: ${LABEL}: largest difference ${ERR}, largest value ${MAX}," \
+        "tolerance ${TOL} relative"
+    return 1
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# checkSnesRestart
+#     Check a PETSc SNES run continued by restartCase against the run it was
+#     copied from:
+#     - the continued run resumes at FIRST_STEP and runs no step at or before
+#       RESTART_TIME;
+#     - the initial SNES residual of its first step matches that of the
+#       uninterrupted run to NORM_TOL relative. The SNES solution vector is
+#       seeded from the fields read at the restart time, so the two differ
+#       only through the precision they were written with, whereas a vector
+#       left at zero gives a residual of the size of the whole solution;
+#     - each named field at END_TIME matches to FIELD_TOL relative.
+#     Prints PASS or FAIL for each and returns the number of failures
+# Arguments:
+#     1: LABEL
+#     2: FULL_CASE_DIR
+#     3: RESTART_CASE_DIR
+#     4: RESTART_TIME
+#     5: FIRST_STEP
+#     6: END_TIME
+#     7: NORM_TOL
+#     8: FIELD_TOL
+#     9...: FIELDS
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::checkSnesRestart()
+{
+    local LABEL=$1
+    local FULL=$2
+    local REST=$3
+    local RESTART_TIME=$4
+    local FIRST_STEP=$5
+    local END_TIME=$6
+    local NORM_TOL=$7
+    local FIELD_TOL=$8
+    shift 8
+    local FIELD a b times first nFailed=0
+    local FULL_LOG="${FULL}/log.solids4Foam"
+    local REST_LOG="${REST}/log.solids4Foam"
+    local RE='^[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+)?$'
+
+    if [[ ! -f "${FULL_LOG}" || ! -f "${REST_LOG}" ]]
+    then
+        echo "FAIL: ${LABEL}: the solver logs are missing"
+        return 1
+    fi
+
+    times=$(solids4Foam::solverTimes "${REST_LOG}")
+    first=$(head -n 1 <<< "${times}")
+
+    if [[ -z "${first}" ]]
+    then
+        echo "FAIL: ${LABEL}: the restarted run ran no step"
+        nFailed=$((nFailed + 1))
+    elif ! awk -v a="${first}" -v b="${FIRST_STEP}" \
+        'BEGIN {exit !((a - b)^2 <= 1e-18*(1 + b*b))}'
+    then
+        echo "FAIL: ${LABEL}: the restarted run began at ${first}, not" \
+            "${FIRST_STEP}"
+        nFailed=$((nFailed + 1))
+    elif awk -v t="${RESTART_TIME}" '$1 <= t + 1e-9 {found = 1}
+        END {exit !found}' <<< "${times}"
+    then
+        echo "FAIL: ${LABEL}: the restarted run repeated a step at or" \
+            "before ${RESTART_TIME}"
+        nFailed=$((nFailed + 1))
+    else
+        echo "PASS: ${LABEL}: resumed at ${first}, after ${RESTART_TIME}"
+    fi
+
+    a=$(solids4Foam::firstSnesNorm "${FULL_LOG}" "${FIRST_STEP}")
+    b=$(solids4Foam::firstSnesNorm "${REST_LOG}" "${FIRST_STEP}")
+
+    # The pattern rejects empty values, nan and inf
+    if [[ ! "${a}" =~ ${RE} || ! "${b}" =~ ${RE} ]]
+    then
+        echo "FAIL: ${LABEL}: no valid initial SNES residual: '${b}' vs" \
+            "'${a}'"
+        nFailed=$((nFailed + 1))
+    elif awk -v a="${a}" -v b="${b}" -v tol="${NORM_TOL}" \
+        'BEGIN {exit !(a > 0 && (a - b)^2 <= (tol*a)^2)}'
+    then
+        echo "PASS: ${LABEL}: initial SNES residual ${b} vs ${a}"
+    else
+        echo "FAIL: ${LABEL}: initial SNES residual ${b} vs ${a}"
+        nFailed=$((nFailed + 1))
+    fi
+
+    for FIELD in "$@"
+    do
+        solids4Foam::compareFieldFiles "${LABEL}: ${FIELD} at ${END_TIME}" \
+            "${FULL}/${END_TIME}/${FIELD}" "${REST}/${END_TIME}/${FIELD}" \
+            "${FIELD_TOL}" || nFailed=$((nFailed + 1))
+    done
+
+    return "${nFailed}"
+}
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # removeEmptyDirs
@@ -877,11 +1788,21 @@ function solids4Foam::runApplication()
              "remove log file '$logFile' to re-run"
     else
         echo "Running $appRun on $PWD"
+        local rc=0
         if [ "$logMode" = append ]
         then
-            $appRun $appArgs "$@" >> $logFile 2>&1 || echo "ERROR" >> $logFile
+            $appRun $appArgs "$@" >> $logFile 2>&1 || rc=$?
         else
-            $appRun $appArgs "$@" > $logFile 2>&1 || echo "ERROR" >> $logFile
+            $appRun $appArgs "$@" > $logFile 2>&1 || rc=$?
+        fi
+
+        if [ "$rc" -ne 0 ]
+        then
+            # Keep the ERROR marker that existing scripts grep for
+            echo "ERROR" >> $logFile
+            echo "Error: $appName failed with exit code $rc;" \
+                 "see $PWD/$logFile" 1>&2
+            return "$rc"
         fi
     fi
 }
@@ -921,13 +1842,13 @@ function solids4Foam::getNumberOfProcessors()
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 function solids4Foam::runParallel()
 {
-    local appName appRun logFile logMode nProcs
+    local appName="" appRun="" logFile="" logMode="" nProcs=""
 
     # Any additional parsed arguments (eg, decomposeParDict)
     local appArgs="-parallel"
 
     local mpirun="mpirun"
-    if [ "$FOAM_MPI" = msmpi ]
+    if [ "${FOAM_MPI:-}" = msmpi ]
     then
         mpirun="mpiexec"
     fi
@@ -1057,18 +1978,19 @@ function solids4Foam::runSolidModel()
 
     if [ ! -f "${DICTS_DIR}/0/${DISP}" ]; then
         # The DISP field is not present. Check if we can copy a field that is
-        # present
+        # present; renaming the field requires GNU sed
+        solids4Foam::requireGnuSed
 
         if [ "${DISP}" = "D" ] && [ -f "${CASE_DIR}/0/DD" ]; then
             echo "Renaming ${CASE_DIR}/0/DD to ${CASE_DIR}/0/D"
             \mv "${CASE_DIR}/0/DD" "${CASE_DIR}/0/D"
-            sed -i "s/object.*DD;/object D;/g" "${CASE_DIR}/0/D"
+            "${SOLIDS4FOAM_SED}" -i "s/object.*DD;/object D;/g" "${CASE_DIR}/0/D"
         fi
 
         if [ "${DISP}" = "DD" ] && [ -f "${CASE_DIR}/0/D" ]; then
             echo "Renaming ${CASE_DIR}/0/D to ${CASE_DIR}/0/DD"
             \mv "${CASE_DIR}/0/D" "${CASE_DIR}/0/DD"
-            sed -i "s/object.*D;/object DD;/g" "${CASE_DIR}/0/DD"
+            "${SOLIDS4FOAM_SED}" -i "s/object.*D;/object DD;/g" "${CASE_DIR}/0/DD"
         fi
 
         if [ "${DISP}" != "D" ] && [ "${DISP}" != "DD" ]; then

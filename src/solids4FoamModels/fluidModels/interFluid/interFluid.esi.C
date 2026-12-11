@@ -32,6 +32,7 @@ License
 #include "movingWallPressureFvPatchScalarField.H"
 #include "EulerDdtScheme.H"
 #include "backwardDdtScheme.H"
+#include "bdfFsiCheck.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -57,6 +58,20 @@ void interFluid::updateRobinFsiInterfacePhi
     const volScalarField& rAU
 ) const
 {
+    // Mesh flux subtracted from the absolute flux by fvc::makeRelative
+    tmp<surfaceScalarField> tmeshPhi;
+    if
+    (
+        mesh().moving()
+     && mesh().solutionDict().subDict("PIMPLE").lookupOrDefault
+        (
+            "robinKinematicConsistency", true
+        )
+    )
+    {
+        tmeshPhi = fvc::meshPhi(U);
+    }
+
     forAll(p.boundaryField(), patchI)
     {
         const bool isElasticSlipWall =
@@ -86,6 +101,13 @@ void interFluid::updateRobinFsiInterfacePhi
                 mesh().ddtScheme("ddt(" + U.name() +')')
             );
 
+            bdfFsiCheck
+            (
+                mesh(),
+                U.name(),
+                "interFluid::updateRobinFsiInterfacePhi"
+            );
+
             if (ddtScheme == fv::EulerDdtScheme<vector>::typeName)
             {
                 phiHbyA.boundaryFieldRef()[patchI] =
@@ -101,6 +123,68 @@ void interFluid::updateRobinFsiInterfacePhi
                     << "Not implemented for backward scheme"
                     << exit(FatalError);
             }
+
+            // Kinematic consistency: at a converged Robin state the pressure
+            // equals the previous-iteration pressure, so the Robin condition
+            // fixes the normal pressure gradient, snGrad(p_rgh) =
+            // gSrc - rho*a_s, where phig = gSrc*rAU*|Sf|. Choosing phiHbyA
+            // such that the resulting interface flux,
+            // phiHbyA - rAU*snGrad(p_rgh)*|Sf|, equals the mesh flux removes
+            // the leakage through the moving wall without changing the Robin
+            // condition itself
+            elasticWallPressureFvPatchScalarField& pRobin =
+                const_cast<elasticWallPressureFvPatchScalarField&>
+                (
+                    refCast<const elasticWallPressureFvPatchScalarField>
+                    (
+                        p.boundaryField()[patchI]
+                    )
+                );
+
+            // Only if the mesh follows the solid: with under-relaxation or
+            // interface acceleration the mesh lags the solid during the
+            // iterations and must not enter the flux
+            const bool consistent =
+                tmeshPhi.valid() && pRobin.fluidMeshFollowsSolid();
+
+            if (consistent)
+            {
+                const scalarField& rhoB =
+                    mesh().lookupObject<volScalarField>
+                    (
+                        "rho"
+                    ).boundaryField()[patchI];
+
+                phiHbyA.boundaryFieldRef()[patchI] =
+                    tmeshPhi().boundaryField()[patchI]
+                  + phig.boundaryField()[patchI]
+                  - rAU.boundaryField()[patchI]
+                   *mesh().magSf().boundaryField()[patchI]
+                   *rhoB*pRobin.prevNormalAcceleration();
+            }
+
+            pRobin.setKinematicConsistency(consistent);
+
+            // With the viscous term the Robin condition imposes
+            // snGrad(p_rgh) = gSrc + rho*(V - a_n), with V the normal viscous
+            // term: rAU*rho*V*|Sf| is added here, so that the converged flux
+            // is unchanged. The condition is updated first, so that the
+            // pressure equation uses the same V
+            if (pRobin.viscousTerm())
+            {
+                pRobin.updateCoeffs();
+
+                const scalarField& rhoB =
+                    mesh().lookupObject<volScalarField>
+                    (
+                        "rho"
+                    ).boundaryField()[patchI];
+
+                phiHbyA.boundaryFieldRef()[patchI] +=
+                    rAU.boundaryField()[patchI]
+                   *mesh().magSf().boundaryField()[patchI]
+                   *rhoB*pRobin.viscousNormal();
+            }
         }
         else if
         (
@@ -110,6 +194,25 @@ void interFluid::updateRobinFsiInterfacePhi
             )
         )
         {
+            // Update the prescribed gradient first, as in pimpleFluid, so
+            // that this flux and the pressure equation use the same
+            // gradient. The legacy condition (viscousTerm no, with a
+            // fixed-pressure boundary) keeps the gradient of the previous
+            // update, as before
+            movingWallPressureFvPatchScalarField& pMovingWall =
+                const_cast<movingWallPressureFvPatchScalarField&>
+                (
+                    refCast<const movingWallPressureFvPatchScalarField>
+                    (
+                        p.boundaryField()[patchI]
+                    )
+                );
+
+            if (p.needReference() || pMovingWall.viscousTerm())
+            {
+                pMovingWall.updateCoeffs();
+            }
+
             phiHbyA.boundaryFieldRef()[patchI] +=
                 rAU.boundaryField()[patchI]
                *p.boundaryField()[patchI].snGrad()
@@ -154,6 +257,13 @@ void interFluid::updateRobinFsiInterfaceRAU
             const word ddtScheme
             (
                 mesh().ddtScheme("ddt(" + U.name() +')')
+            );
+
+            bdfFsiCheck
+            (
+                mesh(),
+                U.name(),
+                "interFluid::updateRobinFsiInterfaceRAU"
             );
 
             if (ddtScheme == fv::EulerDdtScheme<vector>::typeName)
@@ -390,9 +500,14 @@ tmp<vectorField> interFluid::patchViscousForce(const label patchID) const
     const incompressible::turbulenceModel& turb =
         mesh().lookupObject<icoTurbModel>(icoTurbModel::propertiesName);
 
+    // Named normal: a tmp normal field would be reused as the storage of
+    // the inner product, which aliases an input of the loop and gives
+    // wrong results with some -O3 builds (see the 3dTube verification)
+    const vectorField nf(mesh().boundary()[patchID].nf());
+
     tvF.ref() =
         (
-            mesh().boundary()[patchID].nf()
+            nf
           & (
                - rho_.boundaryField()[patchID]
                 *turb.devReff()().boundaryField()[patchID]

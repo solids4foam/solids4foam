@@ -60,11 +60,13 @@ The following `solidModel` options are particularly relevant here:
 | `predictor` | `false` | Linear predictor for `D` at new time steps |
 | `optionsFile` | `petscOptions` | PETSc options file name |
 | `stopOnPetscError` | `true` | Stop if PETSc reports an error |
+| `jacobian` | `compact` | SNES Jacobian (see the note below) |
+| `jacobianCheck` | `false` | Check every finite-difference build |
+| `jacobianCheckTolerance` | `1e-4` | Finite-difference check tolerance |
 | `relaxationMethod` | `fixed` | Under-relaxation method |
 | `nCorrectors` | `10000` | Maximum number of outer correctors |
 | `solutionTolerance` | `1e-06` | Primary convergence tolerance |
 | `alternativeTolerance` | `1e-07` | Secondary convergence tolerance |
-| `materialTolerance` | `1e-05` | Mechanical-law convergence tolerance |
 | `infoFrequency` | `100` | Frequency for solver progress output |
 | `restart` | `false` | Writes extra fields needed for a consistent restart |
 | `writeResidualField` | `false` | Writes a residual field during output |
@@ -72,6 +74,11 @@ The following `solidModel` options are particularly relevant here:
 | `stabilisation` | auto-created if absent | `momentum` always used |
 | `cellDisplacements` | optional | Internal-cell displacement constraints |
 | `solvePressure` | `false` | Pressure unknown, only with `PETScSNES` |
+
+`jacobian colouredFiniteDifference` replaces the compact approximate Jacobian
+of the PETSc SNES path by a coloured finite-difference Jacobian of the
+residual; see
+`numerics/foamPetscSnesHelper/colouredFiniteDifferenceJacobian/README.md`.
 
 For `stabilisation`, the code will create a default dictionary if none is
 provided. The `momentum` sub-dictionary is always used. The `pressure`
@@ -125,7 +132,6 @@ linearGeometryTotalDisplacementCoeffs
     nCorrectors         10000;
     solutionTolerance   1e-06;
     alternativeTolerance 1e-07;
-    materialTolerance   1e-05;
     infoFrequency       100;
 
     restart             false;
@@ -199,6 +205,7 @@ Here `oldTime()` means the value stored at the previous time step.
 The following boundary-condition types are treated specially by the solver:
 
 - `solidTraction` patch fields;
+- `solidSpringDashpot` patch fields;
 - `fixedDisplacementZeroShear` patch fields;
 - `symmetry` patch fields.
 
@@ -232,7 +239,7 @@ family. The key design choices are:
 
 - `D` is the primary solution variable;
 - the geometry is fixed in the governing equations;
-- stress is delegated to `mechanicalModel`;
+- stress is delegated to the `mechanicalConstitutiveLaw` framework;
 - the solver can run in three distinct modes: segregated implicit, PETSc SNES,
   and explicit.
 
@@ -278,7 +285,7 @@ Any other algorithm value is treated as unsupported for this class.
 - optionally applies the linear predictor on the first call in a new time step;
 - assembles a linear momentum equation for `D`;
 - adds stabilisation and optional damping;
-- enforces traction boundary conditions with `enforceTractionBoundaries()`;
+- enforces traction boundary conditions;
 - applies any cell-displacement constraints through `solidModel::setCellDisps()`;
 - solves, relaxes, and checks convergence;
 - updates `DD`, `gradD`, `gradDD`, `pointD`, `pointDD`, and `U`;
@@ -318,25 +325,11 @@ the dimensionality.
 
 `setDeltaT()` is responsible for stability control in this mode.
 
-### Traction boundary enforcement
-
-`enforceTractionBoundaries()` is a small but important helper. It recognises the
-standard solids4foam displacement/traction patch types and applies model-specific
-rules:
-
-- `solidTraction`: uses the patch traction and subtracts the pressure term;
-- `fixedDisplacementZeroShear` and `symmetry`: remove the tangential traction
-  component by projection onto the normal direction.
-
-This means the solver can work with traction BCs without each algorithm having
-to reimplement the patch logic.
-
 ### Extension points
 
 If you extend this model, the main places to consider are:
 
 - `evolve()` for new solution algorithms;
-- `enforceTractionBoundaries()` for new traction-style patches;
 - the constructor if new model-specific checks or options are required.
 
 Keep in mind that this class is intended to remain compatible with the base

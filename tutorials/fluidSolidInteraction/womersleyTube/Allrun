@@ -1,0 +1,101 @@
+#!/bin/bash
+
+# Source tutorial run functions
+. $WM_PROJECT_DIR/bin/tools/RunFunctions
+
+# Source solids4Foam scripts
+source solids4FoamScripts.sh
+
+# Example usage
+# ./Allrun            # default behaviour is IQNILS coupling
+# ./Allrun robin      # Robin-Neumann coupling
+# ./Allrun robin parallel
+# ./Allrun monolithic # quasi-monolithic Newton coupling
+
+# The exact solution is set with coded boundary conditions and #codeStream,
+# which foam-extend lacks, and the sampling uses OpenFOAM.com set types
+solids4Foam::caseDoesNotRunWithFoamExtend
+solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+
+# PETSc is required for this case
+solids4Foam::requirePetscOrExitSilently
+
+coupling=iqnils
+interfaceCondition=dirichletNeumann
+runMode=serial
+
+for arg in "$@"
+do
+    case "$arg" in
+        iqnils|IQNILS)
+            coupling=iqnils
+            interfaceCondition=dirichletNeumann
+            ;;
+        robin|Robin)
+            coupling=robin
+            interfaceCondition=robin
+            ;;
+        monolithic|Monolithic)
+            coupling=monolithic
+            interfaceCondition=dirichletNeumann
+            ;;
+        parallel)
+            runMode=parallel
+            ;;
+        *)
+            echo "Unknown option: $arg"
+            echo "Usage: ./Allrun [iqnils|robin|monolithic] [parallel]"
+            exit 1
+            ;;
+    esac
+done
+
+echo "Using ${coupling} coupling"
+
+# Start from the stored case
+solids4Foam::restoreCaseVariant .
+
+ln -vnsf "fsiProperties.${coupling}" constant/fsiProperties
+ln -vnsf "U.${interfaceCondition}" 0/fluid/U
+ln -vnsf "p.${interfaceCondition}" 0/fluid/p
+
+if [[ "${coupling}" == "monolithic" ]]; then
+    # The quasi-monolithic Newton approach is only implemented for
+    # OpenFOAM.com (checked above); its files are stored as *.monolithic
+    # variants, which replace the links made above
+    solids4Foam::selectCaseVariant . monolithic
+fi
+
+# Check case version is correct
+solids4Foam::convertCaseFormat .
+
+# Create meshes
+# A failing step stops the script with that step's exit status (the plotting
+# below is optional and does not affect the status)
+solids4Foam::runApplication -s solid blockMesh -region solid || exit $?
+solids4Foam::runApplication -s fluid blockMesh -region fluid || exit $?
+
+# Face zone at x = L/2 for the flow rate
+solids4Foam::runApplication -s fluid topoSet -region fluid || exit $?
+
+# Run solver
+if [[ "$runMode" == "parallel" ]]; then
+    # Run parallel
+    solids4Foam::runApplication -s fluid decomposePar -region fluid || exit $?
+    solids4Foam::runApplication -s solid decomposePar -region solid || exit $?
+    solids4Foam::runParallel solids4Foam || exit $?
+    solids4Foam::runApplication -s fluid reconstructPar -region fluid || exit $?
+    solids4Foam::runApplication -s solid reconstructPar -region solid || exit $?
+else
+    # Run serial
+    solids4Foam::runApplication solids4Foam || exit $?
+fi
+
+# Create plots
+if command -v gnuplot &> /dev/null
+then
+    echo "Generating wallDisplacement.pdf using gnuplot"
+    gnuplot wallDisplacement.gnuplot &> /dev/null
+else
+    echo "Please install gnuplot if you would like to generate the plots"
+fi

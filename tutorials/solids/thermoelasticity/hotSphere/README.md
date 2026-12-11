@@ -1,5 +1,5 @@
 ---
-sort: 2
+sort: 3
 ---
 
 # My first tutorial: `hotSphere`
@@ -289,13 +289,11 @@ solidModel thermalLinearGeometry;
 
 thermalLinearGeometryCoeffs
 {
-    nCorrectors          10000;
+    nCorrectors     10000;
 
-    solutionTolerance    1e-6;
+    rTol            1e-6;
 
-    alternativeTolerance 1e-7;
-
-    infoFrequency        100;
+    infoFrequency   100;
 }
 ```
 
@@ -313,10 +311,11 @@ A **linear geometry** approach is also known as a “small strain” or “small
 - `nCorrectors`: this is the maximum number of outer correctors per time-step.
   If `nCorrectors` is reached, this means the equations have not converged to
   the required tolerance.
-- `solutionTolerance` and `alternativeTolerance`: these are solution tolerances
-  for the outer corrector loop. Further details are given below.
-- Iterations will continue until either the D (and T) have converged to the
-  specific **tolerances** or the maximum number of correctors has been reached.
+- `rTol`: this is the relative tolerance for the outer corrector loop. A field
+  has converged when its residual is below `rTol` times its value in the
+  first corrector. Further details are given below.
+- Iterations will continue until both D and T have converged or the maximum
+  number of correctors has been reached.
 - `infoFrequency`: this is the frequency that the outer loop residuals are
   printed to the standard output.
 
@@ -325,8 +324,9 @@ A **linear geometry** approach is also known as a “small strain” or “small
 ### The Mechanical Law
 
 A “solid” analysis requires the definition of the mechanical properties via the
-`mechanicalProperties` dictionary; in this case the `thermoLinearElastic` law is
-specified (Duhamel-Nuemann form of Hooke’s law):
+`mechanicalProperties` dictionary; in this case the `thermoMechanicalLaw` law is
+specified, wrapping the `linearElastic` law (the Duhamel-Neumann form of Hooke’s
+law):
 
 $$
 \boldsymbol{\sigma} = \mu \nabla \boldsymbol{u} + \mu (\nabla \boldsymbol{u})^T
@@ -344,19 +344,25 @@ mechanical
 (
     steel
     {
-        type  thermoLinearElastic;
-        rho   rho [1 -3 0 0 0 0 0] 7750;
-        E     E [1 -1 -2 0 0 0 0] 190e+9;
-        nu    nu [0 0 0 0 0 0 0] 0.305;
-        alpha alpha [0 0 0 -1 0 0 0] 9.7e-06;
-        T0    T0 [0 0 0 1 0 0 0] 300;
+        type            thermoMechanicalLaw;
+        rho             rho [1 -3 0 0 0 0 0] 7750;
+        alpha           alpha [0 0 0 -1 0 0 0] 9.7e-06;
+        T0              T0 [0 0 0 1 0 0 0] 300;
+        mechanicalLaw
+        {
+            type            linearElastic;
+            E               E [1 -1 -2 0 0 0 0] 190e+9;
+            nu              nu [0 0 0 0 0 0 0] 0.305;
+        }
     }
 );
 ```
 
 where, in addition to the density, three mechanical properties must be
-specified: Elastic/Young’s modulus `E`, Poisson’s ratio `ν` and the coefficient
-of linear thermal expansion `α`.
+specified: Elastic/Young’s modulus `E` and Poisson’s ratio `ν`, given to the
+`linearElastic` law inside, and the coefficient of linear thermal expansion
+`α`, given to `thermoMechanicalLaw`, which subtracts the thermal stress from
+the stress of the law it wraps.
 
 As we are performing a heat analysis, so we also need to specify the thermal
 properties via the `thermalProperties` dictionary. In this case the constant law
@@ -382,35 +388,40 @@ thermal
 
 Let us examine the output from the `solids4Foam` solver for this case:
 
+<!-- markdownlint-disable MD013 -->
 ```plaintext
 Time = 1
 
 Evolving thermal solid solver
 Solving coupled energy and displacements equation for T and D
-    Corr, res (T & D), relRes (T & D), matRes, iters (T & D)
-    100, 3.37856e-10, 9.48897e-06, 0, 3.1907e-05, 0, 0, 12
-    200, 1.97288e-10, 2.07022e-06, 0, 7.17093e-06, 0, 0, 10
-    300, 9.26738e-10, 4.86841e-07, 0, 1.6726e-06, 0, 0, 10
-    The residuals have converged
-    337, 1.64639e-10, 2.83573e-07, 0, 9.86025e-07, 0, 0, 12
-
+setCellDisplacements: reading cellDisplacements
+Initial Residual Norm (T, D) = 1, 1.73205
+Initial Solution Norm (T, D) = 29804.7, 3.34127e-05
+ Iteration   Residual Norm (T)       Step Norm (T)   Residual Norm (D)       Step Norm (D)
+       100         1.57459e-09         5.83022e-06         9.37311e-05         1.33361e-07
+       200         1.08366e-09         4.79591e-06         1.47944e-05         1.80629e-08
+       300         5.41031e-10                   0         2.87528e-06         3.01442e-09
+       335: Converged - T and D tolerances met.
 Max T = 340
-Min T = 301.118
-Max magnitude of heat flux = 321505
-Max epsilonEq = 0.000254994
-Max sigmaEq (von Mises stress) = 5.56883e+07
-ExecutionTime = 8.73 s  ClockTime = 9 s
+Min T = 301.121
+Max magnitude of heat flux = 321516
+Max epsilonEq = 0.00023979
+Max sigmaEq (von Mises stress) = 5.23678e+07
+ExecutionTime = 4.07 s  ClockTime = 4 s
 ```
+<!-- markdownlint-enable MD013 -->
 
-For solid analyses, the `solids4Foam` solver checks three types of residuals:
+For each of `T` and `D`, the `solids4Foam` solver writes:
 
-- `res`: linear solver residual
-- `relRes`: relative residual - change of the primitive variable
-- `matRes`: material residual - for nonlinear material laws
+- `Residual Norm`: the initial residual of the field's linear solver;
+- `Step Norm`: the L2 norm of the change in the field since the previous
+  corrector.
 
-where the tolerances are specified in the `solidProperties` dictionary. In this
-case, there are residuals for `T` and `D`. The material residual is zero because
-a linear mechanical law was selected (no need to iterate).
+A field has converged when its residual norm is below `rTol` times the initial
+residual norm or below `aTol`, or when its step norm is below `sTol` times its
+solution norm. `aTol` and `sTol` are not set here, so their
+defaults (`1e-50` and `1e-10`) apply. The loop stops when `T` and `D` have both
+converged.
 
 ---
 
@@ -476,9 +487,11 @@ bool thermalLinGeomSolid::evolve()
     Info<< "Evolving thermal solid solver" << endl;
 
     int iCorr = 0;
-    lduSolverPerformance solverPerfD;
-    lduSolverPerformance solverPerfT;
-    blockLduMatrix::debug = 0;
+    bool stop = false;
+    ...
+    const convergenceParameters convParam =
+        readConvergenceParameters(solidModelDict());
+    ...
 
     Info<< "Solving coupled energy and displacements equation for T and D"
         << endl;
@@ -511,14 +524,18 @@ $$
         // Under-relaxation the linear system
         TEqn.relax();
 
-        // Solve the linear system
-        solverPerfT = TEqn.solve();
+        // Solve the linear system and store the residual
+        residualNormT = mag(TEqn.solve().initialResidual());
+        ...
 
         // Under-relax the field
         T_.relax();
 
         // Update gradient of temperature
         gradT_ = fvc::grad(T_);
+
+        // Update the stress with the new temperature
+        correctStress();
 
         // Store fields for under-relaxation and residual calculation
         D().storePrevIter();
@@ -531,7 +548,7 @@ $$
           - fvc::laplacian(impKf_, D(), "laplacian(DD,D)")
           + fvc::div(sigma(), "div(sigma)")
           + rho()*g()
-          + mechanical().RhieChowCorrection(D(), gradD())
+          + impK_*momentumStabilisation().cellVector(nullptr, true)
         );
 ...
 ```
@@ -560,14 +577,18 @@ $$
         // Under-relaxation the linear system
         TEqn.relax();
 
-        // Solve the linear system
-        solverPerfT = TEqn.solve();
+        // Solve the linear system and store the residual
+        residualNormT = mag(TEqn.solve().initialResidual());
+        ...
 
         // Under-relax the field
         T_.relax();
 
         // Update gradient of temperature
         gradT_ = fvc::grad(T_);
+
+        // Update the stress with the new temperature
+        correctStress();
 
         // Store fields for under-relaxation and residual calculation
         D().storePrevIter();
@@ -580,7 +601,7 @@ $$
           - fvc::laplacian(impKf_, D(), "laplacian(DD,D)")
           + fvc::div(sigma(), "div(sigma)")
           + rho()*g()
-          + mechanical().RhieChowCorrection(D(), gradD())
+          + impK_*momentumStabilisation().cellVector(nullptr, true)
         );
 ...
 ```
@@ -597,8 +618,9 @@ $$
         // Under-relaxation the linear system
         DEqn.relax();
 
-        // Solve the linear system
-        solverPerfD = DEqn.solve();
+        // Solve the linear system and store the residual
+        residualNormD = mag(DEqn.solve().initialResidual());
+        ...
 
         // Under-relax the field
         relaxField(D(), iCorr);
@@ -610,22 +632,46 @@ $$
         U() = fvc::ddt(D());
 
         // Update gradient of displacement
-        mechanical().grad(D(), gradD());
+        gradD() = fvc::grad(D());
 
         // Update gradient of displacement increment
         gradDD() = gradD() - gradD().oldTime();
 
         // Calculate the stress using run-time selectable mechanical law
-        mechanical().correct(sigma());
+        correctStress();
+        ...
+
+        ++iCorr;
+        ...
+
+        // Check the convergence of T and D, each on its own
+        const bool stopT =
+            checkConvergence
+            (
+                residualNormT,
+                initialResidualNormT,
+                deltaXNormT,
+                xNormT,
+                iCorr,
+                fieldConvParam
+            );
+        const bool stopD =
+            checkConvergence
+            (
+                residualNormD,
+                initialResidualNormD,
+                deltaXNormD,
+                xNormD,
+                iCorr,
+                fieldConvParam
+            );
+        stop = stopT && stopD;
+        ...
     }
-    while
-    (
-        !converged(iCorr, solverPerfD, solverPerfT, D(), T_)
-     && ++iCorr < nCorr()
-    ); // loop around TEqn and DEqn
+    while (!stop);
 
     // Interpolate cell displacements to vertices
-    mechanical().interpolate(D(), pointD());
+    interpolatePointDisplacement(D(), gradD(), pointD());
 
     // Increment of displacement
     DD() = D() - D().oldTime();
@@ -642,15 +688,18 @@ convergence is achieved.
 
 #### `mechanicalLaw`
 
-For the `hotSphere` test case, we have selected the `thermoLinearElastic`
-mechanical law in the `mechanicalProperties` dictionary: this class will perform
-the calculation of stress for the solid.
+The stress is calculated by the laws of the mechanicalConstitutiveLaw
+framework, selected in the `mechanicalProperties` dictionary: here
+`thermoMechanicalLaw`, wrapping `linearElastic`. `correctStress()` in the solid
+model gathers the displacement gradient and the temperature at each integration
+point and asks the law for the stress there.
 
-The code for the `thermoLinearElastic` mechanical law class is located at:
+The code for the `thermoMechanicalLaw` law is located at:
 
 ```bash
-solids4foam/src/solids4FoamModels/materialModels/mechanicalModel/mechanicalLaws/
-linearGeometryLaws/thermoLinearElastic/thermoLinearElastic.C
+solids4foam/src/solids4FoamModels/mechanicalConstitutiveLaw/
+mechanicalConstitutiveLaws/thermoMechanicalLawMechanicalConstitutiveLaw/
+thermoMechanicalLawMechanicalConstitutiveLaw.C
 ```
 
 $$
@@ -662,91 +711,61 @@ $$
 
 where $$(2\mu + 3\lambda) = 3K$$.
 
-Let us examine the “correct” function of this class to see how the stress is
+Let us examine the `evaluate` function of this class to see how the stress is
 calculated:
 
 ```c++
-void Foam::thermoLinearElastic::correct(volSymmTensorField& sigma)
+void Foam::thermoMechanicalLawMechanicalConstitutiveLaw::evaluate
+(
+    const smallStrainMechanicalConstitutiveLawKinematics& kin,
+    const mechanicalConstitutiveLawInputs& inputs,
+    mechanicalConstitutiveLawState& state,
+    mechanicalConstitutiveLawResponse& response
+) const
 {
-    // Calculate linear elastic stress
-    linearElastic::correct(sigma);
+    // The mechanical response, written straight into the caller's storage.
+    // The sub-law gets its own child state, so its history is its own, and the
+    // response is a view rather than a copy, so there is nothing to write back
+    subLawPtr_->evaluate(kin, inputs, state.child(subStateName_), response);
 
-    if (TPtr_.valid())
-    {
-        // Add thermal stress component
-        sigma -= 3.0*K()*alpha_*(TPtr_() - T0_)*symmTensor(I);
-    }
-    else
-    {
-        // Lookup the temperature field from the solver
-        const volScalarField& T = mesh().lookupObject<volScalarField>("T");
+    UIndirectList<symmTensor>& sigma = response.stress();
 
-        // Add thermal stress component
-        sigma -= 3.0*K()*alpha_*(T - T0_)*symmTensor(I);
+    const scalarField& T = inputs.getScalar(TName_);
+
+    // The thermal term uses the sub-law's bulk modulus
+    const scalar threeKAlpha =
+        3.0*subLawPtr_->kappa().value()*alpha_.value();
+
+    const scalar T0 = T0_.value();
+
+    forAll(sigma, i)
+    {
+        sigma[i] -= (threeKAlpha*(T[i] - T0))*symmTensor(I);
     }
 }
 ```
 
-As `thermoLinearElastic` derives from the **linearElastic law**, we will also
-examine the “correct” function for this class:
+The stress of the wrapped law comes first, and the thermal stress is then
+subtracted from it. For the wrapped **linearElastic law**, the code is located
+at:
 
 ```bash
-solids4foam/src/solids4FoamModels/materialModels/mechanicalModel/mechanicalLaws/
-linearGeometryLaws/linearElastic/linearElastic.C
+solids4foam/src/solids4FoamModels/mechanicalConstitutiveLaw/
+mechanicalConstitutiveLaws/linearElasticMechanicalConstitutiveLaw/
+linearElasticMechanicalConstitutiveLaw.C
 ```
+
+and its `evaluate` function computes, integration point by integration point,
 
 ```c++
-void Foam::linearElastic::correct(volSymmTensorField& sigma)
-{
-   // Calculate total strain
-    if (incremental())
+    forAll(sigma, i)
     {
-        // Lookup gradient of displacement increment
-        const volTensorField& gradDD =
-            mesh().lookupObject<volTensorField>("grad(DD)");
-
-        epsilon_ = epsilon_.oldTime() + symm(gradDD);
+        sigma[i] =
+            muVal*twoSymm(gradD[i]) + lambdaVal*tr(gradD[i])*I + sigma0[i];
     }
-    else
-    {
-        // Lookup gradient of displacement
-        const volTensorField& gradD =
-            mesh().lookupObject<volTensorField>("grad(D)");
-
-        epsilon_ = symm(gradD);
-    }
-    // For planeStress, correct strain in the out of plane direction
-        if (planeStress())
-        {
-            if (mesh().solutionD()[vector::Z] > -1)
-            {
-                FatalErrorIn
-                (
-                    "void Foam::linearElasticMisesPlastic::"
-                    "correct(volSymmTensorField& sigma)"
-                )   << "For planeStress, this material law assumes the empty "
-                    << "direction is the Z direction!" << abort(FatalError);
-            }
-
-            epsilon_.replace
-            (
-                symmTensor::ZZ,
-            -(nu_/E_)
-            *(sigma.component(symmTensor::XX) + sigma.component(symmTensor::YY))
-            );
-        }
-
-    // Hooke's law : standard form
-    //sigma = 2.0*mu_*epsilon_ + lambda_*tr(epsilon_)*I + sigma0_;
-
-    // Hooke's law : partitioned deviatoric and dilation form
-    const volScalarField trEpsilon = tr(epsilon_);
-    calculateHydrostaticStress(sigmaHyd_, trEpsilon);
-    sigma = 2.0*mu_*dev(epsilon_) + sigmaHyd_*I + sigma0_;
-}
 ```
 
-where `sigma0_` is an optional initial residual stress field, and the standard
+where `sigma0` is an optional initial residual stress field, and the standard
 Hooke’s law can be expressed in a number of equivalent forms:
 
 $$

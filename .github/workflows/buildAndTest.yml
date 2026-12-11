@@ -1,87 +1,183 @@
 # Build and test solids4foam using Docker containers
+#
+# Each job builds solids4foam and runs the one-time-step smoke test of every
+# tutorial (tutorials/Alltest).
+#
+# Which versions are tested:
+#   - every pull request: OpenFOAM-v2512, OpenFOAM-9 and foam-extend-4.1,
+#     without PETSc. Their PETSc variants are built and tested by
+#     buildAndRegressionTest.yml
+#   - OpenFOAM-v2412 and OpenFOAM-v2312, each with and without PETSc: only on
+#     pull requests labelled "test-openfoamv2412" or "test-openfoamv2312",
+#     on pull requests targeting master, which precede a release, and when
+#     run manually. Adding a label starts the jobs of that version, whatever
+#     the base branch. A pull request retargeted to master gets them from its
+#     next push (a re-run keeps the old base branch), or from the labels
+#
+# Draft pull requests are not tested: the jobs run when the pull request is
+# marked ready for review, and on every push after that.
 name: Build and test
 
 on:
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    # Skipped only when every changed file matches: a change to a README
+    # together with code is still tested
+    paths-ignore:
+      - '**/*.md'
+      - '.github/review/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.agents/**'
+      - '.claude/**'
 
-# The unity field selects the build mode, so that both are covered on every
-# supported version: the entries without PETSc build conventionally, which is
-# the default a user gets, and those with PETSc build as unity builds, where
-# the generated sources must also see the PETSc headers
+# A new push to a pull request cancels the run for the previous push. Adding a
+# label starts a run of its own, which neither cancels nor is cancelled by the
+# runs for pushes
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref
+    }}${{ github.event.action == 'labeled' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The GITHUB_TOKEN is only needed to read the repository
+permissions:
+  contents: read
+
 jobs:
+  # The matrix depends on the event and the pull request's labels, which a
+  # job-level "if" cannot test per matrix entry, so it is selected here
+  select-matrix:
+    name: Select the versions to build
+    if: >-
+      (github.event_name != 'pull_request' ||
+       !github.event.pull_request.draft) &&
+      (github.event.action != 'labeled' ||
+       startsWith(github.event.label.name, 'test-openfoam'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    env:
+      # An entry with an empty label is built on every pull request. The
+      # unity field selects the build mode: the entries without PETSc build
+      # conventionally, which is the default a user gets, and those with
+      # PETSc build as unity builds, where the generated sources must also see
+      # the PETSc headers. OpenFOAM-9 is the exception: its PETSc regression
+      # job builds conventionally, so it builds as a unity build here, and
+      # both modes stay covered on every version
+      ALL_ENTRIES: |
+        [
+          {
+            "name": "OpenFOAM-v2512",
+            "image": "philippic/openfoam-v2512:ubuntu-24.04",
+            "source": "/usr/lib/openfoam/openfoam2512/etc/bashrc",
+            "buildflags": "-j",
+            "unity": "0",
+            "label": ""
+          },
+          {
+            "name": "OpenFOAM-v2412",
+            "image": "philippic/openfoam-v2412:ubuntu-22.04",
+            "source": "/usr/lib/openfoam/openfoam2412/etc/bashrc",
+            "buildflags": "-j",
+            "unity": "0",
+            "label": "test-openfoamv2412"
+          },
+          {
+            "name": "OpenFOAM-v2312",
+            "image": "opencfd/openfoam-dev:2312",
+            "source": "/usr/lib/openfoam/openfoam2312/etc/bashrc",
+            "buildflags": "-j",
+            "unity": "0",
+            "label": "test-openfoamv2312"
+          },
+          {
+            "name": "OpenFOAM-9",
+            "image": "philippic/openfoam-9-ubuntu20.04:latest",
+            "source": "/opt/openfoam9/etc/bashrc",
+            "buildflags": "-j",
+            "unity": "1",
+            "label": ""
+          },
+          {
+            "name": "foam-extend-4.1",
+            "image": "philippic/foam-extend-4.1-ubuntu20.04:latest",
+            "source": "/home/dockeruser/foam/foam-extend-4.1/etc/bashrc",
+            "buildflags": "",
+            "unity": "0",
+            "label": ""
+          },
+          {
+            "name": "OpenFOAM-v2412-PETSc",
+            "image": "philippic/openfoam-v2412:ubuntu-22.04-petsc-no-openmp-system-blas",
+            "source": "/usr/lib/openfoam/openfoam2412/etc/bashrc",
+            "buildflags": "-j",
+            "unity": "1",
+            "label": "test-openfoamv2412"
+          },
+          {
+            "name": "OpenFOAM-v2312-PETSc",
+            "image": "philippic/openfoam-v2312:ubuntu-22.04-petsc-no-openmp-system-blas",
+            "source": "/usr/lib/openfoam/openfoam2312/etc/bashrc",
+            "buildflags": "-j",
+            "unity": "1",
+            "label": "test-openfoamv2312"
+          }
+        ]
+      EVENT_NAME: ${{ github.event_name }}
+      EVENT_ACTION: ${{ github.event.action }}
+      EVENT_LABEL: ${{ github.event.label.name }}
+      BASE_REF: ${{ github.base_ref }}
+      PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+    steps:
+      - name: Select the matrix entries
+        id: select
+        run: |
+          set -euo pipefail
+          # Everything for manual runs and pull requests into master
+          all=false
+          if [[ "${EVENT_NAME}" != pull_request || "${BASE_REF}" == master ]]
+          then
+              all=true
+          fi
+          # Adding a label builds only the entries it selects, as the runs
+          # for the pushes build the rest. This holds for any base branch, so
+          # that a label also adds its version to a pull request retargeted
+          # to master, whose earlier runs did not build it. Otherwise, build
+          # the entries for every pull request and those selected by the pull
+          # request's labels
+          matrix="$(
+              jq -c \
+                  --argjson all "${all}" \
+                  --arg action "${EVENT_ACTION}" \
+                  --arg label "${EVENT_LABEL}" \
+                  --argjson labels "${PR_LABELS:-null}" \
+                  'map(select(
+                      if $action == "labeled" then
+                          .label != "" and .label == $label
+                      else
+                          .label == "" or $all
+                          or (.label as $l | ($labels // []) | any(. == $l))
+                      end
+                  ) | del(.label))' \
+                  <<< "${ALL_ENTRIES}"
+          )"
+          echo "Selected: $(jq -r 'map(.name) | join(", ")' <<< "${matrix}")"
+          echo "matrix=${matrix}" >> "${GITHUB_OUTPUT}"
+
   build-and-test:
     name: Build on ${{ matrix.container-image.name }}
+    needs: select-matrix
+    if: needs.select-matrix.outputs.matrix != '[]'
     runs-on: ubuntu-22.04
+    # About 30 minutes; a hung case fails the job instead of holding a runner
+    # for the 6-hour default
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        container-image:
-          # --------------------------------------------------
-          # OpenFOAM.com (no PETSc)
-          # --------------------------------------------------
-          - name: "OpenFOAM-v2512"
-            image: "philippic/openfoam-v2512:ubuntu-22.04"
-            source: "/usr/lib/openfoam/openfoam2512/etc/bashrc"
-            buildflags: "-j"
-            unity: "0"
-
-          - name: "OpenFOAM-v2412"
-            image: "philippic/openfoam-v2412:ubuntu-22.04"
-            source: "/usr/lib/openfoam/openfoam2412/etc/bashrc"
-            buildflags: "-j"
-            unity: "0"
-
-          - name: "OpenFOAM-v2312"
-            image: "opencfd/openfoam-dev:2312"
-            source: "/usr/lib/openfoam/openfoam2312/etc/bashrc"
-            buildflags: "-j"
-            unity: "0"
-
-          - name: "OpenFOAM-9"
-            image: "philippic/openfoam-9-ubuntu20.04:latest"
-            source: "/opt/openfoam9/etc/bashrc"
-            buildflags: "-j"
-            unity: "0"
-
-          - name: "foam-extend-4.1"
-            image: "philippic/foam-extend-4.1-ubuntu20.04:latest"
-            source: "/home/dockeruser/foam/foam-extend-4.1/etc/bashrc"
-            buildflags: ""
-            unity: "0"
-
-          # --------------------------------------------------
-          # OpenFOAM.com + PETSc
-          # --------------------------------------------------
-          - name: "OpenFOAM-v2512-PETSc"
-            image: "philippic/openfoam-v2512:ubuntu-22.04-petsc-no-openmp-system-blas"
-            source: "/usr/lib/openfoam/openfoam2512/etc/bashrc"
-            buildflags: "-j"
-            unity: "1"
-
-          - name: "OpenFOAM-v2412-PETSc"
-            image: "philippic/openfoam-v2412:ubuntu-22.04-petsc-no-openmp-system-blas"
-            source: "/usr/lib/openfoam/openfoam2412/etc/bashrc"
-            buildflags: "-j"
-            unity: "1"
-
-          - name: "OpenFOAM-v2312-PETSc"
-            image: "philippic/openfoam-v2312:ubuntu-22.04-petsc-no-openmp-system-blas"
-            source: "/usr/lib/openfoam/openfoam2312/etc/bashrc"
-            buildflags: "-j"
-            unity: "1"
-
-          - name: "OpenFOAM-9-PETSc"
-            image: "philippic/openfoam-9:ubuntu20.04-petsc-no-openmp-system-blas"
-            source: "/opt/openfoam9/etc/bashrc"
-            buildflags: "-j"
-            unity: "1"
-
-          - name: "foam-extend-4.1-PETSc"
-            image: "philippic/foam-extend-4.1:ubuntu20.04-petsc-no-openmp-system-blas"
-            source: "/home/dockeruser/foam/foam-extend-4.1/etc/bashrc"
-            buildflags: ""
-            unity: "1"
+        container-image: ${{ fromJSON(needs.select-matrix.outputs.matrix) }}
     container:
       image: ${{ matrix.container-image.image }}
       options: --user 1001

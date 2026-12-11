@@ -69,6 +69,9 @@ class solidTractionFvPatchVectorField
         //- Traction
         mutable vectorField traction_;
 
+        //- Traction component at the face quadrature points
+        mutable autoPtr<CompactListList<vector>> tractionQuadraturePtr_;
+
         //- Pressure
         mutable scalarField pressure_;
 
@@ -185,8 +188,18 @@ public:
 
             virtual vectorField& traction()
             {
+                tractionQuadraturePtr_.clear();
                 return traction_;
             }
+
+            //- Set face traction and use it as a constant quadrature value
+            void setTraction(const vectorField& traction);
+
+            //- Set traction component at the face quadrature points
+            void setTractionQuadrature
+            (
+                const CompactListList<vector>& tractionQuadrature
+            );
 
             virtual const scalarField& pressure() const
             {
@@ -198,7 +211,15 @@ public:
                 return pressure_;
             }
 
-            // Non-const access to the extrapolateValue flag
+            //- Return the complete prescribed traction for the given normals
+            tmp<vectorField> boundaryTraction(const vectorField& n) const;
+
+            //- Enable extrapolation of the patch value from the adjacent cell
+            void enableExtrapolation();
+
+            //- Non-const access to the extrapolateValue flag
+            //  Prefer enableExtrapolation() when enabling this option so that
+            //  incompatible settings are diagnosed.
             Switch& extrapolateValue()
             {
                 return extrapolateValue_;
@@ -208,6 +229,21 @@ public:
             const Switch& useUndeformedArea() const
             {
                 return useUndeformedArea_;
+            }
+
+            //- Are the traction or the pressure set from a time series or a
+            //  field, which updateCoeffs applies every time-step?
+            bool prescribedLoad() const
+            {
+                return
+                    tractionSeries_.size() || pressureSeries_.size()
+                 || tractionFieldPtr_.valid() || pressureFieldPtr_.valid();
+            }
+
+            //- Under-relaxation factor of the patch gradient
+            scalar relaxationFactor() const
+            {
+                return relaxFac_;
             }
 
         // Mapping functions
@@ -239,10 +275,8 @@ public:
 #endif
         );
 
-#ifndef FOAMEXTEND
         //- Return face quadrature values, used for high order solvers
         virtual autoPtr<CompactListList<vector>> evaluateQuadrature() const;
-#endif
 
 
         //- Write

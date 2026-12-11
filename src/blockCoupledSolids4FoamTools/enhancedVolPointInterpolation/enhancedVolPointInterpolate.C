@@ -137,6 +137,10 @@ void Foam::enhancedVolPointInterpolation::interpolateInternalField
 
     const labelListList& pointCells = vf.mesh().pointCells();
 
+    // Write through primitiveFieldRef() so that the old-time field is stored
+    // before it is overwritten
+    Field<Type>& pfi = pf.primitiveFieldRef();
+
     // Multiply volField by weighting factor matrix to create pointField
     forAll(pointCells, pointi)
     {
@@ -145,11 +149,11 @@ void Foam::enhancedVolPointInterpolation::interpolateInternalField
             const scalarList& pw = pointWeights_[pointi];
             const labelList& ppc = pointCells[pointi];
 
-            pf[pointi] = Zero;
+            pfi[pointi] = Zero;
 
             forAll(ppc, pointCelli)
             {
-                pf[pointi] += pw[pointCelli]*vf[ppc[pointCelli]];
+                pfi[pointi] += pw[pointCelli]*vf[ppc[pointCelli]];
             }
         }
     }
@@ -165,7 +169,8 @@ void Foam::enhancedVolPointInterpolation::interpolateDimensionedInternalField
 {
     if (debug)
     {
-        Pout<< "enhancedVolPointInterpolation::interpolateDimensionedInternalField("
+        Pout<< "enhancedVolPointInterpolation::"
+               "interpolateDimensionedInternalField("
             << "const DimensionedField<Type, volMesh>&, "
             << "DimensionedField<Type, pointMesh>&) : "
             << "interpolating field " << vf.name() << " from cells to points "
@@ -217,7 +222,8 @@ void Foam::enhancedVolPointInterpolation::interpolateDimensionedInternalField
 
 
 template<class Type>
-Foam::tmp<Foam::Field<Type>> Foam::enhancedVolPointInterpolation::flatBoundaryField
+Foam::tmp<Foam::Field<Type>>
+Foam::enhancedVolPointInterpolation::flatBoundaryField
 (
     const GeometricField<Type, fvPatchField, volMesh>& vf
 ) const
@@ -369,7 +375,8 @@ void Foam::enhancedVolPointInterpolation::interpolate
 {
     if (debug)
     {
-        Pout<< "enhancedVolPointInterpolation::interpolateDimensionedInternalField("
+        Pout<< "enhancedVolPointInterpolation::"
+               "interpolateDimensionedInternalField("
             << "const DimensionedField<Type, volMesh>&, "
             << "const DimensionedField<GradType, volMesh>&, "
             << "DimensionedField<Type, pointMesh>&) : "
@@ -426,6 +433,31 @@ void Foam::enhancedVolPointInterpolation::interpolate
             pf[pointi] /= s;
         }
     }
+}
+
+
+template<class Type>
+void Foam::enhancedVolPointInterpolation::interpolate
+(
+    const GeometricField<Type, fvPatchField, volMesh>& vf,
+    const GeometricField
+    <
+        typename outerProduct<vector, Type>::type,
+        fvPatchField,
+        volMesh
+    >& gradVf,
+    GeometricField<Type, pointPatchField, pointMesh>& pf
+) const
+{
+    // Pass pf.ref() rather than pf so that the old-time field is stored before
+    // it is overwritten; writing through the DimensionedField base class
+    // bypasses GeometricField::storeOldTimes()
+    interpolate
+    (
+        vf.internalField(),
+        gradVf.internalField(),
+        pf.ref()
+    );
 }
 
 
@@ -583,7 +615,12 @@ Foam::enhancedVolPointInterpolation::interpolate
     const GeometricField<Type, fvPatchField, volMesh>& vf
 ) const
 {
-    return interpolate(vf, "enhancedVolPointInterpolate(" + vf.name() + ')', false);
+    return interpolate
+    (
+        vf,
+        "enhancedVolPointInterpolate(" + vf.name() + ')',
+        false
+    );
 }
 
 
@@ -685,7 +722,12 @@ Foam::enhancedVolPointInterpolation::interpolate
     const DimensionedField<Type, volMesh>& vf
 ) const
 {
-    return interpolate(vf, "enhancedVolPointInterpolate(" + vf.name() + ')', false);
+    return interpolate
+    (
+        vf,
+        "enhancedVolPointInterpolate(" + vf.name() + ')',
+        false
+    );
 }
 
 

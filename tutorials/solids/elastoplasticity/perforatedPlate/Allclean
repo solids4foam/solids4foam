@@ -8,6 +8,24 @@ source solids4FoamScripts.sh
 
 cleanCase
 \rm -rf constant/polyMesh/boundary case.foam postProcessing system/*Subset energies.dat
+\rm -f constant/*.withDefaultValues
 
 # Restore the stored case format
 solids4Foam::restoreCaseFormat .
+
+# Link back to the default solution algorithm. Only a link is replaced: a
+# regular file is an edited copy, e.g. from tutorials/Alltest, which must
+# survive this script
+for file in constant/solidProperties system/fvSolution
+do
+    if [ -L "${file}" ]
+    then
+        ln -nsf "${file##*/}.segregated" "${file}"
+    fi
+done
+
+# Remove the regression test cases too with ./Allclean all
+if [ "${1:-}" = "all" ]
+then
+    rm -rf regressionTests
+fi

@@ -6,17 +6,16 @@
 # Source solids4Foam scripts
 source solids4FoamScripts.sh
 
-# In OpenFOAM.org, cleanCase removes constant/polyMesh entirely, which would
-# delete the blockMeshDict stored there in this case and leave the case unable
-# to re-run. Stash the blockMeshDict and restore it after cleanCase, as is done
-# in the cooksMembrane tutorial.
-[ -f constant/polyMesh/blockMeshDict ] && cp constant/polyMesh/blockMeshDict system/
 cleanCase
-[ -f system/blockMeshDict ] && mkdir -p constant/polyMesh \
-    && mv system/blockMeshDict constant/polyMesh/
 
 \rm -rf constant/polyMesh/sets constant/polyMesh/*Zones*
 \rm -rf VTK case.foam postProcessing 0/DD
 
 # Restore the stored case format
 solids4Foam::restoreCaseFormat .
+
+# Remove the regression test cases too with ./Allclean all
+if [ "${1:-}" = "all" ]
+then
+    rm -rf regressionTests
+fi

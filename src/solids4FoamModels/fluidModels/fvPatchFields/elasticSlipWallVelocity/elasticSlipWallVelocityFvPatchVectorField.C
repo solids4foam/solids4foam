@@ -23,6 +23,7 @@ License
 #include "surfaceFields.H"
 #include "fvcMeshPhi.H"
 #include "backwardDdtScheme.H"
+#include "bdfFsiCheck.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -105,6 +106,29 @@ elasticSlipWallVelocityFvPatchVectorField
 
     oldFc_ = Fc_;
     oldoldFc_ = Fc_;
+
+    if (dict.found("oldFaceCentres") && dict.found("oldOldFaceCentres"))
+    {
+        // Restore the face-centre histories written by write(). myTimeIndex_
+        // is already the current time index, so the histories are not shifted
+        // again for this time
+        oldFc_ = vectorField("oldFaceCentres", dict, p.size());
+        oldoldFc_ = vectorField("oldOldFaceCentres", dict, p.size());
+    }
+    else if (dict.found("oldFaceCentres") || dict.found("oldOldFaceCentres"))
+    {
+        WarningInFunction
+            << "Only one of oldFaceCentres and oldOldFaceCentres is given"
+            << " for patch " << p.name() << " of field "
+#ifdef OPENFOAM_NOT_EXTEND
+            << internalField().name()
+#else
+            << dimensionedInternalField().name()
+#endif
+            << ": both entries are required to restore the face-centre"
+            << " history" << nl
+            << "    The current face centres will be used instead" << endl;
+    }
 
     //
     if (dict.found("refValue"))
@@ -194,7 +218,7 @@ void elasticSlipWallVelocityFvPatchVectorField::updateCoeffs()
         return;
     }
 
-    Info << "elasticSlipWallVelocityFvPatchVectorField::updateCoeffs" << endl;
+    Info<< "elasticSlipWallVelocityFvPatchVectorField::updateCoeffs" << endl;
 
 #ifdef OPENFOAM_NOT_EXTEND
     const fvMesh& mesh = internalField().mesh();
@@ -226,6 +250,13 @@ void elasticSlipWallVelocityFvPatchVectorField::updateCoeffs()
 #else
         mesh.schemesDict().ddtScheme("ddt(" + U.name() +')')
 #endif
+    );
+
+    bdfFsiCheck
+    (
+        mesh,
+        U.name(),
+        "elasticSlipWallVelocityFvPatchVectorField::updateCoeffs"
     );
 
     if (ddtScheme == fv::backwardDdtScheme<vector>::typeName)
@@ -348,8 +379,12 @@ void elasticSlipWallVelocityFvPatchVectorField::write(Ostream& os) const
     fvPatchVectorField::write(os);
 #ifdef OPENFOAM_ORG
     writeEntry(os, "value", *this);
+    writeEntry(os, "oldFaceCentres", oldFc_);
+    writeEntry(os, "oldOldFaceCentres", oldoldFc_);
 #else
     writeEntry("value", os);
+    oldFc_.writeEntry("oldFaceCentres", os);
+    oldoldFc_.writeEntry("oldOldFaceCentres", os);
 #endif
 }
 

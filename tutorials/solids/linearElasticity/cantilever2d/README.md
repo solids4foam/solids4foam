@@ -109,11 +109,11 @@ In solids4foam, there are several solid models which can solve this problem;
    accuracy. The `highOrder` Allrun option retains the Jacobian-free
    Newton-Krylov solver settings and uses the assembled matrix as a physical
    preconditioner. The `highOrderJacobian` option is a regression-only test:
-   it removes the matrix-free options, sets `snes_type ksponly;`, and disables
-   stabilisation so that it solves with the assembled high-order Jacobian.
-   This mimics the discretisation in [6]. The assembled high-order Jacobian
-   does not include stabilisation, so this direct solve is acceptable only on
-   regular meshes; see [5].
+   it removes the matrix-free options, sets `snes_type ksponly;`, and solves
+   the problem with the assembled high-order Jacobian. This Jacobian includes
+   the stabilisation contribution, which improves convergence on irregular
+   meshes; see [5]. This extends the discretisation presented in [6], which
+   was formulated without stabilisation.
 
 ```note
 Approach 4 uses simplified uniform displacement (left) and uniform traction
@@ -173,6 +173,30 @@ Table 1 lists the wall-clock times rounded to the nearest second for the
 | 3        | 5120           | 1           |
 | 4        | 5120           | -           |
 | 5        | 5120           | 1           |
+
+---
+
+## Verification and Convergence Study
+
+The opt-in [`verification/`](verification/) directory adds the
+order-of-accuracy sweep described above. It scales the axial and
+through-thickness divisions by powers of two from $$40 \times 2$$ to $$320
+\times 16$$ cells and reads the displacement and stress error norms that the
+`cantileverAnalyticalSolution` function object already writes to the solver
+log:
+
+```bash
+cd verification
+./Allverify
+```
+
+For the default `petscSnes` approach, the relative displacement L2 error falls
+from $$0.170$$ to $$0.00604$$ over that family, a net order of $$1.61$$ that is
+still approaching second order (the last refinement gives $$1.88$$), and the
+whole sweep takes about 100 seconds. The `vertexCentred` approach is cleanly
+second order, and the `highOrder` approach reproduces the cubic Timoshenko
+solution to machine precision. The study is separate from `regressionTest.sh`
+and is not run by the normal tutorial tests.
 
 ---
 

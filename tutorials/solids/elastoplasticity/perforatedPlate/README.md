@@ -91,6 +91,31 @@ be run using the included `Allrun` script, i.e. `> ./Allrun`.
 The `Allrun` script first creates the mesh using `blockMesh`
 and runs the `solids4Foam` solver.
 
+By default the momentum equation is solved by the segregated algorithm:
+`constant/solidProperties` and `system/fvSolution` link to their `.segregated`
+files. `./Allrun petscSnes` links them to their `.petscSnes` files instead,
+which solve it with Newton-Krylov in PETSc SNES, with the PETSc options in the
+`D` solver of `system/fvSolution.petscSnes`; it is skipped when PETSc is not
+installed. `./Allrun segregated` links the `.segregated` files again. Both
+give the same answer. In the PETSc SNES solution, the residual,
+including the plastic return mapping, is evaluated matrix-free
+(`-snes_mf_operator`), so Newton uses the elastoplastic tangent, and the
+compact approximate Jacobian only preconditions the Krylov solver. Two of the
+options matter for plasticity:
+
+- `-snes_mf_operator`: without it, the compact approximate Jacobian, which
+  has no plastic softening, is used as the Newton Jacobian, and the iteration
+  converges only linearly.
+- `-snes_linesearch_type basic`: when the load reverses at $$t = 10$$ s, the
+  predicted displacement continues the loading while the plastic cells unload
+  elastically. Full Newton steps cross back into the elastic range in a few
+  iterations. A backtracking line search (`bt`) also converged with the
+  default Krylov tolerance. Combined with the loose `-ksp_rtol 1e-3` used
+  here, it stalled at this step on a mesh refined four times.
+
+`./Allclean` links `constant/solidProperties` and `system/fvSolution` back to
+the segregated settings.
+
 ---
 
 ### References

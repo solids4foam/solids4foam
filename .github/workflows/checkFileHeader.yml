@@ -2,31 +2,99 @@ name: Check Header for Added and Modified Files
 
 on:
   push:
+    branches: [development, master]
   pull_request:
   workflow_dispatch:
+
+# A new push to a pull request cancels the run for the previous push, whose
+# files the new run checks again. A push to development or master checks only
+# the files that push changed, so each run that is not for a pull request has
+# a group of its own: in a shared group, GitHub would drop a pending run when
+# a newer one queued, e.g. a manual run of the same commit, and the files of
+# the dropped push would not be checked
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event.pull_request.number
+    || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The GITHUB_TOKEN is only needed to read the repository
+permissions:
+  contents: read
 
 jobs:
   check_added_files:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
+        with:
+          # The whole history, so that the commits of a push can be compared
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Get changed files
-        id: changed-files
-        uses: tj-actions/changed-files@v38
-
-      - name: Run the solids4FoamChangeCopyright.sh script on added files
+      # The changed files are listed with git rather than a third-party
+      # action. Deleted files are left out, as is optionalFixes, which holds
+      # copies of OpenFOAM and foam-extend files that keep their upstream
+      # headers. The event's values reach the script through env, never by
+      # expanding them into it
+      - name: Check the headers of the added and modified files
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: |
-          # Run the script on each added file
-          for file in ${{ steps.changed-files.outputs.all_changed_files }}; do
+          set -euo pipefail
 
-            extension="${file##*.}"
-            chmod +x ./applications/scripts/solids4FoamChangeCopyright.sh
+          if [[ "${EVENT_NAME}" == pull_request ]]; then
+              # The checkout is the merge of the pull request (HEAD^2) into
+              # its base (HEAD^1): compare the pull request with its merge
+              # base, as GitHub's "Files changed" does
+              base="$(git merge-base HEAD^1 HEAD^2)"
+              head="HEAD^2"
+          elif [[ "${EVENT_NAME}" == push && -n "${PUSH_BEFORE_SHA}" ]] \
+              && git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null
+          then
+              base="${PUSH_BEFORE_SHA}"
+              head="HEAD"
+          else
+              # A manual run, or a push whose previous commit is unknown: the
+              # last commit
+              base="HEAD^"
+              head="HEAD"
+          fi
+          echo "Checking the files changed in ${base}..${head}"
 
-            if [ "$extension" == "H" ] || [ "$extension" == "C" ]; then
-              echo "Checking: $file"
-              ./applications/scripts/solids4FoamChangeCopyright.sh "$file"
-            fi
-          done
+          # Listed first, so that a git failure fails the step: in a process
+          # substitution, it would only leave the list empty
+          changed="${RUNNER_TEMP}/changed-files"
+          git diff -z --name-only --diff-filter=ACMRT "${base}" "${head}" \
+              > "${changed}"
+
+          # The script rewrites a file whose header differs from the expected
+          # one, or that has trailing whitespace, and then exits with 1; it
+          # exits with 0 when the file is unchanged. Every file is checked,
+          # and the step fails if any was rewritten, showing the change
+          chmod +x ./applications/scripts/solids4FoamChangeCopyright.sh
+          failed=0
+          while IFS= read -r -d '' file; do
+              case "${file}" in
+                  optionalFixes/*) continue ;;
+                  *.H|*.C) ;;
+                  *) continue ;;
+              esac
+              echo "Checking: ${file}"
+              if ! ./applications/scripts/solids4FoamChangeCopyright.sh \
+                  "${file}"
+              then
+                  echo "::error file=${file}::The header is not the" \
+                      "expected one, or a line ends in whitespace; run" \
+                      "applications/scripts/solids4FoamChangeCopyright.sh" \
+                      "on it"
+                  git --no-pager diff -- "${file}" || true
+                  failed=1
+              fi
+          done < "${changed}"
+
+          exit "${failed}"

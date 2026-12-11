@@ -38,7 +38,7 @@ Author
 #define alphaStab_H
 
 #include "stabilisationModel.H"
-#include "lookupSolidModel.H"
+#include "leastSquaresScheme.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -61,14 +61,11 @@ class alphaStab
 
     // Private Member Functions
 
-         //- Same as patchNeighbourField() function, added for third gradient
-        template<class Type>
-        void exchangeProcessorPatchField
-        (
-            const processorFvPatch& procPatch,
-            const Field<Type>& sendField,
-            Field<Type>& recvField
-        ) const;
+        //- Initialise the scalar face stabilisation field, if required
+        void initFaceScalar(const volScalarField& field) const;
+
+        //- Initialise the vector face stabilisation field, if required
+        void initFaceVector(const volVectorField& field) const;
 
         //- Template calculation of the stabilisation
         template<class GeoField, class GradField, class SurfaceField>
@@ -80,25 +77,15 @@ class alphaStab
             scalar scaleFactor
         ) const;
 
-        //- Template calculation of the high ordet stabilisation for scalar
-#ifndef FOAMEXTEND
-        void computeDiffStencilHighOrderScalar
+        //- Template calculation of the high-order stabilisation
+        template<class GeoField, class SurfaceField>
+        void computeDiffStencilHighOrder
         (
-            const volScalarField& field,
-            const volVectorField& gradField,
-            surfaceScalarField& faceFlux,
-            scalar scaleFactor
+            const GeoField& field,
+            SurfaceField& faceFlux,
+            const scalar scaleFactor,
+            const leastSquaresScheme& reconstruction
         ) const;
-
-        //- Template calculation of the high ordet stabilisation for vector
-        void computeDiffStencilHighOrderVector
-        (
-            const volVectorField& field,
-            const volTensorField& gradField,
-            surfaceVectorField& faceFlux,
-            scalar scaleFactor
-        ) const;
-#endif
 
         //- Disallow default bitwise copy construct
         alphaStab(const alphaStab&);
@@ -131,20 +118,44 @@ public:
 
         // Access
 
-            //- Re-calculate the scalar stabilisation
-            //  Provide the primary variable field and optionally its gradient
+            //- Re-calculate the second-order scalar stabilisation
+            //  Provide the primary variable field and its gradient
             virtual void updateScalar
             (
                 const volScalarField& field,
                 const volVectorField* gradPtr = nullptr
             ) const;
 
-            //- Re-calculate the vector stabilisation
-            // Provide the primary variable field and optionally its gradient
+            //- Re-calculate the second-order vector stabilisation
+            //  Provide the primary variable field and its gradient
             virtual void updateVector
             (
                 const volVectorField& field,
                 const volTensorField* gradPtr = nullptr
+            ) const;
+
+            //- Re-calculate the scalar stabilisation with the given
+            //  high-order least-squares reconstruction of the field
+            virtual void updateScalarHighOrder
+            (
+                const volScalarField& field,
+                const leastSquaresScheme& reconstruction
+            ) const;
+
+            //- Re-calculate the vector stabilisation with the given
+            //  high-order least-squares reconstruction of the field
+            virtual void updateVectorHighOrder
+            (
+                const volVectorField& field,
+                const leastSquaresScheme& reconstruction
+            ) const;
+
+            //- Provide an approximate implicit Jacobian contribution
+            virtual const fvScalarMatrix& scalarJacobian
+            (
+                const volScalarField& field,
+                const surfaceScalarField* gammaPtr = nullptr,
+                const bool rebuild = false
             ) const;
 
             //- Provide an approximate implicit Jacobian contribution

@@ -21,6 +21,7 @@ License
 #include "volFields.H"
 #include "symmetryPolyPatch.H"
 #include "compatibilityFunctions.H"
+#include "cellZoneInterface.H"
 #ifdef OPENFOAM_NOT_EXTEND
     #include "symmetryPlanePolyPatch.H"
 #endif
@@ -31,6 +32,293 @@ namespace Foam
 {
     defineTypeNameAndDebug(leastSquaresS4fVectors, 0);
 }
+
+
+// * * * * * * * * * * * * * * * Local Functions * * * * * * * * * * * * * * //
+
+namespace Foam
+{
+namespace
+{
+    // The vector from a cell centre C to its mirror image in a symmetry patch
+    // face, with unit normal nHat and centre Cf.
+    //
+    // The cell centre is reflected about the plane of the face. Reflecting
+    // the position vector C itself is only correct if that plane passes
+    // through the origin (#712).
+    //
+    // A cell centre lying in the plane of the face has no mirror image and
+    // would give a division by zero, which is a fatal error. The test is
+    // relative to the cell's own size rather than to a fixed length
+    vector symmetryMirrorDelta
+    (
+        const vector& nHat,
+        const vector& Cf,
+        const vector& C,
+        const fvPatch& p,
+        const label patchFacei
+    )
+    {
+        const vector CfC = Cf - C;
+        const scalar dn = nHat & CfC;
+
+        if (mag(dn) <= 1e-6*mag(CfC))
+        {
+            FatalErrorInFunction
+                << "Cell " << p.faceCells()[patchFacei]
+                << " centre lies on symmetry patch " << p.name()
+                << " (face " << patchFacei << ")"
+                << abort(FatalError);
+        }
+
+        return 2.0*dn*nHat;
+    }
+
+
+    // The smallest and largest eigenvalues of a symmetric tensor.
+    //
+    // OpenFOAM.org and foam-extend find eigenvalues as the roots of the
+    // characteristic cubic. A repeated eigenvalue is a double root, which
+    // rounding can push off the real axis, and both then report it as complex
+    // and return zero for it. The empty-direction fill in
+    // calcWideStencilVectors gives a repeated eigenvalue in every uniform 2-D
+    // cell, so there a healthy stencil would read as rank-deficient. The
+    // trigonometric form used here is exact for a symmetric tensor, repeated
+    // eigenvalues included, and gives the same answer on every fork
+    void minMaxEigenValues
+    (
+        const symmTensor& T,
+        scalar& lambdaMin,
+        scalar& lambdaMax
+    )
+    {
+        const scalar q = tr(T)/3.0;
+
+        const scalar p =
+            sqrt
+            (
+                (
+                    sqr(T.xx() - q) + sqr(T.yy() - q) + sqr(T.zz() - q)
+                  + 2.0*(sqr(T.xy()) + sqr(T.xz()) + sqr(T.yz()))
+                )/6.0
+            );
+
+        if (p <= SMALL*mag(q) || p < VSMALL)
+        {
+            // Isotropic, or zero
+            lambdaMin = q;
+            lambdaMax = q;
+            return;
+        }
+
+        symmTensor B(T);
+        B.xx() -= q;
+        B.yy() -= q;
+        B.zz() -= q;
+        B /= p;
+
+        const scalar phi = acos(max(min(0.5*det(B), 1.0), -1.0))/3.0;
+
+        // The three eigenvalues are q + 2p cos(phi + 2k pi/3), k = 0, 1, 2, and
+        // with phi in [0, pi/3] the largest is k = 0 and the smallest k = 1
+        lambdaMax = q + 2.0*p*cos(phi);
+        lambdaMin =
+            q - p*(cos(phi) + sqrt(3.0)*sin(phi));
+    }
+
+
+    // Flag cells whose stencil does not span three directions, or spans one
+    // of them poorly.
+    //
+    // dd is symmetric positive semi-definite, so its eigenvalues are real and
+    // non-negative, and the smallest one vanishes exactly when the stencil is
+    // confined to a plane or a line. This ratio sets how poorly conditioned a
+    // face stencil may be before the cell is given the wider stencil. It is
+    // not used to decide how a tensor is inverted, which pseudoInverse does
+    // from the eigenvalues alone
+    const scalar minEigenRatio = 1e-4;
+
+    // A 2-D or axisymmetric mesh carries no information in its empty
+    // direction, and that is not a degeneracy. The unit tensor of the empty
+    // directions is added, scaled by the mean eigenvalue, before testing, as
+    // inv(symmTensorField) does through safeInv()
+    symmTensor emptyDirections(const fvMesh& mesh)
+    {
+        const Vector<label> geometricD = mesh.geometricD();
+
+        symmTensor emptyDirs(symmTensor::zero);
+        emptyDirs.xx() = (geometricD.x() == -1 ? 1.0 : 0.0);
+        emptyDirs.yy() = (geometricD.y() == -1 ? 1.0 : 0.0);
+        emptyDirs.zz() = (geometricD.z() == -1 ? 1.0 : 0.0);
+
+        return emptyDirs;
+    }
+
+    bool illConditioned
+    (
+        const symmTensor& dd,
+        const symmTensor& emptyDirs,
+        scalar& lambdaMin,
+        scalar& lambdaMax
+    )
+    {
+        const symmTensor ddc(dd + (tr(dd)/3.0)*emptyDirs);
+        minMaxEigenValues(ddc, lambdaMin, lambdaMax);
+
+        return lambdaMax < VSMALL || lambdaMin <= minEigenRatio*lambdaMax;
+    }
+
+
+    // The eigen-decomposition of a symmetric tensor by cyclic Jacobi
+    // rotations: T = sum_i lambda_i e_i e_i^T. Each rotation zeroes one
+    // off-diagonal entry exactly, and for a positive semi-definite tensor
+    // the small eigenvalues come out with high relative accuracy, which the
+    // closed-form roots of the characteristic cubic cannot give
+    void jacobiEigenDecomposition
+    (
+        const symmTensor& T,
+        vector& lambda,
+        List<vector>& e
+    )
+    {
+        scalar a[3][3] =
+        {
+            {T.xx(), T.xy(), T.xz()},
+            {T.xy(), T.yy(), T.yz()},
+            {T.xz(), T.yz(), T.zz()}
+        };
+
+        scalar v[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+
+        for (label sweep = 0; sweep < 50; sweep++)
+        {
+            const scalar offDiag =
+                sqr(a[0][1]) + sqr(a[0][2]) + sqr(a[1][2]);
+            const scalar diag = sqr(a[0][0]) + sqr(a[1][1]) + sqr(a[2][2]);
+
+            // Stop once the off-diagonal entries are negligible next to the
+            // diagonal ones: a relative tolerance, since sqr(VSMALL)
+            // underflows to zero. This also covers offDiag == 0, as diag >= 0
+            if (offDiag <= sqr(SMALL)*diag)
+            {
+                break;
+            }
+
+            for (label p = 0; p < 2; p++)
+            {
+                for (label q = p + 1; q < 3; q++)
+                {
+                    // An entry already negligible next to its diagonal is
+                    // zeroed rather than rotated away: its rotation angle
+                    // would be huge, and its square can overflow
+                    if
+                    (
+                        mag(a[p][q])
+                     <= VSMALL*(mag(a[p][p]) + mag(a[q][q]))
+                    )
+                    {
+                        a[p][q] = 0;
+                        a[q][p] = 0;
+                        continue;
+                    }
+
+                    // The tangent of the rotation angle that zeroes a[p][q],
+                    // in its small-angle form when the angle is tiny
+                    const scalar theta = (a[q][q] - a[p][p])/(2.0*a[p][q]);
+                    scalar t = 0;
+                    if (mag(theta) > 1.0/ROOTVSMALL)
+                    {
+                        t = 0.5/theta;
+                    }
+                    else
+                    {
+                        t =
+                            (theta >= 0 ? 1.0 : -1.0)
+                           /(mag(theta) + sqrt(sqr(theta) + 1.0));
+                    }
+                    const scalar cs = 1.0/sqrt(sqr(t) + 1.0);
+                    const scalar sn = t*cs;
+
+                    for (label k = 0; k < 3; k++)
+                    {
+                        const scalar akp = a[k][p];
+                        const scalar akq = a[k][q];
+                        a[k][p] = cs*akp - sn*akq;
+                        a[k][q] = sn*akp + cs*akq;
+                    }
+
+                    for (label k = 0; k < 3; k++)
+                    {
+                        const scalar apk = a[p][k];
+                        const scalar aqk = a[q][k];
+                        a[p][k] = cs*apk - sn*aqk;
+                        a[q][k] = sn*apk + cs*aqk;
+                    }
+
+                    for (label k = 0; k < 3; k++)
+                    {
+                        const scalar vkp = v[k][p];
+                        const scalar vkq = v[k][q];
+                        v[k][p] = cs*vkp - sn*vkq;
+                        v[k][q] = sn*vkp + cs*vkq;
+                    }
+                }
+            }
+        }
+
+        lambda = vector(a[0][0], a[1][1], a[2][2]);
+
+        e.setSize(3);
+        for (label i = 0; i < 3; i++)
+        {
+            e[i] = vector(v[0][i], v[1][i], v[2][i]);
+        }
+    }
+
+
+    // The Moore-Penrose pseudo-inverse of a symmetric positive semi-definite
+    // stencil tensor: the sum over the eigenvalues above 1e-12 times their
+    // sum of the inverse eigenvalue times the outer product of its
+    // eigenvector, from a Jacobi eigen-decomposition. A direction below that
+    // threshold is one the stencil does not span, and the inverse is zero
+    // along it; every direction above it, however weak, is inverted exactly,
+    // so a linear field is reproduced in every direction the stencil spans.
+    // The zero tensor has a zero inverse
+    symmTensor pseudoInverse(const symmTensor& dd)
+    {
+        // A direction whose eigenvalue is below this fraction of the sum of
+        // them is treated as one the stencil does not span: the inverse
+        // along it would amplify round-off by its reciprocal
+        const scalar rankTol = 1e-12;
+
+        // Sum of the eigenvalues, all non-negative
+        const scalar scale = tr(dd);
+
+        if (scale < VSMALL)
+        {
+            return symmTensor::zero;
+        }
+
+        vector lambda(vector::zero);
+        List<vector> e;
+        jacobiEigenDecomposition(dd, lambda, e);
+
+        const scalar tol = rankTol*scale;
+
+        symmTensor pinv(symmTensor::zero);
+
+        for (label i = 0; i < 3; i++)
+        {
+            if (lambda[i] > tol)
+            {
+                pinv += (1.0/lambda[i])*sqr(e[i]);
+            }
+        }
+
+        return pinv;
+    }
+}
+} // End namespace Foam
 
 
 // * * * * * * * * * * * * * * * * Constructors * * * * * * * * * * * * * * //
@@ -74,7 +362,8 @@ Foam::leastSquaresS4fVectors::leastSquaresS4fVectors
         ),
         mesh,
         dimensionedVector("0", dimless/dimLength, vector::zero)
-    )
+    ),
+    nRankDeficientWarned_(0)
 {
     calcLeastSquaresVectors();
 }
@@ -125,7 +414,8 @@ Foam::leastSquaresS4fVectors::leastSquaresS4fVectors
         ),
         mesh,
         dimensionedVector("zero", dimless/dimLength, vector::zero)
-    )
+    ),
+    nRankDeficientWarned_(0)
 {
     calcLeastSquaresVectors();
 }
@@ -154,11 +444,23 @@ void Foam::leastSquaresS4fVectors::calcLeastSquaresVectors() const
     const surfaceScalarField& w = mesh.weights();
     const surfaceScalarField& magSf = mesh.magSf();
 
+    const Field<bool> interface(cellZoneInterface(mesh));
+
+    // A material interface that runs along a processor boundary is an internal
+    // face on neither side, so it has to be skipped here as well or the
+    // stencil would reach across it in parallel and not in serial
+    const List<boolList> interfaceCoupled(cellZoneInterfaceCoupled(mesh));
 
     // Set up temporary storage for the dd tensor (before inversion)
     symmTensorField dd(mesh.nCells(), symmTensor::zero);
     forAll(owner, facei)
     {
+        if (interface[facei])
+        {
+            // Skip contributions across interfaces
+            continue;
+        }
+
         label own = owner[facei];
         label nei = neighbour[facei];
 
@@ -193,6 +495,12 @@ void Foam::leastSquaresS4fVectors::calcLeastSquaresVectors() const
 
             forAll(pd, patchFacei)
             {
+                if (interfaceCoupled[patchi][patchFacei])
+                {
+                    // Skip contributions across interfaces
+                    continue;
+                }
+
                 const vector& d = pd[patchFacei];
 
                 dd[faceCells[patchFacei]] +=
@@ -215,15 +523,16 @@ void Foam::leastSquaresS4fVectors::calcLeastSquaresVectors() const
             forAll(nHat, patchFacei)
             {
                 // Vector from the face-cell centre to the mirrored face-cell
-                // centred
-                //const vector& d = pd[patchFacei];
+                // centre
                 const vector d =
-                    transform
+                    symmetryMirrorDelta
                     (
-                        I - 2.0*sqr(nHat[patchFacei]),
-                        C[faceCells[patchFacei]]
-                    )
-                  - C[faceCells[patchFacei]];
+                        nHat[patchFacei],
+                        Cf[patchFacei],
+                        C[faceCells[patchFacei]],
+                        p,
+                        patchFacei
+                    );
 
                 // Multiply by 0.5 to be consistent with the internal field
                 // where we multiply by the interpolation weight
@@ -249,12 +558,46 @@ void Foam::leastSquaresS4fVectors::calcLeastSquaresVectors() const
         }
     }
 
-    // Invert the dd tensor
-    const symmTensorField invDd(inv(dd));
+    // Invert the dd tensor. A cell whose face stencil does not span three
+    // directions has a singular dd, whose determinant can round to exactly
+    // zero, and the division then raises a floating point exception on a
+    // build that traps them (issue #417). The inverse is not needed there:
+    // calcWideStencilVectors replaces the face stencil in every such cell and
+    // switches these vectors off. The unit tensor of the mesh's directions is
+    // inverted instead. It keeps the empty directions of a 2-D mesh empty,
+    // which matters on OpenFOAM.org and foam-extend, where
+    // inv(symmTensorField) reads the empty directions off the first tensor
+    // and applies them to the whole field
+    symmTensorField ddInvertible(dd);
+    {
+        const symmTensor emptyDirs(emptyDirections(mesh));
+        const symmTensor unitSpanned(symmTensor(I) - emptyDirs);
+
+        forAll(dd, cellI)
+        {
+            scalar lambdaMin = 0;
+            scalar lambdaMax = 0;
+
+            if (illConditioned(dd[cellI], emptyDirs, lambdaMin, lambdaMax))
+            {
+                ddInvertible[cellI] = unitSpanned;
+            }
+        }
+    }
+    const symmTensorField invDd(inv(ddInvertible));
 
     // Revisit all faces and calculate the pVectors_ and nVectors_ vectors
     forAll(owner, facei)
     {
+        if (interface[facei])
+        {
+            // Set face contribution to zero across interfaces
+            pVectors_[facei] = vector::zero;
+            nVectors_[facei] = vector::zero;
+
+            continue;
+        }
+
         label own = owner[facei];
         label nei = neighbour[facei];
 
@@ -288,6 +631,13 @@ void Foam::leastSquaresS4fVectors::calcLeastSquaresVectors() const
 
             forAll(pd, patchFacei)
             {
+                if (interfaceCoupled[patchi][patchFacei])
+                {
+                    // Set face contribution to zero across interfaces
+                    patchLsP[patchFacei] = vector::zero;
+                    continue;
+                }
+
                 const vector& d = pd[patchFacei];
 
                 patchLsP[patchFacei] =
@@ -311,14 +661,16 @@ void Foam::leastSquaresS4fVectors::calcLeastSquaresVectors() const
             forAll(nHat, patchFacei)
             {
                 // Vector from the face-cell centre to the mirrored face-cell
-                // centred
+                // centre
                 const vector d =
-                    transform
+                    symmetryMirrorDelta
                     (
-                        I - 2.0*sqr(nHat[patchFacei]),
-                        C[faceCells[patchFacei]]
-                    )
-                  - C[faceCells[patchFacei]];
+                        nHat[patchFacei],
+                        Cf[patchFacei],
+                        C[faceCells[patchFacei]],
+                        p,
+                        patchFacei
+                    );
 
                 // Multiply by 0.5 to be consistent with the internal field
                 // where we multiply by the interpolation weight
@@ -368,22 +720,9 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
     const volVectorField& C = mesh.C();
     const surfaceScalarField& w = mesh.weights();
 
-    // Flag cells whose face stencil does not span three directions.
-    // dd is symmetric positive semi-definite, so its eigenvalues are real and
-    // non-negative, and the smallest one vanishes exactly when the stencil is
-    // confined to a plane or a line. Healthy and degenerate cells are separated
-    // by many orders of magnitude, so this ratio is not sensitive: any value
-    // between 1e-4 and 1e-12 selects the same cells
-    const scalar minEigenRatio = 1e-4;
-
-    // A 2-D or axisymmetric mesh carries no information in its empty
-    // direction, and that is not a degeneracy. Fill the empty directions
-    // before testing, as inv(symmTensorField) does through safeInv()
-    const Vector<label> geometricD = mesh.geometricD();
-    symmTensor emptyDirs(symmTensor::zero);
-    emptyDirs.xx() = (geometricD.x() == -1 ? 1.0 : 0.0);
-    emptyDirs.yy() = (geometricD.y() == -1 ? 1.0 : 0.0);
-    emptyDirs.zz() = (geometricD.z() == -1 ? 1.0 : 0.0);
+    // Flag cells whose face stencil does not span three directions, with the
+    // empty directions of a 2-D or axisymmetric mesh filled first
+    const symmTensor emptyDirs(emptyDirections(mesh));
 
     // A simplex cell carries the smallest face stencil a mesh can offer: only
     // nDim + 1 face neighbours, i.e. one more equation than unknowns. Such a
@@ -405,23 +744,19 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
 
     forAll(dd, cellI)
     {
-        const symmTensor ddc(dd[cellI] + (tr(dd[cellI])/3.0)*emptyDirs);
-        const vector eVals = eigenValues(ddc);
-        const scalar lambdaMin = eVals[vector::X];
-        const scalar lambdaMax = eVals[vector::Z];
+        scalar lambdaMin = 0;
+        scalar lambdaMax = 0;
 
-        const bool rankDeficient =
-        (
-            lambdaMax < VSMALL || lambdaMin <= minEigenRatio*lambdaMax
-        );
+        const bool deficient =
+            illConditioned(dd[cellI], emptyDirs, lambdaMin, lambdaMax);
 
         const bool simplex = (cells[cellI].size() <= maxSimplexFaces);
 
-        if (rankDeficient || simplex)
+        if (deficient || simplex)
         {
             cellToWide[cellI] = nWide++;
 
-            if (simplex && !rankDeficient)
+            if (simplex && !deficient)
             {
                 nSimplex++;
             }
@@ -448,7 +783,10 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
     wideStencil_.setSize(nWide);
     wideVectors_.setSize(nWide);
 
-    if (nWide == 0)
+    // Decided globally, not per processor: what follows exchanges data across
+    // coupled patches and reduces, and a processor that returned here would
+    // leave the others waiting on it
+    if (returnReduce(nWide, sumOp<label>()) == 0)
     {
         return;
     }
@@ -467,10 +805,21 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
     const labelListList& cellPoints = mesh.cellPoints();
     const labelListList& pointCells = mesh.pointCells();
 
+    // A point neighbour of a different material is no more admissible than a
+    // face neighbour of one: either way the gradient would be built from two
+    // materials at once. Every cell is -1 when the case has a single material,
+    // so this costs nothing there
+    const labelList materialID(cellMaterialID(mesh));
+
+    // As for the face stencil, an interface running along a processor
+    // boundary has to be skipped explicitly
+    const List<boolList> interfaceCoupled(cellZoneInterfaceCoupled(mesh));
+
     forAll(wideCells_, wcI)
     {
         const label cellI = wideCells_[wcI];
         const labelList& curCellPoints = cellPoints[cellI];
+        const label cellMaterial = materialID[cellI];
 
         labelHashSet stencil;
         forAll(curCellPoints, cpI)
@@ -479,7 +828,10 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
 
             forAll(curPointCells, pcI)
             {
-                stencil.insert(curPointCells[pcI]);
+                if (materialID[curPointCells[pcI]] == cellMaterial)
+                {
+                    stencil.insert(curPointCells[pcI]);
+                }
             }
         }
         stencil.erase(cellI);
@@ -523,7 +875,7 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
             {
                 const label wcI = cellToWide[faceCells[patchFacei]];
 
-                if (wcI != -1)
+                if (wcI != -1 && !interfaceCoupled[patchi][patchFacei])
                 {
                     const vector& d = pd[patchFacei];
 
@@ -549,8 +901,14 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
                 if (wcI != -1)
                 {
                     const vector d =
-                        transform(I - 2.0*sqr(nHat[patchFacei]), C[cellI])
-                      - C[cellI];
+                        symmetryMirrorDelta
+                        (
+                            nHat[patchFacei],
+                            Cf[patchFacei],
+                            C[cellI],
+                            p,
+                            patchFacei
+                        );
 
                     wideDd[wcI] += (1.0/magSqr(d))*sqr(d);
                 }
@@ -573,35 +931,149 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
         }
     }
 
-    // Warn if any cell is still rank-deficient after widening: in parallel the
-    // point-cell stencil is truncated at processor boundaries
+    // Check whether any cell is still rank-deficient after widening
     label nStillSingular = 0;
+    label worstCell = -1;
+    scalar worstRatio = GREAT;
+    boolList stillSingular(nWide, false);
+
     forAll(wideDd, wcI)
     {
-        const symmTensor ddc(wideDd[wcI] + (tr(wideDd[wcI])/3.0)*emptyDirs);
-        const vector eVals = eigenValues(ddc);
+        scalar lambdaMin = 0;
+        scalar lambdaMax = 0;
 
-        if
-        (
-            eVals[vector::Z] < VSMALL
-         || eVals[vector::X] <= minEigenRatio*eVals[vector::Z]
-        )
+        if (illConditioned(wideDd[wcI], emptyDirs, lambdaMin, lambdaMax))
         {
             nStillSingular++;
+            stillSingular[wcI] = true;
+
+            const scalar ratio =
+                lambdaMax < VSMALL ? 0.0 : lambdaMin/lambdaMax;
+
+            if (ratio < worstRatio)
+            {
+                worstRatio = ratio;
+                worstCell = wideCells_[wcI];
+            }
         }
     }
 
-    if (returnReduce(nStillSingular, sumOp<label>()) > 0)
+    reduce(nStillSingular, sumOp<label>());
+
+    // Every cell is -1 with a single material, on every processor
+    bool multiMaterial = false;
+    forAll(materialID, cellI)
     {
-        WarningInFunction
-            << returnReduce(nStillSingular, sumOp<label>())
+        if (materialID[cellI] != -1)
+        {
+            multiMaterial = true;
+            break;
+        }
+    }
+    reduce(multiMaterial, orOp<bool>());
+
+    if (nStillSingular > 0 && !multiMaterial)
+    {
+        // With a single material nothing has been filtered, so the stencil is
+        // the one this scheme used before the filtering arrived, and so is the
+        // answer. A body one cell thick in some direction produces this in
+        // serial - the striker in pipeCrush is a single row of cells - and a
+        // point-cell stencil truncated at a processor boundary can produce it
+        // in parallel. Neither is new, so neither is fatal.
+        //
+        // The vectors are recomputed on every mesh change, so rather than
+        // warning once per time step, the warning is repeated only when the
+        // number of such cells has grown since it was last issued, which
+        // points to mesh degradation rather than to the geometry. With debug
+        // set it is issued on every recomputation
+        if (debug || nStillSingular > nRankDeficientWarned_)
+        {
+            WarningInFunction
+                << nStillSingular
+                << " cells remain rank-deficient after widening the gradient"
+                << " stencil to point neighbours." << nl
+                << "    Worst on this processor: cell " << worstCell
+                << ", smallest eigenvalue ratio " << worstRatio << nl
+                << "    Either the body is one cell thick in some direction"
+                << " or, in parallel, the point-cell stencil is truncated at"
+                << " a processor boundary." << nl
+                << "    This warning is repeated only if the number of such"
+                << " cells grows when the vectors are recomputed on mesh"
+                << " changes." << endl;
+
+            nRankDeficientWarned_ = nStillSingular;
+        }
+    }
+    else if (nStillSingular > 0)
+    {
+        // A cell whose stencil cannot span the mesh's directions has no
+        // gradient that can be reconstructed from it, and with several
+        // materials there is no sound fallback: widening again would not help,
+        // and falling back on an unfiltered stencil would build the gradient
+        // from two materials at once, which is what the filtering exists to
+        // prevent.
+        //
+        // Two geometries produce this. The cell's own material does not
+        // surround it - a material one cell thick, or a cell at a material
+        // corner or tip - or the point-cell stencil has been truncated at a
+        // processor boundary. Both mean the same thing about the answer, so
+        // both are fatal
+        FatalErrorInFunction
+            << nStillSingular
             << " cells remain rank-deficient after widening the gradient"
-            << " stencil to point neighbours." << nl
-            << "    In parallel this indicates the point-cell stencil is"
-            << " truncated at a processor boundary." << endl;
+            << " stencil to point neighbours of the same material." << nl
+            << "    Worst on this processor: cell " << worstCell
+            << ", material " << (worstCell >= 0 ? materialID[worstCell] : -1)
+            << ", smallest eigenvalue ratio " << worstRatio << nl
+            << "    Either the cell's own material does not surround it in"
+            << " every direction, in which case refine so that at least two"
+            << " cells span the material everywhere; or the stencil is"
+            << " truncated at a processor boundary, in which case decompose"
+            << " so that it is not."
+            << exit(FatalError);
     }
 
-    const symmTensorField wideInvDd(inv(wideDd));
+    // Invert the wide tensors. A flagged cell is kept out of the field
+    // inversion, whose division by a determinant that rounds to exactly zero
+    // raises a floating point exception on a build that traps them (issue
+    // #417), and whose treatment of the empty directions of a 2-D mesh is
+    // read off the first tensor on OpenFOAM.org and foam-extend: it is given
+    // the unit tensor of the mesh's directions there, and its own inverse
+    // below. That is the exact inverse when the tensor is invertible, so a
+    // linear field is still reproduced in every direction the stencil spans,
+    // and the pseudo-inverse when it is not. A cell with no admissible
+    // stencil at all has nothing to reconstruct a gradient from
+    symmTensorField wideDdInvertible(wideDd);
+    {
+        const symmTensor unitSpanned(symmTensor(I) - emptyDirs);
+
+        forAll(wideDd, wcI)
+        {
+            if (stillSingular[wcI])
+            {
+                wideDdInvertible[wcI] = unitSpanned;
+            }
+        }
+    }
+    symmTensorField wideInvDd(inv(wideDdInvertible));
+
+    forAll(wideDd, wcI)
+    {
+        if (stillSingular[wcI])
+        {
+            // A zero tensor comes from an empty stencil
+            if (tr(wideDd[wcI]) < VSMALL)
+            {
+                FatalErrorInFunction
+                    << "Cell " << wideCells_[wcI] << " has no admissible "
+                    << "gradient stencil: no face or point neighbour of its "
+                    << "own material, and no known-value boundary face."
+                    << exit(FatalError);
+            }
+
+            wideInvDd[wcI] = pseudoInverse(wideDd[wcI]);
+        }
+    }
 
     forAll(wideCells_, wcI)
     {
@@ -654,7 +1126,7 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
             {
                 const label wcI = cellToWide[faceCells[patchFacei]];
 
-                if (wcI != -1)
+                if (wcI != -1 && !interfaceCoupled[patchi][patchFacei])
                 {
                     const vector& d = pd[patchFacei];
 
@@ -681,8 +1153,14 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
                 if (wcI != -1)
                 {
                     const vector d =
-                        transform(I - 2.0*sqr(nHat[patchFacei]), C[cellI])
-                      - C[cellI];
+                        symmetryMirrorDelta
+                        (
+                            nHat[patchFacei],
+                            Cf[patchFacei],
+                            C[cellI],
+                            p,
+                            patchFacei
+                        );
 
                     patchLsP[patchFacei] =
                         (1.0/magSqr(d))*(wideInvDd[wcI] & d);

@@ -5,7 +5,7 @@ sort: 4
 # My third tutorial: `beamInCrossFlow`
 
 You can find the files for this tutorial under
-[`tutorials/fluidSolidInteraction/beamInCrossFlow.iqnils`](https://github.com/solids4foam/solids4foam/tree/master/tutorials/fluidSolidInteraction/beamInCrossFlow.iqnils).
+[`tutorials/fluidSolidInteraction/beamInCrossFlow`](https://github.com/solids4foam/solids4foam/tree/development/tutorials/fluidSolidInteraction/beamInCrossFlow).
 
 ---
 
@@ -26,31 +26,36 @@ is considered. An incompressible viscous fluid with a density of 1000 kg/m3 and
 kinematic viscosity of 0.001 m2/s enters the channel from the left-hand side
 with a parabolic velocity profile.
 
-This case can be analysed in two forms:
+The production case reproduces the stationary three-dimensional benchmark of
+[Richter](https://doi.org/10.1016/j.cma.2012.02.014). The channel is
+`[0, 1.5] x [0, 0.4] x [-0.4, 0.4] m`, and symmetry permits the computation to
+use its `z <= 0` half. The undeformed solid is
+`[0.4, 0.5] x [0, 0.2] x [-0.2, 0.2] m`. Following the boundary condition in
+section 6.2 of Richter (2012) (section 7.2 of the preprint), the inlet profile
+is bi-parabolic, but the tutorial uses a peak speed of `0.2 m/s` instead of the printed
+`0.3 m/s`. The three statements of the inflow in the sources are inconsistent:
+the area average of the printed profile is `4/9` of its peak, `0.133 m/s`,
+whereas the published article states an average of `0.15 m/s` and the 2011
+preprint a velocity of `0.2 m/s` with `Re = 40`. `Re = 40` with the plate
+height (`0.2 m`) and the viscosity corresponds to `0.2 m/s`, and the reference
+values are reproduced to their stated accuracy only with a `0.2 m/s` peak; the
+printed profile gives about 1.8 times them. The author has confirmed from his
+original code that the reference computations used this bi-parabolic profile
+with a `0.2 m/s` peak, on the same coordinates as here (T. Richter, private
+communication, November 2026), so the printed `0.3 m/s` is an error. Set
+`maxVelocity 0.3` in `0/fluid/U.*` to solve the printed profile. The outlet
+uses the do-nothing/zero-traction condition, and the remaining outer walls are
+no-slip.
 
-- The original form, proposed by
-  [Richter](https://onlinelibrary.wiley.com/doi/10.1002/nme.4943): The peak
-  inlet velocity is 0.2 m/s, corresponding to Re = 40 with respect to the plate
-  height (h = 0.2 m). The peak inlet velocity gradually increases from zero at t
-  = 0 s to its maximum value at t = 4 s using the following transition function
-  $$0.2 [1 − \cos(\pi t/4)]/2$$. A constant pressure is imposed at the channel
-  outlet, and a no-slip boundary condition is applied on the channel walls. The
-  elastic plate has a density of 1000 kg/m3, Young’s modulus of 1.4 MPa (shear
-  modulus of 0.5 MPa), and a Poisson’s ratio of 0.4.
-- A modified form, analysed by
-  [Gillebaart et al.](https://doi.org/10.1016/j.cma.2015.09.025) and
-  [Tuković et al.](https://hrcak.srce.hr/206941): The peak inlet velocity is
-  increased to 0.3 m/s, and the Young’s modulus of the solid beam is reduced to
-  10 kPa. In addition, the velocity reaches its maximum value at 1 s, and the
-  simulation continues until the beam reaches steady-state. The purpose of these
-  changes is to demonstrate large solid displacements and fluid mesh motion.
-
-```note
-The `beamInCrossFlow` case in solids4foam is set up in the modified form;
- however, it is straight-forward to return the case to its original form by
- setting `maxVelocity` to `0.2` and `timeAtMaxVelocity` to `4.0` in `0/fluid/U`,
- and setting `E` to `10e3` in `constant/solid/mechanicalProperties`.
-```
+The elastic plate has density `1000 kg/m3`, Young's modulus `1.4 MPa`, shear
+modulus `0.5 MPa`, Poisson ratio `0.4`, and the compressible St
+Venant--Kirchhoff law used by Richter. Point A is the material point
+`(0.45, 0.15, 0.15) m`; the supplied negative-`z` symmetry half samples its
+equivalent point `(0.45, 0.15, -0.15) m`. The inlet is ramped over the first
+second only as a continuation device for the transient-to-steady partitioned
+solution. Verification values are accepted only after the solution satisfies
+the documented steady-state criterion, so the ramp is not part of the
+stationary benchmark definition.
 
 The fluid is described by incompressible Newtonian isothermal laminar flow,
 where the Navier-Stokes governing equations take the form:
@@ -67,9 +72,9 @@ $$
 + \boldsymbol{f_b}
 $$
 
-For the solid, we assume finite strains (though a small strain assumption would
-be OK in the the original form of the case) with the material behaviour
-described by the neo-Hookean hyperelastic law:
+For the solid, we assume finite strains (although the benchmark deformation is
+small enough for a small-strain approximation) with the material behaviour
+described by the St Venant-Kirchhoff hyperelastic law:
 
 $$
 \rho \frac{\partial^2 \boldsymbol{u}}{\partial t^2} =
@@ -77,10 +82,12 @@ $$
 $$
 
 $$
-\boldsymbol{\sigma} = \frac{1}{J}
-\left[ \frac{K}{2} (J^2 - 1) \mathbf{I}
-+ \mu J^{-\frac{2}{3}} \mathrm{dev} \left[ \mathbf{F}
-\cdot \mathbf{F}^T \right] \right]
+\boldsymbol{E} = \frac{1}{2}(\boldsymbol{F}^T\boldsymbol{F} - \mathbf{I})
+\qquad
+\boldsymbol{S} = 2\mu\boldsymbol{E}
++ \lambda\mathrm{tr}(\boldsymbol{E})\mathbf{I}
+\qquad
+\boldsymbol{\sigma} = \frac{1}{J}\boldsymbol{F}\boldsymbol{S}\boldsymbol{F}^T
 $$
 
 $$
@@ -129,15 +136,25 @@ end
 
 The incoming flow imparts pressure and viscous forces on the plate, causing it
 to bend. Following some initial transient effects, the flow and beam reach a
-steady-state. In the modified form of the case, with an increased peak inlet
-velocity of 0.3 m/s and reduced Young’s modulus of 10 kPa, displacement of point
-A is expected to be (0.01463, 0.005, −0.000447) m at steady state. Further
-details of the case can be found in
-[Ž. Tuković, A. Karač, P. Cardiff, H. Jasak, A. Ivanković (2018) OpenFOAM Finite
-Volume Solver for Fluid-Solid Interaction](https://hrcak.srce.hr/206941);
-in particular, see Fig. 28 therein. Figure 2 shows the displacement field in the
-beam, the fluid velocity streamlines, and the fluid pressure on the channel
-ground, wall and outlet.
+steady state. Richter's published finite-element extrapolations (Table 3)
+are `u_x(A) = 5.95e-5 m` and `F_x = 1.33 N`, each with a stated accuracy of
+1 %; the 2011 preprint gives them as `5.924e-5 +/- 1e-7 m` and
+`1.327 +/- 0.01 N`. They apply to the `0.2 m/s` peak used here (see above).
+These are independent-code
+verification targets, not regression values to which the discretisation is
+tuned.
+
+The supplied case does not reproduce these values, and is not expected to. Its
+mesh (14,592 fluid and 256 solid cells) is coarser than the coarsest level of
+the verification study, and the default run to `t = 4 s` has not reached the
+steady state: the wake mode takes about 16-20 s to settle from rest. At
+`t = 4 s` it gives `u_x(A) = 3.91e-5 m` and `F_x = 1.23 N`, with `u_x(A)` still
+increasing. The steady values on four refined meshes (L0-L3), which approach
+Richter's to within 0.2 % on L3, and the settings used to obtain them, are
+given in the [verification README](verification/README.md).
+
+Figure 2 shows the displacement field in the beam, the fluid velocity
+streamlines, and the fluid pressure on the channel ground, wall and outlet.
 
 ![Diagram of the expected results](images/fs_over_2.PNG)
 
@@ -149,36 +166,135 @@ ground, wall and outlet.
 
 The tutorial case can be run using the included `Allrun` script. The tuned
 IQNILS setup is the default, i.e. `./Allrun`. The original Aitken setup can be
-selected with `./Allrun aitken`, and either option can be combined with
-`parallel`.
+selected with `./Allrun aitken`, and the Robin-Neumann variant with
+`./Allrun robin`; each option can be combined with `parallel`. The Robin variant
+uses `elasticWallPressure`, `elasticWallVelocity`, and fixed displacement
+relaxation with a factor of 1. The high-order total-Lagrangian solid
+configuration can be run with `./Allrun iqnils highOrder`; it can also be
+combined with `parallel`. This mode
+selects `solidProperties.iqnils.highOrder`, enables the high-order MLS
+residual, and uses the existing face-based IQNILS traction transfer with a
+piecewise-constant traction at every solid face quadrature point.
+
+The fluid mesh is moved with `velocityLaplacian` by default. Adding
+`displacementLaplacian` selects displacement-based mesh motion with the same
+diffusivity, e.g. `./Allrun displacementLaplacian`, which gives the same mesh
+for the same beam position. Adding `diffusionElastic` or
+`diffusionHyperElastic` moves the fluid mesh with a solids4foam solid model
+(`solids4foamSolidModel`), using the law of that name in the
+`meshMotionTotalDisplacement` solid model, solved on the fluid mesh, with its
+settings in `constant/fluid/solidProperties.*` and `mechanicalProperties.*`,
+`0/fluid/D` and `pointD`, and the `D` entries of `system/fluid/fvSchemes` and
+`fvSolution`; the law's stiffness is scaled by the
+`quadratic inverseDistance (interface)` diffusivity.
+The solid model options are only available on OpenFOAM.com. See the
+[fluid-solid interfaces README](../../../src/solids4FoamModels/fluidSolidInterfaces/README.md)
+for the fluid mesh motion options.
 
 For a higher-level overview of the available FSI coupling schemes and the main
 `fluidSolidInterface` options, see the
 [fluid-solid interfaces documentation](https://www.solids4foam.com/documentation/fluid-solid-interfaces/).
 
-For the current settings, a fair comparison over the strongly-coupled transient
-window up to `t = 1.0 s`, using the same time step, PETSc-based solid solve,
-solid predictor, fluid residual control and shared FSI settings, gives:
+Over the transient window up to `t = 1.0 s` (20 time steps of `0.05 s`), with
+the supplied settings, the same PETSc-based solid solve and solid predictor, a
+serial run of each coupling gives (solids4foam development, OpenFOAM v2512,
+Apple M1 Ultra):
 
-- Aitken: `279` outer FSI iterations and about `21.8 s` wall-clock.
-- IQNILS: `215` outer FSI iterations and about `16.3 s` wall-clock.
+| Coupling | Outer FSI iterations | Wall-clock |
+| --- | ---: | ---: |
+| Aitken (supplied) | 105 | 27 s |
+| IQNILS (supplied) | 86 | 23 s |
+| IQNILS, `couplingReuse 2` | 64 | 19 s |
 
-So for this like-for-like setup, IQNILS is both faster and requires fewer FSI
-iterations than Aitken.
+All three use `requireAllResidualMeasures yes` and give the same point-A
+displacement at `t = 1.0 s` to within `1e-10 m`. IQNILS needs about 20 % fewer
+coupling iterations than Aitken over this mildly coupled start-up window, and
+reusing the secant modes of the previous two time steps saves a further 25 %.
+
+Both coupling setups use the production settings of the
+[verification study](verification/README.md): a coupling tolerance
+`outerCorrTolerance 1e-5` with `requireAllResidualMeasures yes`, at most 30
+coupling iterations per time step, and `allowUnconvergedCoupling yes`, so that a
+step that reaches `nOuterCorr` is reported in the log instead of stopping the
+run. The fluid uses three PIMPLE outer correctors per coupling iteration and
+tight linear-solver tolerances (`1e-10` for p and U, `1e-12` for the mesh
+motion). With a single corrector the fluid response to the interface motion
+depends on the history of the coupling iterations, and the strict coupling test
+can then stall. With the supplied settings no time step of the full run to
+`t = 4 s` needs more than 7 coupling iterations. PIMPLE often reports
+`not converged within 3 iterations`, because its `residualControl` tolerances
+are not reached in three correctors; this message is informational.
+
+The IQNILS setup sets `relMinSignificant 1e-2` in `constant/fsiProperties.iqnils`,
+which drops a secant mode when the part of it that is orthogonal to the newer
+modes is less than 1% of its norm. Without this filter, nearly dependent modes
+are retained once the solution approaches a steady state, and the FSI residual
+can stall just above `outerCorrTolerance` until `nOuterCorr` is reached.
 
 ## Regression Test
 
 The case also includes a `regressionTest.sh` script which runs short regression
-checks for both coupling options:
+checks for the Aitken, IQNILS, and Robin coupling options:
 
 - `./regressionTest.sh`
 
-For efficiency, the script runs both the `aitken` and `iqnils` variants in
+For efficiency, the script runs the `aitken`, `iqnils`, and `robin` variants in
 local regression copies under `beamInCrossFlow/regressionTests/`, with the end
 time reduced to `t = 1.0 s`, since the strongest FSI coupling occurs before
-then.
+then. It also runs the `iqnils highOrder` variant, which is checked against
+its own references because the high-order solid is less stiff on this coarse
+mesh. All supported OpenFOAM versions share one set of references; foam-extend
+is not supported for this case.
+The `iqnils` case is also run with the `displacementLaplacian` fluid mesh
+motion, and checked against the same references, because the mesh motion
+changes the beam response by much less than the tolerances, and with the
+`diffusionElastic` solid model mesh motion, which costs about ten times as
+much, to `t = 0.5 s`, against its own references.
 
-The script checks that both variants converge to the same solution, within
+For an `elasticWallPressure` interface, FSI convergence also considers the
+normalized interface-pressure change (`robinPressureTolerance`, default
+`10*outerCorrTolerance`) and the kinematic residual (`robinFluxTolerance`,
+default `10*outerCorrTolerance`): the interface flux relative to the mesh
+motion, i.e. the leakage through the moving wall, normalized by the largest
+boundary throughput plus interface motion flux in the time step. The pressure
+change is normalized by the largest interface-pressure norm in the time step.
+
+If the flow is at or near rest, e.g. a closed or pressurised cavity without
+throughput or interface motion, these scales vanish and the leakage floor of
+the inner solvers can keep the relative residuals above their tolerances. The
+optional `robinFluxReferenceVelocity` (a characteristic flow velocity, default
+0, i.e. off) then bounds the flux scale from below by this velocity times the
+Robin interface area, and `robinPressureReference` (a characteristic pressure,
+in the units of the fluid pressure, default 0) bounds the pressure scale. They
+only take effect when the flow's own scale is smaller, which the log reports as
+`(reference flux scale)` or `(reference pressure scale)`; a value much larger
+than the expected flow loosens the checks. If the iterations reach
+`nOuterCorr` with a Robin residual that has no reference scale above its
+tolerance, the log suggests setting them.
+
+The fluid models build the Robin target acceleration from the fluid mesh
+motion (`robinKinematicConsistency`, default on, in the fluid `PIMPLE`
+dictionary), so the converged interface flux equals the mesh flux and the
+leakage is an iteration error that vanishes as the iterations converge, as for
+a Dirichlet velocity condition. Without it, the leakage has a discretisation
+floor and is only reported.
+
+With the default `robinConvergence residual`, the latest displacement,
+pressure-change and (if kinematically consistent) leakage residuals must
+satisfy their tolerances. A step whose residuals stall, i.e. whose mean
+contraction rate over the last `robinStallIterations` (4) iterations in which
+the solid solution changed lies between `robinStallRate` (0.97) and its
+inverse, is accepted if the residuals are within `robinStallToleranceFactor`
+(10) times their tolerances, which avoids iterations that only reproduce
+inner-solver noise. `robinConvergence iterationError` additionally estimates
+the remaining iteration error as `R*rho/(1 - rho)` from the observed
+contraction rate `rho`, requires it for slowly contracting iterations (rate
+above `robinSlowRate`, 0.9) and stops as soon as it satisfies the tolerances.
+Before `couplingStartTime` only the displacement residual is used. The
+pressure and leakage-flux residuals and the convergence state are appended to
+`postProcessing/fsiResiduals.dat`.
+
+The script checks that all three variants converge to the same solution, within
 loose tolerances, by comparing:
 
 - the maximum tip `Dx`,
@@ -188,6 +304,13 @@ loose tolerances, by comparing:
 This is intended as a practical regression test for the case setup and the FSI
 coupling implementations, rather than as a strict bitwise comparison.
 
+## Verification and convergence studies
+
+The opt-in [`verification/`](verification/) directory complements the fast
+regression test with isolated mesh-convergence studies and published
+benchmark comparisons. These studies are not part of normal CI. See its README
+for commands and expected runtime.
+
 The `Allrun` script is shown below:
 
 ```bash
@@ -196,14 +319,35 @@ The `Allrun` script is shown below:
 # Source tutorial run functions
 . $WM_PROJECT_DIR/bin/tools/RunFunctions
 
+# Source solids4Foam scripts
+source solids4FoamScripts.sh
+
 # Example usage
 # ./Allrun            # default behaviour is the tuned IQNILS setup
 # ./Allrun aitken
+# ./Allrun robin
 # ./Allrun parallel
 # ./Allrun aitken parallel
+# ./Allrun iqnils highOrder
+# ./Allrun iqnils highOrder parallel
+# ./Allrun displacementLaplacian   # fluid mesh motion (default velocityLaplacian)
+# ./Allrun diffusionElastic        # solid model mesh motion, small strain
+# ./Allrun diffusionHyperElastic   # solid model mesh motion, finite strain
+
+# foam-extend is not supported for this case: its results differ from the
+# OpenFOAM.com and OpenFOAM.org versions by about 2 %, beyond the regression
+# tolerances, and solids4foam is moving away from foam-extend
+solids4Foam::caseDoesNotRunWithFoamExtend
+
+# PETSc is required for this case
+solids4Foam::requirePetscOrExitSilently
 
 coupling=iqnils
+interfaceCondition=dirichletNeumann
 runMode=serial
+fvSolutionSuffix=""
+solidPropertiesSuffix=""
+meshMotion=velocityLaplacian
 
 for arg in "$@"
 do
@@ -214,30 +358,59 @@ do
         iqnils|IQNILS)
             coupling=iqnils
             ;;
+        robin|Robin)
+            coupling=robin
+            interfaceCondition=robin
+            ;;
         parallel)
             runMode=parallel
             ;;
+        highOrder)
+            solidPropertiesSuffix=".highOrder"
+            ;;
+        velocityLaplacian|displacementLaplacian|diffusionElastic|diffusionHyperElastic)
+            meshMotion="$arg"
+            ;;
         *)
             echo "Unknown option: $arg"
-            echo "Usage: ./Allrun [aitken|iqnils] [parallel]"
+            echo "Usage: ./Allrun [aitken|iqnils|robin] [highOrder] [parallel]" \
+                 "[velocityLaplacian|displacementLaplacian|diffusionElastic|diffusionHyperElastic]"
             exit 1
             ;;
     esac
 done
 
+if [[ "${WM_PROJECT_VERSION:-}" != *"v"* ]]; then
+    fvSolutionSuffix=".openfoamorg"
+fi
+
+# The solid model mesh motion solver is only available in OpenFOAM.com
+if [[ "${meshMotion}" == diffusion* ]]; then
+    solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+fi
+
 echo "Using ${coupling} coupling setup"
+echo "Using ${meshMotion} fluid mesh motion"
 
-for file in \
-    constant/fsiProperties \
-    constant/solid/solidProperties \
-    system/controlDict \
-    system/fluid/fvSolution
-do
-    ln -vnsf "$(basename "$file").${coupling}" "$file"
-done
-
-# Source solids4Foam scripts
-source solids4FoamScripts.sh
+ln -vnsf "fsiProperties.${coupling}" constant/fsiProperties
+if [[ "${coupling}" == "robin" ]]; then
+    solutionSetup=iqnils
+else
+    solutionSetup=${coupling}
+fi
+ln -vnsf "solidProperties.${solutionSetup}${solidPropertiesSuffix}" constant/solid/solidProperties
+ln -vnsf "controlDict.${solutionSetup}" system/controlDict
+ln -vnsf "fvSolution.${solutionSetup}${fvSolutionSuffix}" system/fluid/fvSolution
+ln -vnsf "U.${interfaceCondition}" 0/fluid/U
+ln -vnsf "p.${interfaceCondition}" 0/fluid/p
+if [[ "${meshMotion}" == diffusion* ]]; then
+    ln -vnsf dynamicMeshDict.solidModel constant/fluid/dynamicMeshDict
+    ln -vnsf "solidProperties.${meshMotion}" constant/fluid/solidProperties
+    ln -vnsf "mechanicalProperties.${meshMotion}" \
+        constant/fluid/mechanicalProperties
+else
+    ln -vnsf "dynamicMeshDict.${meshMotion}" constant/fluid/dynamicMeshDict
+fi
 
 # Check case version is correct
 solids4Foam::convertCaseFormat .
@@ -251,7 +424,9 @@ if [[ "$runMode" == "parallel" ]]; then
     # Run parallel
     solids4Foam::runApplication -s fluid decomposePar -region fluid
     solids4Foam::runApplication -s solid decomposePar -region solid
+
     solids4Foam::runParallel solids4Foam
+
     solids4Foam::runApplication -s fluid reconstructPar -region fluid
     solids4Foam::runApplication -s solid reconstructPar -region solid
 else
@@ -264,8 +439,11 @@ if command -v gnuplot &> /dev/null
 then
     echo "Generating deflection.pdf using gnuplot"
     gnuplot deflection.gnuplot &> /dev/null
-    echo "Generating force.pdf using gnuplot"
-    gnuplot force.gnuplot &> /dev/null
+    if [ $(find . -name forces.dat | wc -l) -eq 1 ]
+    then
+        echo "Generating force.pdf using gnuplot"
+        gnuplot force.gnuplot &> /dev/null
+    fi
 else
     echo "Please install gnuplot if you would like to generate the plots"
 fi
@@ -282,6 +460,98 @@ program is installed.
 Remember that a tutorial case can be cleaned and reset using the included
 `Allrun` script, i.e. `./Allclean`.
 ```
+
+---
+
+## Multi-Material Variant
+
+The beam can be made of more than one material, e.g. a stiff root with a
+flexible tip. Nothing changes on the fluid side or in the FSI coupling: the
+solid region is simply given a cell zone for each material. The three changes
+below convert this tutorial into a two-material case.
+
+**1. Define the materials.** In `constant/solid/mechanicalProperties`, replace
+the single `rubber` entry with one entry per material:
+
+```c++
+mechanical
+(
+    stiff
+    {
+        type        StVenantKirchhoffElastic;
+        rho         rho [1 -3 0 0 0 0 0] 1000;
+        E           E [1 -1 -2 0 0 0 0] 1.4e6;
+        nu          nu [0 0 0 0 0 0 0] 0.4;
+    }
+
+    flexible
+    {
+        type        StVenantKirchhoffElastic;
+        rho         rho [1 -3 0 0 0 0 0] 1000;
+        E           E [1 -1 -2 0 0 0 0] 1e4;
+        nu          nu [0 0 0 0 0 0 0] 0.4;
+    }
+);
+```
+
+**2. Define the cell sets.** Create a file called `batch.setSet` in the case
+directory, which places the lower half of the beam ($$y < 0.1$$ m) in the
+`stiff` set and the upper half in the `flexible` set:
+
+```plaintext
+cellSet stiff new boxToCell (0.4 0 -0.2) (0.5 0.1 0)
+cellSet flexible new boxToCell (0.4 0.1 -0.2) (0.5 0.2 0)
+```
+
+**3. Create the cell zones.** In the `Allrun` script, convert the sets to cell
+zones in the solid region after the meshes have been created, i.e. after the
+two `blockMesh` lines:
+
+```bash
+# Create the material cellZones in the solid region
+solids4Foam::runApplication -s solid setSet -region solid -batch batch.setSet
+solids4Foam::runApplication -s solid setsToZones -region solid
+```
+
+```note
+For multi-material cases, solids4foam expects to find a cellZone for each
+material defined in `mechanicalProperties`, where the cellZone name is the same
+as the material name.
+```
+
+Two further points apply to any multi-material case:
+
+- The gradient of the displacement must be calculated with the material-aware
+  `leastSquaresS4f` scheme, which keeps each cell's stencil within its own
+  material. This tutorial already uses it in `system/solid/fvSchemes`.
+- The materials share one solid mesh, so the FSI interface patch can span
+  several materials, as it does here.
+
+The case is then run as before, i.e. `./Allrun`, or `./Allrun parallel` to run
+in parallel. The `aitken` and `robin` options also work.
+
+```note
+The `highOrder` option cannot be used with more than one material: the
+high-order face quadrature gradient is not yet implemented for multi-material
+cases, and the solver stops with a message saying so.
+```
+
+The table below gives the $$x$$ displacement of the beam tip (the point
+monitored in `postProcessing/0/solidPointDisplacement_displacement.dat`) at
+`t = 4 s`, calculated with OpenFOAM-v2512. As expected, the two-material
+results lie between those of the two single-material beams, and the beam is
+much stiffer when the stiff material is at the root, where the bending moment
+is greatest.
+
+| Beam                                          | Tip $$x$$ displacement (m) |
+| --------------------------------------------- | -------------------------- |
+| Flexible throughout (the unmodified tutorial) | `9.90e-3`                  |
+| Flexible root, stiff tip                      | `7.94e-3`                  |
+| Stiff root, flexible tip (as described above) | `1.26e-3`                  |
+| Stiff throughout                              | `6.97e-5`                  |
+
+The serial and parallel (four processors) results for the stiff-root case
+agree to five significant figures.
 
 ---
 
@@ -401,9 +671,9 @@ Total force (fluid) = (-0.147015 0.378642 -0.38067)
 Total force (solid) = (0.146715 -0.378943 0.380941)
 Evolving solid solver
 Solving the updated Lagrangian form of the momentum equation for DD
-    Corr, res, relRes, matRes, iters
+    Corr, res, relRes, iters
     Both residuals have converged
-    2, 5.23068e-07, 7.10068e-07, 0, 2
+    2, 5.23068e-07, 7.10068e-07, 2
 
 Current fsi relative residual norm: 5.70921e-07
 Alternative fsi residual: 5.70555e-07
@@ -566,7 +836,7 @@ bool AitkenCouplingInterface::evolve()
         // Calculate the FSI residual
         residualNorm = updateResidual();
     }
-    while (residualNorm > outerCorrTolerance() && outerCorr() < nOuterCorr());
+    while (!couplingConverged(residualNorm) && outerCorr() < nOuterCorr());
 
     solid().updateTotalFields();
 

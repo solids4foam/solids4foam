@@ -122,6 +122,14 @@ be run using the included `Allrun` script, i.e. `> ./Allrun`. In this case, the
 creates the mesh using `blockMesh` (`> blockMesh`), and runs the `solids4foam`
 solver (`> solids4Foam`).
 
+### Verification study
+
+The opt-in [`verification`](./verification/README.md) directory holds a
+formulation study. Its `Allverify` driver runs
+`linearGeometryTotalDisplacement` on an isolated copy of this case and checks
+the transmitted stress against the analytical solution. This study is not run
+by the standard tutorial regression suite.
+
 ---
 
 ### References

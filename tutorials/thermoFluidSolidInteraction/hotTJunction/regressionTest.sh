@@ -11,6 +11,9 @@ if [[ -f "${SOLIDS4FOAM_SCRIPTS}" ]]; then
     source "${SOLIDS4FOAM_SCRIPTS}"
 fi
 
+# GNU sed, for the in-place edits below
+solids4Foam::requireGnuSed
+
 # ============================================================
 # hotTJunction regression test
 # Uses the fsiConvergenceData output as a cheap coupling check.
@@ -20,7 +23,9 @@ fi
 # Regression tolerances
 # ------------------------------------------------------------
 
-N_FSI_CORRECTORS=7
+# The number of FSI correctors. It is the same at every solid rTol from 1e-6 to
+# 1e-10, so it does not depend on how tightly the solid is converged
+N_FSI_CORRECTORS=8
 
 # Log files
 SOLVER_LOGFILE="log.solids4Foam"
@@ -48,7 +53,7 @@ prepare_case() {
 
 shorten_case() {
     local controlDict="${CASE_DIR}/system/controlDict"
-    sed -i.bak 's/^endTime[[:space:]]\+0.2;/endTime         0.01;/' "${controlDict}"
+    "${SOLIDS4FOAM_SED}" -i.bak 's/^endTime[[:space:]]\+0.2;/endTime         0.01;/' "${controlDict}"
     rm -f "${controlDict}.bak"
 }
 

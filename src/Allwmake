@@ -20,13 +20,20 @@ fi
 
 (cd solids4FoamModels && ./Allwmake $targetType $* 2>&1 | tee log.Allwmake)
 
-if [[ ! -z "${S4F_USE_GFORTRAN+x}" ]]
+# The immersed boundary method is currently only implemented for OpenFOAM.com
+if [[ "$WM_PROJECT" == "OpenFOAM" && $WM_PROJECT_VERSION == v* ]]
 then
-    (cd abaqusUMATs && ./Allwmake $targetType $* 2>&1 | tee log.Allwmake)
+    (cd immersedBoundary && ./Allwmake $targetType $* 2>&1 | tee log.Allwmake)
 else
-    echo; echo "The S4F_USE_GFORTRAN variable is not set: skipping abaqusUMATs"
-    echo "To use abaqusUMATs, install gfortran and set the S4F_USE_GFORTRAN "
-    echo "variable to 1"; echo
+    echo; echo "Skipping immersedBoundary: it requires OpenFOAM.com"; echo
+fi
+
+# The circulation models are currently only implemented for OpenFOAM.com
+if [[ "$WM_PROJECT" == "OpenFOAM" && $WM_PROJECT_VERSION == v* ]]
+then
+    (cd circulationModels && ./Allwmake $targetType $* 2>&1 | tee log.Allwmake)
+else
+    echo; echo "Skipping circulationModels: it requires OpenFOAM.com"; echo
 fi
 
 #------------------------------------------------------------------------------

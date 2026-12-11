@@ -24,7 +24,50 @@ License
 #include <vector>
 #include "FieldSumOp.H"
 
+#include "primitivePatchInterpolation.H"
+#include "syncTools.H"
+
 using namespace Foam;
+
+namespace
+{
+    //- Combine operator that keeps the larger of two vectors, ordered by
+    //  their magnitude and then by their components. This is a total order,
+    //  so the result does not depend on the order in which the processors
+    //  combine their values: every copy of a shared point gets the same
+    //  value, even when two processors prescribe different motions of the
+    //  same magnitude
+    class maxMagSqrEqOpRBF
+    {
+    public:
+
+        void operator()(vector& x, const vector& y) const
+        {
+            const scalar magSqrX = magSqr(x);
+            const scalar magSqrY = magSqr(y);
+
+            if (magSqrY > magSqrX)
+            {
+                x = y;
+            }
+            else if (magSqrY == magSqrX)
+            {
+                for (direction cmpt = 0; cmpt < vector::nComponents; ++cmpt)
+                {
+                    if (y[cmpt] > x[cmpt])
+                    {
+                        x = y;
+                        break;
+                    }
+                    else if (y[cmpt] < x[cmpt])
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+    };
+}
 
 defineTypeNameAndDebug(RBFMeshMotionSolver, 0);
 
@@ -35,6 +78,7 @@ addToRunTimeSelectionTable
     dictionary
 );
 
+
 RBFMeshMotionSolver::RBFMeshMotionSolver
 (
     const polyMesh& mesh,
@@ -43,7 +87,7 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
 #elif defined(OPENFOAM_COM)
     const IOdictionary& msData
 #else
-    Istream & msData
+    Istream& msData
 #endif
 )
     :
@@ -53,6 +97,7 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
     motionSolver(mesh),
 #endif
     motionCenters(mesh.boundaryMesh().size(), vectorField(0)),
+    pointMotion_(mesh.boundaryMesh().size(), vectorField(0)),
     accumulatedMotionCentersField_
     (
         IOobject
@@ -67,11 +112,20 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
         dimensionedVector("0", dimLength, vector::zero)
     ),
 #ifdef OPENFOAM_NOT_EXTEND
-    staticPatches(msData.subDict("RBFMeshMotionSolverCoeffs").lookup("staticPatches")),
+    staticPatches
+    (
+        msData.subDict("RBFMeshMotionSolverCoeffs").lookup("staticPatches")
+    ),
     staticPatchIDs(staticPatches.size()),
-    movingPatches(msData.subDict("RBFMeshMotionSolverCoeffs").lookup("movingPatches")),
+    movingPatches
+    (
+        msData.subDict("RBFMeshMotionSolverCoeffs").lookup("movingPatches")
+    ),
     movingPatchIDs(movingPatches.size()),
-    fixedPatches(msData.subDict("RBFMeshMotionSolverCoeffs").lookup("fixedPatches")),
+    fixedPatches
+    (
+        msData.subDict("RBFMeshMotionSolverCoeffs").lookup("fixedPatches")
+    ),
     fixedPatchIDs(fixedPatches.size()),
 #else
     staticPatches(lookup("staticPatches")),
@@ -93,6 +147,7 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
     faceCellCenters(true),
     cpu(false),
     motionCentersSet_(false),
+    fixedMovingPointsWarned_(false),
     corrector(false),
     k(0)
 {
@@ -108,7 +163,8 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
     // Find IDs of staticPatches
     forAll(staticPatches, patchI)
     {
-        const label patchIndex = mesh.boundaryMesh().findPatchID(staticPatches[patchI]);
+        const label patchIndex =
+            mesh.boundaryMesh().findPatchID(staticPatches[patchI]);
 
         assert(patchIndex >= 0);
 
@@ -118,7 +174,8 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
     // Find IDs of movingPatches
     forAll(movingPatches, patchI)
     {
-        const label patchIndex = mesh.boundaryMesh().findPatchID(movingPatches[patchI]);
+        const label patchIndex =
+            mesh.boundaryMesh().findPatchID(movingPatches[patchI]);
 
         assert(patchIndex >= 0);
 
@@ -128,7 +185,8 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
     // Find IDs of fixedPatches
     forAll(fixedPatches, patchI)
     {
-        const label patchIndex = mesh.boundaryMesh().findPatchID(fixedPatches[patchI]);
+        const label patchIndex =
+            mesh.boundaryMesh().findPatchID(fixedPatches[patchI]);
 
         assert(patchIndex >= 0);
 
@@ -142,7 +200,10 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
         // Search the moving patches for static patchI
         forAll(movingPatchIDs, movingPatchI)
         {
-            assert(movingPatchIDs[movingPatchI] != staticPatchIDs[staticPatchI]);
+            assert
+            (
+                movingPatchIDs[movingPatchI] != staticPatchIDs[staticPatchI]
+            );
         }
 
         // Search the fixed patches for static patchI
@@ -163,7 +224,7 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
 
     // Initialize RBF interpolator
 
-    const dictionary & dict = coeffDict.subDict("interpolation");
+    const dictionary& dict = coeffDict.subDict("interpolation");
 
     word function = word(dict.lookup("function"));
 
@@ -178,33 +239,49 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
 
     std::shared_ptr<rbf::RBFFunctionInterface> rbfFunction;
 
-    Info << "Radial Basis Function interpolation: Selecting RBF function: " << function << endl;
+    Info<< "Radial Basis Function interpolation: Selecting RBF function: "
+        << function << endl;
 
     if (function == "TPS")
-        rbfFunction = std::shared_ptr<rbf::RBFFunctionInterface> (new rbf::TPSFunction());
+        rbfFunction = std::shared_ptr<rbf::RBFFunctionInterface>
+        (
+            new rbf::TPSFunction()
+        );
 
     if (function == "WendlandC0")
     {
         scalar radius = readScalar(dict.lookup("radius"));
-        rbfFunction = std::shared_ptr<rbf::RBFFunctionInterface> (new rbf::WendlandC0Function(radius));
+        rbfFunction = std::shared_ptr<rbf::RBFFunctionInterface>
+        (
+            new rbf::WendlandC0Function(radius)
+        );
     }
 
     if (function == "WendlandC2")
     {
         scalar radius = readScalar(dict.lookup("radius"));
-        rbfFunction = std::shared_ptr<rbf::RBFFunctionInterface> (new rbf::WendlandC2Function(radius));
+        rbfFunction = std::shared_ptr<rbf::RBFFunctionInterface>
+        (
+            new rbf::WendlandC2Function(radius)
+        );
     }
 
     if (function == "WendlandC4")
     {
         scalar radius = readScalar(dict.lookup("radius"));
-        rbfFunction = std::shared_ptr<rbf::RBFFunctionInterface> (new rbf::WendlandC4Function(radius));
+        rbfFunction = std::shared_ptr<rbf::RBFFunctionInterface>
+        (
+            new rbf::WendlandC4Function(radius)
+        );
     }
 
     if (function == "WendlandC6")
     {
         scalar radius = readScalar(dict.lookup("radius"));
-        rbfFunction = std::shared_ptr<rbf::RBFFunctionInterface> (new rbf::WendlandC6Function(radius));
+        rbfFunction = std::shared_ptr<rbf::RBFFunctionInterface>
+        (
+            new rbf::WendlandC6Function(radius)
+        );
     }
 
     assert(rbfFunction);
@@ -234,7 +311,10 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
         cpu = true;
     }
 
-    std::shared_ptr<rbf::RBFInterpolation> rbfInterpolator(new rbf::RBFInterpolation(rbfFunction, polynomialTerm, cpu));
+    std::shared_ptr<rbf::RBFInterpolation> rbfInterpolator
+    (
+        new rbf::RBFInterpolation(rbfFunction, polynomialTerm, cpu)
+    );
 
     const bool coarsening =
         readBool(coeffDict.subDict("coarsening").lookup("enabled"));
@@ -307,19 +387,23 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
 
     faceCellCenters = coeffDict.lookupOrDefault("faceCellCenters", true);
 
-    Info << "RBF mesh deformation settings:" << endl;
-    Info << "    interpolation function = " << function << endl;
-    Info << "    interpolation polynomial term = " << polynomialTerm << endl;
-    Info << "    interpolation cpu formulation = " << cpu << endl;
-    Info << "    interpolation full cpu formulation = " << this->cpu << endl;
-    Info << "    coarsening = " << coarsening << endl;
-    Info << "        coarsening tolerance = " << tol << endl;
-    Info << "        coarsening reselection tolerance = " << tolLivePointSelection << endl;
-    Info << "        coarsening two-point selection = " << twoPointSelection << endl;
+    Info<< "RBF mesh deformation settings:" << endl;
+    Info<< "    interpolation function = " << function << endl;
+    Info<< "    interpolation polynomial term = " << polynomialTerm << endl;
+    Info<< "    interpolation cpu formulation = " << cpu << endl;
+    Info<< "    interpolation full cpu formulation = " << this->cpu << endl;
+    Info<< "    coarsening = " << coarsening << endl;
+    Info<< "        coarsening tolerance = " << tol << endl;
+    Info<< "        coarsening reselection tolerance = "
+        << tolLivePointSelection << endl;
+    Info<< "        coarsening two-point selection = "
+        << twoPointSelection << endl;
 }
+
 
 RBFMeshMotionSolver::~RBFMeshMotionSolver()
 {}
+
 
 tmp<pointField> RBFMeshMotionSolver::curPoints() const
 {
@@ -330,9 +414,9 @@ tmp<pointField> RBFMeshMotionSolver::curPoints() const
    );
 
 #ifdef OPENFOAM_NOT_EXTEND
-    pointField & newPoints = tnewPoints.ref();
+    pointField& newPoints = tnewPoints.ref();
 #else
-    pointField & newPoints = tnewPoints();
+    pointField& newPoints = tnewPoints();
 #endif
 
     newPoints = this->newPoints;
@@ -343,55 +427,248 @@ tmp<pointField> RBFMeshMotionSolver::curPoints() const
     return tnewPoints;
 }
 
-// As a first step, the motion is defined in the
-void RBFMeshMotionSolver::setMotion(const Field<vectorField> & motion)
+
+bool RBFMeshMotionSolver::isMovingPatch(const label patchI) const
+{
+    forAll(movingPatchIDs, i)
+    {
+        if (movingPatchIDs[i] == patchI)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+
+void RBFMeshMotionSolver::setMotion(const Field<vectorField>& pointMotion)
 {
     // Input checking
 
-    assert(motion.size() == mesh().boundaryMesh().size());
+    assert(pointMotion.size() == mesh().boundaryMesh().size());
 
-    forAll(motion, ipatch)
+    // The motion of each moving patch is given at the patch points
+    forAll(movingPatchIDs, i)
     {
-        const vectorField & mpatch = motion[ipatch];
+        assert
+        (
+            pointMotion[movingPatchIDs[i]].size()
+         == mesh().boundaryMesh()[movingPatchIDs[i]].meshPoints().size()
+        );
+    }
 
-        // Check whether the size of patch motion is equal to number of face centers in patch
-        if (faceCellCenters && mpatch.size() > 0)
-            assert(mpatch.size() == mesh().boundaryMesh()[ipatch].faceCentres().size());
+    // Store the point motion: solve() imposes it on the points of the moving
+    // patches, so that they follow the prescribed motion exactly rather than
+    // the RBF interpolation of it
+    pointMotion_ = pointMotion;
 
-        if (not faceCellCenters && mpatch.size() > 0)
-            assert(mpatch.size() == mesh().boundaryMesh()[ipatch].meshPoints().size());
+    // The face-centre motion: interpolated from the point motion on the
+    // moving patches and zero on the others
+    Field<vectorField> faceMotion(mesh().boundaryMesh().size());
 
-        // Check whether the size of a moving patch is equal to the number of face centers in the patch
-        // First check if patchid is a moving patch
-        bool movingPatch = false;
-        forAll(movingPatchIDs, movingPatchI)
+    forAll(mesh().boundaryMesh(), patchI)
+    {
+        const polyPatch& ppatch = mesh().boundaryMesh()[patchI];
+
+        if (isMovingPatch(patchI))
         {
-            if (movingPatchIDs[movingPatchI] == ipatch)
-                movingPatch = true;
+            primitivePatchInterpolation interp(ppatch);
+
+            faceMotion[patchI] =
+                interp.pointToFaceInterpolate(pointMotion[patchI]);
         }
-
-        if (faceCellCenters && movingPatch)
-            assert(mpatch.size() == mesh().boundaryMesh()[ipatch].faceCentres().size());
-
-        if (not faceCellCenters && movingPatch)
-            assert(mpatch.size() == mesh().boundaryMesh()[ipatch].meshPoints().size());
+        else
+        {
+            faceMotion[patchI] = vectorField(ppatch.size(), vector::zero);
+        }
 
         // Set values on motionCentersField boundary
 #ifdef OPENFOAM_NOT_EXTEND
-        accumulatedMotionCentersField_.boundaryFieldRef()[ipatch] = motion[ipatch];
+        accumulatedMotionCentersField_.boundaryFieldRef()[patchI] =
+            faceMotion[patchI];
 #else
-        accumulatedMotionCentersField_.boundaryField()[ipatch] = motion[ipatch];
+        accumulatedMotionCentersField_.boundaryField()[patchI] =
+            faceMotion[patchI];
 #endif
     }
 
-    motionCenters = motion;
+    // The control points are the face centres or the points of the patches
+    if (faceCellCenters)
+    {
+        motionCenters = faceMotion;
+    }
+    else
+    {
+        motionCenters = pointMotion;
+    }
+
     motionCentersSet_ = true;
 }
+
 
 void RBFMeshMotionSolver::updateMesh(const mapPolyMesh &)
 {
     assert(false);
 }
+
+
+void RBFMeshMotionSolver::imposeMovingPatchMotion
+(
+    vectorField& pointDisplacement
+) const
+{
+    // Mark the points of the moving patches (1) and of the fixed patches (2),
+    // and collect the motion of the moving patch points.
+    //
+    // A point on both a moving and a fixed patch stays fixed: the fixed
+    // patches win. This keeps the "fixedPatches" contract of the
+    // dictionary: the mesh there must not move, e.g. at an inlet or outlet.
+    // Such points are where a structure is attached to a fixed boundary,
+    // e.g. a flap clamped to a wall, where the solid displacement is zero
+    // anyway. The larger type wins in the
+    // synchronisation below, so a point that is fixed on any processor is
+    // fixed on all of them
+    labelList pointType(mesh().nPoints(), 0);
+    vectorField movingPointMotion(mesh().nPoints(), vector::zero);
+
+    forAll(movingPatchIDs, i)
+    {
+        const label patchI = movingPatchIDs[i];
+        const labelList& meshPoints =
+            mesh().boundaryMesh()[patchI].meshPoints();
+        const vectorField& patchMotion = pointMotion_[patchI];
+
+        forAll(meshPoints, pI)
+        {
+            const label pointI = meshPoints[pI];
+
+            // A point on two moving patches takes the motion that the
+            // processor synchronisation below would also choose, so that the
+            // result depends neither on the patch order nor on the
+            // decomposition
+            if (pointType[pointI] == 1)
+            {
+                maxMagSqrEqOpRBF()(movingPointMotion[pointI], patchMotion[pI]);
+            }
+            else
+            {
+                pointType[pointI] = 1;
+                movingPointMotion[pointI] = patchMotion[pI];
+            }
+        }
+    }
+
+    forAll(fixedPatchIDs, i)
+    {
+        const labelList& meshPoints =
+            mesh().boundaryMesh()[fixedPatchIDs[i]].meshPoints();
+
+        forAll(meshPoints, pI)
+        {
+            pointType[meshPoints[pI]] = 2;
+        }
+    }
+
+    // A point on a processor boundary may belong to a moving or fixed patch
+    // on one processor but not on another: share the point types and the
+    // prescribed motion, so that every processor moves the point in the
+    // same way
+#ifdef OPENFOAM_NOT_EXTEND
+    syncTools::syncPointList
+    (
+        mesh(), pointType, maxEqOp<label>(), label(0)
+    );
+    syncTools::syncPointList
+    (
+        mesh(), movingPointMotion, maxMagSqrEqOpRBF(), vector::zero
+    );
+#else
+    syncTools::syncPointList
+    (
+        mesh(), pointType, maxEqOp<label>(), label(0), false
+    );
+    syncTools::syncPointList
+    (
+        mesh(), movingPointMotion, maxMagSqrEqOpRBF(), vector::zero, false
+    );
+#endif
+
+    // A moving patch point on a fixed patch is held fixed. That is right
+    // where the structure is clamped to the boundary, where the prescribed
+    // motion is zero. Where the prescribed motion is not small, e.g. where
+    // the interface slides along the fixed patch, the fluid interface cannot
+    // follow the solid interface there, and the coupling may stall: warn
+    // once. After the synchronisation, movingPointMotion holds the
+    // prescribed motion of every moving patch point, also where the moving
+    // and the fixed patch are on different processors
+    if (!fixedMovingPointsWarned_)
+    {
+        scalar maxMovingMotion = 0;
+        scalar maxHeldMotion = 0;
+
+        forAll(pointType, pointI)
+        {
+            const scalar magMotion = mag(movingPointMotion[pointI]);
+
+            if (pointType[pointI] == 1)
+            {
+                maxMovingMotion = max(maxMovingMotion, magMotion);
+            }
+            else if (pointType[pointI] == 2)
+            {
+                maxHeldMotion = max(maxHeldMotion, magMotion);
+            }
+        }
+
+        reduce(maxMovingMotion, maxOp<scalar>());
+        reduce(maxHeldMotion, maxOp<scalar>());
+
+        if (maxHeldMotion > 1e-3*maxMovingMotion && maxHeldMotion > VSMALL)
+        {
+            fixedMovingPointsWarned_ = true;
+
+            WarningInFunction
+                << "Points of the moving patches " << movingPatches
+                << " that are also on the fixed patches " << fixedPatches
+                << " are held fixed, although their prescribed motion is up"
+                << " to " << maxHeldMotion << " (the largest prescribed"
+                << " motion is " << maxMovingMotion << ")." << nl
+                << "    The fluid interface cannot follow the solid there."
+                << " A patch that the interface slides along, e.g. a"
+                << " symmetry plane, belongs in staticPatches, not in"
+                << " fixedPatches." << endl;
+        }
+    }
+
+    // In 2-D, keep the motion in the plane of the mesh, as the interpolation
+    // does
+    const Vector<label>& geometricD = mesh().geometricD();
+
+    forAll(pointType, pointI)
+    {
+        if (pointType[pointI] == 2)
+        {
+            // Fixed patch point, possibly also on a moving patch: fixed wins
+            pointDisplacement[pointI] = vector::zero;
+        }
+        else if (pointType[pointI] == 1)
+        {
+            vector motion = movingPointMotion[pointI];
+
+            for (direction cmpt = 0; cmpt < vector::nComponents; ++cmpt)
+            {
+                if (geometricD[cmpt] < 0)
+                {
+                    motion[cmpt] = 0;
+                }
+            }
+
+            pointDisplacement[pointI] = motion;
+        }
+    }
+}
+
 
 void RBFMeshMotionSolver::solve()
 {
@@ -399,17 +676,65 @@ void RBFMeshMotionSolver::solve()
 
     if (!motionCentersSet_)
     {
-        // Copy motionCentersField to motionCenters
+        // Copy the change of motionCentersField to motionCenters. The field
+        // holds the face-centre motion. Without faceCellCenters, the control
+        // points are the patch points, and the face motion cannot be turned
+        // into point motion that is independent of the decomposition: a point
+        // on a processor boundary would see only the faces of its own
+        // processor. An update without setMotion is then accepted only when
+        // the face motion is zero, e.g. a mesh update that moves nothing
+        scalar maxFaceMotion = 0;
+
         forAll(accumulatedMotionCentersField_.boundaryField(), patchI)
         {
-            motionCenters[patchI] =
+            const vectorField faceMotion
+            (
                 accumulatedMotionCentersField_.boundaryField()[patchI]
               - accumulatedMotionCentersField_.prevIter().boundaryField()
                 [
                     patchI
-                ];
+                ]
+            );
+
+            if (faceCellCenters)
+            {
+                motionCenters[patchI] = faceMotion;
+            }
+            else
+            {
+                if (isMovingPatch(patchI) && faceMotion.size())
+                {
+                    maxFaceMotion =
+                        max(maxFaceMotion, max(mag(faceMotion)));
+                }
+
+                motionCenters[patchI] = vectorField
+                (
+                    mesh().boundaryMesh()[patchI].nPoints(),
+                    vector::zero
+                );
+            }
+        }
+
+        if (!faceCellCenters)
+        {
+            reduce(maxFaceMotion, maxOp<scalar>());
+
+            if (maxFaceMotion > 0)
+            {
+                FatalErrorInFunction
+                    << "With faceCellCenters no, the motion must be given"
+                    << " with setMotion, e.g. by the RBF fluid mesh motion"
+                    << " coupler: the face motion of rbfMotionCentersField"
+                    << " (max " << maxFaceMotion << ") cannot be used"
+                    << abort(FatalError);
+            }
         }
     }
+
+    // Whether setMotion has supplied the point motion of the moving patches
+    // for this update
+    const bool pointMotionSet = motionCentersSet_;
 
     // Update previous field
     accumulatedMotionCentersField_.storePrevIter();
@@ -419,24 +744,29 @@ void RBFMeshMotionSolver::solve()
     /*
      * RBF interpolator from face centers to local complete mesh vertices
      * The interpolation consists of the following steps:
-     * 1. Build a matrix with the face center positions of the static patches and the moving patches
+     * 1. Build a matrix with the face center positions of the static patches
+     *    and the moving patches
      * 2. Build a matrix with the positions of every vertex in the local mesh
-     * 3. Build a matrix with the displacement/motion of the face center positions of the static patches and the moving patches
+     * 3. Build a matrix with the displacement/motion of the face center
+     *    positions of the static patches and the moving patches
      * 4. Perform the interpolation from the face centers to the complete mesh
-     * 5. Correct the mesh vertices of the static patches. Set these displacement to zero.
+     * 5. Correct the mesh vertices of the static patches. Set these
+     *    displacement to zero.
      * 6. Set the motion of the mesh vertices
      */
 
     /*
-     * Step 1: Build a matrix with the face center positions of the static patches and the moving patches
-     * The order of the matrix is defined as first a list of the moving patch face centers,
-     * thereafter the static patch face centers. These are the control points used by the
-     * radial basis function interpolation.
-     * The control points should be exactly the same at each processor, and are therefore communicated
-     * to each process. As only an absolute RBF interpolation is implemented, this communication step is only
-     * performed once per simulation.
-     * The global ordering of the data is first the information of the moving patches,
-     * thereafter the static patches.
+     * Step 1: Build a matrix with the face center positions of the static
+     * patches and the moving patches
+     * The order of the matrix is defined as first a list of the moving patch
+     * face centers, thereafter the static patch face centers. These are the
+     * control points used by the radial basis function interpolation.
+     * The control points should be exactly the same at each processor, and are
+     * therefore communicated to each process. As only an absolute RBF
+     * interpolation is implemented, this communication step is only performed
+     * once per simulation.
+     * The global ordering of the data is first the information of the moving
+     * patches, thereafter the static patches.
      */
 
     unsigned int nbFaceCenters = 0;
@@ -452,9 +782,12 @@ void RBFMeshMotionSolver::solve()
     std::vector<unsigned int> movingControlPointPatchIds;
     std::vector<unsigned int> movingControlPointIndices;
 
-    std::unordered_map<unsigned int, unsigned int> staticControlGlobalPointLabels;
-    std::unordered_map<unsigned int, unsigned int> fixedControlGlobalPointLabels;
-    std::unordered_map<unsigned int, unsigned int> movingControlGlobalPointLabelsMap;
+    std::unordered_map<unsigned int, unsigned int>
+        staticControlGlobalPointLabels;
+    std::unordered_map<unsigned int, unsigned int>
+        fixedControlGlobalPointLabels;
+    std::unordered_map<unsigned int, unsigned int>
+        movingControlGlobalPointLabelsMap;
 
     labelList globalStaticPointsListEnabled(nbStaticFaceCenters, 0);
     labelList globalFixedPointsListEnabled(nbFixedFaceCenters, 0);
@@ -466,8 +799,8 @@ void RBFMeshMotionSolver::solve()
     if (sum(nbGlobalFaceCenters) == 0)
     {
         // Determine the number of face centers
-        // The total number of face centers is simply the sum of the face centers
-        // on each processor.
+        // The total number of face centers is simply the sum of the face
+        // centers on each processor.
         nbFaceCenters = 0;
 
         // First add the static patches, thereafter the fixed patches, and
@@ -475,7 +808,8 @@ void RBFMeshMotionSolver::solve()
 
         forAll(staticPatchIDs, i)
         {
-            const labelList & meshPoints = mesh().boundaryMesh()[staticPatchIDs[i]].meshPoints();
+            const labelList& meshPoints =
+                mesh().boundaryMesh()[staticPatchIDs[i]].meshPoints();
 
             forAll(meshPoints, j)
             {
@@ -484,10 +818,16 @@ void RBFMeshMotionSolver::solve()
                     continue;
                 }
 
-                if (staticControlPointLabels.find(meshPoints[j]) == staticControlPointLabels.end())
+                if
+                (
+                    staticControlPointLabels.find(meshPoints[j])
+                 == staticControlPointLabels.end()
+                )
                 {
-                    // staticControlPointLabels[meshPoints[j]] = staticControlPointLabels.size() - 1;
-                    staticControlPointLabels[meshPoints[j]] = staticControlPointLabels.size();
+                    // staticControlPointLabels[meshPoints[j]] =
+                    //     staticControlPointLabels.size() - 1;
+                    staticControlPointLabels[meshPoints[j]] =
+                        staticControlPointLabels.size();
                 }
             }
         }
@@ -496,17 +836,25 @@ void RBFMeshMotionSolver::solve()
 
         forAll(fixedPatchIDs, i)
         {
-            const labelList & meshPoints = mesh().boundaryMesh()[fixedPatchIDs[i]].meshPoints();
+            const labelList& meshPoints =
+                mesh().boundaryMesh()[fixedPatchIDs[i]].meshPoints();
 
             forAll(meshPoints, j)
             {
                 if (twoDCorrector.marker()[meshPoints[j]] != 0)
                     continue;
 
-                if (staticControlPointLabels.find(meshPoints[j]) == staticControlPointLabels.end()
-                    && fixedControlPointLabels.find(meshPoints[j]) == fixedControlPointLabels.end())
-                    fixedControlPointLabels[meshPoints[j]] = fixedControlPointLabels.size();
-                    // fixedControlPointLabels[meshPoints[j]] = fixedControlPointLabels.size() - 1;
+                if
+                (
+                    staticControlPointLabels.find(meshPoints[j])
+                 == staticControlPointLabels.end()
+                 && fixedControlPointLabels.find(meshPoints[j])
+                 == fixedControlPointLabels.end()
+                )
+                    fixedControlPointLabels[meshPoints[j]] =
+                        fixedControlPointLabels.size();
+                    // fixedControlPointLabels[meshPoints[j]] =
+                    //     fixedControlPointLabels.size() - 1;
             }
         }
 
@@ -516,7 +864,9 @@ void RBFMeshMotionSolver::solve()
         {
             forAll(movingPatchIDs, i)
             {
-                nbMovingFaceCenters += mesh().boundaryMesh()[movingPatchIDs[i]].faceCentres().size();
+                nbMovingFaceCenters +=
+                    mesh().boundaryMesh()[movingPatchIDs[i]]
+                   .faceCentres().size();
             }
         }
 
@@ -524,23 +874,36 @@ void RBFMeshMotionSolver::solve()
         {
             forAll(movingPatchIDs, patchI)
             {
-                const labelList & meshPoints = mesh().boundaryMesh()[movingPatchIDs[patchI]].meshPoints();
-                globalMovingPointsLabelList[movingPatchIDs[patchI]] = labelList(meshPoints.size(), 0);
+                const labelList& meshPoints =
+                    mesh().boundaryMesh()[movingPatchIDs[patchI]].meshPoints();
+                globalMovingPointsLabelList[movingPatchIDs[patchI]] =
+                    labelList(meshPoints.size(), 0);
 
                 forAll(meshPoints, j)
                 {
                     if (twoDCorrector.marker()[meshPoints[j]] != 0)
                         continue;
 
-                    if (staticControlPointLabels.find(meshPoints[j]) == staticControlPointLabels.end()
-                        && fixedControlPointLabels.find(meshPoints[j]) == fixedControlPointLabels.end()
-                        && movingControlPointLabelsMap.find(meshPoints[j]) == movingControlPointLabelsMap.end())
+                    if
+                    (
+                        staticControlPointLabels.find(meshPoints[j])
+                     == staticControlPointLabels.end()
+                     && fixedControlPointLabels.find(meshPoints[j])
+                     == fixedControlPointLabels.end()
+                     && movingControlPointLabelsMap.find(meshPoints[j])
+                     == movingControlPointLabelsMap.end()
+                    )
                     {
-                        movingControlPointLabelsMap[meshPoints[j]] = movingControlPointLabelsMap.size() - 1;
+                        movingControlPointLabelsMap[meshPoints[j]] =
+                            movingControlPointLabelsMap.size() - 1;
                         movingControlPointLabelsVector.push_back(meshPoints[j]);
-                        movingControlPointPatchIds.push_back(movingPatchIDs[patchI]);
+                        movingControlPointPatchIds.push_back
+                        (
+                            movingPatchIDs[patchI]
+                        );
                         movingControlPointIndices.push_back(j);
-                        globalMovingPointsLabelList[movingPatchIDs[patchI]][j] = 1;
+                        globalMovingPointsLabelList[movingPatchIDs[patchI]][j] =
+                            1;
                     }
                 }
             }
@@ -579,9 +942,11 @@ void RBFMeshMotionSolver::solve()
             assert(pointProcAddressing.size() == mesh().points().size());
 
             // Count the number of global static points including scalar points
-            nbGlobalStaticFaceCenters[Pstream::myProcNo()] = nbStaticFaceCenters;
+            nbGlobalStaticFaceCenters[Pstream::myProcNo()] =
+                nbStaticFaceCenters;
             nbGlobalFixedFaceCenters[Pstream::myProcNo()] = nbFixedFaceCenters;
-            nbGlobalMovingFaceCenters[Pstream::myProcNo()] = nbMovingFaceCenters;
+            nbGlobalMovingFaceCenters[Pstream::myProcNo()] =
+                nbMovingFaceCenters;
             reduce(nbGlobalStaticFaceCenters, sumOp<labelList>());
             reduce(nbGlobalFixedFaceCenters, sumOp<labelList>());
             reduce(nbGlobalMovingFaceCenters, sumOp<labelList>());
@@ -592,9 +957,10 @@ void RBFMeshMotionSolver::solve()
                 nbMovingFaceCenters = sum(nbGlobalMovingFaceCenters);
 
             // Construct a list with all the global point labels, thus including
-            // also scalar points. Thereafter, construct a list of static control
-            // list which indicates whether the point is already included or not.
-            // Use this later to build a list of the unique static control points.
+            // also scalar points. Thereafter, construct a list of static
+            // control list which indicates whether the point is already
+            // included or not. Use this later to build a list of the unique
+            // static control points.
             labelList globalStaticPointsList(nbStaticFaceCenters, 0);
             labelList globalFixedPointsList(nbFixedFaceCenters, 0);
             labelList globalMovingPointsList(nbMovingFaceCenters, 0);
@@ -618,19 +984,33 @@ void RBFMeshMotionSolver::solve()
 
             for (auto label : staticControlPointLabels)
             {
-                globalStaticPointsList[label.second + globalStaticOffsetNonUnique] = pointProcAddressing[label.first];
+                globalStaticPointsList
+                [
+                    label.second + globalStaticOffsetNonUnique
+                ] = pointProcAddressing[label.first];
             }
 
             for (auto label : fixedControlPointLabels)
             {
-                globalFixedPointsList[label.second + globalFixedOffsetNonUnique] = pointProcAddressing[label.first];
+                globalFixedPointsList
+                [
+                    label.second + globalFixedOffsetNonUnique
+                ] = pointProcAddressing[label.first];
             }
 
-            for (unsigned int i = 0; i < movingControlPointLabelsVector.size(); ++i)
+            for
+            (
+                unsigned int i = 0;
+                i < movingControlPointLabelsVector.size();
+                ++i
+            )
             {
-                globalMovingPointsList[i + globalMovingOffsetNonUnique] = pointProcAddressing[movingControlPointLabelsVector[i]];
-                globalMovingPointsPatchIds[i + globalMovingOffsetNonUnique] = movingControlPointPatchIds[i];
-                globalMovingPointsIndices[i + globalMovingOffsetNonUnique] = movingControlPointIndices[i];
+                globalMovingPointsList[i + globalMovingOffsetNonUnique] =
+                    pointProcAddressing[movingControlPointLabelsVector[i]];
+                globalMovingPointsPatchIds[i + globalMovingOffsetNonUnique] =
+                    movingControlPointPatchIds[i];
+                globalMovingPointsIndices[i + globalMovingOffsetNonUnique] =
+                    movingControlPointIndices[i];
             }
 
             reduce(globalStaticPointsList, sumOp<labelList>());
@@ -654,19 +1034,36 @@ void RBFMeshMotionSolver::solve()
             globalMovingPointsListEnabled = 0;
             forAll(globalStaticPointsList, i)
             {
-                if (staticControlGlobalPointLabels.find(globalStaticPointsList[i]) == staticControlGlobalPointLabels.end())
+                if
+                (
+                    staticControlGlobalPointLabels.find
+                    (
+                        globalStaticPointsList[i]
+                    )
+                 == staticControlGlobalPointLabels.end()
+                )
                 {
-                    staticControlGlobalPointLabels[globalStaticPointsList[i]] = staticControlGlobalPointLabels.size() - 1;
+                    staticControlGlobalPointLabels[globalStaticPointsList[i]] =
+                        staticControlGlobalPointLabels.size() - 1;
                     globalStaticPointsListEnabled[i] = 1;
                 }
             }
 
             forAll(globalFixedPointsList, i)
             {
-                if (staticControlGlobalPointLabels.find(globalFixedPointsList[i]) == staticControlGlobalPointLabels.end()
-                    && fixedControlGlobalPointLabels.find(globalFixedPointsList[i]) == fixedControlGlobalPointLabels.end())
+                if
+                (
+                    staticControlGlobalPointLabels.find
+                    (
+                        globalFixedPointsList[i]
+                    )
+                 == staticControlGlobalPointLabels.end()
+                 && fixedControlGlobalPointLabels.find(globalFixedPointsList[i])
+                 == fixedControlGlobalPointLabels.end()
+                )
                 {
-                    fixedControlGlobalPointLabels[globalFixedPointsList[i]] = fixedControlGlobalPointLabels.size() - 1;
+                    fixedControlGlobalPointLabels[globalFixedPointsList[i]] =
+                        fixedControlGlobalPointLabels.size() - 1;
                     globalFixedPointsListEnabled[i] = 1;
                 }
             }
@@ -675,21 +1072,48 @@ void RBFMeshMotionSolver::solve()
             {
                 forAll(movingPatchIDs, patchI)
                 {
-                    const labelList & meshPoints = mesh().boundaryMesh()[movingPatchIDs[patchI]].meshPoints();
-                    globalMovingPointsLabelList[movingPatchIDs[patchI]] = labelList(meshPoints.size(), 0);
+                    const labelList& meshPoints =
+                        mesh().boundaryMesh()[movingPatchIDs[patchI]]
+                       .meshPoints();
+                    globalMovingPointsLabelList[movingPatchIDs[patchI]] =
+                        labelList(meshPoints.size(), 0);
                 }
 
                 forAll(globalMovingPointsList, i)
                 {
-                    if (staticControlGlobalPointLabels.find(globalMovingPointsList[i]) == staticControlGlobalPointLabels.end()
-                        && fixedControlGlobalPointLabels.find(globalMovingPointsList[i]) == fixedControlGlobalPointLabels.end()
-                        && movingControlGlobalPointLabelsMap.find(globalMovingPointsList[i]) == movingControlGlobalPointLabelsMap.end())
+                    if
+                    (
+                        staticControlGlobalPointLabels.find
+                        (
+                            globalMovingPointsList[i]
+                        )
+                     == staticControlGlobalPointLabels.end()
+                     && fixedControlGlobalPointLabels.find
+                        (
+                            globalMovingPointsList[i]
+                        )
+                     == fixedControlGlobalPointLabels.end()
+                     && movingControlGlobalPointLabelsMap.find
+                        (
+                            globalMovingPointsList[i]
+                        )
+                     == movingControlGlobalPointLabelsMap.end()
+                    )
                     {
-                        movingControlGlobalPointLabelsMap[globalMovingPointsList[i]] = movingControlGlobalPointLabelsMap.size() - 1;
+                        movingControlGlobalPointLabelsMap
+                        [
+                            globalMovingPointsList[i]
+                        ] = movingControlGlobalPointLabelsMap.size() - 1;
                         globalMovingPointsListEnabled[i] = 1;
 
-                        if (static_cast<unsigned int>(i) < movingControlPointLabelsVector.size() + globalMovingOffsetNonUnique
-                            && static_cast<unsigned int>(i) >= globalMovingOffsetNonUnique)
+                        if
+                        (
+                            static_cast<unsigned int>(i)
+                          < movingControlPointLabelsVector.size()
+                          + globalMovingOffsetNonUnique
+                         && static_cast<unsigned int>(i)
+                         >= globalMovingOffsetNonUnique
+                        )
                         {
                             label patchId = globalMovingPointsPatchIds[i];
                             label index = globalMovingPointsIndices[i];
@@ -704,7 +1128,13 @@ void RBFMeshMotionSolver::solve()
 
             for (auto label : staticControlPointLabels)
             {
-                if (globalStaticPointsListEnabled[label.second + globalStaticOffsetNonUnique] == 1)
+                if
+                (
+                    globalStaticPointsListEnabled
+                    [
+                        label.second + globalStaticOffsetNonUnique
+                    ] == 1
+                )
                     nbStaticFaceCenters++;
             }
 
@@ -712,7 +1142,13 @@ void RBFMeshMotionSolver::solve()
 
             for (auto label : fixedControlPointLabels)
             {
-                if (globalFixedPointsListEnabled[label.second + globalFixedOffsetNonUnique] == 1)
+                if
+                (
+                    globalFixedPointsListEnabled
+                    [
+                        label.second + globalFixedOffsetNonUnique
+                    ] == 1
+                )
                     nbFixedFaceCenters++;
             }
 
@@ -720,9 +1156,20 @@ void RBFMeshMotionSolver::solve()
             {
                 nbMovingFaceCenters = 0;
 
-                for (unsigned int i = 0; i < movingControlPointLabelsVector.size(); ++i)
+                for
+                (
+                    unsigned int i = 0;
+                    i < movingControlPointLabelsVector.size();
+                    ++i
+                )
                 {
-                    if (globalMovingPointsListEnabled[i + globalMovingOffsetNonUnique] == 1)
+                    if
+                    (
+                        globalMovingPointsListEnabled
+                        [
+                            i + globalMovingOffsetNonUnique
+                        ] == 1
+                    )
                         nbMovingFaceCenters++;
                 }
             }
@@ -735,7 +1182,8 @@ void RBFMeshMotionSolver::solve()
         nbGlobalMovingFaceCenters[Pstream::myProcNo()] = nbMovingFaceCenters;
         nbGlobalStaticFaceCenters[Pstream::myProcNo()] = nbStaticFaceCenters;
         nbGlobalFixedFaceCenters[Pstream::myProcNo()] = nbFixedFaceCenters;
-        nbGlobalFaceCenters[Pstream::myProcNo()] = nbMovingFaceCenters + nbStaticFaceCenters + nbFixedFaceCenters;
+        nbGlobalFaceCenters[Pstream::myProcNo()] =
+            nbMovingFaceCenters + nbStaticFaceCenters + nbFixedFaceCenters;
 
         reduce(nbGlobalMovingFaceCenters, sumOp<labelList>());
         reduce(nbGlobalStaticFaceCenters, sumOp<labelList>());
@@ -771,7 +1219,7 @@ void RBFMeshMotionSolver::solve()
         rbf::matrix positions(nbFaceCenters, mesh().nGeometricD());
         positions.setZero();
 
-        const Foam::pointField & points = mesh().points();
+        const Foam::pointField& points = mesh().points();
 
         vectorField positionsField(positions.rows(), vector::zero);
 
@@ -781,12 +1229,14 @@ void RBFMeshMotionSolver::solve()
 
             forAll(movingPatchIDs, i)
             {
-                const Foam::vectorField::subField faceCentres = mesh().boundaryMesh()[movingPatchIDs[i]].faceCentres();
+                const Foam::vectorField::subField faceCentres =
+                    mesh().boundaryMesh()[movingPatchIDs[i]].faceCentres();
 
                 // Set the positions for patch i
                 forAll(faceCentres, j)
                 {
-                    positionsField[j + offset + globalMovingOffset] = faceCentres[j];
+                    positionsField[j + offset + globalMovingOffset] =
+                        faceCentres[j];
                 }
 
                 offset += faceCentres.size();
@@ -797,12 +1247,24 @@ void RBFMeshMotionSolver::solve()
 
         if (not faceCellCenters)
         {
-            for (unsigned int i = 0; i < movingControlPointLabelsVector.size(); ++i)
+            for
+            (
+                unsigned int i = 0;
+                i < movingControlPointLabelsVector.size();
+                ++i
+            )
             {
-                if (globalMovingPointsListEnabled[i + globalMovingOffsetNonUnique] == 1)
+                if
+                (
+                    globalMovingPointsListEnabled
+                    [
+                        i + globalMovingOffsetNonUnique
+                    ] == 1
+                )
                 {
                     assert(index + globalMovingOffset < positionsField.size());
-                    positionsField[index + globalMovingOffset] = points[movingControlPointLabelsVector[i]];
+                    positionsField[index + globalMovingOffset] =
+                        points[movingControlPointLabelsVector[i]];
                     index++;
                 }
             }
@@ -814,9 +1276,16 @@ void RBFMeshMotionSolver::solve()
 
         for (auto label : staticControlPointLabels)
         {
-            if (globalStaticPointsListEnabled[label.second + globalStaticOffsetNonUnique] == 1)
+            if
+            (
+                globalStaticPointsListEnabled
+                [
+                    label.second + globalStaticOffsetNonUnique
+                ] == 1
+            )
             {
-                positionsField[index + globalStaticOffset] = points[label.first];
+                positionsField[index + globalStaticOffset] =
+                    points[label.first];
                 index++;
             }
         }
@@ -827,7 +1296,13 @@ void RBFMeshMotionSolver::solve()
 
         for (auto label : fixedControlPointLabels)
         {
-            if (globalFixedPointsListEnabled[label.second + globalFixedOffsetNonUnique] == 1)
+            if
+            (
+                globalFixedPointsListEnabled
+                [
+                    label.second + globalFixedOffsetNonUnique
+                ] == 1
+            )
             {
                 assert(index + globalFixedOffset < positionsField.size());
                 positionsField[index + globalFixedOffset] = points[label.first];
@@ -845,9 +1320,9 @@ void RBFMeshMotionSolver::solve()
                 positions(i, j) = positionsField[i][j];
 
         /*
-         * Step 2: Build a matrix with the positions of every vertex in the local mesh.
-         * This is only local information and does not need to be communicated to other
-         * processors.
+         * Step 2: Build a matrix with the positions of every vertex in the
+         * local mesh. This is only local information and does not need to be
+         * communicated to other processors.
          */
 
         // Determine the number of points by using the 2d corrector
@@ -874,15 +1349,19 @@ void RBFMeshMotionSolver::solve()
 
         rbf->compute(positions, positionsInterpolation);
 
-        rbf->setNbMovingAndStaticFaceCenters(nbMovingFaceCenters, nbStaticFaceCenters + nbFixedFaceCenters);
+        rbf->setNbMovingAndStaticFaceCenters
+        (
+            nbMovingFaceCenters,
+            nbStaticFaceCenters + nbFixedFaceCenters
+        );
     }
 
     /*
      * Step 3: Build a matrix with the displacement/motion of the face center
      * positions of the static patches and the moving patches.
-     * The motion needs to be communicated to every process at every mesh deformation.
-     * This is considered to be the most expensive step with regards to parallel
-     * scalability of the overall algorithm.
+     * The motion needs to be communicated to every process at every mesh
+     * deformation. This is considered to be the most expensive step with
+     * regards to parallel scalability of the overall algorithm.
      */
 
     rbf::matrix values(nbFaceCenters, mesh().nGeometricD());
@@ -896,11 +1375,13 @@ void RBFMeshMotionSolver::solve()
 
         forAll(movingPatchIDs, i)
         {
-            const Foam::vectorField::subField faceCentres = mesh().boundaryMesh()[movingPatchIDs[i]].faceCentres();
+            const Foam::vectorField::subField faceCentres =
+                mesh().boundaryMesh()[movingPatchIDs[i]].faceCentres();
 
             forAll(motionCenters[movingPatchIDs[i]], j)
             {
-                valuesField[j + offset + globalMovingOffset] = motionCenters[movingPatchIDs[i]][j];
+                valuesField[j + offset + globalMovingOffset] =
+                    motionCenters[movingPatchIDs[i]][j];
             }
 
             offset += faceCentres.size();
@@ -917,7 +1398,8 @@ void RBFMeshMotionSolver::solve()
             {
                 if (globalMovingPointsLabelList[movingPatchIDs[patchI]][j] == 1)
                 {
-                    valuesField[index + globalMovingOffset] = motionCenters[movingPatchIDs[patchI]][j];
+                    valuesField[index + globalMovingOffset] =
+                        motionCenters[movingPatchIDs[patchI]][j];
                     index++;
                 }
             }
@@ -934,7 +1416,8 @@ void RBFMeshMotionSolver::solve()
             values(i, j) = valuesField[i][j];
 
     /*
-     * Step 4: Perform the interpolation from the face centers to the complete mesh
+     * Step 4: Perform the interpolation from the face centers to the complete
+     * mesh
      */
 
     rbf::matrix valuesInterpolation(nbPoints, values.cols());
@@ -947,7 +1430,11 @@ void RBFMeshMotionSolver::solve()
 
     // Apply the 2d correction
 
-    vectorField valuesInterpolationField(mesh().points().size(), Foam::vector::zero);
+    vectorField valuesInterpolationField
+    (
+        mesh().points().size(),
+        Foam::vector::zero
+    );
     int index = 0;
     forAll(valuesInterpolationField, i)
     {
@@ -963,14 +1450,15 @@ void RBFMeshMotionSolver::solve()
     twoDCorrector.setShadowSide(valuesInterpolationField);
 
     /*
-     * Step 5: Correct the mesh vertices of the fixed patches. Set these displacements to zero.
+     * Step 5: Correct the mesh vertices of the fixed patches. Set these
+     * displacements to zero.
      */
 
     // Loop over all the patches, and set the fixed patches to zero.
 
     forAll(mesh().boundaryMesh(), i)
     {
-        const labelList & meshPoints = mesh().boundaryMesh()[i].meshPoints();
+        const labelList& meshPoints = mesh().boundaryMesh()[i].meshPoints();
 
         bool isFixedPatch = false;
         forAll(fixedPatchIDs, j)
@@ -984,6 +1472,22 @@ void RBFMeshMotionSolver::solve()
             for (int j = 0; j < meshPoints.size(); j++)
                 valuesInterpolationField[meshPoints[j]] = Foam::vector::zero;
         }
+    }
+
+
+    /*
+     * Step 5b: Impose the prescribed point motion on the moving patches.
+     * The RBF interpolation reproduces the motion of the control points only,
+     * i.e. of the face centres (faceCellCenters) or of the points selected by
+     * the coarsening, so the other moving patch points would not follow the
+     * prescribed motion. In a fluid-solid interaction, the fluid interface
+     * would then not match the solid interface, and the coupling iterations
+     * would not converge.
+     */
+
+    if (pointMotionSet)
+    {
+        imposeMovingPatchMotion(valuesInterpolationField);
     }
 
     /*

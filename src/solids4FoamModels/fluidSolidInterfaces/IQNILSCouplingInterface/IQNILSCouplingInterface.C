@@ -47,6 +47,23 @@ label IQNILSCouplingInterface::couplingReuse() const
 }
 
 
+label IQNILSCouplingInterface::firstModesIteration() const
+{
+    if (skipModesOnSolidPredictor_ && predictSolid_ && coupled())
+    {
+        return 2;
+    }
+
+    return 1;
+}
+
+
+bool IQNILSCouplingInterface::skipModesThisIteration() const
+{
+    return outerCorr() < firstModesIteration();
+}
+
+
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
 IQNILSCouplingInterface::IQNILSCouplingInterface
@@ -69,7 +86,7 @@ IQNILSCouplingInterface::IQNILSCouplingInterface
     (
         fsiProperties().lookupOrAddDefault<scalar>
         (
-            "relMinSignificant", -1.0
+            "relMinSignificant", couplingReuse_ > 0 ? 1.0e-3 : -1.0
         )
     ),
     normalizeCouplingColumns_
@@ -149,7 +166,17 @@ IQNILSCouplingInterface::IQNILSCouplingInterface
             "residualPreconditioningEpsilon", SMALL
         )
     ),
-    predictSolid_(fsiProperties().lookupOrAddDefault<bool>("predictSolid", true)),
+    predictSolid_
+    (
+        fsiProperties().lookupOrAddDefault<bool>("predictSolid", true)
+    ),
+    skipModesOnSolidPredictor_
+    (
+        fsiProperties().lookupOrAddDefault<bool>
+        (
+            "skipModesOnSolidPredictor", true
+        )
+    ),
     fluidPatchesPointsV_(nGlobalPatches()),
     fluidPatchesPointsW_(nGlobalPatches()),
     solidPatchesFacesTractionW_(nGlobalPatches()),
@@ -214,6 +241,28 @@ void IQNILSCouplingInterface::removeOldCouplingModes
 }
 
 
+void IQNILSCouplingInterface::removeCurrentStepCouplingModes()
+{
+    const label timeIndex = fluid().runTime().timeIndex();
+
+    for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
+    {
+        while
+        (
+            fluidPatchesPointsT_[interfaceI].size()
+         && fluidPatchesPointsT_[interfaceI].last() == timeIndex
+        )
+        {
+            removeCouplingMode
+            (
+                interfaceI,
+                fluidPatchesPointsT_[interfaceI].size() - 1
+            );
+        }
+    }
+}
+
+
 void IQNILSCouplingInterface::clearCouplingModes(const label interfaceI)
 {
     fluidPatchesPointsT_[interfaceI].clear();
@@ -230,7 +279,7 @@ void IQNILSCouplingInterface::cacheCurrentStepModes()
         return;
     }
 
-    forAll(fluid().globalPatches(), interfaceI)
+    for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
     {
         if (fluidPatchesPointsV_[interfaceI].size() > 0)
         {
@@ -288,7 +337,7 @@ bool IQNILSCouplingInterface::usePreviousStepModesInSolve
     return
         reusePreviousStepModes_
      && couplingReuse() == 0
-     && outerCorr() == 1
+     && outerCorr() == firstModesIteration()
      && previousStepPatchesPointsV_[interfaceI].size()
         >= minPreviousStepModesForReuse_;
 }
@@ -302,10 +351,26 @@ bool IQNILSCouplingInterface::usePreviousNonEmptyStepModesInSolve
     return
         reusePreviousStepModes_
      && couplingReuse() == 0
-     && outerCorr() == 1
+     && outerCorr() == firstModesIteration()
      && previousStepPatchesPointsV_[interfaceI].size() == 0
      && previousNonEmptyStepPatchesPointsV_[interfaceI].size()
         >= minPreviousStepModesForReuse_;
+}
+
+
+bool IQNILSCouplingInterface::solveUsesPreviousStepModes
+(
+    const label interfaceI
+) const
+{
+    return
+        usePreviousStepModesInSolve(interfaceI)
+     || usePreviousNonEmptyStepModesInSolve(interfaceI)
+     || (
+            fluidPatchesPointsT_[interfaceI].size()
+         && fluidPatchesPointsT_[interfaceI][0]
+          < fluid().runTime().timeIndex()
+        );
 }
 
 
@@ -409,7 +474,7 @@ label IQNILSCouplingInterface::combinedCouplingSystemSize()
 {
     label size = 0;
 
-    forAll(fluid().globalPatches(), interfaceI)
+    for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
     {
         size += fluidZonesPointsDispls()[interfaceI].size();
     }
@@ -422,7 +487,7 @@ label IQNILSCouplingInterface::nCombinedCouplingModes()
 {
     label cols = 0;
 
-    forAll(fluid().globalPatches(), interfaceI)
+    for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
     {
         cols = max(cols, nSolveCouplingModes(interfaceI));
     }
@@ -447,7 +512,7 @@ void IQNILSCouplingInterface::combinedCouplingMode
 
     label offset = 0;
 
-    forAll(fluid().globalPatches(), interfaceI)
+    for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
     {
         const label localSize = fluidZonesPointsDispls()[interfaceI].size();
 
@@ -475,7 +540,7 @@ vectorField IQNILSCouplingInterface::combinedResidual()
 
     label offset = 0;
 
-    forAll(fluid().globalPatches(), interfaceI)
+    for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
     {
         const vectorField localResidual
         (
@@ -502,7 +567,7 @@ void IQNILSCouplingInterface::applyCombinedCorrection
 {
     label offset = 0;
 
-    forAll(fluid().globalPatches(), interfaceI)
+    for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
     {
         fluidZonesPointsDisplsPrev()[interfaceI] =
             fluidZonesPointsDispls()[interfaceI];
@@ -521,7 +586,10 @@ void IQNILSCouplingInterface::applyCombinedCorrection
 }
 
 
-void IQNILSCouplingInterface::filterRelativeCouplingModes(const label interfaceI)
+void IQNILSCouplingInterface::filterRelativeCouplingModes
+(
+    const label interfaceI
+)
 {
     if
     (
@@ -533,10 +601,7 @@ void IQNILSCouplingInterface::filterRelativeCouplingModes(const label interfaceI
     }
 
     const word patchName =
-        fluidMesh().boundary()
-        [
-            fluid().globalPatches()[interfaceI].patch().index()
-        ].name();
+        fluidInterfaceName(interfaceI);
 
     bool removedMode = true;
 
@@ -672,10 +737,7 @@ label IQNILSCouplingInterface::buildPreciceStyleCouplingQR
 {
     const label storedCols = nSolveCouplingModes(interfaceI);
     const word patchName =
-        fluidMesh().boundary()
-        [
-            fluid().globalPatches()[interfaceI].patch().index()
-        ].name();
+        fluidInterfaceName(interfaceI);
 
     solveQ.clear();
     solveW.clear();
@@ -688,11 +750,13 @@ label IQNILSCouplingInterface::buildPreciceStyleCouplingQR
         solveCouplingMode(interfaceI, i, v, w);
         applyResidualPreconditioning(interfaceI, v);
         const scalar origNorm = Foam::sqrt(sum(v & v));
+        scalar refNorm = origNorm;
 
         if (normalizeCouplingColumns_ && origNorm > VSMALL)
         {
             v /= origNorm;
             w /= origNorm;
+            refNorm = 1.0;
         }
 
         scalarField r;
@@ -705,13 +769,13 @@ label IQNILSCouplingInterface::buildPreciceStyleCouplingQR
             i > 0
          && qrFilterTolerance_ > 0.0
          && origNorm > VSMALL
-         && rho < qrFilterTolerance_*origNorm
+         && rho < qrFilterTolerance_*refNorm
         )
         {
             Info<< "Ignoring IQN-ILS QR2 column (" << patchName
                 << "): |v_orth| = " << rho
                 << " < qrFilterTolerance*|v| = "
-                << qrFilterTolerance_*origNorm << endl;
+                << qrFilterTolerance_*refNorm << endl;
             continue;
         }
 
@@ -756,11 +820,13 @@ label IQNILSCouplingInterface::buildPreciceStyleCombinedCouplingQR
         combinedCouplingMode(i, v, w);
         applyResidualPreconditioningCombined(v);
         const scalar origNorm = Foam::sqrt(sum(v & v));
+        scalar refNorm = origNorm;
 
         if (normalizeCouplingColumns_ && origNorm > VSMALL)
         {
             v /= origNorm;
             w /= origNorm;
+            refNorm = 1.0;
         }
 
         scalarField r;
@@ -773,12 +839,12 @@ label IQNILSCouplingInterface::buildPreciceStyleCombinedCouplingQR
             i > 0
          && qrFilterTolerance_ > 0.0
          && origNorm > VSMALL
-         && rho < qrFilterTolerance_*origNorm
+         && rho < qrFilterTolerance_*refNorm
         )
         {
             Info<< "Ignoring IQN-ILS combined QR2 column: |v_orth| = "
                 << rho << " < qrFilterTolerance*|v| = "
-                << qrFilterTolerance_*origNorm << endl;
+                << qrFilterTolerance_*refNorm << endl;
             continue;
         }
 
@@ -806,10 +872,7 @@ label IQNILSCouplingInterface::buildPreciceStyleCombinedCouplingQR
 void IQNILSCouplingInterface::filterCouplingModes(const label interfaceI)
 {
     const word patchName =
-        fluidMesh().boundary()
-        [
-            fluid().globalPatches()[interfaceI].patch().index()
-        ].name();
+        fluidInterfaceName(interfaceI);
 
     while
     (
@@ -891,7 +954,7 @@ void IQNILSCouplingInterface::updateResidualPreconditioning()
         return;
     }
 
-    forAll(fluid().globalPatches(), interfaceI)
+    for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
     {
         const vectorField& res = residuals()[interfaceI];
         scalarField& scale = residualPointScale_[interfaceI];
@@ -942,7 +1005,7 @@ void IQNILSCouplingInterface::applyResidualPreconditioningCombined
 
     label offset = 0;
 
-    forAll(fluid().globalPatches(), interfaceI)
+    for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
     {
         const scalarField& scale = residualPointScale_[interfaceI];
 
@@ -979,7 +1042,7 @@ bool IQNILSCouplingInterface::useCombinedPreciceStyleCouplingQR() const
         return false;
     }
 
-    forAll(fluid().globalPatches(), interfaceI)
+    for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
     {
         if (fluidPatchesPointsV_[interfaceI].size() > 0)
         {
@@ -1000,6 +1063,8 @@ bool IQNILSCouplingInterface::evolve()
     updateInterpolatorAndGlobalPatches();
 
     scalar residualNorm = 0;
+
+    bool converged = false;
 
     // Check if coupling switch needs to be updated
     if (!coupled())
@@ -1050,15 +1115,47 @@ bool IQNILSCouplingInterface::evolve()
         }
 
         // Optional: write residuals to file
-        if (writeResidualsToFile() && Pstream::master())
+        writeResidualLine(residualNorm);
+
+        // Displacement residual and, on Robin interfaces, the Robin criteria
+        converged = couplingConverged(residualNorm);
+    }
+    while (!converged && outerCorr() < nOuterCorr());
+
+    if (!converged)
+    {
+        if (allowUnconvergedCoupling())
         {
-            residualFile()
-                << runTime().value() << " "
-                << outerCorr() << " "
-                << residualNorm << endl;
+            WarningInFunction
+                << "FSI coupling did not converge after " << outerCorr()
+                << " outer corrections. Final residual: " << residualNorm
+                << ", tolerance: " << outerCorrTolerance() << ". "
+                << "Accepting the unconverged step because "
+                << "allowUnconvergedCoupling is enabled. The resulting "
+                << "solution may be invalid." << endl;
+        }
+        else
+        {
+            FatalErrorInFunction
+                << "FSI coupling did not converge after " << outerCorr()
+                << " outer corrections. Final residual: " << residualNorm
+                << ", tolerance: " << outerCorrTolerance() << nl
+                << "To accept unconverged coupling steps for debugging, set"
+                << nl << "    allowUnconvergedCoupling yes;" << nl
+                << "in the coupling coefficients. The resulting solution "
+                << "may be invalid."
+                << abort(FatalError);
         }
     }
-    while (residualNorm > outerCorrTolerance() && outerCorr() < nOuterCorr());
+
+    // Do not reuse the secants of a step accepted unconverged
+    if (!converged && couplingReuse() > 0)
+    {
+        Info<< "Discarding the IQN-ILS modes of the unconverged time step"
+            << endl;
+
+        removeCurrentStepCouplingModes();
+    }
 
     cacheCurrentStepModes();
 
@@ -1071,7 +1168,7 @@ bool IQNILSCouplingInterface::evolve()
         // Transfer the displacement from the solid to the fluid, where we will
         // use no relaxation; in that way, we can force the solid and fluid
         // interfaces to stay aligned
-        forAll(fluid().globalPatches(), interfaceI)
+        for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
         {
             fluidZonesPointsDisplsPrev()[interfaceI] =
                 fluidZonesPointsDispls()[interfaceI];
@@ -1094,13 +1191,10 @@ void IQNILSCouplingInterface::updateDisplacement()
 
     if (outerCorr() == 1)
     {
-        forAll(fluid().globalPatches(), interfaceI)
+        for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
         {
             Info<< "Modes before clean-up ("
-                << fluidMesh().boundary()
-                   [
-                       fluid().globalPatches()[interfaceI].patch().index()
-                   ].name()
+                << fluidInterfaceName(interfaceI)
                 << "): " << fluidPatchesPointsT_[interfaceI].size();
 
             removeOldCouplingModes
@@ -1110,10 +1204,7 @@ void IQNILSCouplingInterface::updateDisplacement()
             );
 
             Info<< ", modes after clean-up ("
-                << fluidMesh().boundary()
-                   [
-                       fluid().globalPatches()[interfaceI].patch().index()
-                   ].name()
+                << fluidInterfaceName(interfaceI)
                 << "): " << fluidPatchesPointsT_[interfaceI].size();
 
             if (usePreviousStepModesInSolve(interfaceI))
@@ -1133,7 +1224,7 @@ void IQNILSCouplingInterface::updateDisplacement()
     else if (outerCorr() == 2)
     {
         // Set reference in the first coupling iteration
-        forAll(fluid().globalPatches(), interfaceI)
+        for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
         {
             solidZonesPointsDisplsRef()[interfaceI] =
                 solidZonesPointsDispls()[interfaceI];
@@ -1147,7 +1238,7 @@ void IQNILSCouplingInterface::updateDisplacement()
     }
     else
     {
-        forAll(fluid().globalPatches(), interfaceI)
+        for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
         {
             // Use consecutive iteration differences for the IQN-ILS secants.
             fluidPatchesPointsV_[interfaceI].append
@@ -1200,7 +1291,7 @@ void IQNILSCouplingInterface::updateDisplacement()
     }
 
 
-    forAll(fluid().globalPatches(), interfaceI)
+    for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
     {
         filterCouplingModes(interfaceI);
     }
@@ -1209,7 +1300,7 @@ void IQNILSCouplingInterface::updateDisplacement()
     {
         const label storedCols = nCombinedCouplingModes();
 
-        if (storedCols > 0)
+        if (storedCols > 0 && !skipModesThisIteration())
         {
             DynamicList<vectorField> solveQ(storedCols);
             DynamicList<vectorField> solveW(storedCols);
@@ -1236,11 +1327,13 @@ void IQNILSCouplingInterface::updateDisplacement()
                     vectorField w;
                     combinedCouplingMode(i, v, w);
                     const scalar origNorm = Foam::sqrt(sum(v & v));
+                    scalar refNorm = origNorm;
 
                     if (normalizeCouplingColumns_ && origNorm > VSMALL)
                     {
                         v /= origNorm;
                         w /= origNorm;
+                        refNorm = 1.0;
                     }
 
                     vectorField vOrth(v);
@@ -1256,12 +1349,13 @@ void IQNILSCouplingInterface::updateDisplacement()
                         qrFilterTolerance_ > 0.0
                      && i > 0
                      && origNorm > VSMALL
-                     && orthNorm < qrFilterTolerance_*origNorm
+                     && orthNorm < qrFilterTolerance_*refNorm
                     )
                     {
-                        Info<< "Ignoring IQN-ILS combined solve column: |v_orth| = "
+                        Info<< "Ignoring IQN-ILS combined solve column: "
+                               "|v_orth| = "
                             << orthNorm << " < qrFilterTolerance*|v| = "
-                            << qrFilterTolerance_*origNorm << endl;
+                            << qrFilterTolerance_*refNorm << endl;
                         continue;
                     }
 
@@ -1287,9 +1381,14 @@ void IQNILSCouplingInterface::updateDisplacement()
 
                 if (useCombinedPreciceStyleCouplingQR())
                 {
+                    // The QR columns are preconditioned, so the residual must
+                    // be too
+                    vectorField scaledResidual(solveResidual);
+                    applyResidualPreconditioningCombined(scaledResidual);
+
                     for (label i = 0; i < cols; i++)
                     {
-                        coeffs[i] = -sum(solveQ[i] & solveResidual);
+                        coeffs[i] = sum(solveQ[i] & scaledResidual);
                     }
 
                     for (label i = 0; i < cols; i++)
@@ -1307,7 +1406,11 @@ void IQNILSCouplingInterface::updateDisplacement()
                     for (label i = 0; i < cols; i++)
                     {
                         R[i][i] = Foam::sqrt(sum(solveQ[i] & solveQ[i]));
-                        solveQ[i] /= R[i][i];
+
+                        if (R[i][i] > VSMALL)
+                        {
+                            solveQ[i] /= R[i][i];
+                        }
 
                         for (label j = i + 1; j < cols; j++)
                         {
@@ -1386,11 +1489,16 @@ void IQNILSCouplingInterface::updateDisplacement()
 
                 bool reusedPreviousStepModes = false;
 
-                forAll(fluid().globalPatches(), interfaceI)
+                for
+                (
+                    label interfaceI = 0;
+                    interfaceI < nInterfaces();
+                    interfaceI++
+                )
                 {
                     reusedPreviousStepModes =
                         reusedPreviousStepModes
-                     || usePreviousStepModesInSolve(interfaceI);
+                     || solveUsesPreviousStepModes(interfaceI);
                 }
 
                 if
@@ -1399,30 +1507,27 @@ void IQNILSCouplingInterface::updateDisplacement()
                  && maxReuseUpdateNormRatio_ > 0.0
                 )
                 {
+                    // The interface step is the new fluid displacement,
+                    // solid + correction, minus the current one
+                    vectorField step(couplingCorrection - solveResidual);
                     const scalar residualNorm =
                         Foam::sqrt(sum(solveResidual & solveResidual));
-                    const scalar correctionNorm =
-                        Foam::sqrt(sum(couplingCorrection & couplingCorrection));
-                    const scalar maxCorrectionNorm =
+                    const scalar stepNorm = Foam::sqrt(sum(step & step));
+                    const scalar maxStepNorm =
                         maxReuseUpdateNormRatio_*residualNorm;
 
-                    if
-                    (
-                        residualNorm > VSMALL
-                     && correctionNorm > maxCorrectionNorm
-                    )
+                    if (residualNorm > VSMALL && stepNorm > maxStepNorm)
                     {
-                        const scalar scale =
-                            maxCorrectionNorm/max(correctionNorm, VSMALL);
+                        const scalar scale = maxStepNorm/stepNorm;
 
-                        Info<< "Limiting reused combined IQN-ILS correction: "
-                            << "|du| = " << correctionNorm
+                        Info<< "Limiting reused combined IQN-ILS update: "
+                            << "|dx| = " << stepNorm
                             << " > maxReuseUpdateNormRatio*|r| = "
-                            << maxCorrectionNorm
+                            << maxStepNorm
                             << ", scale = " << scale << endl;
 
-                        couplingCorrection *= scale;
-
+                        step *= scale;
+                        couplingCorrection = step + solveResidual;
                     }
                 }
 
@@ -1432,13 +1537,10 @@ void IQNILSCouplingInterface::updateDisplacement()
             }
         }
 
-        forAll(fluid().globalPatches(), interfaceI)
+        for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
         {
             Info<< "Current fsi under-relaxation factor ("
-                << fluidMesh().boundary()
-                   [
-                       fluid().globalPatches()[interfaceI].patch().index()
-                   ].name()
+                << fluidInterfaceName(interfaceI)
                 << "): " << relaxationFactor_ << endl;
 
             fluidZonesPointsDisplsPrev()[interfaceI] =
@@ -1458,11 +1560,11 @@ void IQNILSCouplingInterface::updateDisplacement()
         return;
     }
 
-    forAll(fluid().globalPatches(), interfaceI)
+    for (label interfaceI = 0; interfaceI < nInterfaces(); interfaceI++)
     {
         const label storedCols = nSolveCouplingModes(interfaceI);
 
-        if (storedCols > 0)
+        if (storedCols > 0 && !skipModesThisIteration())
         {
             // Previoulsy given in the function:
             // updateDisplacementUsingIQNILS();
@@ -1475,10 +1577,7 @@ void IQNILSCouplingInterface::updateDisplacement()
             DynamicList<vectorField> solveW(storedCols);
             DynamicList<vectorField> qBasis(storedCols);
             const word patchName =
-                fluidMesh().boundary()
-                [
-                    fluid().globalPatches()[interfaceI].patch().index()
-                ].name();
+                fluidInterfaceName(interfaceI);
             vectorField solveResidual
             (
                 fluidZonesPointsDispls()[interfaceI]
@@ -1506,11 +1605,13 @@ void IQNILSCouplingInterface::updateDisplacement()
                     vectorField w;
                     solveCouplingMode(interfaceI, i, v, w);
                     const scalar origNorm = Foam::sqrt(sum(v & v));
+                    scalar refNorm = origNorm;
 
                     if (normalizeCouplingColumns_ && origNorm > VSMALL)
                     {
                         v /= origNorm;
                         w /= origNorm;
+                        refNorm = 1.0;
                     }
 
                     vectorField vOrth(v);
@@ -1526,13 +1627,13 @@ void IQNILSCouplingInterface::updateDisplacement()
                         qrFilterTolerance_ > 0.0
                      && i > 0
                      && origNorm > VSMALL
-                     && orthNorm < qrFilterTolerance_*origNorm
+                     && orthNorm < qrFilterTolerance_*refNorm
                     )
                     {
                         Info<< "Ignoring IQN-ILS solve column (" << patchName
                             << "): |v_orth| = " << orthNorm
                             << " < qrFilterTolerance*|v| = "
-                            << qrFilterTolerance_*origNorm << endl;
+                            << qrFilterTolerance_*refNorm << endl;
                         continue;
                     }
 
@@ -1558,9 +1659,14 @@ void IQNILSCouplingInterface::updateDisplacement()
 
                 if (usePreciceStyleCouplingQR(interfaceI))
                 {
+                    // The QR columns are preconditioned, so the residual must
+                    // be too
+                    vectorField scaledResidual(solveResidual);
+                    applyResidualPreconditioning(interfaceI, scaledResidual);
+
                     for (label i = 0; i < cols; i++)
                     {
-                        coeffs[i] = -sum(solveQ[i] & solveResidual);
+                        coeffs[i] = sum(solveQ[i] & scaledResidual);
                     }
 
                     for (label i = 0; i < cols; i++)
@@ -1579,7 +1685,11 @@ void IQNILSCouplingInterface::updateDisplacement()
                     {
                         // Normalize column i
                         R[i][i] = Foam::sqrt(sum(solveQ[i] & solveQ[i]));
-                        solveQ[i] /= R[i][i];
+
+                        if (R[i][i] > VSMALL)
+                        {
+                            solveQ[i] /= R[i][i];
+                        }
 
                         // Orthogonalize columns to the right of column i
                         for (label j = i+1; j < cols; j++)
@@ -1589,7 +1699,8 @@ void IQNILSCouplingInterface::updateDisplacement()
 
                             if (reorthogonalizeCouplingColumns_)
                             {
-                                const scalar correction = sum(solveQ[i] & solveQ[j]);
+                                const scalar correction =
+                                    sum(solveQ[i] & solveQ[j]);
                                 R[i][j] += correction;
                                 solveQ[j] -= correction*solveQ[i];
                             }
@@ -1665,33 +1776,31 @@ void IQNILSCouplingInterface::updateDisplacement()
 
                 if
                 (
-                    usePreviousStepModesInSolve(interfaceI)
+                    solveUsesPreviousStepModes(interfaceI)
                  && maxReuseUpdateNormRatio_ > 0.0
                 )
                 {
+                    // The interface step is the new fluid displacement,
+                    // solid + correction, minus the current one
+                    vectorField step(couplingCorrection - solveResidual);
                     const scalar residualNorm =
                         Foam::sqrt(sum(solveResidual & solveResidual));
-                    const scalar correctionNorm =
-                        Foam::sqrt(sum(couplingCorrection & couplingCorrection));
-                    const scalar maxCorrectionNorm =
+                    const scalar stepNorm = Foam::sqrt(sum(step & step));
+                    const scalar maxStepNorm =
                         maxReuseUpdateNormRatio_*residualNorm;
 
-                    if
-                    (
-                        residualNorm > VSMALL
-                     && correctionNorm > maxCorrectionNorm
-                    )
+                    if (residualNorm > VSMALL && stepNorm > maxStepNorm)
                     {
-                        const scalar scale =
-                            maxCorrectionNorm/max(correctionNorm, VSMALL);
+                        const scalar scale = maxStepNorm/stepNorm;
 
-                        Info<< "Limiting reused IQN-ILS correction ("
-                            << patchName << "): |du| = " << correctionNorm
+                        Info<< "Limiting reused IQN-ILS update ("
+                            << patchName << "): |dx| = " << stepNorm
                             << " > maxReuseUpdateNormRatio*|r| = "
-                            << maxCorrectionNorm
+                            << maxStepNorm
                             << ", scale = " << scale << endl;
 
-                        couplingCorrection *= scale;
+                        step *= scale;
+                        couplingCorrection = step + solveResidual;
                     }
                 }
 
@@ -1710,7 +1819,8 @@ void IQNILSCouplingInterface::updateDisplacement()
 
                 if ((outerCorr() == 1) && predictor())
                 {
-                    fluidZonesPointsDispls()[interfaceI] += residuals()[interfaceI];
+                    fluidZonesPointsDispls()[interfaceI] +=
+                        residuals()[interfaceI];
                 }
                 else
                 {
@@ -1723,10 +1833,7 @@ void IQNILSCouplingInterface::updateDisplacement()
         {
             // Relax the interface displacement
             Info<< "Current fsi under-relaxation factor ("
-                << fluidMesh().boundary()
-                   [
-                       fluid().globalPatches()[interfaceI].patch().index()
-                   ].name()
+                << fluidInterfaceName(interfaceI)
                 << "): " << relaxationFactor_ << endl;
 
             fluidZonesPointsDisplsPrev()[interfaceI] =
@@ -1743,9 +1850,6 @@ void IQNILSCouplingInterface::updateDisplacement()
             }
         }
     }
-
-    // Update movingWallPressure boundary conditions, if found
-    fluidSolidInterface::updateMovingWallPressureAcceleration();
 
     // Update elasticWallPressure boundary conditions, if found
     fluidSolidInterface::updateElasticWallPressureAcceleration();

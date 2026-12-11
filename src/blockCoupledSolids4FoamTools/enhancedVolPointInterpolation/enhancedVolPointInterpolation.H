@@ -62,7 +62,12 @@ class pointMesh;
 
 class enhancedVolPointInterpolation
 :
-    public MeshObject<fvMesh, UpdateableMeshObject, enhancedVolPointInterpolation>
+    public MeshObject
+    <
+        fvMesh,
+        UpdateableMeshObject,
+        enhancedVolPointInterpolation
+    >
 {
     // Private data
 
@@ -146,8 +151,27 @@ class enhancedVolPointInterpolation
             GeometricField<Type, pointPatchField, pointMesh>&
         ) const;
 
+        //- Interpolate from volField to pointField
+        //  Private because writing a GeometricField through its
+        //  DimensionedField base class bypasses
+        //  GeometricField::storeOldTimes(), leaving a stale oldTime();
+        //  use the GeometricField overload instead
+        template<class Type>
+        void interpolate
+        (
+            const DimensionedField<Type, volMesh>& vf,
+            const DimensionedField
+            <
+                typename outerProduct<vector, Type>::type, volMesh
+            >& gradVf,
+            DimensionedField<Type, pointMesh>& pf
+        ) const;
+
         //- No copy construct
-        enhancedVolPointInterpolation(const enhancedVolPointInterpolation&) = delete;
+        enhancedVolPointInterpolation
+        (
+            const enhancedVolPointInterpolation&
+        ) = delete;
 
         //- No copy assignment
         void operator=(const enhancedVolPointInterpolation&) = delete;
@@ -182,16 +206,19 @@ public:
 
     // Interpolation Functions
 
-        //- Interpolate from volField to pointField
+        //- Interpolate from volField to pointField, storing the old-time
+        //  pointField before it is overwritten
         template<class Type>
         void interpolate
         (
-            const DimensionedField<Type, volMesh>& vf,
-            const DimensionedField
+            const GeometricField<Type, fvPatchField, volMesh>& vf,
+            const GeometricField
             <
-                typename outerProduct<vector, Type>::type, volMesh
+                typename outerProduct<vector, Type>::type,
+                fvPatchField,
+                volMesh
             >& gradVf,
-            DimensionedField<Type, pointMesh>& pf
+            GeometricField<Type, pointPatchField, pointMesh>& pf
         ) const;
 
         //- Interpolate volField using inverse distance weighting

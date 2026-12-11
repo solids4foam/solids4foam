@@ -1,0 +1,59 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      fsiProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+fluidSolidInterface NewtonQuasiMonolithic;
+
+NewtonQuasiMonolithicCoeffs
+{
+    // Solid and fluid interface patches
+    solidPatch interface;
+    fluidPatch interface;
+
+    // Enable coupling
+    coupled         yes;
+
+    // Solid block of the preconditioner: the Jacobian of the solid residual
+    // by coloured finite differences. The default compact block represents
+    // the bending of this thin wall poorly, and needs about 190 Krylov
+    // iterations per Newton iteration against about 30; only the
+    // preconditioner changes, not the solution
+    solidJacobian   colouredFiniteDifference;
+
+    // Mapping data across the solid-fluid interface: AMI, so that the solid
+    // mesh can be refined independently of the fluid mesh
+    interfaceTransferMethod AMI;
+
+    // Transfer the interface forces so that the total force and power on
+    // the two sides balance to round-off; the solid interface patch then
+    // needs useUndeformedArea yes (0/solid/D.monolithic)
+    conservativeTractionTransfer yes;
+
+    // PETSc SNES options for the monolithic UpU system are defined in
+    // system/fvSolution. Alternatively, an optionsFile can be specified here.
+    //optionsFile     petscOptions.mf_fieldsplit;
+    //optionsFile     petscOptions.lu;
+
+    // Pass the viscous forces, as well as the pressure, from the fluid to the
+    // solid interface
+    passViscousStress yes;
+
+    // Scaling for fluid system to improve the condition number
+    fluidSystemScaleFactor 1e+08;
+}
+
+// ************************************************************************* //

@@ -55,6 +55,7 @@ SourceFiles
 #define poroLinGeomSolid_H
 
 #include "solidModel.H"
+#include "mechanicalConstitutiveLawManager.H"
 #ifdef OPENFOAM_NOT_EXTEND
     #include "SolverPerformance.H"
 #endif
@@ -120,20 +121,14 @@ class poroLinGeomSolid
 
     // Private Member Functions
 
-        //- Check if the momentum and pressure equations are converged
-        bool converged
-        (
-            const int iCorr,
-#ifdef OPENFOAM_NOT_EXTEND
-            const SolverPerformance<vector>& solverPerfD,
-            const SolverPerformance<scalar>& solverPerfp,
-#else
-            const lduSolverPerformance& solverPerfD,
-            const lduSolverPerformance& solverPerfp,
-#endif
-            const volVectorField& D,
-            const volScalarField& p
-        );
+        //- Update the stress
+        void correctStress();
+
+        //- Construct impK from the framework
+        tmp<volScalarField> makeImpK() const;
+
+        //- Construct impKf to match impK
+        tmp<surfaceScalarField> makeImpKf() const;
 
         //- Disallow default bitwise copy construct
         poroLinGeomSolid(const poroLinGeomSolid&);

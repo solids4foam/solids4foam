@@ -18,18 +18,18 @@ License
 \*---------------------------------------------------------------------------*/
 
 #include "nonLinGeomTotalLagTotalDispSolid.H"
+#include "NewmarkBetaD2dt2Scheme.H"
 #include "fvm.H"
 #include "fvc.H"
 #include "fvMatrices.H"
 #include "addToRunTimeSelectionTable.H"
 #include "solidTractionFvPatchVectorField.H"
+#include "solidSpringDashpotFvPatchVectorField.H"
 #include "fixedDisplacementZeroShearFvPatchVectorField.H"
 #include "symmetryFvPatchFields.H"
 #include "slipFvPatchFields.H"
 #include "compatibilityFunctions.H"
-#ifndef FOAMEXTEND
-    #include "hofvm.H"
-#endif
+#include "hofvm.H"
 
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -61,7 +61,6 @@ tmp<surfaceVectorField> nonLinGeomTotalLagTotalDispSolid::currentSf() const
         return fvc::interpolate(J_*Finv_.T()) & mesh().Sf();
     }
 
-#ifndef FOAMEXTEND
     const surfaceVectorField& Sf = mesh().Sf();
 
     tmp<surfaceVectorField> tSfCurrent
@@ -80,18 +79,19 @@ tmp<surfaceVectorField> nonLinGeomTotalLagTotalDispSolid::currentSf() const
             dimensionedVector("one", Sf.dimensions(), vector::one)
         )
     );
-    surfaceVectorField& SfCurrent = tSfCurrent.ref();
+    surfaceVectorField& SfCurrent = tmpRef(tSfCurrent);
 
     const vectorField normal(mesh().faceAreas()/mag(mesh().faceAreas()));
-    const CompactListList<scalar>& quadW =
-        displacementMLS().quadrature().faceQuadWeights();
-    const CompactListList<tensor>& quadGradD = gradDQuad();
+    auto& quadW = compactListListCRef
+    (
+        displacementLeastSquares().quadrature().faceQuadWeights()
+    );
+    auto& quadGradD = compactListListCRef(gradDQuad());
 
     // Only boundary values are required for enforcing traction conditions
     forAll(SfCurrent.boundaryField(), patchI)
     {
-        vectorField& SfCurrentPatch =
-            SfCurrent.boundaryFieldRef()[patchI];
+        vectorField& SfCurrentPatch = boundaryFieldRef(SfCurrent)[patchI];
 
         forAll(SfCurrentPatch, faceI)
         {
@@ -122,13 +122,6 @@ tmp<surfaceVectorField> nonLinGeomTotalLagTotalDispSolid::currentSf() const
     }
 
     return tSfCurrent;
-#else
-    notImplemented
-    (
-        type() + "::currentSf() with a high-order residual"
-    );
-    return tmp<surfaceVectorField>();
-#endif
 }
 
 
@@ -144,7 +137,12 @@ void nonLinGeomTotalLagTotalDispSolid::predict()
         + 0.5*sqr(runTime().deltaT())*A_;
 
     // Update gradient of displacement
-    mechanical().grad(D(), gradD());
+    gradD() = fvc::grad(D());
+
+    if (tractionPatchSurfaceGradient_)
+    {
+        correctTractionPatchGradient(D(), gradD());
+    }
 
     // Total deformation gradient
     F_ = I + gradD().T();
@@ -156,7 +154,7 @@ void nonLinGeomTotalLagTotalDispSolid::predict()
     J_ = det(F_);
 
     // Calculate the stress using run-time selectable mechanical law
-    mechanical().correct(sigma());
+    correctStress();
 
     if (solvePressure())
     {
@@ -165,8 +163,22 @@ void nonLinGeomTotalLagTotalDispSolid::predict()
         // p() = p().oldTime() + dpdt*runTime().deltaT()
         //     + 0.5*sqr(runTime().deltaT())*d2pdt2;
 
-        sigma() = dev(sigma()) - p()*I;
+        replaceVolumetricStress(p());
     }
+}
+
+
+void nonLinGeomTotalLagTotalDispSolid::replaceVolumetricStress
+(
+    const volScalarField& p
+)
+{
+    // correctStress() has already left the stress without its volumetric
+    // response, so the solved pressure is simply added.
+    //
+    // In one place because there is more than one caller: the residual and
+    // the linear predictor both do this, and they have to agree
+    sigma() = sigma() - p*I;
 }
 
 
@@ -205,12 +217,13 @@ void nonLinGeomTotalLagTotalDispSolid::enforceTractionBoundaries
 
             if (highOrderResidual())
             {
-#ifndef FOAMEXTEND
                 // Face quadrature weights include the reference face area
-                const CompactListList<scalar>& faceQuadWeights =
-                    displacementMLS().quadrature().faceQuadWeights();
+                auto& faceQuadWeights = compactListListCRef
+                (
+                    displacementLeastSquares().quadrature().faceQuadWeights()
+                );
 
-                const CompactListList<tensor>& faceGradD = gradDQuad();
+                auto& faceGradD = compactListListCRef(gradDQuad());
 
                 const vectorField nRef
                 (
@@ -220,8 +233,10 @@ void nonLinGeomTotalLagTotalDispSolid::enforceTractionBoundaries
 
                 autoPtr<CompactListList<vector>> quadratureValues =
                     tracPatch.evaluateQuadrature();
-                const CompactListList<vector>& tractionPressureQuad =
-                    quadratureValues();
+                auto& tractionPressureQuad = compactListListCRef
+                (
+                    quadratureValues()
+                );
                 const scalarField& pressure = tracPatch.pressure();
                 const scalarField& magSfRef =
                     mesh().boundary()[patchI].magSf();
@@ -282,11 +297,10 @@ void nonLinGeomTotalLagTotalDispSolid::enforceTractionBoundaries
                         }
                     }
                 }
-#endif
             }
             else
             {
-                tracP = tracPatch.traction() - nPatch*tracPatch.pressure();
+                tracP = tracPatch.boundaryTraction(nPatch);
 
                 if (useUndeformedArea)
                 {
@@ -303,6 +317,32 @@ void nonLinGeomTotalLagTotalDispSolid::enforceTractionBoundaries
                     forceP = tracP*magSfCurrentPatch;
                 }
             }
+        }
+        else if
+        (
+            isA<solidSpringDashpotFvPatchVectorField>
+            (
+                D.boundaryField()[patchI]
+            )
+        )
+        {
+            const solidSpringDashpotFvPatchVectorField& springPatch =
+                refCast<const solidSpringDashpotFvPatchVectorField>
+                (
+                    D.boundaryField()[patchI]
+                );
+
+            const scalarField& magSfCurrentPatch =
+                magSfCurrent.boundaryField()[patchI];
+
+            // The spring and dashpot act per unit reference area
+            forceP =
+                magSfCurrentPatch
+               *springPatch.springDashpotTraction
+                (
+                    nCurrent.boundaryField()[patchI],
+                    D.mesh().boundary()[patchI].magSf()/magSfCurrentPatch
+                );
         }
         else if
         (
@@ -339,9 +379,24 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
     // Update D boundary conditions
     D().correctBoundaryConditions();
 
-    if (predictor_ && newTimeStep())
+    if (newTimeStep())
     {
-        predict();
+        if (predictor_)
+        {
+            predict();
+        }
+        else if (!smoothHydrostaticStress())
+        {
+            // Without this, the stress is first updated at the end of the
+            // first iteration below, so the first residual would miss a load
+            // that only the law supplies, such as a prescribed temperature,
+            // and the step could be accepted without it. gradD is not
+            // recomputed: new boundary displacements already reach the first
+            // residual through the stabilisation. The smoothing is skipped
+            // because it needs DEqnA, which exists only inside the momentum
+            // loop
+            correctStress();
+        }
     }
 
 #ifdef OPENFOAM_NOT_EXTEND
@@ -384,7 +439,7 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
         // Add stabilisation to the traction
         // We add this before enforcing the traction condition as the stabilisation
         // is set to zero on traction boundaries
-        momentumStabilisation().updateVector(D(), &gradD());
+        updateMomentumStabilisation(D(), gradD());
         traction += impKf_*momentumStabilisation().faceVector();
 
         // Calculate the force at the faces
@@ -396,7 +451,8 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
         // Momentum equation total displacement total Lagrangian form
 #ifndef OPENFOAM_COM
         // Assemble the RHS in stages.
-        // The equivalent chained tmp fvMatrix expression is stable on OpenFOAM.com.
+        // The equivalent chained tmp fvMatrix expression is stable on
+        // OpenFOAM.com.
         tmp<fvVectorMatrix> tRhsEqn
         (
             fvm::laplacian(impKf_, D(), "laplacian(DD,D)")
@@ -404,6 +460,11 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
         tmpRef(tRhsEqn) -= fvc::laplacian(impKf_, D(), "laplacian(DD,D)");
         tmpRef(tRhsEqn) += fvc::div(force);
         tmpRef(tRhsEqn) += rho()*g();
+        const tmp<volVectorField> tsource(fvOptionsSource());
+        if (tsource.valid())
+        {
+            tmpRef(tRhsEqn) += tsource();
+        }
 
         fvVectorMatrix DEqn
         (
@@ -418,6 +479,7 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
           - fvc::laplacian(impKf_, D(), "laplacian(DD,D)")
           + fvc::div(force)
           + rho()*g()
+          + fvOptions()(ds_, D())
         );
 #endif
 
@@ -475,7 +537,12 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
         DD() = D() - D().oldTime();
 
         // Update gradient of displacement
-        mechanical().grad(D(), gradD());
+        gradD() = fvc::grad(D());
+
+        if (tractionPatchSurfaceGradient_)
+        {
+            correctTractionPatchGradient(D(), gradD());
+        }
 
         // Update gradient of displacement increment
         gradDD() = gradD() - gradD().oldTime();
@@ -495,7 +562,7 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
         const volScalarField DEqnA("DEqnA", DEqn.A());
 
         // Calculate the stress using run-time selectable mechanical law
-        mechanical().correct(sigma());
+        correctStress();
     }
     while
     (
@@ -511,7 +578,7 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
     );
 
     // Interpolate cell displacements to vertices
-    mechanical().interpolate(D(), gradD(), pointD());
+    interpolatePointDisplacement(D(), gradD(), pointD());
 
     // Increment of point displacement
     pointDD() = pointD() - pointD().oldTime();
@@ -519,8 +586,9 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
     // Velocity
     U() = fvc::ddt(D());
 
-    // Acceleration
-    A_ = fvc::d2dt2(D());
+    // Acceleration: the physical one, rather than the Bossak-weighted
+    // acceleration of the NewmarkBeta momentum residual
+    A_ = fv::NewmarkBetaD2dt2Scheme<vector>::physicalAcceleration(D());
 
 #ifdef OPENFOAM_NOT_EXTEND
     SolverPerformance<vector>::debug = 1;
@@ -547,28 +615,32 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveSnes()
 
         // Use the segregated solver as a predictor
         //evolveImplicitSegregated();
+    }
 
-        // Map the D field to the SNES solution vector
-        foamPetscSnesHelper::InsertFieldComponents<vector>
+    // Seed the SNES solution vector from the current fields on every time
+    // step, as linGeomTotalDispSolid does, so that initial conditions,
+    // restarts and externally set fields (e.g. FSI mesh motion) are not
+    // overwritten by a stale solution vector. On a restart the vector is
+    // otherwise zero, and the first residual is that of a zero displacement
+    foamPetscSnesHelper::InsertFieldComponents<vector>
+    (
+        primitiveFieldRef(D()),
+        foamPetscSnesHelper::solution(),
+        0, // Location of first component
+        solidModel::twoD()
+      ? makeList<label>({0,1})
+      : makeList<label>({0,1,2})
+    );
+
+    if (solvePressure())
+    {
+        // Map the p field to the SNES solution vector
+        foamPetscSnesHelper::InsertFieldComponents<scalar>
         (
-            primitiveFieldRef(D()),
+            p(),
             foamPetscSnesHelper::solution(),
-            0, // Location of first component
-            solidModel::twoD()
-          ? makeList<label>({0,1})
-          : makeList<label>({0,1,2})
+            blockSize_ - 1 // Location of first component
         );
-
-        if (solvePressure())
-        {
-            // Map the p field to the SNES solution vector
-            foamPetscSnesHelper::InsertFieldComponents<scalar>
-            (
-                p(),
-                foamPetscSnesHelper::solution(),
-                blockSize_ -1 // Location of first component
-            );
-        }
     }
 
     // Solve the nonlinear system and check the convergence
@@ -609,23 +681,19 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveSnes()
 
     if (highOrderResidual())
     {
-#ifndef FOAMEXTEND
         // Update the kinematic fields using the high-order gradient
-        gradD() = displacementMLS().grad(D());
+        gradD() = displacementLeastSquares().grad(D());
         F_ = I + gradD().T();
         Finv_ = inv(F_);
         J_ = det(F_);
 
         // Calculate the cell centre stress using run-time selectable
         // mechanical law
-        mechanical().correct(sigma());
-#endif
+        correctStress();
     }
 
     // Interpolate cell displacements to vertices
-    mechanical().interpolate(D(), gradD(), pointD());
-    pointD().correctBoundaryConditions();
-
+    interpolatePointDisplacement(D(), gradD(), pointD());
     // Increment of displacement
     DD() = D() - D().oldTime();
 
@@ -635,8 +703,9 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveSnes()
     // Velocity
     U() = fvc::ddt(D());
 
-    // Acceleration
-    A_ = fvc::d2dt2(D());
+    // Acceleration: the physical one, rather than the Bossak-weighted
+    // acceleration of the NewmarkBeta momentum residual
+    A_ = fv::NewmarkBetaD2dt2Scheme<vector>::physicalAcceleration(D());
 
 #else
 
@@ -648,6 +717,295 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveSnes()
 #endif
 
     return true;
+}
+
+
+void Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::correctStress()
+{
+    // The framework takes the finite-strain kinematics explicitly rather than
+    // looking them up, and rolls the constitutive history over itself. F, J
+    // and their inverses are already members, updated immediately before every
+    // call site, and their old times are instantiated by makeImpK()
+    if (solvePressure())
+    {
+        // The pressure is an independent unknown here, and it stands in for
+        // the law's volumetric response. So the law is asked for its stress
+        // without that response rather than being asked for the total and
+        // having a deviatoric projection taken of it afterwards.
+        //
+        // The two are not the same. A projection assumes everything the
+        // pressure must not replace is trace free, which holds for an
+        // isotropic hyperelastic law written on an isochoric measure and
+        // fails as soon as anything else is present - an active tension along
+        // a fibre direction, for instance, whose spherical part the
+        // projection would discard and the pressure would not put back. Laws
+        // that cannot separate the two are refused by name
+        mechanicalManager().updateStressFiniteStrainSplit
+        (
+            F_,
+            F_.oldTime(),
+            Finv_,
+            Finv_.oldTime(),
+            J_,
+            J_.oldTime(),
+            mesh().time().deltaTValue(),
+            sigma(),
+            volumetricResponse()
+        );
+
+        return;
+    }
+
+    // The hydrostatic stress smoothing (solvePressureEqn): the law gives its
+    // stress in two parts, and the volumetric part is smoothed before it is
+    // added back
+    if (smoothHydrostaticStress())
+    {
+        mechanicalManager().updateStressFiniteStrainSplit
+        (
+            F_,
+            F_.oldTime(),
+            Finv_,
+            Finv_.oldTime(),
+            J_,
+            J_.oldTime(),
+            mesh().time().deltaTValue(),
+            sigma(),
+            smoothingVolumetricResponse()
+        );
+
+        addSmoothedHydrostaticStress(sigma(), impK_, &J_);
+
+        return;
+    }
+
+    mechanicalManager().updateStressFiniteStrain
+    (
+        F_,
+        F_.oldTime(),
+        Finv_,
+        Finv_.oldTime(),
+        J_,
+        J_.oldTime(),
+        mesh().time().deltaTValue(),
+        sigma()
+    );
+}
+
+
+// The high-order face quadrature does not exist on foam-extend
+void Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::correctStressQuad()
+{
+    // The quadrature points carry their own constitutive state, distinct from
+    // the cell-centred one, because they are a different set of integration
+    // points. The old-time gradient comes from solidModel, which takes a copy
+    // at the end of each time step: the current field is rebuilt on every
+    // evaluation, so a history-dependent law would otherwise have nothing to
+    // read
+    quadDeformationGradient(gradDQuad(), FQuadPtr_);
+    quadInverseAndJacobian(FQuadPtr_(), FinvQuadPtr_, JQuadPtr_);
+
+    quadDeformationGradient(gradDQuad0(), FQuad0Ptr_);
+    quadInverseAndJacobian(FQuad0Ptr_(), FinvQuad0Ptr_, JQuad0Ptr_);
+
+    mechanicalManager().updateStressFiniteStrain
+    (
+        mechanicalConstitutiveLawManager::compactLayout::faces,
+        FQuadPtr_(),
+        FQuad0Ptr_(),
+        FinvQuadPtr_(),
+        FinvQuad0Ptr_(),
+        JQuadPtr_(),
+        JQuad0Ptr_(),
+        mesh().time().deltaTValue(),
+        sigmaQuad()
+    );
+}
+
+
+#ifndef OPENFOAM_COM
+Foam::tmp<Foam::volVectorField>
+Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::fvOptionsSource() const
+{
+    // An empty tmp means no source, so callers can skip the field operations
+    return tmp<volVectorField>();
+}
+#endif
+
+
+template<class GeoField>
+bool Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::restartFieldFound
+(
+    const word& name
+) const
+{
+    if (!restart() || mesh().time().startTimeIndex() == 0)
+    {
+        return false;
+    }
+
+    IOobject io
+    (
+        name,
+        mesh().time().timeName(),
+        mesh(),
+        IOobject::MUST_READ,
+        IOobject::NO_WRITE
+    );
+
+#ifdef OPENFOAM_NOT_EXTEND
+    return io.typeHeaderOk<GeoField>(true);
+#else
+    return io.headerOk();
+#endif
+}
+
+
+template<class GeoField>
+Foam::tmp<GeoField>
+Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::readRestartField
+(
+    const word& name
+) const
+{
+    if (!restartFieldFound<GeoField>(name))
+    {
+        return tmp<GeoField>();
+    }
+
+    IOobject io
+    (
+        name,
+        mesh().time().timeName(),
+        mesh(),
+        IOobject::MUST_READ,
+        IOobject::NO_WRITE
+    );
+
+    Info<< "Reading " << name << " of the start time" << endl;
+
+    return tmp<GeoField>(new GeoField(io, mesh()));
+}
+
+
+Foam::tmp<Foam::surfaceScalarField>
+Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::makeImpKf() const
+{
+    // The implicit stiffness and its interpolation are frozen at the start
+    // of the run. On a restart of a solid that moves a fluid mesh, the mesh
+    // read is the deformed mesh of the start time, and the interpolation
+    // weights differ from those of the original run: the values of the
+    // original run are read instead, if they were written
+    // The name is that given by fvc::interpolate, which the scheme names of
+    // the terms with impKf are formed from
+    tmp<surfaceScalarField> tImpKf
+    (
+        readRestartField<surfaceScalarField>("interpolate(impK)")
+    );
+
+    if (tImpKf.valid())
+    {
+        // decomposePar of OpenFOAM.org and foam-extend takes every
+        // surfaceScalarField for a flux and negates it on the processor faces
+        // whose orientation it flips (OpenFOAM.com flips only oriented
+        // fields). The implicit stiffness is positive, so its magnitude
+        // restores the values of the original run after a change of
+        // decomposition, on every fork
+        surfaceScalarField& impKf = tmpRef(tImpKf);
+
+        primitiveFieldRef(impKf) = mag(primitiveField(impKf));
+
+        forAll(impKf.boundaryField(), patchI)
+        {
+            scalarField& pImpKf = boundaryFieldRef(impKf)[patchI];
+            pImpKf = mag(pImpKf);
+        }
+
+        return tImpKf;
+    }
+
+    return fvc::interpolate(impK_);
+}
+
+
+Foam::tmp<Foam::volScalarField>
+Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::makeImpK() const
+{
+    // With the mixed displacement-pressure formulation the implicit stiffness
+    // is the scalar Laplacian surrogate for div(dev(sigma)), which is
+    // mu*lap(D) + (1/3)*mu*grad(div(D)), i.e. (4/3)*mu, as in
+    // linGeomTotalDispSolid for the same formulation
+    const tangentRequest req =
+        solvePressure()
+      ? tangentRequest::scalarDeviatoric
+      : tangentRequest::scalar;
+
+    // Announce which tangent the implicit stiffness is taken from
+    Info<< "Implicit stiffness from the mechanicalConstitutiveLaw framework"
+        << " (" << tangentRequestName(req) << ")" << endl;
+
+    // The name, dimensions and boundary types are not free: the field is
+    // registered under "impK" and looked up by that name by the contact and
+    // cohesive zone models
+    tmp<volScalarField> tImpK
+    (
+        new volScalarField
+        (
+            IOobject
+            (
+                "impK",
+                mesh().time().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE
+            ),
+            mesh(),
+            dimensionedScalar("zero", dimForce/dimArea, 0),
+            calculatedFvPatchScalarField::typeName
+        )
+    );
+
+#ifdef OPENFOAM_NOT_EXTEND
+    volScalarField& impK = tImpK.ref();
+#else
+    volScalarField& impK = tImpK();
+#endif
+
+    // A tangent query, so it neither writes a stress nor disturbs history.
+    // Evaluated at the current deformation gradient, which is the identity on
+    // a cold start and the restart value otherwise; impK is frozen at
+    // construction.
+    // F_, Finv_ and J_ are declared before impK_, so they are already built
+    mechanicalManager().updateScalarTangentFiniteStrain
+    (
+        F_,
+        F_.oldTime(),
+        Finv_,
+        Finv_.oldTime(),
+        J_,
+        J_.oldTime(),
+        mesh().time().deltaTValue(),
+        impK,
+        req
+    );
+
+    // On a restart, the frozen implicit stiffness of the original run (see
+    // makeImpKf). The tangent query above is made on a restart as well: it
+    // creates the old times of F, Finv and J and the constitutive state of
+    // the law at the start time, which the segregated algorithm, which does
+    // not evaluate the stress here, would otherwise first create in the first
+    // time-step, from the first F of that step and at the new time.
+    // The field computed holds the name impK in the registry, so it is
+    // cleared before the field read takes the name: on foam-extend, the
+    // read field would otherwise be unregistered, and so would impK_
+    if (restartFieldFound<volScalarField>("impK"))
+    {
+        tImpK.clear();
+
+        return readRestartField<volScalarField>("impK");
+    }
+
+    return tImpK;
 }
 
 
@@ -673,7 +1031,8 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
         mesh(),
         solutionLocation::CELLS,
         solidModelDict().lookupOrDefault<Switch>("stopOnPetscError", true),
-        bool(solutionAlg() == solutionAlgorithm::PETSC_SNES)
+        bool(solutionAlg() == solutionAlgorithm::PETSC_SNES),
+        solidModelDict()
     ),
     F_
     (
@@ -724,25 +1083,44 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
         ),
         fvc::d2dt2(D())
     ),
-    impK_
-    (
-        solvePressure()
-      ? 2.0*mechanical().shearModulus()
-      : mechanical().impK()
-    ),
-    impKf_(fvc::interpolate(impK_)),
+    impK_(makeImpK()),
+    impKf_(makeImpKf()),
     rImpK_(1.0/impK_),
     rKappaPtr_(),
     dpdtPtr_(),
     predictor_(solidModelDict().lookupOrDefault<Switch>("predictor", false)),
+    tractionPatchSurfaceGradient_
+    (
+        solidModelDict().lookupOrDefault<Switch>
+        (
+            "tractionPatchSurfaceGradient",
+            false
+        )
+    ),
     blockSize_
     (
         solvePressure()
       ? label(solidModel::twoD() ? 3 : 4)
       : label(solidModel::twoD() ? 2 : 3)
+    ),
+    ds_
+    (
+        IOobject
+        (
+            "ds",
+            mesh().time().timeName(),
+            mesh(),
+            IOobject::NO_READ,
+            IOobject::NO_WRITE
+        ),
+        mesh(),
+        dimensionedScalar("ds", (dimForce/dimVolume)/dimVelocity, 1.0)
     )
 {
     DisRequired();
+
+    // A multi-material run needs a material-aware gradient
+    checkFrameworkGradScheme(D().name());
 
     // Force all required old-time fields to be created
     fvm::d2dt2(D());
@@ -751,7 +1129,7 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
     // constructor to allow it to correctly initialise fields
     if (solutionAlg() == solutionAlgorithm::PETSC_SNES)
     {
-        mechanical().correct(sigma());
+        correctStress();
     }
 
     Info<< "solvePressure = " << solvePressure() << endl;
@@ -770,6 +1148,26 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
 
         // Ensure p is created and the oldTime is stored
         p().oldTime();
+
+        // A p that is zero everywhere, as it is at the start of a run, starts
+        // from the law's volumetric response at the initial kinematics, which
+        // correctStress() above has evaluated: p = -dU/dJ, as the pressure
+        // residual has it. A p that is not, as when a run is continued, is
+        // left as it was read. With no initial deformation, and no prestress,
+        // the response is zero everywhere and there is nothing to do
+        if
+        (
+            gMax(mag(Foam::primitiveField(p()))) == 0
+         && gMax(mag(Foam::primitiveField(volumetricResponse()))) > 0
+        )
+        {
+            Info<< "Initialising p from the law's volumetric response" << endl;
+
+            Foam::primitiveFieldRef(p()) =
+                -Foam::primitiveField(volumetricResponse());
+            p().correctBoundaryConditions();
+            p().oldTime() = p();
+        }
 
         // Initialise dpdt field
         dpdtPtr_.set
@@ -814,7 +1212,11 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
     if (restart())
     {
         DD() = D() - D().oldTime();
-        mechanical().grad(D(), gradD());
+        gradD() = fvc::grad(D());
+        if (tractionPatchSurfaceGradient_)
+        {
+            correctTractionPatchGradient(D(), gradD());
+        }
         gradDD() = gradD() - gradD().oldTime();
         F_ = I + gradD().T();
         Finv_ = inv(F_);
@@ -822,8 +1224,18 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
 
         gradD().storeOldTime();
 
-        // Let the mechanical law know
-        mechanical().setRestart();
+        // The predictor uses the acceleration of the last step: write it, so
+        // that a restart predicts the same first step as the original run
+        A_.writeOpt() = IOobject::AUTO_WRITE;
+
+        // The implicit stiffness is frozen at the start of the run: write it,
+        // so that a restart uses that of the original run (see makeImpKf)
+        const_cast<volScalarField&>(impK_).writeOpt() = IOobject::AUTO_WRITE;
+        const_cast<surfaceScalarField&>(impKf_).writeOpt() =
+            IOobject::AUTO_WRITE;
+
+        // The framework restores its own constitutive state through the
+        // registered state fields, so there is nothing to tell it here
     }
 
     // Check the gradScheme
@@ -850,30 +1262,7 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
                 << " solution algorithm" << abort(FatalError);
         }
 
-        // Set extrapolateValue to true for solidTraction boundaries
-        forAll(D().boundaryField(), patchI)
-        {
-            if
-            (
-                isA<solidTractionFvPatchVectorField>
-                (
-                    D().boundaryField()[patchI]
-                )
-            )
-            {
-                Info<< "    Setting `extrapolateValue` to `true` on the "
-                    << mesh().boundary()[patchI].name() << " patch of the D "
-                    << "field" << endl;
-
-                solidTractionFvPatchVectorField& tracPatch =
-                    refCast<solidTractionFvPatchVectorField>
-                    (
-                        boundaryFieldRef(D())[patchI]
-                    );
-
-                tracPatch.extrapolateValue() = true;
-            }
-        }
+        enableTractionBoundaryExtrapolation(D());
     }
 }
 
@@ -886,7 +1275,35 @@ void nonLinGeomTotalLagTotalDispSolid::makeRKappa() const
             << "Pointer already set!" << abort(FatalError);
     }
 
-    rKappaPtr_.set(new volScalarField(1.0/mechanical().bulkModulus()));
+    // From the framework, whose stress the pressure equation is replacing
+    rKappaPtr_.set(new volScalarField(1.0/mechanicalManager().kappa()));
+}
+
+
+volScalarField&
+nonLinGeomTotalLagTotalDispSolid::volumetricResponse() const
+{
+    if (volumetricResponsePtr_.empty())
+    {
+        volumetricResponsePtr_.set
+        (
+            new volScalarField
+            (
+                IOobject
+                (
+                    "volumetricResponse",
+                    mesh().time().timeName(),
+                    mesh(),
+                    IOobject::NO_READ,
+                    IOobject::NO_WRITE
+                ),
+                mesh(),
+                dimensionedScalar("zero", dimPressure, 0.0)
+            )
+        );
+    }
+
+    return volumetricResponsePtr_();
 }
 
 
@@ -953,19 +1370,17 @@ bool nonLinGeomTotalLagTotalDispSolid::evolve()
 
 label nonLinGeomTotalLagTotalDispSolid::initialiseJacobian(Mat& jac)
 {
-#ifndef FOAMEXTEND
     if (highOrderJacobian())
     {
         return hofvm::initialiseJacobian
         (
             jac,
             *this,
-            displacementMLS(),
+            displacementLeastSquares(),
             D(),
             blockSize_
         );
     }
-#endif
 
     // Initialise based on compact stencil fvMesh
     return foamPetscSnesHelper::initialiseJacobian(jac, mesh(), blockSize_);
@@ -1011,24 +1426,42 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
             << abort(FatalError);
     }
 
+    // The high-order Jacobian recovers the shear modulus from the implicit
+    // stiffness by mu = (3/4)*(impK - K). That inverts impK = (4/3)*mu + K,
+    // which is the value a displacement formulation asks for. A mixed
+    // formulation asks for (4/3)*mu alone, so the same expression returns
+    // mu - (3/4)*K: negative, and for this branch's cases negative by
+    // megapascals. It would assemble a Jacobian for a material with negative
+    // stiffness rather than fail
+    if (solvePressure() && highOrderJacobian())
+    {
+        FatalErrorInFunction
+            << "solvePressure must be disabled when using the high order "
+            << "Jacobian." << nl
+            << "The high order Jacobian recovers the shear modulus from the "
+            << "implicit stiffness, assuming impK = (4/3)*mu + K. With a "
+            << "pressure solved separately impK is (4/3)*mu, and that "
+            << "assumption returns a negative shear modulus."
+            << abort(FatalError);
+    }
+
     if (highOrderResidual())
     {
-#ifndef FOAMEXTEND
         // Update cell-centre gradient of displacement
-        gradD() = displacementMLS().grad(D);
+        gradD() = displacementLeastSquares().grad(D);
 
         // Update gradient of displacement at face quadrature points
-        mechanical().grad(D, gradDQuad());
-#endif
+        gradQuad(D, gradDQuad());
     }
     else
     {
         // Update gradient of displacement
-        mechanical().grad(D, gradD());
+        gradD() = fvc::grad(D);
 
-        // Enforce the boundary conditions again for any conditions that use
-        // gradD
-        D.correctBoundaryConditions();
+        if (tractionPatchSurfaceGradient_)
+        {
+            correctTractionPatchGradient(D, gradD());
+        }
     }
 
     // Increment of displacement
@@ -1051,15 +1484,13 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
 
     if (highOrderResidual())
     {
-#ifndef FOAMEXTEND
         // Calculate sigma at the face quadrature points
-        mechanical().correct(gradDQuad(), sigmaQuad());
-#endif
+        correctStressQuad();
     }
     else
     {
         // Calculate the stress using run-time selectable mechanical law
-        mechanical().correct(sigma());
+        correctStress();
     }
 
     if (solvePressure())
@@ -1075,14 +1506,17 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
         // Enforce the boundary conditions
         p.correctBoundaryConditions();
 
-        // Replace the pressure component of stress
-        sigma() = dev(sigma()) - p*I;
+        // Replace the pressure component of stress.
+        //
+        // The stress already arrives without its volumetric response, so the
+        // pressure is simply added
+        replaceVolumetricStress(p);
 
         // Calculate the pressure gradient
         const volVectorField gradp(fvc::grad(p));
 
         // Re-calculate the pressure stabilisation parameter
-        pressureStabilisation().updateScalar(p, &gradp);
+        updatePressureStabilisation(p, gradp);
 
         // Dimensional consistency factor
         const dimensionedScalar one
@@ -1103,12 +1537,13 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
             rAUf() = -1.0/(fvc::interpolate(approxMomJ.A())*one);
         }
 
-        // Calculate pressure equation residual
+        // Calculate pressure equation residual. The pressure stands in for
+        // the law's volumetric response, dU/dJ, which correctStress() has just
+        // evaluated at the kinematics the law was given
         scalarField pressureResidual
         (
-          - p*rKappa()
+          - rKappa()*(p + volumetricResponse())
           + pressureStabilisation().cellScalar(&rAUf(), true)*one
-          - 0.5*(pow(J_, 2.0) - 1.0)/J_
         );
 
         // Make residual extensive
@@ -1119,6 +1554,18 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
         (
             pressureResidual, f, blockSize_ - 1
         );
+    }
+
+    if (!highOrderResidual())
+    {
+        // Enforce the boundary conditions again, now that gradD, Finv, J and
+        // sigma have been updated from x, so that conditions that build their
+        // boundary value from the stress (tractionBoundarySnGrad), such as
+        // solidSpringDashpot, do not use the stress of the previous residual
+        // evaluation. The solidSpringDashpot README states when this makes
+        // the residual a function of x alone. The high-order residual does not
+        // recompute sigma(), so this update would not help there
+        D.correctBoundaryConditions();
     }
 
     // Unit normal vectors at the faces
@@ -1132,7 +1579,6 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
     //surfaceVectorField traction(n & fvc::interpolate(sigma()));
     surfaceVectorField traction(nCurrent & fvc::interpolate(sigma()));
 
-#ifndef FOAMEXTEND
     if (highOrderResidual())
     {
         // Replace the Cauchy traction (force per unit deformed area) with the
@@ -1141,7 +1587,6 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
         // quadrature points
         traction = hofvc::surfaceIntegrate(sigmaQuad(), gradDQuad(), mesh);
     }
-#endif
 
     //fvc::div(J_*Finv_ & sigma(), "div(sigma)");
 
@@ -1151,7 +1596,7 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
     // Note: in the high-order case, the stabilisation is referred to the
     // undeformed configuration; it vanishes on convergence, so this does not
     // change the converged answer
-    momentumStabilisation().updateVector(D, &gradD());
+    updateMomentumStabilisation(D, gradD());
     traction += impKf_*momentumStabilisation().faceVector();
 
     // Calculate the force at the faces
@@ -1181,21 +1626,37 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
 
     if (highOrderResidual())
     {
-#ifndef FOAMEXTEND
         residual -= rho()*hofvc::d2dt2(D);
-#endif
     }
     else
     {
-        residual -= rho()*fvc::d2dt2(D);
+        residual -= rho()*fvcD2dt2Compat(D);
     }
 
     // Make residual extensive as fvc operators are intensive (per unit volume)
     residual *= mesh.V();
 
+#ifdef OPENFOAM_COM
     // Add optional fvOptions, e.g. MMS body force
-    // Note that "source()" is already multiplied by the volumes
-    //residual -= fvOptions()(ds_, const_cast<volVectorField&>(D))().source();
+    // The fvOptions enter with the same sign as rho*g, as they are added to
+    // the right-hand side of the segregated momentum equation. The fvOptions
+    // matrix M represents Su + Sp*D, and "M & D" evaluates it per unit
+    // volume. Note that "M.source()" alone is -V*Su (fvMatrix stores explicit
+    // sources with a negative sign) and omits any implicit Sp*D term
+    {
+        const tmp<fvVectorMatrix> tfvOptionsEqn
+        (
+            fvOptions()(ds_, const_cast<volVectorField&>(D))
+        );
+        residual += mesh.V().field()*(tfvOptionsEqn() & D)().primitiveField();
+    }
+#else
+    const tmp<volVectorField> tsource(fvOptionsSource());
+    if (tsource.valid())
+    {
+        residual += mesh.V()*tsource().internalField();
+    }
+#endif
 
     // Copy the residual into the f field
     foamPetscSnesHelper::InsertFieldComponents<vector>
@@ -1254,8 +1715,9 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
                 "one", dimensionSet(-2, 4, 4, 0, 0, 0, 0), 1.0
             );
 
-            // Compute the positive face-interpolated reciprocal of the approximate
-            // momentum equation diagonal (solid analogue of rAUf), [Pa]
+            // Compute the positive face-interpolated reciprocal of the
+            // approximate momentum equation diagonal (solid analogue of rAUf),
+            // [Pa]
             {
                 fvVectorMatrix approxMomJ
                 (
@@ -1297,19 +1759,24 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
                 jac,
                 0,                         // row offset
                 blockSize_ - 1,            // column offset
-                solidModel::twoD() ? 2 : 3 // number of scalar equations to insert
+                solidModel::twoD() ? 2 : 3 // number of scalar equations to
+                                           // insert
             );
         }
     }
 
     if (highOrderJacobian())
     {
-#ifndef FOAMEXTEND
         // Note: unlike the fallback fvVectorMatrix approxJ path below, we do
         // not currently apply matrix under-relaxation to the high-order
         // Jacobian assembled directly into PETSc. If this becomes important
         // for robustness, an equivalent relaxation step may need to be added.
-        tmp<volScalarField> tK = mechanical().bulkModulus();
+        // This K is combined with impK_ to recover a shear modulus, so it
+        // must come from the framework too
+        tmp<volScalarField> tK
+        (
+            new volScalarField(mechanicalManager().kappa())
+        );
         const volScalarField& K = tK();
 
         tmp<volScalarField> tMu = (impK_ - K)*(3.0/4.0);
@@ -1318,13 +1785,14 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
         tmp<volScalarField> tLambda = impK_ - 2.0*mu;
         const volScalarField& lambda = tLambda();
 
-        const movingLeastSquares& mls = displacementMLS();
+        const leastSquaresScheme& reconstruction =
+            displacementLeastSquares();
 
         hofvm::laplacianIntoPETScMatrix
         (
             jac,
             *this,
-            mls,
+            reconstruction,
             D,
             mu
         );
@@ -1333,7 +1801,7 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
         (
             jac,
             *this,
-            mls,
+            reconstruction,
             D,
             mu
         );
@@ -1342,10 +1810,23 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
         (
             jac,
             *this,
-            mls,
+            reconstruction,
             D,
             lambda
         );
+
+        if (momentumStabilisation().supportsHighOrderResidual())
+        {
+            hofvm::insertAlphaStabIntoPETScMatrix
+            (
+                jac,
+                *this,
+                reconstruction,
+                D,
+                impKf_,
+                momentumStabilisation().scaleFactor()
+            );
+        }
 
         fvVectorMatrix transientJ
         (
@@ -1357,11 +1838,20 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
             transientJ -= dampingCoeff()*rho()*fvmDdtVectorCompat(D);
         }
 
+#ifdef OPENFOAM_COM
+        // Add the linearisation of the implicit fvOptions terms (Sp*D) in the
+        // residual. Only the matrix coefficients are inserted, so the explicit
+        // Su part (held in the source) does not contribute. Note that an
+        // implicit part added with fvm::SuSp and a negative coefficient is
+        // held in the source and is omitted here, which only reduces the
+        // diagonal dominance of this approximate Jacobian
+        transientJ += fvOptions()(ds_, D);
+#endif
+
         foamPetscSnesHelper::InsertFvMatrixIntoPETScMatrix
         (
             transientJ, jac, 0, 0, solidModel::twoD() ? 2 : 3
         );
-#endif
     }
     else
     {
@@ -1376,6 +1866,16 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
         {
             approxJ -= dampingCoeff()*rho()*fvm::ddt(D);
         }
+
+#ifdef OPENFOAM_COM
+        // Add the linearisation of the implicit fvOptions terms (Sp*D) in the
+        // residual. Only the matrix coefficients are inserted, so the explicit
+        // Su part (held in the source) does not contribute. Note that an
+        // implicit part added with fvm::SuSp and a negative coefficient is
+        // held in the source and is omitted here, which only reduces the
+        // diagonal dominance of this approximate Jacobian
+        approxJ += fvOptions()(ds_, D);
+#endif
 
         // Optional: under-relaxation of the linear system
         approxJ.relax();
