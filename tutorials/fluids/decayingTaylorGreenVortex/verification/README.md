@@ -13,9 +13,9 @@ data must also be exact at the face quadrature points, not only at the face
 centres.
 
 The studies are not run by `tutorials/Alltest` or
-`tutorials/Alltest-regression`, except a coarse part of the steady Stokes
-study (k = 3 on 20 and 40 cells per side), which `regressionTest.sh` runs and
-compares with reference errors.
+`tutorials/Alltest-regression`, except a coarse part of the steady Stokes and
+Navier-Stokes studies (k = 3 on 20 and 40 cells per side), which
+`regressionTest.sh` runs and compares with reference errors.
 
 ## Reconstruction check
 
