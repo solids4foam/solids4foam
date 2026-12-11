@@ -147,6 +147,7 @@ void Foam::freeEdgeMomentFaPatchScalarField::updateCoeffs()
     freeEdgeStencil::checkPatchEnds(w, patch());
     const labelListList nbrs(freeEdgeStencil::edgeNeighbours(patch()));
     const labelListList ends(freeEdgeStencil::edgeEndPoints(patch()));
+    freeEdgeStencil::checkEdgeStencils(patch(), nbrs, ends);
     const vectorField t(freeEdgeStencil::edgeTangents(patch(), nbrs));
     const vectorField n(patch().edgeNormals());
     const vectorField& Ce = patch().edgeCentres();

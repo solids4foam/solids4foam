@@ -617,9 +617,11 @@ def write_results(
     variant_names: list[str],
     reference: dict,
     quick: bool,
+    strong: bool,
 ) -> bool:
     POST_DIR.mkdir(parents=True, exist_ok=True)
-    acceptance = reference["acceptance"]
+    condition = "strong" if strong else "default"
+    acceptance = reference["acceptance"][condition]
     variants = reference["variants"]
     grouped = {
         name: [row for row in results if row["variant"] == name]
@@ -650,6 +652,7 @@ def write_results(
         )
 
     passed = True
+    checked: list[str] = []
     lines = [
         "# manufacturedSolutionPlate verification summary",
         "",
@@ -662,18 +665,27 @@ def write_results(
     ]
     for name in variant_names:
         rows = grouped[name]
-        check = bool(variants[name].get("check_orders", False))
+        criteria = acceptance.get(name)
         order_w = net_order(rows, "w_l2_error")
         order_m = net_order(rows, "M_l2_error")
-        if not quick and check:
-            w_errors = [float(row["w_l2_error"]) for row in rows]
-            passed = (
-                passed
-                and all(right < left for left, right in zip(w_errors, w_errors[1:]))
-                and w_errors[-1] <= float(acceptance["finest_w_l2_tolerance"])
-                and order_w >= float(acceptance["minimum_net_order_w_l2"])
-                and order_m >= float(acceptance["minimum_net_order_M_l2"])
+        if quick:
+            check_note = "no (quick smoke test)"
+        elif criteria is None:
+            check_note = (
+                f"no: the {condition} free edge condition is not expected to"
+                " converge on this mesh"
             )
+        else:
+            w_errors = [float(row["w_l2_error"]) for row in rows]
+            variant_passed = (
+                all(right < left for left, right in zip(w_errors, w_errors[1:]))
+                and w_errors[-1] <= float(criteria["finest_w_l2_tolerance"])
+                and order_w >= float(criteria["minimum_net_order_w_l2"])
+                and order_m >= float(criteria["minimum_net_order_M_l2"])
+            )
+            passed = passed and variant_passed
+            checked.append(name)
+            check_note = "yes, " + ("met" if variant_passed else "NOT met")
         lines.extend(
             [
                 "",
@@ -704,13 +716,18 @@ def write_results(
                 f"- Net order (Linf w): {net_order(rows, 'w_linf_error'):.3f}",
                 f"- Net order (L2 M): {order_m:.3f}",
                 f"- Net order (L2 theta): {net_order(rows, 'theta_l2_error'):.3f}",
-                "- Orders checked against the acceptance criteria: "
-                + ("yes" if check else "no"),
+                f"- Orders checked against the acceptance criteria: {check_note}",
                 "- Clock time per level (s): "
                 + ", ".join(f"{float(row['clock_time_s']):.0f}" for row in rows),
             ]
         )
-    lines.extend(["", f"- Result: {'PASS' if passed else 'FAIL'}"])
+    lines.extend(
+        [
+            "",
+            f"- Result: {'PASS' if passed else 'FAIL'}"
+            f" (variants checked: {', '.join(checked) if checked else 'none'})",
+        ]
+    )
     summary = "\n".join(lines) + "\n"
     (POST_DIR / "verification_summary.md").write_text(summary)
     print(summary)
@@ -817,7 +834,9 @@ def main() -> int:
     ):
         print("ERROR: fewer than two levels completed for a variant", file=sys.stderr)
         return 1
-    passed = write_results(results, variant_names, reference, args.quick)
+    passed = write_results(
+        results, variant_names, reference, args.quick, args.strong
+    )
     create_plot(variant_names)
     return 0 if passed and failures == 0 else 1
 

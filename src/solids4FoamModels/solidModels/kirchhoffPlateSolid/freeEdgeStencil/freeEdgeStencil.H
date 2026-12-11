@@ -71,6 +71,17 @@ namespace freeEdgeStencil
     //  patch, so a smooth plate edge has to be one patch
     void checkPatchEnds(const areaScalarField& fld, const faPatch& p);
 
+    //- Stop with an error if an edge of the patch cannot be differentiated
+    //  along the plate edge: it needs two neighbours, or one neighbour and
+    //  one corner of the plate. A smooth plate edge that holds a single
+    //  edge between two corners has neither
+    void checkEdgeStencils
+    (
+        const faPatch& p,
+        const labelListList& nbrs,
+        const labelListList& ends
+    );
+
     //- True if the point lies on another patch where the field fixes its
     //  value, i.e. the corner joins a clamped or supported edge. Any
     //  fixed-value condition counts, whatever its value: the free edge

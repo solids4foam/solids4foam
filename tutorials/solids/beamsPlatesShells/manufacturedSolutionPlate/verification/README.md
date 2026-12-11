@@ -58,8 +58,8 @@ level 2. The three variants are the mesh types of the tutorial `Allrun`:
 | Variant | Mesh | Orders checked |
 |:---|:---|:---:|
 | `hex` | uniform quadrilaterals from `blockMesh` | yes |
-| `skewHex` | smooth fixed skew, about 18 degrees non-orthogonality | no |
-| `tri` | unstructured triangles from Gmsh | no |
+| `skewHex` | smooth fixed skew, up to 35 degrees non-orthogonal | `--strong` |
+| `tri` | unstructured triangles from Gmsh | `--strong` |
 
 The loop gain of the explicitly coupled `clampedMoment` condition grows with
 refinement, so the study sets its `relaxationFactor` per level from the
@@ -90,16 +90,22 @@ the value of its adjacent cell before using them.
 
 ## Acceptance criteria
 
-For the variants with `check_orders` in the reference file (`hex`):
+The $$L_2$$ error of `w` must decrease monotonically with refinement, and the
+reference file sets, for each free edge condition and variant, the largest
+error on the finest level and the lowest net orders:
 
-- The $$L_2$$ error of `w` must decrease monotonically with refinement and be
-  at most 0.5% on the finest level.
-- Its net order must be at least 0.8 and that of the $$L_2$$ error of `M` at
-  least 0.7. The free edge conditions use one-sided estimates, so first order
-  is the expected behaviour.
+| Condition | Variant | Finest $$L_2$$ `w` | Net order `w` | Net order `M` |
+|:---|:---|---:|---:|---:|
+| default | `hex` | 0.3% | 0.95 | 0.8 |
+| `--strong` | `hex` | 0.01% | 1.8 | 1.8 |
+| `--strong` | `skewHex` | 0.04% | 1.5 | 1.1 |
+| `--strong` | `tri` | 0.25% | 0.8 | 0.6 |
 
-The other variants must only complete with finite errors; their results are
-reported so that the behaviour on skewed meshes is visible.
+The default free edge conditions use one-sided estimates, so first order is
+the expected behaviour on the `hex` mesh. They are not expected to converge
+on the `skewHex` and `tri` meshes: those variants have no criteria, must only
+complete with finite errors, and the summary says that they were not checked.
+Their results are reported so that the behaviour on skewed meshes is visible.
 
 Quick runs (`--quick`) check completion and finite errors only.
 

@@ -87,10 +87,10 @@ against it is the convergence measure:
 
 - The relative error of `free_edge_midpoint` must decrease monotonically with
   refinement.
-- Its net order must be at least 0.8 (the free edge conditions are imposed
+- Its net order must be at least 1.1 (the free edge conditions are imposed
   from one-sided estimates, so the observed order falls towards one on fine
   meshes).
-- The finest mesh must be within 2%.
+- The finest mesh must be within 0.4%.
 
 A `--quick` run only exercises the two coarsest meshes, which are not expected
 to meet the accuracy tolerance, so it checks only that the sweep produces

@@ -160,6 +160,36 @@ void Foam::freeEdgeStencil::checkPatchEnds
 }
 
 
+void Foam::freeEdgeStencil::checkEdgeStencils
+(
+    const faPatch& p,
+    const labelListList& nbrs,
+    const labelListList& ends
+)
+{
+    const vectorField& Ce = p.edgeCentres();
+
+    forAll(nbrs, edgeI)
+    {
+        if
+        (
+            nbrs[edgeI].size() != 2
+         && !(nbrs[edgeI].size() == 1 && ends[edgeI].size() == 1)
+        )
+        {
+            FatalErrorInFunction
+                << "Edge " << edgeI << " at " << Ce[edgeI] << " of the patch "
+                << p.name() << " has no neighbouring edge to differentiate "
+                << "along the plate edge." << nl
+                << "The free edge conditions need at least two edges "
+                << "between two corners of the plate, where a corner is a "
+                << "point at which the edge normal turns by 30 degrees or "
+                << "more" << abort(FatalError);
+        }
+    }
+}
+
+
 bool Foam::freeEdgeStencil::fixesValueAtPoint
 (
     const areaScalarField& fld,

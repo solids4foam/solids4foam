@@ -103,7 +103,8 @@ it is missing. The optional entries are:
 
 `strongFreeEdgeMoment yes;` imposes the vanishing bending moment on a free
 edge through the edge value of `M`. It requires `w` to vanish where a free
-edge meets a fixed-value edge.
+edge meets a fixed-value edge, and the model stops with an error if it is set
+without `coupled yes;`.
 
 Both solvers use the same convergence check as the total displacement solid
 models, applied to `M` and to `w` separately:
@@ -191,10 +192,12 @@ usual `fvPatchField` types. Three are provided by this model:
 | `freeEdgeMoment` | `M` | Free edge; vanishing Kirchhoff shear force |
 
 A free edge takes `freeEdgeDisplacement` on `w` together with
-`freeEdgeMoment` on `M`. The two conditions run in serial only, and a smooth
-free edge has to be one patch. A simply supported edge is `fixedValue` on `M`
-with `fixedValue` on `w`; a symmetry edge is `zeroGradient` on both. The
-transverse pressure `p` is normally `zeroGradient` on all edges, with its
+`freeEdgeMoment` on `M`, and the model stops with an error if a patch has
+only one of them. The two conditions run in serial only, a smooth free edge
+has to be one patch, and it needs at least two edges between two corners of
+the plate. A simply supported edge is `fixedValue` on `M` with `fixedValue`
+on `w`; a symmetry edge is `zeroGradient` on both. The transverse pressure
+`p` is normally `zeroGradient` on all edges, with its
 internal field setting the load.
 
 ### Field glossary
@@ -253,7 +256,9 @@ equation loop. Each iteration of the segregated loop:
    the second time derivative is formed manually as
    `(fac::ddt(w) - fac::ddt(w.oldTime())*deltaT/deltaT0)/deltaT`, where
    `deltaT0` is the previous time step, and all terms are moved to the
-   left-hand side because `==` is not supported for `faScalarMatrix` here;
+   left-hand side because `==` is not supported for `faScalarMatrix` here.
+   The two derivatives take the `ddt(w)` and `ddt(w_0)` schemes of
+   `faSchemes`, and the model stops with an error if these differ;
 2. relaxes and solves the `w` equation
    `fam::laplacian(bendingStiffness, w) + M`;
 3. updates `theta = -fac::grad(w)` and `gradTheta`, the latter being used for

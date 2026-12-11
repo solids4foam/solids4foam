@@ -67,7 +67,7 @@ Three meshes with the same nominal spacing are available:
 - `skewHex`: the same mesh skewed by `smoothlyDistortMeshPoints` with the
   fixed smooth mapping of `system/smoothlyDistortMeshPointsDict`, which
   leaves the plate edges in place, so that all cells, including
-  those along the edges, are non-orthogonal by up to about 18 degrees. The
+  those along the edges, are non-orthogonal by up to about 35 degrees. The
   mapping does not depend on the mesh, so the refinement levels form a
   consistent family for measuring the order;
 - `tri`: an unstructured triangular mesh from Gmsh with the same target
@@ -117,7 +117,7 @@ The errors are measured against the exact solution at the cell centres. With
 the default settings, on the $$50 \times 50$$ `hex` mesh the relative $$L_2$$
 error of the deflection is 0.57% and that of the moment sum 0.59%; the
 largest deflection is $$0.04984$$ m at the cells next to the free edge, where
-the exact value at those cell centres is $$0.04873$$ m. On the skewed and
+the exact value at those cell centres is $$0.04938$$ m. On the skewed and
 triangular meshes the default free edge conditions do not converge, see the
 verification study below.
 

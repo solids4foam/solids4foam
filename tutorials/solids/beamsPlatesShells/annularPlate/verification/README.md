@@ -88,10 +88,10 @@ For every configuration:
 
 - The relative error of the free-edge deflection must decrease monotonically
   with refinement.
-- Its net order must be at least 0.7 (the free edge conditions are imposed
+- Its net order must be at least 0.95 (the free edge conditions are imposed
   from one-sided estimates, so the observed order falls towards one on fine
-  meshes, and the coarsest annulus mesh is still in the pre-asymptotic range).
-- The finest mesh must be within 5%.
+  meshes).
+- The finest mesh must be within 0.5%.
 
 A `--quick` run only exercises the two coarsest meshes, which are not expected
 to meet the accuracy tolerance, so it checks only that the sweep produces

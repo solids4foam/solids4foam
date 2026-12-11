@@ -15,7 +15,8 @@ release. For complete commit-level details and contributor information, see the
   with clamped, supported and other free edges. They run in serial only and
   stop with an error in parallel. A smooth free edge has to be one patch: the
   conditions stop with an error where two free edge patches join without a
-  corner of the plate.
+  corner of the plate. The model also stops with an error if a patch has only
+  one of the two conditions, or fewer than two edges between two corners.
 - `kirchhoffPlate` solid model: `coupled yes;` solves the `M` and `w`
   equations with their edge conditions as one block-coupled linear system
   with PETSc (a direct solve by default) instead of the segregated corrector
@@ -25,7 +26,8 @@ release. For complete commit-level details and contributor information, see the
   An experimental option of the coupled solver, `strongFreeEdgeMoment`, off
   by default, raises the accuracy of free edges from first to second order on
   uniform meshes and lets skewed and triangular meshes converge. It requires
-  `w` to vanish where a free edge meets a fixed-value edge.
+  `w` to vanish where a free edge meets a fixed-value edge, and stops with an
+  error without `coupled yes;`.
 - Kirchhoff plate tutorials in `tutorials/solids/beamsPlatesShells`:
   `cantileverPlate`, `doublyClampedPlate`, `annularPlate` (curved free
   edges, closed-form solutions) and `manufacturedSolutionPlate` (method of
@@ -750,7 +752,8 @@ release. For complete commit-level details and contributor information, see the
   over the previous time step, also in the first time step after a restart.
   It used the current time step, which gave a wrong acceleration after the
   time step changed. Runs with a constant time step, and with the
-  `steadyState` scheme, are unchanged.
+  `steadyState` scheme, are unchanged. The segregated solver stops with an
+  error if the `ddt(w)` and `ddt(w_0)` schemes differ.
 - `kirchhoffPlate` checks the convergence of `M` and `w` with the same `rTol`,
   `aTol` and `sTol` criteria as the total displacement solid models, each
   field on its own, in the segregated loop and in the coupled solver (#606).

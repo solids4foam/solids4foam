@@ -44,7 +44,7 @@
     "comment": "Kirchhoff plate finite element solution with the 12-DOF ACM rectangular element, Richardson-extrapolated from 64 x 64 and 128 x 128 elements (p = 1000 Pa, E = 200 GPa, nu = 0.3, h = 0.1 m, L = 10 m)"
   },
   "acceptance": {
-    "relative_tolerance": 0.02,
-    "minimum_net_order": 0.8
+    "relative_tolerance": 0.004,
+    "minimum_net_order": 1.1
   }
 }

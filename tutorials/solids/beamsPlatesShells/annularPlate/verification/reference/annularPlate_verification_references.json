@@ -38,7 +38,7 @@
     "4": 0.002
   },
   "acceptance": {
-    "free_edge_relative_tolerance": 0.05,
-    "minimum_net_order": 0.7
+    "free_edge_relative_tolerance": 0.005,
+    "minimum_net_order": 0.95
   }
 }

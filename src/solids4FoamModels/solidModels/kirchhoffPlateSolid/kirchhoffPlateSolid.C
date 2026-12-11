@@ -40,6 +40,7 @@ License
 #include "leastSquaresFaVectors.H"
 #include "fixedGradientFaPatchFields.H"
 #include "freeEdgeStencil.H"
+#include "labelPair.H"
 #include "checkConvergence.H"
 #include "IOmanip.H"
 
@@ -517,6 +518,10 @@ void kirchhoffPlateSolid::solveCoupled()
         }
         const labelListList nbrs(freeEdgeStencil::edgeNeighbours(fap));
         const labelListList ends(freeEdgeStencil::edgeEndPoints(fap));
+        if (wp.type() == "freeEdgeDisplacement")
+        {
+            freeEdgeStencil::checkEdgeStencils(fap, nbrs, ends);
+        }
         const vectorField t(freeEdgeStencil::edgeTangents(fap, nbrs));
 
         // Experimental strong form of the free edge conditions: the
@@ -1046,10 +1051,25 @@ void kirchhoffPlateSolid::solveCoupled()
         sys.cols = cols;
         sys.vals = vals;
 
+        // Number of distinct columns in each row: several terms of a row
+        // add to the same coefficient, and a count of the terms can exceed
+        // the number of columns on a small mesh
         std::vector<PetscInt> nnz(nUnknowns, 0);
-        forAll(rows, k)
         {
-            ++nnz[rows[k]];
+            List<labelPair> entries(rows.size());
+            forAll(rows, k)
+            {
+                entries[k] = labelPair(rows[k], cols[k]);
+            }
+            Foam::sort(entries);
+
+            forAll(entries, k)
+            {
+                if (k == 0 || entries[k] != entries[k - 1])
+                {
+                    ++nnz[entries[k].first()];
+                }
+            }
         }
 
         AssertPETSc(MatCreate(PETSC_COMM_SELF, &sys.A));
@@ -1620,10 +1640,54 @@ kirchhoffPlateSolid::kirchhoffPlateSolid
      && solidModelDict().lookupOrDefault<Switch>("strongFreeEdgeMoment", false)
     )
     {
-        WarningInFunction
-            << "strongFreeEdgeMoment is available in the coupled solver only "
-            << "and is ignored, as coupled is not active" << endl;
+        FatalIOErrorInFunction(solidModelDict())
+            << "strongFreeEdgeMoment is available in the coupled solver "
+            << "only: set coupled to yes, or strongFreeEdgeMoment to no"
+            << exit(FatalIOError);
     }
+
+    // A free edge needs both of its conditions
+    forAll(w_.boundaryField(), patchI)
+    {
+        const bool freeW =
+            w_.boundaryField()[patchI].type() == "freeEdgeDisplacement";
+        const bool freeM =
+            M_.boundaryField()[patchI].type() == "freeEdgeMoment";
+
+        if (freeW != freeM)
+        {
+            FatalErrorInFunction
+                << "Patch " << aMesh_.boundary()[patchI].name() << " has "
+                << (freeW ? "freeEdgeDisplacement" : "freeEdgeMoment")
+                << " for " << (freeW ? w_.name() : M_.name()) << " but "
+                << (freeW ? M_ : w_).boundaryField()[patchI].type()
+                << " for " << (freeW ? M_.name() : w_.name()) << "." << nl
+                << "A free edge takes freeEdgeDisplacement for " << w_.name()
+                << " together with freeEdgeMoment for " << M_.name()
+                << abort(FatalError);
+        }
+    }
+
+#ifdef OPENFOAM_COM
+    // The segregated loop differentiates w and its old-time field in the
+    // inertia term, each with the scheme of its own name
+    if (!coupled_)
+    {
+        const word wName("ddt(" + w_.name() + ')');
+        const word w0Name("ddt(" + w_.name() + "_0)");
+        const word wScheme(aMesh_.ddtScheme(wName));
+        const word w0Scheme(aMesh_.ddtScheme(w0Name));
+
+        if (wScheme != w0Scheme)
+        {
+            FatalErrorInFunction
+                << "The ddtSchemes " << wName << " (" << wScheme << ") and "
+                << w0Name << " (" << w0Scheme << ") differ." << nl
+                << "The inertia term of the segregated solver needs the "
+                << "same scheme for both" << abort(FatalError);
+        }
+    }
+#endif
 }
 
 

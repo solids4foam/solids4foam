@@ -16,8 +16,8 @@ fi
 # Checks the largest transverse deflection of the default hex mesh against
 # the value recorded from the segregated solver, written to the finite area
 # field w. The exact largest deflection of the manufactured solution is
-# 0.05 m on the free edge; the 50 x 50 mesh gives 0.0498 m at the cell
-# centres nearest to it.
+# 0.05 m on the free edge and 0.0494 m at the cell centres of the 50 x 50
+# mesh nearest to it, where the solver gives 0.0498 m.
 # ============================================================
 
 # Band of 1% either side of the recorded value
@@ -145,7 +145,9 @@ fi
 # the default edge conditions, which exercises the deferred non-orthogonal
 # correction of the clamped and free edges, and one with
 # "strongFreeEdgeMoment yes;". The references are recorded from the coupled
-# solver on OpenFOAM.com v2606.
+# solver on OpenFOAM.com v2606. The default free edge conditions do not
+# converge on this mesh: their recorded value is about 10% above the exact
+# one, and the test checks only that it does not change.
 # The coupled solver requires solids4foam compiled with PETSc.
 # ============================================================
 

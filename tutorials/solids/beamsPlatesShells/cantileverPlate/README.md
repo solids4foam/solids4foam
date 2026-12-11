@@ -105,7 +105,7 @@ which creates
 the mesh using `blockMesh` (`> blockMesh`), creates the finite area mesh using
 `makeFaMesh` (`> makeFaMesh`), and runs the case with the `solids4foam` solver
 (`> solids4Foam`). The case runs with OpenFOAM.com v2412 or newer and takes
-about 20 s on the 50 x 50 mesh.
+about 20 s on the 50 x 50 mesh (v2606, in serial on an Apple M4 Pro).
 
 The segregated algorithm couples the clamped and free edge conditions
 explicitly and needs thousands of under-relaxed correctors. Setting
