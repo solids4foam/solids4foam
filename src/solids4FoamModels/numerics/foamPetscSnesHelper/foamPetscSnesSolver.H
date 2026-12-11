@@ -98,6 +98,11 @@ class foamPetscSnesSolver
         //- Mesh used for the default fvSolution lookup
         const fvMesh& mesh_;
 
+        //- Optional directory of the fvSolution dictionary in which the PETSc
+        //  options are looked up, e.g. system for a system that spans several
+        //  regions; if empty, the mesh's fvSolution is used
+        const fileName fvSolutionLocation_;
+
         //- Store the options database
         //  We re-set the options database before each call to solve
         PetscOptions options_;
@@ -140,8 +145,13 @@ class foamPetscSnesSolver
     // Private Member Functions
 
         //- Populate the PETSc options database from the given fvSolution
-        //  dict; return false if it does not select PETSc for this field
-        bool populateOptionsFromDict(const dictionary& solutionDict);
+        //  dict, read from solutionDictPath; return false if it does not
+        //  select PETSc for this field
+        bool populateOptionsFromDict
+        (
+            const dictionary& solutionDict,
+            const fileName& solutionDictPath
+        );
 
         //- Populate the PETSc options database on first use
         void loadOptions();
@@ -181,13 +191,18 @@ public:
         //    mesh                - Used for the fvSolution solvers dictionary
         //    stopOnPetscError    - Optional: Give a FatalError when PETSc
         //                          returns an error
+        //    fvSolutionLocation  - Optional: directory of the fvSolution
+        //                          dictionary to use instead of the mesh's,
+        //                          e.g. system for a system that spans
+        //                          several regions
         foamPetscSnesSolver
         (
             petscSnesSystem& system,
             const word& fieldName,
             const fileName& optionsFile,
             const fvMesh& mesh,
-            const Switch stopOnPetscError = true
+            const Switch stopOnPetscError = true,
+            const fileName& fvSolutionLocation = fileName()
         );
 
 

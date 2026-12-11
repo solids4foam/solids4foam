@@ -1,0 +1,4 @@
+#!/bin/bash
+
+# The test copies the TurekHron2006 tutorial into regressionTests
+rm -rf regressionTests

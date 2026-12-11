@@ -577,11 +577,15 @@ def run_level(args: argparse.Namespace, spec: dict, factor: int, coupling: str,
     row: dict = {"case": name, "coupling": coupling, "mesh_level": index + 1,
                  "refinement": factor, "delta_t": delta_t, "cores": cores,
                  "end_time": end_time, "window": window}
-    if spec.get("benchmark") == "fsi2":
+    if spec.get("benchmark") == "fsi2" or coupling == "monolithic":
         # A reused run keeps the rank count it was run with
         row["cores"] = len(list(case.glob("processor*"))) or 1
         row["execution_time"] = execution_time(case)
-        row.update(iqnils_iteration_summary(case))
+        # The quasi-monolithic coupling counts the Newton iterations of the
+        # coupled solve in place of the FSI iterations
+        row.update(monolithic_iteration_summary(case)
+                   if coupling == "monolithic"
+                   else iqnils_iteration_summary(case))
         if "coupled_time_steps" in row:
             row["mean_outer_iterations"] = (row["total_outer_iterations"]
                                             / row["coupled_time_steps"])
@@ -663,7 +667,9 @@ def mesh_study(args: argparse.Namespace, spec: dict) -> bool:
             notes[-1] += (
                 f", {row['cores']} core(s), {row['execution_time']:.0f} s, mean "
                 f"{row['mean_outer_iterations']:.2f} (maximum "
-                f"{row['maximum_outer_iterations']:.0f}) FSI iterations per step"
+                f"{row['maximum_outer_iterations']:.0f}) "
+                f"{'Newton' if row['coupling'] == 'monolithic' else 'FSI'} "
+                "iterations per step"
             )
     title = f"{prefix.upper().replace('_', ' ')}{args.coupling} mesh study"
     write_summary(title, passed, notes, table, csv_name)
@@ -729,9 +735,33 @@ def robin_residual_summary(case: Path, end_time: float) -> dict[str, float]:
     }
 
 
+def monolithic_iteration_summary(case: Path) -> dict[str, float]:
+    """Newton iterations of the coupled solve in each coupled time step."""
+    counts = [int(n) for n in re.findall(
+        r"^Solving the monolithic momentum-continuity system.*?"
+        r"Nonlinear solve \w+ due to \w+ iterations (\d+)",
+        (case / "log.solids4Foam").read_text(errors="replace"),
+        re.MULTILINE | re.DOTALL)]
+    if not counts:
+        fail(f"No coupled time steps recorded in {case / 'log.solids4Foam'}")
+    return {
+        "coupled_time_steps": len(counts),
+        "total_outer_iterations": sum(counts),
+        "maximum_outer_iterations": max(counts),
+    }
+
+
 def iqnils_iteration_summary(case: Path) -> dict[str, float]:
     path = case / "postProcessing/fsiResiduals.dat"
     if not path.is_file():
+        # The quasi-monolithic coupling writes no FSI residuals: its Newton
+        # iterations are read from the solver log
+        if (case / "constant/fsiProperties.monolithic").is_file() and re.search(
+            r"^Solving the monolithic momentum-continuity system",
+            (case / "log.solids4Foam").read_text(errors="replace"),
+            re.MULTILINE,
+        ):
+            return monolithic_iteration_summary(case)
         return {}
     final_by_time: dict[float, float] = {}
     for fields in numeric_rows(path):
@@ -1360,8 +1390,11 @@ def main() -> int:
     parser.add_argument("--mesh-family", choices=("block", "gmsh"), default="block",
                         help="FSI3 mesh family: the tutorial's block-structured meshes "
                         "(default) or the Gmsh family, levels 1-3")
-    parser.add_argument("--coupling", choices=("iqnils", "robin"), default="iqnils",
-                        help="coupling variant for the mesh study (default: iqnils)")
+    parser.add_argument("--coupling", choices=("iqnils", "robin", "monolithic"),
+                        default="iqnils",
+                        help="coupling variant for the mesh study (default: "
+                        "iqnils); monolithic is available for the FSI3 block "
+                        "mesh study")
     parser.add_argument("--levels", help="comma-separated refinement factors, e.g. 1,2,4 "
                         "(mesh study) or a single factor (coupling study); Gmsh "
                         "levels, e.g. 1,2,3, with --mesh-family gmsh")
@@ -1402,6 +1435,11 @@ def main() -> int:
     summary = OUTPUT_ROOT / "verification_summary.md"
     if not summary.exists():
         summary.write_text("# TurekHron2006 verification summary\n\n")
+    if args.coupling == "monolithic" and (args.benchmark != "fsi3"
+                                          or args.study != "mesh"
+                                          or args.mesh_family != "block"):
+        fail("The monolithic coupling is available for the FSI3 mesh study on "
+             "the block meshes only")
     if args.mesh_family == "gmsh":
         if args.benchmark != "fsi3" or args.study != "mesh":
             fail("The Gmsh mesh family is available for the FSI3 mesh study only")
