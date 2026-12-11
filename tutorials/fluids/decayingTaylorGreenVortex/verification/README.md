@@ -13,9 +13,9 @@ data must also be exact at the face quadrature points, not only at the face
 centres.
 
 The studies are not run by `tutorials/Alltest` or
-`tutorials/Alltest-regression`, except a coarse part of the steady Stokes
-study (k = 3 on 20 and 40 cells per side), which `regressionTest.sh` runs and
-compares with reference errors.
+`tutorials/Alltest-regression`, except a coarse part of the steady Stokes and
+Navier-Stokes studies (k = 3 on 20 and 40 cells per side), which
+`regressionTest.sh` runs and compares with reference errors.
 
 ## Reconstruction check
 
@@ -212,8 +212,10 @@ side), while the pressure error stays at 0.169 on 20 to 80 cells per side,
 which is $$A^2$$ times the L2 norm of $$p_0$$. Other errors, such as the
 discretisation error of the term, show in both fields, so both are checked.
 
-Only the second-order residual includes convection so far, and the studies
-run it by default. They are the reference for a high-order convection term.
+The high-order residual includes convection with a central flux. At each
+face quadrature point the convective flux uses the average of the
+reconstructions of the two cells, the same face velocity as the volume flux.
+By default both studies run the second-order and k = 3 residuals.
 
 ```bash
 ./Allverify navierStokes
@@ -222,16 +224,36 @@ run it by default. They are the reference for a high-order convection term.
 
 ### Navier-Stokes results
 
-L2 errors of the second-order residual on the finest mesh (steady 80 cells
-per side, unsteady 40) and observed orders between the two finest meshes.
+L2 errors on the finest mesh (steady 80 cells per side, unsteady 40) and
+observed orders between the two finest meshes.
 
-| Study | Field | L2 error | Order |
-| ----- | ----- | -------- | ----- |
-| steady | U | 1.61e-4 | 2.36 |
-| steady | p | 9.51e-4 | 1.96 |
-| unsteady | U | 3.58e-4 | 1.97 |
-| unsteady | p | 1.15e-3 | 2.07 |
+| Study | Residual | Field | L2 error | Order |
+| ----- | -------- | ----- | -------- | ----- |
+| steady | second order | U | 1.61e-4 | 2.36 |
+| steady | second order | p | 9.51e-4 | 1.96 |
+| steady | k = 3 | U | 9.46e-8 | 4.24 |
+| steady | k = 3 | p | 1.82e-7 | 4.29 |
+| unsteady | second order | U | 3.58e-4 | 1.97 |
+| unsteady | second order | p | 1.15e-3 | 2.07 |
+| unsteady | k = 3 | U | 1.33e-6 | 4.41 |
+| unsteady | k = 3 | p | 3.45e-6 | 4.10 |
 
-The errors are close to the Stokes ones, and both fields converge at second
-order. Newton needs three iterations on the steady problem, against two for
-Stokes. Both studies take about a minute on one core.
+The errors are close to the Stokes ones. Both fields converge at second order
+with the second-order residual and at fourth order with k = 3. Newton needs
+three iterations on the steady problem, against two for Stokes, and two per
+time step in the unsteady one, as for Stokes. The steady study takes 4 to 12
+minutes on one core, depending on how many GMRES iterations the second Newton
+step of the k = 3 run on the finest mesh needs, and the unsteady one about 7.
+
+The central flux has no upwind dissipation, so it relies on the viscosity to
+damp what the mesh does not resolve. Lowering ν in
+`constant/transportProperties`, which the initialiser, the source, the
+velocity condition and the error check all read, shows how far that goes. The
+steady k = 3 study keeps fourth order or better down to ν = 0.001, a cell
+Reynolds number h|u|/ν of 25 on 40 cells per side, and the grid-scale part of
+its error shrinks as the mesh is refined. On 20 cells per side, where the cell
+Reynolds number reaches 50 at ν = 0.001, the GMRES solves do not converge in
+10000 iterations and Newton stops. An upwind term for the high-order flux is
+left for later.
+
+![High-order Navier-Stokes convergence for three viscosities](../images/highOrderNavierStokesViscositySweep.png)
