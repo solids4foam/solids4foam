@@ -255,3 +255,5 @@ its error shrinks as the mesh is refined. On 20 cells per side, where the cell
 Reynolds number reaches 50 at ν = 0.001, the GMRES solves do not converge in
 10000 iterations and Newton stops. An upwind term for the high-order flux is
 left for later.
+
+![High-order Navier-Stokes convergence for three viscosities](../images/highOrderNavierStokesViscositySweep.png)
