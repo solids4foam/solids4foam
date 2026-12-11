@@ -148,7 +148,7 @@ as the free-edge error takes over), and Richardson extrapolation of the three
 finest meshes gives an order of 1.43 and a limit of $$0.070478$$ m, 0.005%
 above the finite element reference, so the scheme converges to the right
 answer. The whole sweep takes about an hour in
-serial on an Apple M1 Ultra with the segregated solver, most of it on the
+serial on an Apple M4 Pro with the segregated solver, most of it on the
 finest mesh, and under a minute with `./Allverify --coupled`.
 
 The coupled solver has a more accurate free edge condition,

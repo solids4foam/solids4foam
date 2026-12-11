@@ -58,7 +58,7 @@ alone. The tutorial ships level 2. The loop gain of the explicitly coupled
 | 3 | 32 x 304 | 0.005 |
 | 4 | 64 x 608 | 0.002 |
 
-The whole default sweep takes about 35 minutes in serial on an Apple M1 Ultra:
+The whole default sweep takes about 35 minutes in serial on an Apple M4 Pro:
 the three level-4 cases take 8 to 13 minutes each and the rest about a minute.
 With `--coupled` the whole sweep takes under a minute.
 
@@ -103,7 +103,7 @@ directories, as does `./Allclean all` in the case directory; the plain case
 
 ## Reference results
 
-Recorded with OpenFOAM v2606 on an Apple M1 Ultra:
+Recorded with OpenFOAM v2606 on an Apple M4 Pro:
 
 Free-edge deflection $$w_f$$ (exact value given above each table), its
 relative error, and the relative $$L_2$$ errors of $$w$$ and $$M$$.

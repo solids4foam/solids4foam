@@ -111,7 +111,7 @@ Quick runs (`--quick`) check completion and finite errors only.
 
 ## Reference results
 
-Recorded with OpenFOAM.com v2606 on an Apple M1 Ultra with the coupled
+Recorded with OpenFOAM.com v2606 on an Apple M4 Pro with the coupled
 solver. Two treatments of the free edge are compared: the default one
 (`--coupled`) and the strong free edge moment condition (`--strong`). The
 tables give the relative $$L_2$$ errors of `w` and `M`; the other norms are in

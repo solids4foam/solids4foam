@@ -60,7 +60,7 @@ the reference file:
 | 3 | 100 x 100 | 0.002 |
 | 4 | 200 x 200 | 0.001 |
 
-The whole default sweep takes about an hour in serial on an Apple M1 Ultra:
+The whole default sweep takes about an hour in serial on an Apple M4 Pro:
 levels 1 to 3 take about eight minutes together and level 4 about 55 minutes,
 since the number of correctors grows as the `clampedMoment` relaxation factor
 is reduced. With `--coupled` the whole sweep takes under a minute.
@@ -102,7 +102,7 @@ directories, as does `./Allclean all` in the case directory; the plain case
 
 ## Reference results
 
-Recorded with OpenFOAM v2606 on an Apple M1 Ultra:
+Recorded with OpenFOAM v2606 on an Apple M4 Pro:
 
 Deflection at the tip midpoint $$w_m$$ (reference 0.0704747 m) and the mean
 tip deflection $$w_a$$ (reference 0.0701213 m), with their relative errors.

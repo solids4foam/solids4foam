@@ -105,7 +105,7 @@ The net order of the free-edge midpoint deflection is 1.36 (successive orders
 edge estimates), and Richardson extrapolation of the three finest meshes
 gives an order of 1.39 and a limit of $$0.0015889$$ m, 0.04% above the finite
 element reference, so the scheme converges to the right answer. The whole
-sweep takes about an hour in serial on an Apple M1 Ultra with the segregated
+sweep takes about an hour in serial on an Apple M4 Pro with the segregated
 solver, almost all of it on the finest mesh, and a few seconds with
 `./Allverify --coupled`.
 

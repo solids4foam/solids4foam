@@ -151,7 +151,7 @@ second order for the other two (relative error against the exact solution):
 The relative $$L_2$$ error of $$w$$ follows the same trend (4.0% to 0.04% for
 `clampedInner`), and the error of the free-edge normal gradient of $$M$$ for
 the cosine load falls from 1.6% to 0.06% (net order 1.63). The whole
-sweep takes about 35 minutes in serial on an Apple M1 Ultra with the segregated
+sweep takes about 35 minutes in serial on an Apple M4 Pro with the segregated
 solver, almost all of it on the finest meshes, and under a minute with
 `./Allverify --coupled`.
 

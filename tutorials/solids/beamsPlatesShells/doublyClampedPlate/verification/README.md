@@ -60,7 +60,7 @@ both clamped edges from the reference file:
 | 3 | 100 x 100 | 0.002 |
 | 4 | 200 x 200 | 0.001 |
 
-The whole default sweep takes about an hour in serial on an Apple M1 Ultra:
+The whole default sweep takes about an hour in serial on an Apple M4 Pro:
 levels 1 to 3 take about four minutes together and level 4 about 53 minutes,
 since the number of correctors grows as the `clampedMoment` relaxation factor
 is reduced. With `--coupled` the whole sweep takes a few seconds.
@@ -102,7 +102,7 @@ directories, as does `./Allclean all` in the case directory; the plain case
 
 ## Reference results
 
-Recorded with OpenFOAM v2606 on an Apple M1 Ultra:
+Recorded with OpenFOAM v2606 on an Apple M4 Pro:
 
 Deflection at the free-edge midpoint $$w_e$$ (reference 0.0015882 m) and at
 the plate centre $$w_c$$ (reference 0.0013976 m), with their relative errors.
