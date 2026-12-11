@@ -131,10 +131,11 @@ else
     failures=$((failures + 1))
 fi
 
-# Check the high-order Stokes residual of newtonIcoFluid (convection no,
-# momentumSource and highOrderCoeffs) with the steady forced Stokes study of
-# the verification, polynomialOrder 3 on 20 and 40 cells per side. The L2
-# errors of the cell averages must be within HO_RELTOL of the references
+# Check the high-order Stokes residual of newtonIcoFluid (convection no, the
+# taylorGreenVortexSource fvOption and highOrderCoeffs) with the steady forced
+# Stokes study of the verification, polynomialOrder 3 on 20 and 40 cells per
+# side. The L2 errors of the cell averages must be within HO_RELTOL of the
+# references
 HO_RELTOL=0.01
 HO_REFERENCES=(
     "3 4.22309e-05 6.94981e-05"

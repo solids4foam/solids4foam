@@ -47,10 +47,10 @@ release. For complete commit-level details and contributor information, see the
   and the new `quasiMonolithicParallelRestart` test checks that a restarted
   parallel run of the FSI3 variant continues as the uninterrupted run does.
 - Navier-Stokes order studies for the `decayingTaylorGreenVortex`
-  verification, run with `verification/Allverify navierStokes`.
-  `initialiseTaylorGreenVortex -steadyNavierStokesSource` writes a body force
-  that also balances the convection, and the unsteady study checks the
-  pressure, which the Taylor-Green convection sets. They verify the
+  verification, run with `verification/Allverify navierStokes`. The steady
+  body force also balances the convection (`convection yes` in the
+  tutorial's `taylorGreenVortexSource` fvOption), and the unsteady study
+  checks the pressure, which the Taylor-Green convection sets. They verify the
   second-order `newtonIcoFluid` residual with convection, as the reference for
   a high-order convection term.
 - A high-order residual for `newtonIcoFluid`, for the Stokes equations.
@@ -64,10 +64,11 @@ release. For complete commit-level details and contributor information, see the
   serial run, no momentum stabilisation or `addDivPhiUDamping`, the same
   `polynomialOrder` for U and p, a velocity condition that fixes the value on
   every patch that is not empty, and `snes_mf_operator`.
-  `newtonIcoFluid` also reads an optional `momentumSource` field, and the
-  `leastSquaresReconstruction` registry gains a `velocity` role. The
+  The `leastSquaresReconstruction` registry gains a `velocity` role. The
   `decayingTaylorGreenVortex` verification has steady (forced) and unsteady
-  Stokes studies, run with `verification/Allverify stokes`, and the
+  Stokes studies, run with `verification/Allverify stokes`, the steady one
+  with a tutorial-local fvOption, `taylorGreenVortexSource`, that adds the
+  exact cell averages of the body force, and the
   tutorial's regression test runs the steady k = 3 study on two coarse
   meshes. The results of existing cases are unchanged.
 - A high-order test bench for the `decayingTaylorGreenVortex` tutorial, to
@@ -760,6 +761,17 @@ release. For complete commit-level details and contributor information, see the
   `solutionTolerance` and `alternativeTolerance` are no longer read by this
   model, and a case that still sets them stops with an error naming the new
   entries. Its tutorials use `rTol`.
+- The `3dTube` tutorial meshes give the wall vertices and arc points to 15
+  significant digits instead of four, so the fluid wall and the inner wall of
+  the solid coincide to round-off on every refinement level. With four digits
+  they were up to 1e-6 m apart, more than the `directMap` matching tolerance
+  on verification level 3, where the quasi-monolithic variant stopped at
+  start-up; it now starts there. The wall moves by at most 1e-6 m (0.02% of the
+  radius). The regression references were recorded again with OpenFOAM v2512.
+  The meshes change the regression results by at most 2e-4 (relative); the
+  partitioned references had also drifted from the current solver's answers,
+  by up to 1.7%, within their tolerances. The final displacement reference is
+  the middle of the fork spread, which is now 0.7%.
 - `thermalSolid` checks the convergence of its heat equation with the same
   `rTol`, `aTol` and `sTol` criteria as the total displacement solid models
   (#606). `solutionTolerance`, `alternativeTolerance` and
@@ -1377,6 +1389,12 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- Tutorials decomposed with Scotch no longer change their decomposition from
+  run to run because of Scotch's threads. Scotch 7 maps the graph with one
+  thread per core by default, and the resulting decomposition, and hence the
+  parallel results, could vary; e.g. the fluid of `blobInTreacle` was
+  decomposed 7 different ways in 8 runs. `solids4FoamScripts.sh` now sets
+  `SCOTCH_PTHREAD_NUMBER=1` unless it is already set.
 - `nonLinearGeometryUpdatedLagrangian` with `highOrderResidual` applies the
   pressure of a `solidTraction` boundary along the deformed face normal. It
   applied it along the normal at the start of the time step, so the load
