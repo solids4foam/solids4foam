@@ -727,6 +727,15 @@ release. For complete commit-level details and contributor information, see the
   `absoluteTemperatureTolerance` are no longer read by this model, and a case
   that still sets them stops with an error naming the new entries. The
   `thermalCavity` and `flowOverHeatedPlate` tutorials use `rTol`.
+- The gradients at the face quadrature points of the high-order
+  least-squares reconstructions (`kExactLeastSquares`, `pointLeastSquares`
+  and `movingLeastSquares`) gather the stencil values once per internal face,
+  instead of looking each one up again for every quadrature point of the
+  face. The sums are taken in the same order, so the results are identical.
+  On a steady neo-Hookean manufactured solution on 30x30x30 hexahedra with
+  `polynomialOrder 3`, the nonlinear solution takes 84 s instead of 127 s
+  with `pointLeastSquares` and 74 s instead of 110 s with
+  `movingLeastSquares`.
 - The matrix-free PETSc SNES options of the `wobblyNewton` and
   `LandEtAl2015/problem2` tutorials (`petscOptions.mf.hypre`,
   `petscOptions.hypre`) use GMRES with a restart of 100 and an inexact Newton
