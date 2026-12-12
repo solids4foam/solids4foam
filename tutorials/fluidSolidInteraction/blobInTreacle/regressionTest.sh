@@ -28,19 +28,22 @@ REF_FORCE_END=15.7508
 
 # Reference values for the quasi-monolithic Newton coupling, which needs
 # OpenFOAM.com and PETSc: OpenFOAM v2512, serial, Linux (GCC) and macOS
-# (Clang), which agree to all written digits. They agree with the partitioned
-# references above to 0.08% at t = 1 s and to 0.11% at the end time
-MONO_REF_DISP_T1=0.0596897
-MONO_REF_DISP_END=0.135732
-MONO_REF_FORCE_END=15.6327
+# (Clang), which agree to all written digits. The interface pressure gradient
+# has the viscous term evaluated at the interface faces (wallNormalMomentum);
+# against the partitioned references above, whose zero-gradient interface
+# pressure is first-order accurate, they differ by 0.16% at t = 1 s, 0.46% in
+# the end displacement and 1.4% in the end force
+MONO_REF_DISP_T1=0.0595495
+MONO_REF_DISP_END=0.134960
+MONO_REF_FORCE_END=15.5322
 
 # Reference values for the quasi-monolithic Newton coupling with the
 # velocityLaplacian fluid mesh motion of the partitioned case: OpenFOAM v2512,
 # serial, Linux (GCC) and macOS (Clang), which agree to all written digits.
-# They differ from the solid model mesh motion by up to 0.16%
-MONO_VL_REF_DISP_T1=0.0596639
-MONO_VL_REF_DISP_END=0.135511
-MONO_VL_REF_FORCE_END=15.6260
+# They differ from the solid model mesh motion by up to 0.26%
+MONO_VL_REF_DISP_T1=0.0595562
+MONO_VL_REF_DISP_END=0.135220
+MONO_VL_REF_FORCE_END=15.5733
 
 # Log files
 ALLRUN_LOGFILE="log.Allrun"

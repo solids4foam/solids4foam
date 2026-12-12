@@ -576,20 +576,24 @@ Non-Orthogonal Walls and Interfaces).
 
 A plain `fixedGradient` pressure on a wall with fixed velocity, such as the FSI
 interface of the monolithic tutorials, has its gradient set from the normal
-momentum equation in the adjacent cells, `n & (laplacian(nuEff, U) +
-div(nuEff*dev2(T(grad(U)))) - ddt(U)_wall + f)`
-(`updatePressureGradientBoundary`), where `f` is the fvOptions body force,
-with the same viscous terms as the momentum residual, taken from the cached
-fields described above (no whole-mesh evaluation per patch). Leaving the
-transpose term out of this gradient, while it is in the residual and the
-traction, makes the wall pressure inconsistent with the momentum equation
-wherever the discrete velocity gradient is not trace-free.
+momentum equation at the wall faces,
+`n & (div(nuEff*(grad(U) + T(grad(U)))) - ddt(U)_wall + f)`
+(`updatePressureGradientBoundary`), where `f` is the fvOptions body force in
+the adjacent cells. The viscous term is evaluated at the faces by
+`wallNormalMomentum`, as for the `movingWallPressure` and
+`elasticWallPressure` conditions of the partitioned solvers: for a
+divergence-free velocity its normal component is `-nuEff*n & curl(omega)`,
+with `omega = curl(U)`, which Stokes' theorem gives from the circulation of
+the wall vorticity round each face. (The finite volume viscous operators of
+the wall cell have an O(1) truncation error in their normal component, which
+would make the wall pressure only first-order accurate.)
 
 On `blobInTreacle` (steady displacement, monolithic minus partitioned, x1/x2/x4
-meshes) the former `viscousStressTranspose yes` gave -2.34%, -1.04% and
--0.44%; with the transpose term in the wall pressure gradient -1.31%, -0.56%
-and -0.22%; with the wall evaluation of the transpose stress as well
--0.71%, -0.39% and -0.18% (the former Laplacian-only form: -0.33%, -0.29% and
+meshes; with the earlier wall-cell evaluation of the viscous term) the former
+`viscousStressTranspose yes` gave -2.34%, -1.04% and -0.44%; with the
+transpose term in the wall pressure gradient -1.31%, -0.56% and -0.22%; with
+the wall evaluation of the transpose stress as well -0.71%, -0.39% and
+-0.18% (the former Laplacian-only form: -0.33%, -0.29% and
 -0.16%). All series extrapolate to the partitioned value within 0.08%. The
 rest of the difference comes from the partitioned `zeroGradient` interface
 pressure (first order), the face interpolation of U (`skewCorrected linear` in
