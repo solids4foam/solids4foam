@@ -66,8 +66,13 @@ shallow ironing benchmark in the
 [solid-benchmarks](https://github.com/solids4foam/solid-benchmarks)
 repository (`hyperElasticity/shallowIroning`). The geometry, mesh, material
 properties, loading, time steps, contact models, penalty factors, discretisation
-and tolerances are unchanged. The differences are:
+and tolerance values are unchanged. The differences are:
 
+- The momentum loop convergence is checked with `rTol`, `aTol` and `sTol`,
+  as described above. `aTol` and `sTol` take the original
+  `solutionTolerance` ($$10^{-8}$$) and `alternativeTolerance` ($$10^{-6}$$),
+  and a time step that reaches `nCorrectors` does not stop the run
+  (`stopOnError no`).
 - The normal and friction contact traction relaxation factors are increased
   from 0.0001 to 0.005 and 0.01, respectively. With the original value of
   0.0001 and the current solids4foam version, the contact traction is updated

@@ -736,13 +736,15 @@ release. For complete commit-level details and contributor information, see the
   `rTol 1e-12`, `aTol 1e-8` and `sTol 1e-7`: with the default `rTol`, its
   steps stopped before the displacement increment converged, and its force
   was 1.6% too small. Its regression test now converges the comparison run
-  tightly and has a re-recorded reference: the old reference held a stopping
-  error of about 1e-5 of the largest displacement, more than the test's
-  tolerance of 1e-6. The updated Lagrangian variants of `rigidRotation` set
-  `rTol` and `sTol` to 1e-12. A time step that reaches `nCorrectors` now
-  stops the run unless `stopOnError no` is set; before, the run went on with
-  a warning. `cylinderCrush` (both), `neckingBar`, `pipeCrush`,
-  `shallowIroning`, `twistingHemisphere` and `upsetBillet` set
+  tightly and has a re-recorded reference. The old reference, from the
+  removed legacy `mechanicalModel` (largest and mean displacement component
+  magnitude 0.0066666666744038 and 0.00116545530838457 m), was 1.3e-5 of
+  the largest displacement short of the converged solution, more than the
+  test's tolerance of 1e-6. The updated Lagrangian variants of
+  `rigidRotation` set `rTol` and `sTol` to 1e-12. A time step that reaches
+  `nCorrectors` now stops the run unless `stopOnError no` is set; before,
+  the run went on with a warning. `cylinderCrush` (both), `neckingBar`,
+  `pipeCrush`, `shallowIroning`, `twistingHemisphere` and `upsetBillet` set
   `stopOnError no`, because some of their steps reach `nCorrectors`. With
   this model, `residualFile` no longer writes anything to `residual.dat`.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:

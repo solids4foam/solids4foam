@@ -98,15 +98,15 @@ fi
 # without the smoothing the final force is about -497 N, outside it - and by
 # the log line checked below.
 #
-# Two of the thirty steps: from the third step onwards, the corrector loop does
-# not converge within nCorrectors
+# Two of the thirty steps: the corrector loop of the third step does not
+# converge within COMPARISON_N_CORRECTORS
 COMPARISON_END_TIME=2
 
 # Each step of the comparison run is converged until the corrector loop no
 # longer changes DD, so that D is the solution of the discrete equations
 # rather than wherever the loop stopped. On foam-extend, sTol 1e-11 gives the
-# same D; sTol 1e-9 leaves it 1.3e-7 of its largest value away, and the
-# shipped aTol and sTol 9.5e-6
+# same D, sTol 1e-9 leaves it 1.3e-7 of its largest value away, and the
+# shipped aTol and sTol leave it 9.5e-6 away
 COMPARISON_N_CORRECTORS=40000
 COMPARISON_ATOL=1e-14
 COMPARISON_STOL=1e-10
@@ -115,11 +115,7 @@ COMPARISON_STOL=1e-10
 # on foam-extend 4.1, the one fork this case runs on. Another compiler, CPU or
 # MPI build moves an iterative solution by round-off at the solver tolerance.
 # The tolerance, 1e-6 of the largest value, allows for that, and is ten times
-# below the 1e-5 that a 0.001% change in a material constant makes.
-#
-# The removed legacy mechanicalModel (last in c3a92b3d) gave max
-# 0.0066666666744038 and mean 0.00116545530838457. Its corrector loop stopped
-# 1.3e-5 of the largest value short of this solution
+# below the 1e-5 that a 0.001% change in a material constant makes
 REF_D_MAX=0.0066666666667579
 REF_D_MEAN=0.0011653710054151
 REF_D_REL_TOL=1e-6
