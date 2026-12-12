@@ -1,0 +1,93 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      controlDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+application     solids4Foam;
+
+startFrom       startTime;
+
+startTime       0;
+
+stopAt          endTime;
+
+endTime         300;
+
+// Time is in units of D/U. The time-step is fixed at 1/64, which gives 320
+// time-steps in 5 time units. It keeps the Courant number that the solver
+// prints below about 4 (see the README)
+deltaT          0.015625;
+
+// Every 5 time units
+writeControl    timeStep;
+
+writeInterval   320;
+
+purgeWrite      0;
+
+// Binary files are less than half the size of ascii files. Compression is
+// not available with the binary format
+writeFormat     binary;
+
+// For anything still written in ascii: enough digits for the fluid and solid
+// interface points to coincide
+writePrecision  12;
+
+writeCompression off;
+
+timeFormat      general;
+
+timePrecision   6;
+
+runTimeModifiable yes;
+
+// An adjustable time-step is not used: once the riser moves, the time-step
+// controller reduces the time-step much more than the printed Courant number
+// requires, and the coupling is harder to converge with a smaller time-step
+adjustTimeStep  no;
+
+functions
+{
+    forces
+    {
+        type                forces;
+        region              fluid;
+        libs                ( "libforces.so" );
+        writeControl        timeStep;
+        writeInterval       1;
+        patches             (riser-fluid);
+        "pName|p"           p;
+        "UName|U"           U;
+        "rhoName|rho"       rhoInf;
+        log                 true;
+        rhoInf              1;
+        CofR                (0 0 -25);
+    }
+    pointDisp
+    {
+        // z/L = 0.55 from the bottom of the riser
+        type                solidPointDisplacement;
+        point               (0 0 -22.5);
+    }
+    fsiConvData
+    {
+        type                fsiConvergenceData;
+        region              fluid;
+    }
+}
+
+// ************************************************************************* //
