@@ -745,6 +745,33 @@ release. For complete commit-level details and contributor information, see the
   `heatedPlatePlaneStress` after one iteration with `D = 0`. The `hotSphere`
   and `hotTJunction` regression references were re-recorded: the old check
   stopped early, and the old code converged tightly gives the new answers.
+- `nonLinGeomUpdatedLagSolid` checks the convergence of its segregated loop
+  with the same `rTol`, `aTol` and `sTol` criteria as the total displacement
+  solid models (#606). `solutionTolerance` and `alternativeTolerance` are no
+  longer read by this model, and a case that still sets them stops with an
+  error naming the new entries. A case that sets neither now runs with the
+  defaults `rTol 1e-06`, `aTol 1e-50` and `sTol 1e-10`, rather than
+  `solutionTolerance 1e-06` and `alternativeTolerance 1e-07`. Its tutorials
+  set `aTol` and `sTol` to their former `solutionTolerance` and
+  `alternativeTolerance`; the eight that run on OpenFOAM.com need 0.80 to
+  1.00 times the correctors they needed before.
+  `rTol` does not suit them: the residual of these elastoplastic cases stops
+  falling well above `rTol` times the first one, and they needed up to eight
+  times more correctors with it. The hyperelastic `cylinderCrush` sets
+  `rTol 1e-12`, `aTol 1e-8` and `sTol 1e-7`: with the default `rTol`, its
+  steps stopped before the displacement increment converged, and its force
+  was 1.6% too small. Its regression test now converges the comparison run
+  tightly and has a re-recorded reference. The old reference, from the
+  removed legacy `mechanicalModel` (largest and mean displacement component
+  magnitude 0.0066666666744038 and 0.00116545530838457 m), was 1.3e-5 of
+  the largest displacement short of the converged solution, more than the
+  test's tolerance of 1e-6. The updated Lagrangian variants of
+  `rigidRotation` set `rTol` and `sTol` to 1e-12. A time step that reaches
+  `nCorrectors` now stops the run unless `stopOnError no` is set; before,
+  the run went on with a warning. `cylinderCrush` (both), `neckingBar`,
+  `pipeCrush`, `shallowIroning`, `twistingHemisphere` and `upsetBillet` set
+  `stopOnError no`, because some of their steps reach `nCorrectors`. With
+  this model, `residualFile` no longer writes anything to `residual.dat`.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,

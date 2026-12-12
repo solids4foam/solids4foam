@@ -52,10 +52,11 @@ Lagrangian `nonLinearGeometryUpdatedLagrangian` solid model.
 The contact traction is under-relaxed within the momentum corrector loop,
 using a relaxation factor of 0.005 for the normal traction and 0.01 for the
 friction traction (`relaxationFactor` in `0/DD`). The momentum loop of each
-time step is considered converged when the relative change of the displacement
-increment falls below `alternativeTolerance` ($$10^{-6}$$), or when both it
-and the linear solver residual fall below `solutionTolerance` ($$10^{-8}$$),
-with at most `nCorrectors` ($$10\,000$$) correctors per time step
+time step is considered converged when the linear solver residual falls below
+`aTol` ($$10^{-8}$$) or below `rTol` (the default, $$10^{-6}$$) times its
+first value, or when the change of the displacement increment over a corrector
+falls below `sTol` ($$10^{-6}$$) relative to the increment, with at most
+`nCorrectors` ($$10\,000$$) correctors per time step
 (`constant/solidProperties`).
 
 ### Changes from the original benchmark case
@@ -65,8 +66,13 @@ shallow ironing benchmark in the
 [solid-benchmarks](https://github.com/solids4foam/solid-benchmarks)
 repository (`hyperElasticity/shallowIroning`). The geometry, mesh, material
 properties, loading, time steps, contact models, penalty factors, discretisation
-and tolerances are unchanged. The differences are:
+and tolerance values are unchanged. The differences are:
 
+- The momentum loop convergence is checked with `rTol`, `aTol` and `sTol`,
+  as described above. `aTol` and `sTol` take the original
+  `solutionTolerance` ($$10^{-8}$$) and `alternativeTolerance` ($$10^{-6}$$),
+  and a time step that reaches `nCorrectors` does not stop the run
+  (`stopOnError no`).
 - The normal and friction contact traction relaxation factors are increased
   from 0.0001 to 0.005 and 0.01, respectively. With the original value of
   0.0001 and the current solids4foam version, the contact traction is updated
@@ -125,7 +131,8 @@ from stick to slip, and the time steps at $$t = 4.7$$ s and between
 $$t = 4.97$$ s and $$t = 5.17$$ s; the small kink in the vertical reaction
 force at a normalised time of about 1.82 in Figure 2 corresponds to the
 latter. Time steps that reach the limit are reported in `log.solids4Foam` by
-the warning `Max iterations reached within momentum loop`.
+the warning `Failed - Maximum iterations reached.`, and the run goes on to the
+next time step (`stopOnError no` in `constant/solidProperties`).
 
 ---
 
