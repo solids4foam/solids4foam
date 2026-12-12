@@ -1,0 +1,33 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      fvOptions;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Body force of the steady forced problems of the order studies, copied to
+// constant/fvOptions by stokes_order_check.py. Its cell values are the exact
+// cell averages, so the exact solution is the Taylor-Green velocity at the
+// solution time and the initial pressure. The Navier-Stokes study sets
+// convection yes, so that the source also balances the convection
+taylorGreenVortexSource
+{
+    type            taylorGreenVortexSource;
+    libs            ("libtaylorGreenVortexSource.so");
+    fields          (U);
+    convection      no;
+}
+
+// ************************************************************************* //

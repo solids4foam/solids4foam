@@ -22,6 +22,54 @@ Description
     Incompressible Newtonian laminar fluid model solved used a Jacobian-free
     Newton-Krylov approach via a PETSc SNES interface.
 
+    Optional entries in newtonIcoFluidCoeffs:
+
+        // Include the convection term (default yes). Without it, the model
+        // solves the unsteady Stokes equations, on static meshes only
+        convection      no;
+
+        // High-order (k-exact least-squares) residual, in the format of the
+        // solid models' highOrderCoeffs with velocity in place of
+        // displacement. The stress and the volume flux are integrated over
+        // the face quadrature points of the reconstructions of U and p, and
+        // the second-order Jacobian is kept as the preconditioner. It needs
+        // convection off, a static mesh, a serial run, a pressure
+        // stabilisation that supports it, e.g. alpha, no momentum
+        // stabilisation or addDivPhiUDamping, the same polynomialOrder for
+        // velocity and pressure, a velocity condition that fixes the value on
+        // every patch that is not empty, and snes_mf_operator, as the
+        // assembled Jacobian stays second order. The written phi is the
+        // second-order flux, not the high-order volume flux that the residual
+        // uses
+        highOrderCoeffs
+        {
+            highOrderResidual yes;
+
+            velocity
+            {
+                type                    kExactLeastSquares;
+                polynomialOrder         3;
+                faceStencilExtraCells   20;
+                weightFunctionCoeffs
+                {
+                    type    radiallySymmetricExponential;
+                    k       6;
+                }
+            }
+
+            pressure
+            {
+                // As for velocity
+            }
+        }
+
+    On OpenFOAM.com, fvOptions sources acting on U are added to the momentum
+    residual, also the high-order one, as fvOptions(U) & U per unit mass. An
+    explicit source enters with its cell values, which for the high-order
+    residual must be the cell averages of the body force. An implicit part
+    multiplies the cell-average velocity, which is only second order where
+    its coefficient varies within a cell.
+
 Author
     Philip Cardiff, UCD.
 
@@ -47,6 +95,7 @@ SourceFiles
 #include "foamPetscSnesHelper.H"
 #include "solidModel.H"
 #include "stabilisationModel.H"
+#include "leastSquaresReconstruction.H"
 
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -148,6 +197,13 @@ class newtonIcoFluid
         //- Number of unknowns per cell, used by PETSc SNES solver
         const label blockSize_;
 
+        //- Include the convection term; without it, the model solves the
+        //  unsteady Stokes equations, on static meshes only
+        const Switch convection_;
+
+        //- Use the high-order (k-exact least-squares) residual
+        Switch highOrderResidual_;
+
         //- Optional file for recording the time step sizes and number of
         //  nonlinear iterations
         autoPtr<OFstream> tsLogPtr_;
@@ -242,6 +298,29 @@ class newtonIcoFluid
 
         // Return a const reference to the rAU field
         surfaceScalarField& rAUf();
+
+        //- Return the highOrderCoeffs sub-dictionary for the given field
+        //  role (velocity or pressure)
+        const dictionary& highOrderCoeffs(const word& fieldRole) const;
+
+        //- Return true for the patches on which the field fixes the value,
+        //  which are included in the least-squares reconstruction stencils
+        template<class Type>
+        static boolList fixedValuePatchMask
+        (
+            const GeometricField<Type, fvPatchField, volMesh>& field
+        );
+
+        //- Calculate the face traction (the stress integrated over each face
+        //  with the face quadrature, divided by the face area) and the face
+        //  volume flux from the high-order reconstructions of U and p
+        void highOrderFaceFluxes
+        (
+            const volVectorField& U,
+            const volScalarField& p,
+            surfaceVectorField& traction,
+            surfaceScalarField& flux
+        ) const;
 
         //- Correct phi function
         void correctPhi();
@@ -414,6 +493,18 @@ public:
             {
                 return pressureStabilisationPtr_();
             }
+
+            //- Return true if the high-order residual is active
+            bool highOrderResidual() const
+            {
+                return highOrderResidual_;
+            }
+
+            //- Return the least-squares reconstruction scheme of U
+            const leastSquaresScheme& velocityLeastSquares() const;
+
+            //- Return the least-squares reconstruction scheme of p
+            const leastSquaresScheme& pressureLeastSquares() const;
 
             //- Return the pressure-equation scaling factor
             scalar pressureScaleFactor() const
@@ -603,6 +694,10 @@ public:
                 Vec y,         // Output: y = M^{-1} x
                 const Vec x    // Input: vector to be preconditioned
             ) override;
+
+            //- As foamPetscSnesHelper::customiseSolver, and stop if the
+            //  high-order residual is used without a matrix-free operator
+            virtual void customiseSolver(SNES snes) override;
 
 
 #endif // USE_PETSC

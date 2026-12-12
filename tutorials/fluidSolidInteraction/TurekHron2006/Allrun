@@ -11,6 +11,7 @@ source solids4FoamScripts.sh
 # ./Allrun fsi1            # steady FSI1 benchmark
 # ./Allrun fsi2            # periodic FSI2 benchmark
 # ./Allrun robin           # Robin-Neumann coupling
+# ./Allrun monolithic      # quasi-monolithic Newton coupling
 # ./Allrun rbf             # RBF fluid mesh motion solver
 # ./Allrun parallel
 # ./Allrun fsi2 robin parallel
@@ -35,6 +36,10 @@ do
             coupling=robin
             interfaceCondition=robin
             ;;
+        monolithic|Monolithic)
+            coupling=monolithic
+            interfaceCondition=dirichletNeumann
+            ;;
         parallel)
             runMode=parallel
             ;;
@@ -43,8 +48,8 @@ do
             ;;
         *)
             echo "Unknown option: $arg"
-            echo "Usage: ./Allrun [fsi1|fsi2|fsi3] [iqnils|robin] [rbf]" \
-                 "[parallel]"
+            echo "Usage: ./Allrun [fsi1|fsi2|fsi3] [iqnils|robin|monolithic]" \
+                 "[rbf] [parallel]"
             exit 1
             ;;
     esac
@@ -62,11 +67,32 @@ then
     solids4Foam::caseDoesNotRunWithFoamExtend
 fi
 
+if [[ "${coupling}" == "monolithic" ]]; then
+    # The quasi-monolithic Newton approach is only implemented for
+    # OpenFOAM.com with PETSc
+    solids4Foam::caseDoesNotRunWithFoamExtend
+    solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+    solids4Foam::requirePetscOrExitSilently
+
+    # Its files are set up for the stored FSI3 benchmark only
+    if [[ -n "${benchmark}" && "${benchmark}" != "fsi3" ]]; then
+        echo "The monolithic option is available for FSI3 only"
+        exit 1
+    fi
+fi
+
 # Set the inflow, plate material and run control of the requested benchmark.
 # The stored case is FSI3; the edited dictionaries are restored on exit.
 benchmarkFiles="0/fluid/U.dirichletNeumann 0/fluid/U.robin \
 constant/solid/mechanicalProperties system/controlDict \
-constant/fsiProperties.iqnils constant/fsiProperties.robin system/fluid/fvSolution"
+constant/fsiProperties.iqnils constant/fsiProperties.robin"
+
+# The partitioned fluid solver settings; the monolithic variant replaces this
+# file with system/fluid/fvSolution.monolithic, which keeps its own settings
+if [[ "${coupling}" != "monolithic" ]]
+then
+    benchmarkFiles="${benchmarkFiles} system/fluid/fvSolution"
+fi
 
 # The file that the rbf option replaces
 rbfFiles="constant/fluid/dynamicMeshDict"
@@ -88,6 +114,17 @@ if [[ -n $(find 0 constant system -name '*.stored') ]]
 then
     echo "A *.stored backup exists from an interrupted run:"
     echo "run ./Allclean to restore the stored case first"
+    exit 1
+fi
+
+# Start from the stored case: the links of a variant selected by an earlier
+# run are removed before the benchmark dictionaries below are backed up or
+# edited, as editing a link in place would replace it with a regular file
+solids4Foam::restoreCaseVariant .
+
+if [[ "$meshMotion" == "RBF" && "${coupling}" == "monolithic" ]]
+then
+    echo "The rbf option applies to the partitioned couplings only"
     exit 1
 fi
 
@@ -148,9 +185,12 @@ then
     "${SOLIDS4FOAM_SED}" -i \
         -e "s/^\(\s*outerCorrTolerance\s\+\)[^;]*;/\1${outerCorrTolerance};/" \
         constant/fsiProperties.iqnils constant/fsiProperties.robin
-    "${SOLIDS4FOAM_SED}" -i \
-        -e "s/^\(\s*tolerance\s\+\)[^;]*;/\1${fluidTolerance};/" \
-        system/fluid/fvSolution
+    if [[ "${coupling}" != "monolithic" ]]
+    then
+        "${SOLIDS4FOAM_SED}" -i \
+            -e "s/^\(\s*tolerance\s\+\)[^;]*;/\1${fluidTolerance};/" \
+            system/fluid/fvSolution
+    fi
 fi
 
 if [[ "$meshMotion" == "RBF" ]]
@@ -165,6 +205,12 @@ fi
 ln -vnsf "fsiProperties.${coupling}" constant/fsiProperties
 ln -vnsf "U.${interfaceCondition}" 0/fluid/U
 ln -vnsf "p.${interfaceCondition}" 0/fluid/p
+
+if [[ "${coupling}" == "monolithic" ]]; then
+    # The quasi-monolithic files are stored as *.monolithic variants, which
+    # replace the links made above
+    solids4Foam::selectCaseVariant . monolithic
+fi
 
 # Check case version is correct
 solids4Foam::convertCaseFormat .

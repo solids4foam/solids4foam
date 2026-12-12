@@ -118,15 +118,30 @@ In this tutorial, we will compare seven variants of the approaches above:
    variant is included so that the `weakCoupling` code path is exercised with a
    Robin pressure condition.
 
+8. **Quasi-monolithic Newton coupling**: The fluid momentum and continuity
+   equations, the solid momentum equation and the interface conditions are
+   solved together by PETSc SNES using the `NewtonQuasiMonolithic` interface,
+   with the `newtonIcoFluid` fluid model and the `linearGeometryVelocity` solid
+   model. This approach is only available with OpenFOAM.com built with PETSc.
+   The fluid mesh is moved by a linear-elastic mesh-motion solid
+   (`linearGeometryTotalDisplacement`), and the second-order backward time
+   scheme is used in both domains. The solid block of the Jacobian is
+   preconditioned with one hypre BoomerAMG V-cycle, and the Jacobian is
+   reassembled every eighth Newton iteration.
+
 In all approaches, the solid domain setup is the same, where an
 incremental small strain formulation is used (the `linearGeometry` solid model).
 One-quarter of the tube's cross-section is considered, although the case could
-be modelled as 2-D axisymmetric. The test is run for 0.02 s. A
+be modelled as 2-D axisymmetric. The fluid wall and the inner wall of the
+solid mesh are given by the same exact arc points, so their faces coincide to
+round-off on every refinement level; the quasi-monolithic variant's direct
+interface transfer (`directMap`) needs this. The test is run for 0.02 s. A
 relatively tight FSI loop tolerance of 1e-6 is used for all approaches based on
 the interface motion. For approach 6 (preCICE), the relative displacement
 tolerance was set to 1e-6, and the relative force tolerance was set to 1e-3.
 
-In all cases, the first-order Euler time scheme is used for the solid and fluid.
+In approaches 1 to 7, the first-order Euler time scheme is used for the solid
+and fluid.
 
 ---
 
@@ -210,6 +225,9 @@ As can be seen above, the `Allrun` script can be run with different values for
  coupling (approach 7) is selected with `./Allrun weakCoupling`, which uses the
  same Robin-Neumann fluid setup as approach 5 but overrides
  `constant/fsiProperties` with `constant/fsiProperties.weakCoupling`.
+ The quasi-monolithic approach (approach 8) is selected with
+ `./Allrun monolithic`, which links each `*.monolithic` file to its base
+ name; `./Allclean` restores the partitioned files.
  Examining the `U` and `p` files in `0/fluid.robin/` shows that the Robin
  approach uses the custom conditions `elasticWallVelocity` and `elasticWallPressure`
  at the interface.

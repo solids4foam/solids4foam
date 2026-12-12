@@ -51,28 +51,32 @@ read `solutionAlgorithm`, and there is no PETSc SNES or explicit path.
 
 ### Model options
 
+The outer loop uses the same convergence check as the total displacement solid
+models, applied to `T` and to `D` separately:
+
 | Entry | Default | Description |
 | --- | --- | --- |
-| `absoluteTemperatureTolerance` | `1e-06` | Convergence threshold on `T` |
+| `rTol` | `1e-06` | Residual relative to that of the first corrector |
+| `aTol` | `1e-50` | Absolute residual |
+| `sTol` | `1e-10` | Change in a field relative to the field, as L2 norms |
+| `divTol` | `1e6` | Stop if a residual grows by this factor |
+| `nCorrectors` | `10000` | Maximum number of outer correctors |
+| `stopOnError` | `yes` | Stop on divergence or at `nCorrectors` |
+| `infoFrequency` | `100` | Frequency for solver progress output |
 
-`absoluteTemperatureTolerance` is an absolute change in degrees: once the
-temperature stops moving by more than this between outer iterations, the
-thermal loop is considered converged.
+The residual of each field is the initial residual of its linear solver. A
+field passes when any of `rTol`, `aTol` and `sTol` is met, and the loop stops
+when `T` and `D` both pass. The older `solutionTolerance`,
+`alternativeTolerance` and `absoluteTemperatureTolerance` entries are no longer
+read; a case that sets them stops with an error.
 
-The relevant inherited `solidModel` entries are:
+Other relevant inherited `solidModel` entries are:
 
 | Entry | Default | Relevance |
 | --- | --- | --- |
-| `nCorrectors` | `10000` | Maximum number of outer correctors |
-| `solutionTolerance` | `1e-06` | Primary convergence tolerance, `T` and `D` |
-| `alternativeTolerance` | `1e-07` | Secondary convergence tolerance |
 | `relaxationMethod` | `fixed` | Under-relaxation method (`fixed`, `aitken`) |
-| `infoFrequency` | `100` | Frequency for solver progress output |
 | `stabilisation` | auto-created if absent | `momentum` sub-dictionary is used |
 | `cellDisplacements` | optional | Internal-cell displacement constraints |
-
-Convergence requires the temperature _and_ the displacement residuals to be
-satisfied, and at least two outer iterations are always performed.
 
 ### Required input files
 
@@ -104,11 +108,9 @@ solidModel        thermalLinearGeometry;
 
 thermalLinearGeometryCoeffs
 {
-    nCorrectors                  10000;
-    solutionTolerance            1e-06;
-    alternativeTolerance         1e-07;
-    absoluteTemperatureTolerance 1e-06;
-    infoFrequency                100;
+    nCorrectors     10000;
+    rTol            1e-06;
+    infoFrequency   100;
 }
 ```
 
@@ -162,17 +164,18 @@ magnitude of the heat flux.
 The constructor calls the base `solidModel` constructor and `DisRequired()`,
 constructs the `thermalModel` from the mesh, builds `rhoC_` as
 `thermal.C()` times the initial density and `k_` from `thermal.k()`, reads `T`
-(`MUST_READ`) and creates `grad(T)`, reads `absoluteTemperatureTolerance`, and
-takes `impK_`, `impKf_` and `rImpK_` from the mechanical law. It then forces
-creation of `T.oldTime()`.
+(`MUST_READ`) and creates `grad(T)`, and takes `impK_`, `impKf_` and `rImpK_`
+from the mechanical law. It then stops if an old convergence entry is set, and
+forces creation of `T.oldTime()`.
 
 ### `evolve()`
 
 Each outer iteration:
 
 1. stores `T` for under-relaxation, assembles and solves the heat equation
-   including the `sigma && grad(U)` work term, relaxes `T`, and updates
-   `grad(T)`;
+   including the `sigma && grad(U)` work term, relaxes `T`, updates
+   `grad(T)`, and updates `sigma` with the new `T`, so that the momentum
+   equation sees the thermal load in the same iteration;
 2. stores `D`, updates the momentum stabilisation, assembles
 
    ```text
@@ -187,9 +190,14 @@ Each outer iteration:
    deliberately _not_ refreshed, because they are used by the traction
    boundary conditions.
 
-The loop exits through the private `converged()` overload, which checks both
-`T` and `D`, or when `iCorr` reaches `nCorrectors`. Afterwards `pointD`, `DD`
-and `pointDD` are updated once.
+After each iteration `checkConvergence()`
+(`solidModels/solidModel/checkConvergence.H`) is called once for `T` and once
+for `D`, with its own output turned off, given the initial residual of the
+field's linear solve and the L2 norms of the field and of its change since the
+previous corrector, taken before under-relaxation. Both are always evaluated,
+so either can stop the run on divergence or at `nCorrectors`. The model writes
+the residuals of both fields in one table. Afterwards `pointD`, `DD` and
+`pointDD` are updated once.
 
 ### Thermal fluid-solid interaction interface
 
@@ -202,8 +210,6 @@ thermal fluid-solid interfaces.
 ### Extension points
 
 - `evolve()` for a different coupling strategy between the two equations;
-- the private `converged()` overload if a different convergence criterion is
-  needed;
 - `writeFields()` for extra derived thermal output.
 
 ---

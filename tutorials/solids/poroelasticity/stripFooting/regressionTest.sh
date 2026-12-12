@@ -49,7 +49,9 @@ P_MAX=9.0e4
 # iterative solution by round-off at the solver tolerance: CI measures up to
 # 3e-8 relative against values recorded on macOS. The tolerance, 1e-6 of the
 # largest value, allows for that, and is ten times below the 1e-5 that a
-# 0.001% change in a material constant makes
+# 0.001% change in a material constant makes. The foam-extend values are from
+# CI. There the outer loop meets rTol in the first 28 steps, after 178 to 226
+# correctors, while on OpenFOAM every step runs to nCorrectors
 case "$(solids4Foam::foamFlavour)" in
     com)
         REF_D_MAX=0.045770922675108
@@ -60,8 +62,8 @@ case "$(solids4Foam::foamFlavour)" in
         REF_D_MEAN=0.00580922152343057
         ;;
     foamextend)
-        REF_D_MAX=0.047060044962378
-        REF_D_MEAN=0.00603114551258167
+        REF_D_MAX=0.047041394250644
+        REF_D_MEAN=0.00602768186877551
         ;;
 esac
 REF_D_REL_TOL=1e-6

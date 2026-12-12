@@ -44,6 +44,9 @@ COUPLINGS = {
     "aitken": {"allrun": ["dirichletNeumann"],
                "fsiProperties": "constant/fsiProperties.pimpleFluid",
                "interface": "Aitken", "predictor": False},
+    "monolithic": {"allrun": ["monolithic"],
+                   "fsiProperties": "constant/fsiProperties.monolithic",
+                   "interface": None},
 }
 
 
@@ -145,6 +148,24 @@ def configure_time_scheme(case: Path, scheme: str) -> None:
             if count != 1:
                 fail(f"Expected one {section}/default entry in {path}")
         path.write_text(text)
+    # The quasi-monolithic variant: newtonIcoFluid names its ddt schemes, and
+    # the solid has its own fvSchemes
+    fluid = case / "system/fluid/fvSchemes.monolithic"
+    if fluid.is_file():
+        text, count = re.subn(r"^(\s*ddt\((?:U|dU|p)\)\s+)\w+;",
+                              rf"\g<1>{scheme};", fluid.read_text(),
+                              flags=re.MULTILINE)
+        if count != 3:
+            fail(f"Expected the ddt(U), ddt(dU) and ddt(p) schemes in {fluid}")
+        fluid.write_text(text)
+        solid = case / "system/solid/fvSchemes.monolithic"
+        text = solid.read_text()
+        for section in ("d2dt2Schemes", "ddtSchemes"):
+            text, count = re.subn(rf"({section}\s*\{{\s*default\s+)[^;]+;",
+                                  rf"\g<1>{scheme};", text, count=1)
+            if count != 1:
+                fail(f"Expected one {section}/default entry in {solid}")
+        solid.write_text(text)
 
 
 def configure_solid_preconditioner(case: Path, preconditioner: str) -> None:
@@ -168,6 +189,8 @@ def configure_solid_preconditioner(case: Path, preconditioner: str) -> None:
     if count != 1:
         fail(f"Expected one block-Jacobi LU preconditioner in {path}")
     path.write_text(text)
+    # The quasi-monolithic variant already preconditions its solid block with
+    # BoomerAMG (system/fvSolution.monolithic)
 
 
 def configure_tight_tolerances(case: Path, coupling: str) -> None:
@@ -314,9 +337,33 @@ def configure_parallel(case: Path, cores: int) -> None:
     ))
 
 
+def check_time_scheme(coupling: str, scheme: str) -> None:
+    """Refuse a time scheme that the coupling's solid model cannot use.
+
+    The quasi-monolithic variant solves the solid for its velocity
+    (linearGeometryVelocity). The model applies the second-order backward
+    (BDF2) scheme itself, to the acceleration and to the displacement update,
+    and stops unless the ddt(U) scheme is backward, so that every other
+    evaluation of ddt(U) agrees with it.
+    """
+    if coupling == "monolithic" and scheme != "backward":
+        fail(f"the monolithic coupling needs the backward (BDF2) time scheme, "
+             f"not {scheme}: its velocity solid requires backward for ddt(U)")
+
+
 def prepare_case(name: str, coupling: str, factor: int, delta_t: float,
                  end_time: float, args: argparse.Namespace,
                  reference: dict, cores: int) -> Path:
+    check_time_scheme(coupling, args.time_scheme)
+    if coupling == "monolithic":
+        # The quasi-monolithic variant keeps its own PETSc settings in
+        # system/fvSolution.monolithic, with BoomerAMG on the solid block
+        if args.solid_preconditioner != "hypre":
+            fail("--solid-preconditioner applies to the partitioned "
+                 "couplings only")
+        if args.tight_tolerances:
+            fail("--tight-tolerances applies to the partitioned couplings "
+                 "only")
     case = copy_case(name)
     refine_mesh(block_mesh_dict(case, "fluid"), factor)
     refine_mesh(block_mesh_dict(case, "solid"), factor)
@@ -789,8 +836,32 @@ def dirichlet_neumann_summary(case: Path, coupling: str, end_time: float
     }
 
 
+def monolithic_summary(case: Path) -> dict[str, float]:
+    """Newton iterations of the coupled solve in each time step.
+
+    A step whose Newton solve fails stops the run (adjustTimeStep is off), so
+    a completed run has converged every step.
+    """
+    counts = [int(n) for n in re.findall(
+        r"^Solving the monolithic momentum-continuity system.*?"
+        r"Nonlinear solve \w+ due to \w+ iterations (\d+)",
+        (case / "log.solids4Foam").read_text(errors="replace"),
+        re.MULTILINE | re.DOTALL)]
+    if not counts:
+        fail(f"No monolithic time steps found in {case / 'log.solids4Foam'}")
+    return {
+        "time_steps": len(counts),
+        "total_fsi_iterations": sum(counts),
+        "mean_fsi_iterations": sum(counts) / len(counts),
+        "maximum_fsi_iterations": max(counts),
+        "unconverged_steps": 0,
+    }
+
+
 def coupling_summary(case: Path, coupling: str, end_time: float
                      ) -> dict[str, float]:
+    if coupling == "monolithic":
+        return monolithic_summary(case)
     summary = iteration_summary(case, end_time)
     # The residual evaluated for each step must be that of its last
     # FSI iteration, as recorded independently in fsiConvergenceData.dat.
@@ -1108,6 +1179,7 @@ def run_sweep(args: argparse.Namespace, reference: dict) -> bool:
         # The published finite element results use first-order implicit
         # Euler with dt = 1e-4 s, which damps the pulse appreciably.
         args.time_scheme = reference["literature"]["time_scheme"]
+    check_time_scheme(args.coupling, args.time_scheme)
     end_time = float(reference["quick"]["end_time_s"] if args.quick
                      else reference["end_time_s"])
     suffix = run_suffix(args)
@@ -1296,6 +1368,8 @@ def run_coupling_study(args: argparse.Namespace, reference: dict) -> bool:
     couplings = args.couplings or list(spec["default_couplings"])
     if "robin" not in couplings or "iqnils" not in couplings:
         fail("the coupling study needs at least the robin and iqnils couplings")
+    for coupling in couplings:
+        check_time_scheme(coupling, args.time_scheme)
     suffix = run_suffix(args)
     rows, history_files, results = [], [], {}
     for coupling in couplings:
@@ -1445,7 +1519,9 @@ def main() -> int:
     parser.add_argument(
         "--time-scheme", choices=("backward", "Euler"), default="backward",
         help="time scheme of the fluid and solid (default: backward; the "
-             "tutorial uses Euler)",
+             "tutorial uses Euler). The monolithic coupling needs backward "
+             "(BDF2), as its velocity solid requires it for ddt(U), so it "
+             "refuses Euler and the literature study, which uses Euler",
     )
     parser.add_argument(
         "--solid-preconditioner", choices=("hypre", "lu"), default="hypre",
