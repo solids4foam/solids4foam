@@ -25,7 +25,7 @@ NewtonQuasiMonolithicCoeffs
     coupled         yes;
     interfaceTransferMethod directMap;
     passViscousStress yes;
-    fluidSystemScaleFactor 1e+08;
+    systemScaling forceBalanced;
 }
 
 // ************************************************************************* //
