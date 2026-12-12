@@ -1350,7 +1350,10 @@ release. For complete commit-level details and contributor information, see the
   two thirds of the faces were split differently after a step. The split,
   including the fallback to a face-centre split, is now chosen once and kept
   until the topology changes. Results without mesh motion are unchanged, and
-  triangular faces were not affected.
+  triangular faces were not affected. The quadrature stops if the stored split
+  no longer matches the faces, and warns when a face has become concave so
+  that a triangle of its split has folded over, as the integrals over that
+  face are then too large.
 - `nonLinearGeometryUpdatedLagrangian` with `highOrderResidual` stops when a
   run is continued from a time other than the first. It accumulates the total
   deformation gradient at the face quadrature points over the run but does not

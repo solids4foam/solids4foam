@@ -35,7 +35,11 @@ Description
             calculation, and kept when the mesh points move. Each face
             quadrature point then stays at the same position relative to the
             face vertices, which solid models that store history at the face
-            quadrature points rely on.
+            quadrature points rely on. Each calculation stops if the stored
+            triangulation does not match the faces, and warns if a face has
+            become concave so that one of its triangles has folded over; the
+            unsigned triangle areas then overestimate the integrals over that
+            face.
 
         2D: Mesh is treated as planar; quadrature points are on edges.
             No triangulation needed.

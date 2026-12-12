@@ -989,6 +989,18 @@ void fvMeshQuadrature::calcQuadPointsAndWeights3D() const
 
     const labelListList& faceTriangles = autoPtrRef(faceTrianglesPtr_);
 
+    // The stored triangulation holds the point labels of the faces it was
+    // chosen for, so it belongs to that topology only
+    if (faceTriangles.size() != mesh.nFaces())
+    {
+        FatalErrorInFunction
+            << "The stored face triangulation has " << faceTriangles.size()
+            << " faces, but the mesh has " << mesh.nFaces() << nl
+            << "    After a topology change, construct a new "
+            << "fvMeshQuadrature instead of clearing this one"
+            << abort(FatalError);
+    }
+
     // Points of each triangle sub-element
 #ifndef OPENFOAM_COM
     List<List<storedTriPoints>> faceTri(mesh.nFaces());
@@ -999,43 +1011,99 @@ void fvMeshQuadrature::calcQuadPointsAndWeights3D() const
     labelList quadPtsPerFace(mesh.nFaces(), 0);
     const label nTriQP = triQuadrature::nPoints(faceOrder_);
 
+    const vectorField& Sf = mesh.faceAreas();
+    label nFoldedFaces = 0;
+
     forAll(faces, faceI)
     {
+        const face& f = faces[faceI];
         const labelList& triLabels = faceTriangles[faceI];
         const label nTri = triLabels.size()/3;
 
+        // A fan has N - 2 triangles and a split about the face centre N. Each
+        // vertex is a point of the face, or the face centre (-1) in the third
+        // place of a triangle
+        bool matches =
+            3*nTri == triLabels.size()
+         && (nTri == f.size() - 2 || nTri == f.size());
+
+        forAll(triLabels, i)
+        {
+            if (triLabels[i] == -1)
+            {
+                if (i % 3 != 2)
+                {
+                    matches = false;
+                }
+            }
+            else if (findIndex(f, triLabels[i]) == -1)
+            {
+                matches = false;
+            }
+        }
+
+        if (!matches)
+        {
+            FatalErrorInFunction
+                << "The stored triangulation of face " << faceI
+                << " does not match its points " << f << nl
+                << "    After a topology change, construct a new "
+                << "fvMeshQuadrature instead of clearing this one"
+                << abort(FatalError);
+        }
+
         faceTri[faceI].setSize(nTri);
+
+        bool folded = false;
 
         for (label triI = 0; triI < nTri; ++triI)
         {
+            const point& a = pts[triLabels[3*triI]];
+            const point& b = pts[triLabels[3*triI + 1]];
+
             // Only the third vertex can be the face centre
             const label cI = triLabels[3*triI + 2];
-            const point c
-            (
-                cI == -1 ? faces[faceI].centre(pts) : pts[cI]
-            );
+            const point c(cI == -1 ? f.centre(pts) : pts[cI]);
+
+            // A triangle whose normal opposes that of the face has folded
+            // over: the face has become concave at a vertex that the stored
+            // split does not start from
+            if ((((b - a) ^ (c - a)) & Sf[faceI]) < 0)
+            {
+                folded = true;
+            }
 
 #ifndef OPENFOAM_COM
-            const storedTriPoints tp
-            (
-                pts[triLabels[3*triI]],
-                pts[triLabels[3*triI + 1]],
-                c
-            );
+            const storedTriPoints tp(a, b, c);
 #else
-            const genericTriPoints tp
-            (
-                pts[triLabels[3*triI]],
-                pts[triLabels[3*triI + 1]],
-                c
-            );
+            const genericTriPoints tp(a, b, c);
 #endif
             faceTri[faceI][triI] = tp;
+        }
+
+        if (folded)
+        {
+            ++nFoldedFaces;
         }
 
         // Final number of quadrature points is:
         // number of face triangles*quadrature points per triangle
         quadPtsPerFace[faceI] = nTri*nTriQP;
+    }
+
+    // The weights below use the unsigned triangle areas, so a folded triangle
+    // adds to the face area instead of taking from it
+    reduce(nFoldedFaces, sumOp<label>());
+
+    if (nFoldedFaces > 0)
+    {
+        WarningInFunction
+            << nFoldedFaces << " faces have a triangle of their stored split "
+            << "folded over, so the integrals over them are too large" << nl
+            << "    The split of each face into triangles is chosen when the "
+            << "quadrature is first built and kept as the mesh moves, and "
+            << "these faces have since become concave. Check the deformed "
+            << "mesh with checkMesh -allGeometry" << endl;
     }
 
     // Allocate face quadrature storage and fill
