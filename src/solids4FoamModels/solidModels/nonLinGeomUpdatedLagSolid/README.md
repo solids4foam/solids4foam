@@ -338,3 +338,19 @@ The regression test for this tutorial therefore holds the restart comparison to
 1e-4 rather than the 1e-6 used by the small-strain cases, and relies on a
 separate check - that deleting the constitutive history stops the run - to
 catch a lost state rather than on the tolerance.
+
+### Known limitation: no restart with `highOrderResidual`
+
+With `highOrderResidual true`, the model accumulates the total deformation
+gradient at the face quadrature points from step to step, but does not write
+it. A run continued from a time other than the first would start it again from
+the identity, so the model stops at construction instead. Run the case again
+from its start time, or use
+`nonLinearGeometryTotalLagrangianTotalDisplacement`, which computes the
+deformation gradient from the total displacement and can be continued.
+
+A restart would need this gradient written and read back, and the same
+triangulation of each face into the triangles that carry the quadrature points.
+The triangulation is chosen from the mesh points when the quadrature is first
+built, and on a restart those are the moved points
+([#837](https://github.com/solids4foam/solids4foam/issues/837)).

@@ -1338,6 +1338,30 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- The high-order face quadrature keeps the split of each face into triangles
+  when the mesh moves. `fvMeshQuadrature` chose the split again from the moved
+  points each time the least-squares data were rebuilt. On OpenFOAM.com and
+  foam-extend the split of a quadrilateral starts at its largest angle, which
+  flips between nearly equal angles, so the face quadrature points moved to
+  other places on the face. `nonLinearGeometryUpdatedLagrangian` with
+  `highOrderResidual` rebuilds the data every time step and accumulates the
+  deformation gradient at the face quadrature points, so it attached the
+  stored gradient to other points: on the hexahedral `blockPunch` mesh about
+  two thirds of the faces were split differently after a step. The split,
+  including the fallback to a face-centre split, is now chosen once and kept
+  until the topology changes. Results without mesh motion are unchanged, and
+  triangular faces were not affected. The quadrature stops if the stored split
+  no longer matches the faces, and warns when a face has become concave so
+  that a triangle of its split has folded over, as the integrals over that
+  face are then too large.
+- `nonLinearGeometryUpdatedLagrangian` with `highOrderResidual` stops when a
+  run is continued from a time other than the first. It accumulates the total
+  deformation gradient at the face quadrature points over the run but does not
+  write it, so a continued run started it again from the identity and silently
+  computed a different solution.
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` with `highOrderResidual`
+  is not affected: continued from t = 0.5 s, `blockPunch` matches the
+  uninterrupted run to round-off.
 - Tutorials decomposed with Scotch no longer change their decomposition from
   run to run because of Scotch's threads. Scotch 7 maps the graph with one
   thread per core by default, and the resulting decomposition, and hence the
