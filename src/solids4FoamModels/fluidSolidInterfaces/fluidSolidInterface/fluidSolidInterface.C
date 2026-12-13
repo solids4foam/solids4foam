@@ -741,6 +741,7 @@ Foam::fluidSolidInterface::fluidSolidInterface
     );
 
     fluid_ = fluidModel::New(runTime, fluidRegion);
+    fluid_->fsiCoupled() = true;
     solid_ = solidModel::New(runTime, solidRegion);
 
     Info<< "additionalMeshCorrection: " << additionalMeshCorrection_ << endl;
@@ -1014,7 +1015,11 @@ Foam::autoPtr<Foam::fluidSolidInterface> Foam::fluidSolidInterface::New
 
     // Check once here, rather than in each coupling, that the fluid sees the
     // interface motion
-    if (fsiPtr->movesFluidInterface())
+    if
+    (
+        fsiPtr->movesFluidInterface()
+     && !fsiPtr->imposesFluidInterfaceVelocity()
+    )
     {
         fsiPtr->checkFluidInterfaceVelocity();
 

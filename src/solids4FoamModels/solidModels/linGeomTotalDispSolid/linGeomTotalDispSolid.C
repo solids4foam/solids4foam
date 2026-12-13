@@ -350,8 +350,12 @@ bool linGeomTotalDispSolid::evolveImplicitSegregated()
 
         // Velocity
         U() = fvc::ddt(D());
+
+        // A mesh owned by another model, e.g. the fluid mesh that this model
+        // moves through the solids4foamSolidModel motion solver, is not
+        // updated here: its update would solve this model again
     }
-    while (solidModel::mesh().update());
+    while (!sharedMesh() && solidModel::mesh().update());
 
 #ifdef OPENFOAM_NOT_EXTEND
     SolverPerformance<vector>::debug = 1;
@@ -771,7 +775,8 @@ linGeomTotalDispSolid::linGeomTotalDispSolid
         mesh(),
         solutionLocation::CELLS,
         solidModelDict().lookupOrDefault<Switch>("stopOnPetscError", true),
-        bool(solutionAlg() == solutionAlgorithm::PETSC_SNES)
+        bool(solutionAlg() == solutionAlgorithm::PETSC_SNES),
+        solidModelDict()
     ),
     impK_(makeImpK()),
     impKf_(fvc::interpolate(impK_)),
@@ -823,6 +828,23 @@ linGeomTotalDispSolid::linGeomTotalDispSolid
     D().correctBoundaryConditions();
     D().storePrevIter();
     gradD() = fvc::grad(D());
+
+    // In 2-D, the SNES unknowns are the x and y components of D (and p), so
+    // the empty direction must be z
+    if
+    (
+        solutionAlg() == solutionAlgorithm::PETSC_SNES
+     && solidModel::twoD()
+     && mesh().geometricD()[vector::Z] >= 0
+    )
+    {
+        FatalErrorInFunction
+            << "With solutionAlgorithm PETScSNES, the " << type()
+            << " solid model solves the x and y components of D on a 2-D "
+            << "mesh, so z must be the empty direction; the geometric "
+            << "directions of this mesh are " << mesh().geometricD()
+            << " (-1 = empty)" << exit(FatalError);
+    }
 
     Info<< "solvePressure = " << solvePressure() << endl;
 

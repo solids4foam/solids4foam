@@ -42,19 +42,14 @@ SHORT_DRAG_MAX=0.626
 SHORT_LIFT_MIN=0.020
 SHORT_LIFT_MAX=0.030
 
-# The newtonIcoFluid on development is not the latest version, which is on
-# feature-petsc-snes-quasi-monolithic. This version gives a different
-# solution from pimpleFluid for this case whatever the outlet condition
-# (final drag 0.6198 and lift 0.0182 at t = 5 in the full channel), so its
-# short-outlet forces have their own bands. With the latest newtonIcoFluid,
-# use the pimpleFluid force bands and a peak backflow band of
-# [0.0080, 0.0089] (0.847%; zero gradient 0.92%). The lower lift limit
-# covers foam-extend (0.0476; 0.0529 with OpenFOAM), where the wake does not
-# reverse the outlet flow (issue #733)
-NEWTON_DRAG_MIN=0.621
-NEWTON_DRAG_MAX=0.624
-NEWTON_LIFT_MIN=0.045
-NEWTON_LIFT_MAX=0.058
+# newtonIcoFluid: the same force bands as pimpleFluid (OpenFOAM-v2512:
+# final drag 0.624061, lift 0.0266206). With foam-extend the wake does not
+# reverse the outlet flow (issue #733); the lower lift limit there is to be
+# confirmed with this newtonIcoFluid by the foam-extend CI
+NEWTON_DRAG_MIN=${SHORT_DRAG_MIN}
+NEWTON_DRAG_MAX=${SHORT_DRAG_MAX}
+NEWTON_LIFT_MIN=${SHORT_LIFT_MIN}
+NEWTON_LIFT_MAX=${SHORT_LIFT_MAX}
 
 # pimpleFluid: peak kinetic energy influx through the outlet, relative to
 # the outflux, -sum(0.5*|U|^2*min(phi, 0))/sum(0.5*|U|^2*max(phi, 0)), over
@@ -64,15 +59,15 @@ NEWTON_LIFT_MAX=0.058
 # 0.96% with zero gradient), so that is not checked. The OpenFOAM-9 CI
 # image gives a different pimpleFluid solution from the first time step,
 # whatever the outlet condition (issue #773).
-# newtonIcoFluid: peak backflow flux, -sum(phi < 0)/sum(phi > 0), 0.747%,
-# against 0.812% with zero gradient (OpenFOAM-v2512).
+# newtonIcoFluid: peak backflow flux, -sum(phi < 0)/sum(phi > 0), 0.847%,
+# against 0.92% with zero gradient (OpenFOAM-v2512).
 # With foam-extend the wake does not reverse the outlet flow, for either
 # outlet or fluid model, so the backflow checks are skipped there (issue
 # #733)
 SHORT_ENERGY_BACKFLOW_MIN=1.2e-05
 SHORT_ENERGY_BACKFLOW_MAX=2.5e-05
-NEWTON_BACKFLOW_MIN=0.0070
-NEWTON_BACKFLOW_MAX=0.0078
+NEWTON_BACKFLOW_MIN=0.0080
+NEWTON_BACKFLOW_MAX=0.0089
 NEWTON_MAX_ITERATIONS=6
 
 ALLRUN_LOGFILE="log.Allrun"

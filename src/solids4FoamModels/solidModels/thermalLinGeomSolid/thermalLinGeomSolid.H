@@ -80,9 +80,6 @@ class thermalLinGeomSolid
         //- Temperature gradient
         volVectorField gradT_;
 
-        //- Absolute temperature tolerance (in degrees)
-        const scalar absTTol_;
-
         //- Implicit stiffness; coefficient of the Laplacian term
         //  The value of this term only affects convergence and not the answer
         //  In the case of Hookean elasticity, (2*mu + lambda) is the optimum
@@ -106,21 +103,6 @@ class thermalLinGeomSolid
 
         //- Construct impKf to match impK
         tmp<surfaceScalarField> makeImpKf() const;
-
-        //- Check if the momentum equation is converged
-        bool converged
-        (
-            const int iCorr,
-#ifdef OPENFOAM_NOT_EXTEND
-            const SolverPerformance<vector>& solverPerfD,
-            const SolverPerformance<scalar>& solverPerfp,
-#else
-            const lduSolverPerformance& solverPerfD,
-            const lduSolverPerformance& solverPerfT,
-#endif
-            const volVectorField& D,
-            const volScalarField& T
-        );
 
         //- Disallow default bitwise copy construct
         thermalLinGeomSolid(const thermalLinGeomSolid&);
