@@ -52,6 +52,6 @@ adjustTimeStep  no;
 
 maxCo           0.5;
 
-#include "./system/functions"
+#include        "functions"
 
 // ************************************************************************* //

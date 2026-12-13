@@ -15,8 +15,8 @@ solids4Foam::caseDoesNotRunWithOpenFOAMOrg
 solids4Foam::requirePetscOrExitSilently
 
 # Example usage
-# ./Allrun                      # partitioned IQNILS, serial
-# ./Allrun parallel             # partitioned IQNILS, parallel
+# ./Allrun                      # partitioned IQN-ILS, serial
+# ./Allrun parallel             # partitioned IQN-ILS, parallel
 # ./Allrun aitken               # partitioned Aitken, serial
 # ./Allrun aitken parallel      # partitioned Aitken, parallel
 # ./Allrun monolithic           # quasi-monolithic Newton, serial

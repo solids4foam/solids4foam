@@ -12,7 +12,12 @@ import numpy as np
 def read_history(path):
     samples = {}
     if path.is_dir():
-        paths = sorted(path.glob("*/solidPointDisplacement_pointDisp.dat"))
+        # Order the restart directories by start time, not as text, so that
+        # a later run overwrites the samples of an earlier one
+        paths = sorted(
+            path.glob("*/solidPointDisplacement_pointDisp.dat"),
+            key=lambda history: float(history.parent.name),
+        )
     else:
         paths = [path]
     if not paths:
@@ -71,7 +76,9 @@ def fft_frequency(times, values):
         return frequencies[peak]
 
     # Quadratic interpolation reduces the coarse FFT-bin bias in short windows.
-    neighbours = np.maximum(amplitudes[peak - 1:peak + 2], np.finfo(float).tiny)
+    neighbours = np.maximum(
+        amplitudes[peak - 1:peak + 2], np.finfo(float).tiny
+    )
     logarithms = np.log(neighbours)
     denominator = logarithms[0] - 2*logarithms[1] + logarithms[2]
     if denominator == 0:
@@ -100,7 +107,9 @@ def analyse(label, path, start, end):
             f"{path}: fewer than four samples in [{start}, {end}] s"
         )
 
-    crossing_frequency, periods = upward_crossing_frequency(times, displacement)
+    crossing_frequency, periods = upward_crossing_frequency(
+        times, displacement
+    )
     return {
         "label": label,
         "start": times[0],
@@ -154,7 +163,9 @@ def main():
 
     results = []
     for label, filename, start, end in args.case:
-        results.append(analyse(label, Path(filename), float(start), float(end)))
+        results.append(
+            analyse(label, Path(filename), float(start), float(end))
+        )
 
     table = markdown(results)
     print(table, end="")

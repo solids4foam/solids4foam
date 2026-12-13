@@ -16,29 +16,10 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
+// Note: this decomposeParDict is not used but it must be present to keep
+// argList happy. Use instead the decomposeParDicts in system/fluid and
+// system/solid
+
 numberOfSubdomains 4;
-
-method          scotch;
-
-monolithicCoeffs
-{
-    regions (fluid solid);
-
-    regionWeights
-    {
-        fluid   4;
-        solid   3;
-    }
-
-    interfaces
-    (
-        {
-            regionA     fluid;
-            patchA      tail;
-            regionB     solid;
-            patchB      tail;
-        }
-    );
-}
 
 // ************************************************************************* //
