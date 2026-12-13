@@ -4,16 +4,16 @@ sort: 12
 
 # Block with a flexible tail: `blockWithFlexibleTail`
 
-Prepared by Philip Cardiff and the solids4foam contributors
+Prepared by Philip Cardiff
 
 ---
 
 ## Tutorial Aims
 
-- Demonstrates the Wall-Ramm fluid-solid interaction benchmark, in which
+- Demonstrate the Wall-Ramm fluid-solid interaction benchmark, in which
   vortex shedding from a rigid square block excites a flexible cantilever.
-- Provides partitioned IQN-ILS and quasi-monolithic Newton coupling variants.
-- Records the benchmark definition and separates the two parameter sets that
+- Provide partitioned IQN-ILS and quasi-monolithic Newton coupling variants.
+- Record the benchmark definition and separates the two parameter sets that
   are commonly conflated in later publications.
 
 ---
@@ -27,6 +27,11 @@ long and 12 cm high, leaving 10 cm between the tail tip and the outlet. The
 top and bottom are slip boundaries, the block and tail are no-slip, and the
 outlet pressure is zero. These dimensions are taken from Figure 6.6 of [2].
 Wall's original thesis [1] defines the benchmark.
+
+![Figure 1: geometry of the blockWithFlexibleTail case (tail thickness to
+scale)](images/blockWithFlexibleTail-geometry.png)
+
+**Figure 1: Geometry and boundary conditions.**
 
 The fluid starts from rest and has a uniform 31.5 cm/s inlet speed. A
 transverse inlet velocity of 0.01 cm/s is applied for the first 0.1 s to break
@@ -114,7 +119,9 @@ and 3.804 Hz:
 | 80 x 4 | 3 | 0.6068 | -0.0% | 3.7795 | -0.6% |
 
 The `highOrder` option uses the 80 x 4 mesh with the cubic discretisation.
-The large errors of order 2 are not explained.
+The large errors of order 2 are consistent with
+[#836](https://github.com/solids4foam/solids4foam/issues/836): with
+`polynomialOrder 2`, `kExactLeastSquares` converges at second order only.
 
 ### Quasi-monolithic coupling
 
@@ -157,7 +164,7 @@ are:
 
 In a parallel run, `decomposeParMonolithic` decomposes the fluid and solid
 regions together, with the conformal tail patches declared in
-`system/decomposeParDict`.
+`system/decomposeParDict.monolithic`.
 
 ### Output
 
@@ -185,7 +192,7 @@ displacements of the axial vibration that the impulsive start excites.
 
 ## Expected Results
 
-Cardiff [2] and Cardiff et al. [3] report the mesh and time-step study in
+Suliman [2] and Suliman et al. [3] report the mesh and time-step study in
 Table 2. The amplitude is half the peak-to-peak vertical tail-tip motion. The
 values of Hübner et al. and Xia et al. are as reported in [2, 3].
 
@@ -203,12 +210,18 @@ Table 1.**
 | Xia et al. | - | - | 0.81 | 3.30 |
 
 Table 3 gives the tail-tip response computed on four ranks with the 80 x 4
-partitioned and the 80 x 8 quasi-monolithic tails. None of these runs reaches
-a limit cycle: the amplitude is still growing slowly when they stop. The
-default partitioned setup (`./Allrun`) has not been run to 10 s.
+partitioned and the 80 x 8 quasi-monolithic tails. These runs were made with
+earlier settings, before the case was finalised, and have not been repeated
+with the files of this tutorial: the quasi-monolithic run predates
+`systemScaling forceBalanced`, `snes_rtol 1e-6` and the damping of the
+mesh-motion Newton updates, and the partitioned runs used an `endTime` longer
+than the 10 s set here. They are indicative only. None of them reaches a limit
+cycle: the amplitude is still growing slowly when they stop. The default
+partitioned setup (`./Allrun`) has not been run to 10 s, so it has no row in
+Table 3, and it is not known whether `./Allrun monolithic` now reaches 10 s.
 
-**Table 3: Computed tail-tip response. Amplitudes are half the peak-to-peak
-vertical displacement.**
+**Table 3: Tail-tip response computed with earlier settings (see above).
+Amplitudes are half the peak-to-peak vertical displacement.**
 
 | Setup | Time window (s) | Amplitude (cm) | Frequency (Hz) | Stops at (s) |
 | :-- | :--: | --: | --: | --: |
@@ -217,19 +230,22 @@ vertical displacement.**
 | Quasi-monolithic | 8-8.45 | 0.617 | 3.47 | 8.45 |
 | Literature [2-4] | Limit cycle | 0.76-0.81 | 2.97-3.3 | - |
 
-The partitioned runs reproduce the published frequency, and give the same
-amplitude with both polynomial orders. They stop when the fluid mesh near the
+The partitioned runs give the same amplitude with both polynomial orders.
+Their frequency is about 9% above the published 2.97-2.98 Hz and their
+amplitude about 15% below it, as expected of runs that have not reached a limit
+cycle on these coarse meshes. They stop when the fluid mesh near the
 tail tip becomes too distorted for the coupling to converge: at 10.3 s in the
 cubic run, the maximum non-orthogonality is 91.5 degrees, the maximum skewness
 4.95, the smallest cell volume 3.7% of its initial value, and one face is
 inverted.
 
-The quasi-monolithic run stops in the fluid mesh motion at 8.45 s, with a
+With the earlier settings, the quasi-monolithic run stopped in the fluid mesh
+motion at 8.45 s, with a
 tail-tip displacement of 0.62 cm, when the Jacobian determinant of the
-mesh-motion solid becomes negative in the fluid cell immediately upstream of
+mesh-motion solid became negative in the fluid cell immediately upstream of
 and below the tail tip. The damping of the mesh-motion Newton updates
-described above is meant to prevent this, but a run past 8.45 s has not been
-made.
+described above was added to prevent this, but the run has not been repeated
+with it.
 
 The `solids4foamSolidModel` mesh motion of the quasi-monolithic variant cannot
 be used with the partitioned couplings, which prescribe `pointMotionU`, while
@@ -244,12 +260,12 @@ this motion solver owns `pointD`; the partitioned case therefore uses
 Elementen*](https://edocs.tib.eu/files/e01dd01/367181061l.pdf), PhD thesis,
 Universität Stuttgart, 1999.
 
-[2] P. N. Cardiff, [*Development of parallel strongly coupled hybrid
+[2] R. Suliman, [*Development of parallel strongly coupled hybrid
 fluid-structure interaction technology involving thin geometrically
-non-linear structures*](https://repository.up.ac.za/bitstreams/250ee98a-041b-4185-8b54-6d9a320acb6f/download),
-PhD thesis, University of Cape Town, 2012, Sections 6.2-6.3.
+non-linear structures*](http://hdl.handle.net/2263/24288), PhD thesis,
+University of Pretoria, 2011, Sections 6.2-6.3.
 
-[3] P. Cardiff, A. Karac and A. Ivanković, ["A matrix free, partitioned
+[3] R. Suliman, O. F. Oxtoby, A. G. Malan and S. Kok, ["A matrix free, partitioned
 solution of fluid-structure interaction problems using finite volume and
 finite element methods"](https://doi.org/10.1016/j.euromechflu.2014.10.002),
 *European Journal of Mechanics B/Fluids*, 49 (2015), 272-286.
