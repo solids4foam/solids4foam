@@ -45,11 +45,12 @@ REF_FX=7.55377
 REF_FY=-0.0479641
 
 # foam-extend uses GGI rather than AMI for the interface interpolation and has
-# its own references
+# its own references, from the foam-extend-4.1 CI run with velocityLaplacian:
+# its tip displacement is 7% larger and its Fy 34% larger than those above
 if [[ "${WM_PROJECT:-}" == "foam" ]]; then
-    REF_TIP_UY=-0.000143503
-    REF_FX=7.55377
-    REF_FY=-0.0479641
+    REF_TIP_UY=-0.000153307
+    REF_FX=7.54501
+    REF_FY=-0.0642456
 fi
 
 ALLRUN_LOGFILE="log.Allrun"
