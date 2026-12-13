@@ -27,7 +27,7 @@ License
 #else
     #include "newLeastSquaresVolPointInterpolation.H"
 #endif
-#include "boundBox.H"
+#include "ListOps.H"
 
 // * * * * * * * * * * * * * * Static Data Members * * * * * * * * * * * * * //
 
@@ -58,19 +58,46 @@ bool Foam::solidPointDisplacementAlongLine::writeData()
         const pointVectorField& pointD =
             mesh.lookupObject<pointVectorField>("pointD");
 
-        //Obtain pointD for all values on the specified line
+        // Collect pointD at the points on the line of each processor on the
+        // master
+        List<vectorField> procPointD(Pstream::nProcs());
+        vectorField& localPointD = procPointD[Pstream::myProcNo()];
+        localPointD.setSize(pointID_.size());
+
         forAll(pointID_, pI)
         {
-            const vector pointDValue = pointD[pointID_[pI]];
+            localPointD[pI] = pointD[pointID_[pI]];
+        }
 
-            historyFilePtr_()
-                << pointID_[pI]
-                << " " << pointCoord_[pI]
-                << " " << pointDValue.x()
-                << " " << pointDValue.y()
-                << " " << pointDValue.z()
-                << " " << mag(pointDValue)
-                << endl;
+        Pstream::gatherList(procPointD);
+
+        if (Pstream::master())
+        {
+            // A point shared by processors is set once by each of them, with
+            // the same value
+            vectorField lineD(nLinePoints_, vector::zero);
+
+            forAll(procPointD, procI)
+            {
+                const labelList& index = procPointIndex_[procI];
+
+                forAll(index, pI)
+                {
+                    lineD[index[pI]] = procPointD[procI][pI];
+                }
+            }
+
+            historyFilePtr_() << time_.time().value();
+
+            forAll(lineD, pI)
+            {
+                historyFilePtr_()
+                    << " " << lineD[pI].x()
+                    << " " << lineD[pI].y()
+                    << " " << lineD[pI].z();
+            }
+
+            historyFilePtr_() << endl;
         }
     }
     else
@@ -80,37 +107,6 @@ bool Foam::solidPointDisplacementAlongLine::writeData()
     }
 
     return true;
-}
-
-
-void Foam::solidPointDisplacementAlongLine::sortByComp
-(
-    DynamicList<vector>& pointCoord,
-    DynamicList<label>& pointID,
-    const label cmptI
-)
-{
-    for (scalar i = 0; i < pointCoord.size(); i++)
-    {
-        for (scalar k = i + 1; k < pointCoord.size(); k++)
-        {
-            // I think there should be no mag here?
-            if
-            (
-                mag(pointCoord[i].component(cmptI))
-              > mag(pointCoord[k].component(cmptI))
-            )
-            {
-                vector tempCoord(pointCoord[i]);
-                pointCoord[i] = pointCoord[k];
-                pointCoord[k] = tempCoord;
-
-                label tempID(pointID[i]);
-                pointID[i] = pointID[k];
-                pointID[k] = tempID;
-            }
-        }
-    }
 }
 
 
@@ -127,18 +123,11 @@ Foam::solidPointDisplacementAlongLine::solidPointDisplacementAlongLine
     name_(name),
     time_(t),
     region_(dict.lookupOrDefault<word>("region", "UNDEFINED")),
-    pointID_(0),
-    pointCoord_(0),
+    pointID_(),
+    nLinePoints_(0),
+    procPointIndex_(),
     historyFilePtr_()
 {
-    if (Pstream::parRun())
-    {
-        notImplemented
-        (
-            "This function object is currently only implemented for serial runs"
-        );
-    }
-
     Info<< "Creating " << this->name() << " function object" << endl;
 
     // Set region if it is undefined
@@ -159,146 +148,183 @@ Foam::solidPointDisplacementAlongLine::solidPointDisplacementAlongLine
     const vector pointA(dict.lookup("startPoint"));
     const vector pointB(dict.lookup("endPoint"));
 
-    const fvMesh* meshPtr = NULL;
-    if (time_.foundObject<fvMesh>("solid"))
+    const scalar lineLength = mag(pointB - pointA);
+
+    if (lineLength < SMALL)
     {
-        meshPtr = &(time_.lookupObject<fvMesh>("solid"));
+        FatalErrorIn
+        (
+            "solidPointDisplacementAlongLine::solidPointDisplacementAlongLine"
+        )   << "startPoint and endPoint are the same point"
+            << exit(FatalError);
     }
-    else
+
+    const vector lineDir = (pointB - pointA)/lineLength;
+
+    // Maximum distance from the line of the mesh points that are reported
+    const scalar minDist(dict.lookupOrDefault<scalar>("minDist", 1e-6));
+    Info<< "    minDist: " << minDist << endl;
+
+    // Find the mesh points on the line on this processor
+    const fvMesh& mesh = time_.lookupObject<fvMesh>(region_);
+    const pointField& points = mesh.points();
+
+    DynamicList<label> pointID;
+
+    forAll(points, pI)
     {
-        meshPtr = &(time_.lookupObject<fvMesh>("region0"));
-    }
-    const fvMesh& mesh = *meshPtr;
+        // Distance of the point along the line from pointA
+        const vector d = points[pI] - pointA;
+        const scalar s = d & lineDir;
 
-    // Set capacity of point lists to be a fraction of the total number of
-    // points
-    pointID_.setCapacity(0.001*mesh.nPoints());
-    pointCoord_.setCapacity(0.001*mesh.nPoints());
-
-    // Create history file if not already created
-    if (historyFilePtr_.empty())
-    {
-        // Find the closest point on the line
-        const scalar minDist(dict.lookupOrDefault<scalar>("minDist", 1e-6));
-        Info<< "    minDist: " << minDist << endl;
-
-        // Define vector between points A and B
-        const vector line_vector = pointB - pointA;
-
-        forAll(mesh.points(), pI)
+        if
+        (
+            s > -minDist
+         && s < lineLength + minDist
+         && mag(d - s*lineDir) < minDist
+        )
         {
-            // Define vector between point A and mesh point P
-            const vector point_vector = mesh.points()[pI] - pointA;
+            pointID.append(pI);
+        }
+    }
 
-            // Create bounding box for the line from A to B
-            boundBox bb(pointA, pointB);
+    pointID_ = pointID;
 
-            // Inflate the box in case it has zero volume
-            bb.inflate(0.01);
+    if (returnReduce(pointID_.size(), sumOp<label>()) == 0)
+    {
+        FatalErrorIn
+        (
+            "solidPointDisplacementAlongLine::solidPointDisplacementAlongLine"
+        )   << "No mesh points found within minDist = " << minDist
+            << " of the line from " << pointA << " to " << pointB
+            << exit(FatalError);
+    }
 
-            // Check whether point is within the region defined by the segment
-            if (bb.contains(mesh.points()[pI]))
+    // Collect the points on the line of each processor on the master
+    List<pointField> procPoints(Pstream::nProcs());
+    procPoints[Pstream::myProcNo()] = pointField(points, pointID_);
+    Pstream::gatherList(procPoints);
+
+    if (Pstream::master())
+    {
+        // Number the points on the line, counting a point shared by
+        // processors once. Shared points have the same coordinates on each
+        // processor: mergeTol only allows for round-off
+        const scalar mergeTol = 1e-9*lineLength;
+
+        DynamicList<point> linePoints;
+        procPointIndex_.setSize(Pstream::nProcs());
+
+        forAll(procPoints, procI)
+        {
+            const pointField& procPts = procPoints[procI];
+            labelList& index = procPointIndex_[procI];
+            index.setSize(procPts.size());
+
+            forAll(procPts, pI)
             {
-                // Calculate coordinates of projection point on line
-                const vector proj_pt
-                (
-                    (
-                        (point_vector & line_vector)/mag(line_vector)
-                    )*(line_vector/mag(line_vector))
-                  + pointA
-                );
+                index[pI] = -1;
 
-                // Calculate distance between mesh point and projection point
-                const scalar dist = mag(mesh.points()[pI] - proj_pt);
-
-                // Check if mesh point is on the line
-                if (dist < minDist)
+                forAll(linePoints, lineI)
                 {
-                    pointID_.append(pI);
-                    pointCoord_.append(mesh.points()[pI]);
+                    if (mag(procPts[pI] - linePoints[lineI]) < mergeTol)
+                    {
+                        index[pI] = lineI;
+                        break;
+                    }
+                }
+
+                if (index[pI] == -1)
+                {
+                    index[pI] = linePoints.size();
+                    linePoints.append(procPts[pI]);
                 }
             }
         }
 
-        // Sort point coordinates by x, y or z-coordinates
-        if
-        (
-            mag(pointCoord_[0].component(vector::Y))
-         == mag(pointCoord_[1].component(vector::Y))
-         && mag(pointCoord_[0].component(vector::Z))
-         == mag(pointCoord_[1].component(vector::Z))
-        )
+        nLinePoints_ = linePoints.size();
+
+        // Sort the points by their distance from pointA
+        scalarField lineDist(nLinePoints_);
+
+        forAll(linePoints, lineI)
         {
-            // Sort point coordinates by x-coordinates
-            sortByComp(pointCoord_, pointID_, vector::X);
+            lineDist[lineI] = (linePoints[lineI] - pointA) & lineDir;
         }
-        else if
-        (
-            mag(pointCoord_[0].component(vector::X))
-         == mag(pointCoord_[1].component(vector::X))
-         && mag(pointCoord_[0].component(vector::Z))
-         == mag(pointCoord_[1].component(vector::Z)))
+
+        labelList order;
+        sortedOrder(lineDist, order);
+
+        labelList sortedIndex(nLinePoints_);
+
+        forAll(order, i)
         {
-            // Sort point coordinates by y-coordinates
-            sortByComp(pointCoord_, pointID_, vector::Y);
+            sortedIndex[order[i]] = i;
         }
-        else if
-        (
-            mag(pointCoord_[0].component(vector::X))
-         == mag(pointCoord_[1].component(vector::X))
-         && mag(pointCoord_[0].component(vector::Y))
-         == mag(pointCoord_[1].component(vector::Y))
-        )
+
+        forAll(procPointIndex_, procI)
         {
-            // Sort point coordinates by z-coordinates
-            sortByComp(pointCoord_, pointID_, vector::Z);
+            labelList& index = procPointIndex_[procI];
+
+            forAll(index, pI)
+            {
+                index[pI] = sortedIndex[index[pI]];
+            }
+        }
+
+        Info<< "    " << nLinePoints_ << " points on the line" << endl;
+
+        // File update
+        fileName historyDir;
+
+        const word startTimeName =
+            time_.timeName(mesh.time().startTime().value());
+
+        if (Pstream::parRun())
+        {
+            // Put in undecomposed case (Note: gives problems for
+            // distributed data running)
+            historyDir = time_.path()/".."/"postProcessing"/startTimeName;
         }
         else
         {
-            // Sort point coordinates by x-coordinates
-            sortByComp(pointCoord_, pointID_, vector::X);
-            Info<< "SortByCompX since two or three coordinates are different"
-                << endl;
+            historyDir = time_.path()/"postProcessing"/startTimeName;
         }
 
-        // File update
-        if (Pstream::master())
-        {
-            fileName historyDir;
+        // Create directory if does not exist.
+        mkDir(historyDir);
 
-            const word startTimeName =
-                time_.timeName(mesh.time().startTime().value());
-
-            if (Pstream::parRun())
-            {
-                // Put in undecomposed case (Note: gives problems for
-                // distributed data running)
-                historyDir = time_.path()/".."/"postProcessing"/startTimeName;
-            }
-            else
-            {
-                historyDir = time_.path()/"postProcessing"/startTimeName;
-            }
-
-            // Create directory if does not exist.
-            mkDir(historyDir);
-
-            // Open new file at start up
-            historyFilePtr_.reset
+        // Open new file at start up
+        historyFilePtr_.reset
+        (
+            new OFstream
             (
-                new OFstream
-                (
-                    historyDir/"solidPointDisplacementAlongLine_" + name
-                  + ".dat"
-                )
-            );
+                historyDir/"solidPointDisplacementAlongLine_" + name
+              + ".dat"
+            )
+        );
 
-            // Add headers to output data
-            if (historyFilePtr_.valid())
+        // Add headers to output data: the points on the line, in the order
+        // of the columns
+        if (historyFilePtr_.valid())
+        {
+            historyFilePtr_()
+                << "# Mesh points on the line from " << pointA << " to "
+                << pointB << "," << nl
+                << "# sorted by distance from the start point" << nl
+                << "# Point x y z" << nl;
+
+            forAll(order, i)
             {
+                const point& p = linePoints[order[i]];
+
                 historyFilePtr_()
-                    << "# PointID PointCoord Dx Dy Dz magD" << endl;
+                    << "# " << i << " " << p.x() << " " << p.y() << " "
+                    << p.z() << nl;
             }
+
+            historyFilePtr_()
+                << "# Time, then Dx Dy Dz at each point in turn" << endl;
         }
     }
 }
@@ -313,12 +339,18 @@ bool Foam::solidPointDisplacementAlongLine::start()
 
 #if FOAMEXTEND
 bool Foam::solidPointDisplacementAlongLine::execute(const bool forceWrite)
-#else
-bool Foam::solidPointDisplacementAlongLine::execute()
-#endif
 {
     return writeData();
 }
+#else
+bool Foam::solidPointDisplacementAlongLine::execute()
+{
+    // The data is written by write(), so that writeControl and writeInterval
+    // set how often it is written. Writing here would write every time-step:
+    // the time control of OpenFOAM calls execute() before each write
+    return true;
+}
+#endif
 
 
 bool Foam::solidPointDisplacementAlongLine::read(const dictionary& dict)
@@ -330,7 +362,7 @@ bool Foam::solidPointDisplacementAlongLine::read(const dictionary& dict)
 #ifdef OPENFOAM_NOT_EXTEND
 bool Foam::solidPointDisplacementAlongLine::write()
 {
-    return false;
+    return writeData();
 }
 #endif
 

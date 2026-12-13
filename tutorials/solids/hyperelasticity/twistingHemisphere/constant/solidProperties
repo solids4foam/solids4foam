@@ -24,11 +24,15 @@ nonLinearGeometryUpdatedLagrangianCoeffs
     // Maximum number of momentum correctors
     nCorrectors             2000;
 
-    // Solution tolerance for displacement
-    solutionTolerance       1e-6;
+    // Absolute residual tolerance
+    aTol                    1e-6;
 
-    // Alternative solution tolerance for displacement
-    alternativeTolerance    1e-6;
+    // Change in DD over a corrector, relative to DD
+    sTol                    1e-6;
+
+    // Some time steps do not converge within nCorrectors: warn and go on
+    // to the next time step rather than stop
+    stopOnError             no;
 
     // Write frequency for the residuals
     infoFrequency           100;
