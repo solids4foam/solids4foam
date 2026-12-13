@@ -2,7 +2,7 @@
 sort: 13
 ---
 
-# Flexible flag behind a block in a wind flow: `foilInWind`
+# Flexible foil behind a block in a wind flow: `foilInWind`
 
 Prepared by Philip Cardiff
 
@@ -12,7 +12,7 @@ Prepared by Philip Cardiff
 
 - Demonstrate a three-dimensional fluid-solid interaction case with a thin,
   compliant structure in an air flow.
-- Demonstrate the partitioned (IQNILS and Aitken) and quasi-monolithic
+- Demonstrate the partitioned (IQN-ILS and Aitken) and quasi-monolithic
   (Newton) coupling approaches on the same case.
 - Demonstrate the `decomposeParMonolithic` utility, which decomposes the fluid
   and solid regions together for a parallel quasi-monolithic run.
@@ -23,9 +23,10 @@ Prepared by Philip Cardiff
 
 A thin flexible foil (flag) is clamped to the downstream face of a rigid block
 and exposed to a uniform wind flow. The foil is thin and compliant
-(rubber-like), so the wind loading can cause significant bending deflection.
-The case exercises large-displacement nonlinear structural response coupled to
-incompressible laminar fluid flow.
+(rubber-like), and the solid model allows large displacements. The case is
+symmetric and is not perturbed, so over the verified start-up window (see
+Expected Results) the foil is loaded mainly by drag and its displacements stay
+very small; any later flapping has not been verified.
 
 The air domain is $$20 \times 11 \times 11$$ cm ($$x \times y \times z$$). The
 rigid block occupies $$5 \le x \le 6$$ cm, $$5 \le y \le 6$$ cm and
@@ -35,6 +36,11 @@ cm wide and 0.6 mm thick. The foil is fixed on the face attached to the block
 (`fixed` patch) and loaded by the air on its other faces. The fluid and solid
 meshes share a common interface (`flag`/`interface` patch pair) across which
 displacement and traction are exchanged.
+
+![Figure 1: geometry of the foilInWind case](images/foilInWind-geometry.png)
+
+**Figure 1: Geometry, in a side view through the mid-span of the foil and a
+top view.**
 
 Air enters at $$x = 0$$ with a uniform velocity of 1 m/s, the outlet has a zero
 pressure, the four lateral walls are slip walls, and the block is a no-slip
@@ -57,10 +63,10 @@ laminar, and the fluid velocity is initialised with a potential flow solution
 
 | Parameter | Value |
 |-----------|-------|
-| End time | 12 s |
+| End time | 0.2 s |
 | Time step (partitioned) | 0.01 s |
 | Time step (quasi-monolithic) | 0.0025 s |
-| Total steps | 1200 (partitioned), 4800 (quasi-monolithic) |
+| Total steps | 20 (partitioned), 80 (quasi-monolithic) |
 
 The fluid mesh is created with `blockMesh` and refined once around the foil
 with `setSet` and `refineMesh`, so that the fluid `flag` patch conforms to the
@@ -70,7 +76,7 @@ the `directMap` method.
 
 The partitioned approach uses the `pimpleFluid` fluid model, a
 `nonLinearGeometryTotalLagrangianTotalDisplacement` solid model solved with
-PETSc SNES, and IQNILS (default) or Aitken coupling. The quasi-monolithic
+PETSc SNES, and IQN-ILS (default) or Aitken coupling. The quasi-monolithic
 approach (`fluidSolidInterface NewtonQuasiMonolithic`) solves the fluid
 velocity and pressure (`newtonIcoFluid`) and the solid velocity
 (`nonLinearGeometryTotalLagrangianVelocity`, with the same St. Venant-Kirchhoff
@@ -84,15 +90,15 @@ sub-iterations.
 The tutorial case can be run using the included `Allrun` script:
 
 ```bash
-./Allrun                      # partitioned IQNILS, serial
-./Allrun parallel             # partitioned IQNILS, parallel
+./Allrun                      # partitioned IQN-ILS, serial
+./Allrun parallel             # partitioned IQN-ILS, parallel
 ./Allrun aitken               # partitioned Aitken, serial
 ./Allrun aitken parallel      # partitioned Aitken, parallel
 ./Allrun monolithic           # quasi-monolithic Newton, serial
 ./Allrun monolithic parallel  # quasi-monolithic Newton, parallel
 ```
 
-The default files are the partitioned IQNILS setup. The Aitken and
+The default files are the partitioned IQN-ILS setup. The Aitken and
 quasi-monolithic files are stored beside them as `*.aitken` and `*.monolithic`
 files, which `Allrun` links in and `Allclean` removes again. The case needs
 OpenFOAM.com and a solids4foam build with PETSc; with other OpenFOAM variants,
@@ -184,9 +190,12 @@ and the drag forces agree within about $$25\%$$; by $$0.2$$ s both are an order
 of magnitude smaller and no longer agree. At these tiny loads, the cross-stream
 displacement (below $$10^{-8}$$ m) is at the level of the solver tolerances and
 differs between the approaches. The flapping of the foil, if it develops later
-in the run, has not been verified.
+in the run, has not been verified, so `endTime` is set to the verified
+$$0.2$$ s. Longer runs need a larger `endTime`, and probably a perturbation of
+the inflow, like the transverse inlet velocity of `blockWithFlexibleTail`, to
+break the symmetry.
 
-The full run is expensive. On an Apple M1 Ultra, the first $$0.2$$ s takes
+The run is expensive. On an Apple M1 Ultra, the first $$0.2$$ s takes
 about 13 min for the partitioned IQN-ILS setup on 2 processes (5 to 15
 coupling iterations per time step). A quasi-monolithic time step takes four
 to five Newton iterations and about 50 s in serial, so the first $$0.2$$ s
