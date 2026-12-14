@@ -9,7 +9,7 @@ assignees: ""
 ## Pre-release
 
 - [ ] All target PRs merged into `development`; CI green (`buildAndTest`, `buildAndRegressionTest`)
-- [ ] `./Alltest` and `./Alltest-regression` pass locally on each supported OpenFOAM/foam-extend version
+- [ ] `./Alltest` (regression and smoke tests) and `./Alltest --smoke-tests` pass locally on each supported OpenFOAM/foam-extend version
 - [ ] Update and validate `CITATION.cff` for CFF 1.2.0 (`version`,
       `date-released`, `repository-code`, and author affiliations as strings);
       retain any paper DOI under `preferred-citation` unless a software DOI is minted
