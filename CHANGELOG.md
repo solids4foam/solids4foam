@@ -772,6 +772,17 @@ release. For complete commit-level details and contributor information, see the
   drops the block-structured FSI1, FSI2, FSI3 and coupling studies and the
   `--mesh-family` option; their recorded results are kept in the
   verification README for reference.
+- `newtonIcoFluid` no longer re-evaluates its cached viscous fields (`grad(U)`,
+  the transpose stress and its divergence, the viscous Laplacian and
+  `ddt(U)`) every time a residual unpacks the solution. The cache decides
+  itself: it compares the velocity, the mesh points, the time index and the
+  time step, and for a new iterate also the flux and the boundary `snGrad` of
+  the velocity, which a condition such as `newMovingWallVelocity` evaluates
+  with the registered `grad(U)`. In the quasi-monolithic coupling the fluid
+  residual then reuses the evaluation made for the interface pressure
+  gradient at the same state, which halves the viscous-field evaluations per
+  residual when no velocity condition reads `grad(U)`. Results are unchanged
+  (#854).
 - The `solidPointDisplacementAlongLine` function object now runs in
   parallel, sorts the points by their distance from `startPoint`, and writes
   one row each time it writes: the time, then `Dx Dy Dz` at each point in
