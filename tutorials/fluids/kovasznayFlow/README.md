@@ -1,0 +1,195 @@
+---
+sort: 5
+---
+
+# Kovasznay flow: `kovasznayFlow`
+
+Prepared by Amirhossein Taran
+
+---
+
+## Tutorial Aims
+
+- Verifies the high-order (k-exact) residual of the `newtonIcoFluid` coupled
+  Newton-Raphson fluid solver with convection, on a steady Navier-Stokes flow
+  with inflow and outflow boundaries.
+- Checks that the k = 3 residual reproduces a polynomial flow, the plane
+  stagnation-point flow, to round-off.
+
+---
+
+## Case Overview
+
+The Kovasznay flow [^kovasznay1948] is an exact steady solution of the
+incompressible Navier-Stokes equations, resembling the wake behind a row of
+cylinders:
+
+$$
+u = 1 - e^{\lambda x} \cos(2 \pi y), \qquad
+v = \frac{\lambda}{2 \pi} e^{\lambda x} \sin(2 \pi y), \qquad
+p = \frac{1}{2}\left(1 - e^{2 \lambda x}\right),
+$$
+
+$$
+\lambda = \frac{Re}{2} - \sqrt{\frac{Re^2}{4} + 4 \pi^2},
+$$
+
+with $$Re = 1/\nu$$ for unit velocity and length scales. The case uses
+$$Re = 40$$ ($$\nu = 0.025$$ m$$^2$$/s), so $$\lambda \approx -0.9637$$. The
+domain is $$[-0.5, 1] \times [-0.5, 1.5]$$ m, meshed with
+$$24 \times 32$$ square cells ($$h = 1/16$$ m).
+
+In the decaying Taylor-Green vortex the convection term
+$$(\mathbf{u} \cdot \nabla)\mathbf{u}$$ is a gradient, which the pressure
+balances, so it tests the convective flux only weakly. Here the convection is
+not a gradient: its rotational part balances the viscous term. The flow enters
+through the `left` boundary and leaves through the `right` one, and the
+pressure has a non-zero normal gradient there.
+
+| Boundary | Velocity | Pressure |
+| --- | --- | --- |
+| `left`, `right`, `bottom`, `top` | exact value | exact normal gradient |
+
+The exact velocity is set by the `kovasznayFlowVelocity` condition, built in
+the case's `src`, which also gives the exact velocity at the face quadrature
+points of the high-order residual. The exact normal pressure gradient depends
+on $$x$$ only, so it is a uniform `fixedGradientCorrected` value on each patch.
+The high-order residual takes the boundary pressure from the reconstruction
+in the boundary cell and does not use these gradients. The second-order
+residual does.
+
+`constant/fluidProperties` selects the high-order residual
+(`highOrderCoeffs`) with cubic reconstructions (`polynomialOrder 3`),
+convection (`convection yes`) and the `alpha` pressure stabilisation. The
+high-order convective flux is central. The pressure is set to zero in the cell
+at `pRefPoint`.
+
+The steady problem is solved in one step of the `steadyState` time scheme,
+starting from $$\mathbf{u} = (1, 0, 0)$$ and $$p = 0$$.
+
+---
+
+## Running the Case
+
+The case is run with the included `Allrun` script, which needs OpenFOAM.com
+and PETSc:
+
+```bash
+# Build the exact velocity boundary condition
+(cd src && ./Allwmake)
+
+# Copy 0.orig to 0
+restore0Dir
+
+# Create the mesh
+runApplication blockMesh
+
+# Run the solver
+runApplication solids4Foam
+```
+
+---
+
+## Expected Results
+
+Newton's method converges in four iterations from the uniform initial
+fields:
+
+```console
+Time = 1
+
+Evolving fluid model: newtonIcoFluid
+Solving the fluid for U and p
+Reading the PETSc options from "fvSolution" for Up
+  0 SNES Function norm 1.991524673611e-01
+    Linear solve converged due to CONVERGED_RTOL iterations 53
+  1 SNES Function norm 5.359664553987e-02
+    Linear solve converged due to CONVERGED_RTOL iterations 68
+  2 SNES Function norm 2.126639431428e-04
+    Linear solve converged due to CONVERGED_RTOL iterations 67
+  3 SNES Function norm 5.453533587593e-08
+    Linear solve converged due to CONVERGED_RTOL iterations 66
+  4 SNES Function norm 5.855838293411e-14
+  Nonlinear solve converged due to CONVERGED_FNORM_ABS iterations 4
+```
+
+On this mesh the L2 errors of the cell values against the exact cell averages
+are $$7.2 \times 10^{-4}$$ in the velocity and $$3.8 \times 10^{-4}$$ in the
+pressure (up to a constant). The second-order residual
+(`highOrderResidual no`) gives $$1.3 \times 10^{-2}$$ and
+$$8.8 \times 10^{-3}$$.
+
+---
+
+## Verification and Convergence Study
+
+The opt-in `verification/Allverify` script runs two studies on uniform meshes
+of $$3 \cdot 2^L \times 4 \cdot 2^L$$ cells for level $$L$$. It compares the
+cell values with the exact cell averages, and the pressure up to a constant.
+
+The first study, `exactness`, solves the plane stagnation-point flow
+$$u = x$$, $$v = -y$$, $$p = -(x^2 + y^2)/2$$ on the same domain, selected
+with `solution stagnationPoint` in the velocity condition. The velocity is
+linear and the pressure quadratic, so the k = 3 residual must reproduce them
+to round-off on any mesh. This checks the face integration of the
+convective flux and the boundary data. The L2 errors are:
+
+| Cells | U | p |
+| --- | --- | --- |
+| 6 $$\times$$ 8 | 5.5e-14 | 2.2e-14 |
+| 12 $$\times$$ 16 | 1.8e-12 | 1.4e-12 |
+| 24 $$\times$$ 32 | 9.5e-13 | 5.5e-13 |
+
+Started from the exact cell averages, k = 2 reproduces the flow too. From
+the uniform initial fields, Newton's method does not converge for k = 2 on
+the two coarsest meshes, or for the second-order residual on the coarsest, so
+the study runs k = 3 only.
+
+The second study, `order`, solves the Kovasznay flow with the second-order
+and k = 3 residuals. The L2 errors are:
+
+| Cells | Second-order U | Second-order p | k = 3 U | k = 3 p |
+| --- | --- | --- | --- | --- |
+| 12 $$\times$$ 16 | 5.6e-2 | 3.1e-2 | 7.6e-3 | 3.7e-3 |
+| 24 $$\times$$ 32 | 1.3e-2 | 8.8e-3 | 7.2e-4 | 3.8e-4 |
+| 48 $$\times$$ 64 | 2.7e-3 | 1.7e-3 | 5.8e-5 | 4.0e-5 |
+| 96 $$\times$$ 128 | 6.4e-4 | 3.4e-4 | 4.1e-6 | 3.2e-6 |
+| 192 $$\times$$ 256 | | | 2.6e-7 | 2.5e-7 |
+| Order, two finest | 2.07 | 2.31 | 3.96 | 3.68 |
+
+The second-order residual converges at second order. With k = 3 the velocity
+reaches fourth order. The pressure is fourth order in the interior and next
+to the `bottom` and `top` boundaries, where its exact normal gradient is
+zero. In the three cell layers next to `left` and `right`, where the exact
+pressure has a normal gradient, its L2 order is 3.6, and the largest error,
+in the cells on these boundaries, is third order. The L2 order of the whole
+pressure field therefore tends to 3.5, and the study expects at least 3.5
+for it. The same near-boundary error appears in the decayingTaylorGreenVortex
+problem when the domain is shifted, so that the exact pressure has a normal
+gradient on the walls.
+
+The default levels give the first four rows in about four minutes. The
+192 $$\times$$ 256 row was run separately, from the exact cell averages and
+with `ksp_rtol 1e-3`, because the linear solves on that mesh need more than
+1000 GMRES iterations. The looser linear tolerance does not change the
+result, which is set by the Newton tolerances, and on 96 $$\times$$ 128 cells
+it gives the same errors.
+
+Run one study with `--studies exactness` or `--studies order`, other
+residuals with `--configs secondOrder k2 k3` and other meshes with
+`--levels`. The errors are written to
+`verification/postProcessing/kovasznay_errors.csv`.
+
+The case's `regressionTest.sh` runs the tutorial and checks that Newton's
+method converges, that the `exactness` study passes, and that the k = 3
+errors of the `order` study on 12 $$\times$$ 16 and 24 $$\times$$ 32 cells
+match reference values to within 1%. It takes about 20 seconds, and it skips
+the last two checks when `python3` is not available.
+
+---
+
+## References
+
+[^kovasznay1948]: [Kovasznay, L. I. G. (1948). Laminar flow behind a
+ two-dimensional grid, Mathematical Proceedings of the Cambridge Philosophical
+ Society 44(1), 58–62](https://doi.org/10.1017/S0305004100023999)

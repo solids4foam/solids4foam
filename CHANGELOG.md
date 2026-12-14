@@ -8,6 +8,17 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- The `kovasznayFlow` tutorial verifies the high-order `newtonIcoFluid`
+  residual with convection on the steady Kovasznay flow at Re = 40, which has
+  inflow and outflow boundaries and a convection term that is not a gradient.
+  Its `verification/Allverify` first checks that the k = 3 residual
+  reproduces a plane stagnation-point flow to round-off, and then runs a mesh
+  refinement study. There k = 3 converges at fourth order in the velocity and
+  at order 3.5 in the pressure, whose error is third order in the cells next
+  to the inflow and outflow boundaries. The tutorial's
+  `kovasznayFlowVelocity` condition gives the exact velocity, also at the face
+  quadrature points, and its `regressionTest.sh` checks the convergence, the
+  stagnation-point flow and the k = 3 errors on two meshes.
 - `kirchhoffPlate` solid model: free plate edges. The finite area conditions
   `freeEdgeDisplacement` (for `w`, rewritten, see Changed) and the new
   `freeEdgeMoment` (for `M`) impose the vanishing bending moment and
