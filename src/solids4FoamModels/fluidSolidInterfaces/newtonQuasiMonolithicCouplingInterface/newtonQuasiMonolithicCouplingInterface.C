@@ -21,6 +21,7 @@ License
 
 #ifdef OPENFOAM_COM
 
+#include <limits>
 #include "newtonQuasiMonolithicCouplingInterface.H"
 #include "addToRunTimeSelectionTable.H"
 #include "interfaceToInterfaceMapping.H"
@@ -29,6 +30,7 @@ License
 #include "fixedDisplacementFvPatchVectorField.H"
 #include "solidTractionFvPatchVectorField.H"
 #include "newtonIcoFluid.H"
+#include "OStringStream.H"
 #include "linGeomVelocitySolid.H"
 #include "nonLinGeomTotalLagVelocitySolid.H"
 #include "dynamicMotionSolverFvMesh.H"
@@ -175,6 +177,34 @@ const char* const blockConvergenceNames[] =
 
 // Default floor tolerance of a block, relative to its run reference
 const scalar blockConvergenceDefaultFloor = 1e-7;
+
+
+// Dictionary written at full double precision whatever the writePrecision,
+// so that the run references of the per-block convergence test read back
+// exactly on a restart
+class fullPrecisionIOdictionary
+:
+    public IOdictionary
+{
+public:
+
+    fullPrecisionIOdictionary(const IOobject& io)
+    :
+        IOdictionary(io)
+    {}
+
+    virtual bool writeData(Ostream& os) const
+    {
+        const int oldPrecision =
+            os.precision(std::numeric_limits<scalar>::max_digits10);
+
+        const bool ok = IOdictionary::writeData(os);
+
+        os.precision(oldPrecision);
+
+        return ok;
+    }
+};
 
 
 }
@@ -3532,7 +3562,7 @@ void newtonQuasiMonolithicCouplingInterface::setBlockConvergence(SNES snes)
 
         blockConvergenceRefDictPtr_.reset
         (
-            new IOdictionary
+            new fullPrecisionIOdictionary
             (
                 IOobject
                 (
@@ -3590,15 +3620,63 @@ void newtonQuasiMonolithicCouplingInterface::setBlockConvergence(SNES snes)
             }
         }
 
+        // A run continued from a written time (its time index read from
+        // uniform/time) without the stored references restarts them from
+        // this step, so the floor of each block can differ from that of the
+        // continuous run. A new run has no references to read
+        const bool missingRefs =
+            !blockConvergenceRefDictPtr_().found("runReference");
+        if
+        (
+            runTime.startTimeIndex() > 0
+         && returnReduce(missingRefs, orOp<bool>())
+        )
+        {
+            WarningInFunction
+                << "The run continues from time "
+                << runTime.timeName(runTime.startTime().value())
+                << ", but its "
+                << fileName
+                   (
+                       runTime.timeName(runTime.startTime().value())
+                      /fluidMesh().dbDir()/"uniform"
+                      /"blockConvergenceReferences"
+                   ).c_str()
+                << " is missing"
+                << (
+                       Pstream::parRun()
+                     ? " in at least one processor directory"
+                     : ""
+                   )
+                << "." << nl
+                << "    The run reference of each block of the per-block "
+                << "Newton convergence test restarts from this step, so the "
+                << "convergence decisions, and so the results, may differ "
+                << "slightly from those of a continuous run." << endl;
+        }
+
+        // The same references on every process, so that every process
+        // reaches the same convergence decision
+        for (label b = 0; b < N_CONVERGENCE_BLOCKS; ++b)
+        {
+            reduce(blockConvergenceRunRef_[b], maxOp<scalar>());
+        }
+
+        // The run references are reported at full precision, as stored, so
+        // that the values read on a restart can be compared with the file
         Info<< "Per-block Newton convergence test of the unscaled residual "
             << "blocks:";
         for (const label b : blockConvergenceTested())
         {
+            OStringStream runRefStr;
+            runRefStr.precision(std::numeric_limits<scalar>::max_digits10);
+            runRefStr << blockConvergenceRunRef_[b];
+
             Info<< nl << "    " << blockConvergenceNames[b]
                 << ": rtol " << blockConvergenceRtol_[b]
                 << ", atol " << blockConvergenceAtol_[b]
                 << ", floor " << blockConvergenceFloor_[b]
-                << ", run reference " << blockConvergenceRunRef_[b];
+                << ", run reference " << runRefStr.str().c_str();
         }
         Info<< endl;
 

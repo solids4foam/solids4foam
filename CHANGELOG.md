@@ -210,7 +210,8 @@ release. For complete commit-level details and contributor information, see the
   residuals must each meet `||r_b|| <= max(atol_b, rtol_b*S_b, floor_b*R_b)`,
   where `S_b` is the block's norm at the start of the step (the larger of the
   first two Newton iterations) and `R_b` the largest `S_b` of the run, which
-  is written to `uniform/blockConvergenceReferences` for restarts. The
+  is written at full precision to `uniform/blockConvergenceReferences` for
+  restarts (a restart without that file warns and restarts `R_b`). The
   defaults are `rtol_b` = `snes_rtol`, `atol_b` = 0 and `floor_b` = 1e-7,
   so that the floor, an absolute tolerance scaled by each block's own
   magnitude, lets steady problems converge instead of chasing round-off.
