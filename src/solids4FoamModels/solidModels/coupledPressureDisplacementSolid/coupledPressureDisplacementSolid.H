@@ -156,8 +156,9 @@ class coupledPressureDisplacementSolid
         //- Viscosity/damping coefficient
         mutable dimensionedScalar K_;
 
-        //- Relative tolerance
-        const scalar relativeTol_;
+        //- Tolerance on the largest change of DD over a corrector, relative
+        //  to the largest DD
+        const scalar sTol_;
 
         //- Reference configuration mesh points;
         const pointIOField refPoints_;

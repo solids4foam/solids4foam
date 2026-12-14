@@ -790,6 +790,16 @@ release. For complete commit-level details and contributor information, see the
   `pipeCrush`, `shallowIroning`, `twistingHemisphere` and `upsetBillet` set
   `stopOnError no`, because some of their steps reach `nCorrectors`. With
   this model, `residualFile` no longer writes anything to `residual.dat`.
+- `coupledPressureDisplacementSolid` reads its convergence tolerance from
+  `sTol` instead of `solutionTolerance` (#606). How it is used is unchanged:
+  the corrector loop stops when the largest change in `DD`, relative to the
+  largest `DD`, falls below `sTol` times the largest value it has had in the
+  time step, or below `sTol` when that value is less than one. The default is
+  still 1e-06. This model does not use `rTol`, `aTol`, `divTol` or
+  `stopOnError` (#521). `solutionTolerance` and `alternativeTolerance` (which
+  the model never used) are no longer read, and a case that still sets them
+  stops with an error naming `sTol`. Its tutorials set `sTol` to their former
+  `solutionTolerance`, so their results are unchanged.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,
