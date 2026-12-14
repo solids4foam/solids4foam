@@ -59,6 +59,19 @@ Description
     derivative are continuous where a face changes between outflow and
     backflow, so no smoothing is needed.
 
+    Choosing a condition: without the mean, p = p0 + c, and with beta = 0.5
+    this is the standard totalPressure condition, p = p0 - 0.5*|U|^2 on
+    backflow faces, apart from its use of the full velocity instead of u_n.
+    - totalPressure: the traction of Esmaily Moghadam et al. with beta = 0.5.
+      It also stabilises backflow that is uniform over the whole outlet, by
+      lowering the patch pressure, and so the mean pressure, below p0.
+    - backflowStabilisedOutletPressure: where the mean outlet pressure must
+      stay at p0. The correction only redistributes the pressure over the
+      patch, so it gives no stabilisation where the backflow is uniform
+      over the whole outlet.
+    - circulationPressure with inflowTotalPressure: an opening coupled to a
+      circulation network, whose pressure is then the mean.
+
     phi is the flux as the solver holds it when the condition is evaluated,
     that of the latest pressure correction, so within a time step c lags by
     one corrector. On a moving mesh pimpleFoam and pimpleFluid hold it
