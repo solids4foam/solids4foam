@@ -1129,14 +1129,25 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
      || solidModelDict().found("alternativeTolerance")
     )
     {
+        // What controls convergence depends on the solution algorithm
+        const char* advice =
+            "Set the convergence tolerances with rTol, aTol and sTol, "
+            "for example:\n\n"
+            "    rTol    1e-06;\n"
+            "    aTol    1e-50;\n"
+            "    sTol    1e-10;\n";
+
+        if (solutionAlg() == solutionAlgorithm::PETSC_SNES)
+        {
+            advice =
+                "With PETScSNES, convergence is controlled by the PETSc "
+                "options, for example -snes_rtol and -snes_atol.\n";
+        }
+
         FatalIOErrorInFunction(solidModelDict())
             << "solutionTolerance and alternativeTolerance are no longer used "
-            << "by " << typeName << "." << nl
-            << "Set the convergence tolerances with rTol, aTol and sTol "
-            << "instead, for example:" << nl << nl
-            << "    rTol    1e-06;" << nl
-            << "    aTol    1e-50;" << nl
-            << "    sTol    1e-10;" << nl
+            << "by " << typeName << ". Remove them." << nl
+            << advice
             << exit(FatalIOError);
     }
 

@@ -767,8 +767,9 @@ release. For complete commit-level details and contributor information, see the
   with the same `rTol`, `aTol` and `sTol` criteria as the total displacement
   solid models (#606). `solutionTolerance` and `alternativeTolerance` are no
   longer read by this model, and a case that still sets them stops with an
-  error naming the new entries. A case that sets neither now runs with the
-  defaults `rTol 1e-06`, `aTol 1e-50` and `sTol 1e-10`, rather than
+  error naming the new entries, or the PETSc options with `PETScSNES`. A case
+  that sets neither now runs with the defaults `rTol 1e-06`, `aTol 1e-50`
+  and `sTol 1e-10`, rather than
   `solutionTolerance 1e-06` and `alternativeTolerance 1e-07`. Its tutorials
   set `aTol` and `sTol` to their former `solutionTolerance` and
   `alternativeTolerance`; the eight that run on OpenFOAM.com need 0.80 to
@@ -801,11 +802,13 @@ release. For complete commit-level details and contributor information, see the
   stops with an error naming `sTol`. Its tutorials set `sTol` to their former
   `solutionTolerance`, so their results are unchanged.
 - `linGeomTotalDispSolid` and `nonLinGeomTotalLagTotalDispSolid` stop with an
-  error naming `rTol`, `aTol` and `sTol` when a case sets
-  `solutionTolerance` or `alternativeTolerance`, with every
-  `solutionAlgorithm` (#606). These models check convergence with `rTol`,
-  `aTol` and `sTol` and did not read the older entries, so a case that set
-  only those ran with the defaults. The tutorials that still set them no
+  error when a case sets `solutionTolerance` or `alternativeTolerance`, with
+  every `solutionAlgorithm` (#606). The error asks for them to be removed and
+  says what controls convergence instead: `rTol`, `aTol` and `sTol` with
+  `implicitSegregated`, and the PETSc options with `PETScSNES`; `explicit`
+  has no tolerances. Their segregated loop checks convergence with `rTol`, `aTol`
+  and `sTol` and did not read the older entries, so a case that set only
+  those ran with the defaults. The tutorials that still set them no
   longer do, which changes no results. The segregated total Lagrangian
   `rigidRotation` cases, which matched the old and new names with a regular
   expression, set `sTol` and `rTol` directly, with the same values.
