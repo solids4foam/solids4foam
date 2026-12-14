@@ -40,6 +40,49 @@ release. For complete commit-level details and contributor information, see the
   edges, closed-form solutions) and `manufacturedSolutionPlate` (method of
   manufactured solutions on uniform, skewed and triangular meshes). Each has
   a regression test and an opt-in `verification/` mesh-convergence study.
+- Cell-averaged inertia and damping terms in the high-order residual of the
+  solid models (`linearGeometryTotalDisplacement`,
+  `nonLinearGeometryTotalLagrangianTotalDisplacement`,
+  `nonLinearGeometryUpdatedLagrangian` and
+  `nonLinearGeometryTotalLagrangianVelocity`): the cell averages of the
+  reconstructed acceleration and velocity, from the new
+  `leastSquaresScheme::cellAverageValues()`, replace their values at the cell
+  centres. With the point-value schemes, `pointLeastSquares` and
+  `movingLeastSquares`, the centre values limited the transient terms to
+  second order in space. In the dynamic hyperelastic `manufacturedSolution`
+  case (total Lagrangian, p = 3, BDF4 with 160 time steps), the displacement
+  order between the 10^3 and 15^3 meshes rises from 2.4 to 3.9
+  (`pointLeastSquares`) and from 2.7 to 4.6 (`movingLeastSquares`), as in the
+  steady case, and the errors on 15^3 fall about five times. The time scheme
+  and the cell average are both weighted sums with constant weights, so any
+  `d2dt2Schemes` and `ddtSchemes` scheme can be used. The results are
+  unchanged for `kExactLeastSquares`, whose unknowns are cell averages, and
+  in steady cases. The approximate Jacobian (the preconditioner) still has
+  the diagonal mass matrix, so the Krylov iterations rise by 30-80 % at small
+  time steps (20-30 % longer runs in that case); a consistent preconditioner
+  is to follow. `Test-highOrderGrad` also checks that `cellAverageValues()`
+  reproduces the exact cell averages of polynomials up to the reconstruction
+  order.
+- The `dynamic` mode of the hyperelastic `manufacturedSolution` tutorial
+  starts from the exact solution history, so that the time scheme runs at its
+  full order from the first time step. The new
+  `initialiseNeoHookeanManufacturedSolution` utility in the tutorial's `src/`
+  folder, built by `src/Allwmake` and run by `Allrun` before the solver,
+  writes the exact displacement at the old time levels `D_0`, `D_0_0`, ...
+  (one level for `Euler`, three for `backward`, 2k - 1 for `BDF k`), or the
+  exact initial velocity and acceleration, `NewmarkV(D)` and `NewmarkA(D)`,
+  for `NewmarkBeta`. With `-cellAverage`, used for `kExactLeastSquares`, the
+  cell values are exact cell averages. `neoHookeanManufacturedSolution`
+  gains `acceleration()`. The steady mode is unchanged. In the temporal
+  verification (`verification/Allverify`, re-run on OpenFOAM.com v2606),
+  `NewmarkBeta` with the `cosine` time function now converges at second
+  order instead of first; a variant can set its own `time_steps` in the
+  reference JSON, and the `Euler-*-cosine` variants run up to 2560 time steps,
+  as their error reaches the first-order range only beyond 640. The dynamic
+  high-order regression tolerances are tightened to 2.5e-4 m and 1.1e3 Pa.
+  `Allrun` also accepts the `BDF2`, `BDF3` and `BDF4` time schemes, and the
+  README has the spatial convergence of the dynamic mode (BDF4, 160 time
+  steps) with the settings that reproduce it.
 - Quasi-monolithic (`NewtonQuasiMonolithic`) variants of the
   `collapsibleChannel`, `TurekHron2006` (FSI3), `womersleyTube` and `3dTube`
   tutorials, selected with `./Allrun monolithic` and restored by `Allclean`.
@@ -282,6 +325,17 @@ release. For complete commit-level details and contributor information, see the
   OpenFOAM.org it reads `nu` from `transportProperties` in the plain form
   (`nu 1e-06;`) as well as the dimensioned form.
   `cylinderInChannel` gains `./Allrun shortOutlet`, which exercises it.
+- The `backflowStabilisedOutletPressure` outlet pressure condition is its
+  pressure counterpart: the normal part of the same traction, applied
+  through the pressure. The mean outlet pressure is the given `p0`, and each
+  face gets `p0 + c - mean(c)` with `c = -beta*min(u_n, 0)^2` (`beta`
+  default 0.5, which makes the total pressure uniform over the backflow
+  faces). It does not depend on the viscosity or the cell size, needs no
+  smoothing and leaves the velocity condition (e.g.
+  `pressureInletOutletVelocity`) unchanged; it only removes energy at the
+  outlet. It requires a kinematic pressure. `cylinderInChannel` gains
+  `./Allrun shortOutlet backflowPressure`, whose regression check requires
+  it to reduce the backflow against a fixed outlet pressure.
 - A method of manufactured solutions tutorial for transient ALE fluid-solid
   interaction, `tutorials/fluidSolidInteraction/manufacturedSolutionFSI`
   (OpenFOAM.com, with PETSc): a channel flow coupled to a compliant
@@ -415,6 +469,18 @@ release. For complete commit-level details and contributor information, see the
   explicit or implicit schemes of order 1 to 4. The tutorials are in
   `tutorials/fluids/circulationModels`. It is currently only available for
   OpenFOAM.com.
+- `circulationPressure` has an optional backflow stabilisation,
+  `inflowTotalPressure yes;` (default `no`). The network pressure `P` is
+  imposed as the area-weighted mean over the patch, and each face gets
+  `P + rho*(c - mean(c))` with `c = -0.5*min(u_n, 0)^2`, so the total
+  pressure, not the static pressure, is uniform over the faces where fluid
+  enters. It is the normal part of the backflow-stabilised traction of
+  Esmaily Moghadam et al. (2011) with `beta = 0.5`, applied through the
+  pressure, so the velocity condition is unchanged and uniform inflow is left
+  alone. The network and the flux it is given are unchanged; at the patch
+  the option only removes energy. It is the correction of
+  `backflowStabilisedOutletPressure` with `beta = 0.5`, with the network
+  pressure as the mean. The `pipeWindkessel` regression test runs it.
 - Added the `BDF` ddt scheme, `default BDF 3;` in `ddtSchemes`, which applies
   the backward differentiation formula of order 1 to 6 to `fvm::ddt` and
   `fvc::ddt`, including the `ddtCorr` flux corrections used by the
@@ -768,6 +834,17 @@ release. For complete commit-level details and contributor information, see the
   `solutionTolerance` and `alternativeTolerance` are no longer read by this
   model, and a case that still sets them stops with an error naming the new
   entries. Its tutorials use `rTol`.
+- `newtonIcoFluid` no longer re-evaluates its cached viscous fields (`grad(U)`,
+  the transpose stress and its divergence, the viscous Laplacian and
+  `ddt(U)`) every time a residual unpacks the solution. The cache decides
+  itself: it compares the velocity, the mesh points, the time index and the
+  time step, and for a new iterate also the flux and the boundary `snGrad` of
+  the velocity, which a condition such as `newMovingWallVelocity` evaluates
+  with the registered `grad(U)`. In the quasi-monolithic coupling the fluid
+  residual then reuses the evaluation made for the interface pressure
+  gradient at the same state, which halves the viscous-field evaluations per
+  residual when no velocity condition reads `grad(U)`. Results are unchanged
+  (#854).
 - The `solidPointDisplacementAlongLine` function object now runs in
   parallel, sorts the points by their distance from `startPoint`, and writes
   one row each time it writes: the time, then `Dx Dy Dz` at each point in
@@ -1441,6 +1518,43 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- FSI interface mappings (`AMI`, `GGI`, `RBF`, `directMap`) print the
+  "Interpolating face values using ..." and "Interpolating point values
+  using ..." messages, and the `directMap` "Mapping face values" message,
+  only when the mapping's debug switch is on. They were printed on every
+  transfer, so at least once in every coupling iteration.
+- The `Make/options` of the utilities and boundary conditions inside tutorial
+  cases use `SOLIDS4FOAM_ROOT` from the environment when it is set. They
+  overrode it with the root found from the case (by searching upwards, or a
+  relative path), so a copy of a case outside the solids4foam tree could not
+  build them.
+- `collapsibleChannel`: the `Allrun` stops with an error if `setPoiseuilleFlow`
+  does not build or does not run. It carried on, and the solver started from
+  a fluid at rest instead of the Poiseuille flow.
+- The high-order face quadrature keeps the split of each face into triangles
+  when the mesh moves. `fvMeshQuadrature` chose the split again from the moved
+  points each time the least-squares data were rebuilt. On OpenFOAM.com and
+  foam-extend the split of a quadrilateral starts at its largest angle, which
+  flips between nearly equal angles, so the face quadrature points moved to
+  other places on the face. `nonLinearGeometryUpdatedLagrangian` with
+  `highOrderResidual` rebuilds the data every time step and accumulates the
+  deformation gradient at the face quadrature points, so it attached the
+  stored gradient to other points: on the hexahedral `blockPunch` mesh about
+  two thirds of the faces were split differently after a step. The split,
+  including the fallback to a face-centre split, is now chosen once and kept
+  until the topology changes. Results without mesh motion are unchanged, and
+  triangular faces were not affected. The quadrature stops if the stored split
+  no longer matches the faces, and warns when a face has become concave so
+  that a triangle of its split has folded over, as the integrals over that
+  face are then too large.
+- `nonLinearGeometryUpdatedLagrangian` with `highOrderResidual` stops when a
+  run is continued from a time other than the first. It accumulates the total
+  deformation gradient at the face quadrature points over the run but does not
+  write it, so a continued run started it again from the identity and silently
+  computed a different solution.
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` with `highOrderResidual`
+  is not affected: continued from t = 0.5 s, `blockPunch` matches the
+  uninterrupted run to round-off.
 - Tutorials decomposed with Scotch no longer change their decomposition from
   run to run because of Scotch's threads. Scotch 7 maps the graph with one
   thread per core by default, and the resulting decomposition, and hence the

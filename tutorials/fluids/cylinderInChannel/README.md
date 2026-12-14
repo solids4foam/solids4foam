@@ -127,6 +127,55 @@ same. The condition is smooth as faces change between outflow and backflow, so w
 `newtonIcoFluid` it converges in at most three Newton iterations per time
 step here. `./Allclean` restores the default `0/U`.
 
+### Short outlet with the backflow stabilised by the pressure
+
+```bash
+./Allrun shortOutlet backflowPressure  # pimpleFluid
+```
+
+The same short channel, with the backflow stabilised through the outlet
+pressure instead of the velocity. The outlet velocity is
+`pressureInletOutletVelocity` (`0/U.backflowPressure`), which makes the
+velocity normal on backflow faces, and the outlet pressure is
+`backflowStabilisedOutletPressure` (`0/p.backflowPressure`):
+
+$$
+p = p_0 + c - \overline{c}, \qquad
+c = -\beta \min(\boldsymbol{v} \cdot \boldsymbol{n}, 0)^2
+$$
+
+where $\overline{c}$ is the area-weighted mean of $c$ over the outlet, so the
+mean outlet pressure stays at $p_0 = 0$. With $\beta = 0.5$ the total
+pressure, not the static pressure, is uniform over the backflow faces, so a
+face drawing fluid in faster is pushed less. This is the normal part of the
+traction of `backflowStabilisedOutletVelocity`, applied through the pressure,
+so it does not depend on the viscosity or the size of the outlet cells.
+
+Against a fixed outlet pressure with the same velocity condition
+($\beta = 0$), it reduces the peak backflow flux from 0.995 % to 0.944 % of
+the outflux, and the peak kinetic energy influx from $3.7 \times 10^{-5}$ to
+$3.1 \times 10^{-5}$ (OpenFOAM v2412); $\beta = 1$ gives 0.900 % and
+$2.7 \times 10^{-5}$. The forces are unchanged. The backflow here is weak and
+slow, so the effect is small. The condition matters where backflow jets grow,
+e.g. at the openings of a heart model coupled to a circulation network, where
+the same correction is the `inflowTotalPressure` option of
+`circulationPressure`. `./Allclean` restores the default `0/U` and `0/p`.
+
+Choosing a condition: without the mean $\overline{c}$, and with
+$\beta = 0.5$, the condition is the standard `totalPressure`,
+$p = p_0 - 0.5|\boldsymbol{v}|^2$ on backflow faces, apart from its use of the
+full velocity.
+
+- `totalPressure`: the traction of Esmaily Moghadam et al. with
+  $\beta = 0.5$. It also stabilises backflow that is uniform over the whole
+  outlet, by lowering the outlet pressure, and so its mean, below $p_0$.
+- `backflowStabilisedOutletPressure`: where the mean outlet pressure must stay
+  at $p_0$. The correction only redistributes the pressure over the outlet, so
+  it gives no stabilisation where the backflow is uniform over the whole
+  outlet.
+- `circulationPressure` with `inflowTotalPressure`: an opening coupled to a
+  circulation network, whose pressure is then the mean.
+
 ---
 
 ## Analysing the Results

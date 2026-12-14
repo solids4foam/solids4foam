@@ -1282,14 +1282,28 @@ label nonLinGeomTotalLagVelocitySolid::formResidual
     // The residual vector is defined as
     // F = div(sigma) + rho*g - rho*ddt(U) - dampingCoeff*rho*U
     // where the stabilisation term has been rolled into the div(sigma) term
-    vectorField residual
-    (
-        fvc::div(forcePtr())
-      + rho()
-       *(
-            g() - ddtU(U) - dampingCoeff()*U
-        )
-    );
+    vectorField residual(fvc::div(forcePtr()));
+
+    if (highOrderResidual())
+    {
+        // Inertia and damping: the cell averages of the reconstructed
+        // acceleration and velocity (unchanged for cell-average unknowns).
+        // The averaging weights are constant, so the average of ddtU(U)
+        // equals the backward scheme applied to the cell averages of the
+        // velocity. The damping term is evaluated only if there is damping
+        const leastSquaresScheme& ls = displacementLeastSquares();
+
+        residual += rho()*(g() - ls.cellAverageValues(ddtU(U)()));
+
+        if (dampingCoeff().value() > SMALL)
+        {
+            residual -= dampingCoeff()*rho()*ls.cellAverageValues(U);
+        }
+    }
+    else
+    {
+        residual += rho()*(g() - ddtU(U) - dampingCoeff()*U);
+    }
 
     // Make residual extensive as fvc operators are intensive (per unit volume)
     residual *= mesh.V();
