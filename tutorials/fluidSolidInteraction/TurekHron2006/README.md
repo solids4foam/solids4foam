@@ -50,8 +50,9 @@ coupling between the fluid and the solid is activated after 2 s.
 
 The tutorial and verification study both use `StVenantKirchhoffElastic`,
 the St. Venant-Kirchhoff constitutive law specified by the benchmark.
-For FSI3, both use `outerCorrTolerance 1e-5`; at `1e-6`, the IQN-ILS
-residual occasionally stalls just above the tolerance during longer runs.
+For FSI3, the tutorial uses `outerCorrTolerance 1e-5`, as at `1e-6` the
+IQN-ILS residual occasionally stalls just above the tolerance during longer
+runs; the verification study uses `1e-6`.
 
 The fluid mesh is the level-0 mesh of the Gmsh family of the verification
 study (`verification/gmsh/fsi3_gmsh_mesh.py`): 27 610 quadrilateral-dominant
@@ -61,8 +62,8 @@ walls, and an unstructured mesh elsewhere whose size grows with the distance
 from the cylinder and plate, up to `7 mm` in the wake and `16 mm` elsewhere.
 The first cell next to the cylinder, the plate and the channel walls is
 `0.3`, `0.3` and `0.4 mm` high, and each long side of the plate is lined by
-222 faces, 215 of them uniform. The mesh is stored, gzipped, in `constant/fluid/polyMesh.orig`,
-which `Allrun` copies to `constant/fluid/polyMesh`. It is regenerated, with
+222 faces, 215 of them uniform. The mesh is stored, gzipped, in
+`constant/fluid/polyMesh.orig`, which `Allrun` copies to `constant/fluid/polyMesh`. It is regenerated, with
 Gmsh 4.11.1, by
 
 ```bash
