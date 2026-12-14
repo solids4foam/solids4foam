@@ -1,4 +1,6 @@
+ifeq ($(SOLIDS4FOAM_ROOT),)
 SOLIDS4FOAM_ROOT := ../../../../..
+endif
 
 sinclude $(SOLIDS4FOAM_ROOT)/etc/wmake-options
 sinclude $(SOLIDS4FOAM_ROOT)/../etc/wmake-options

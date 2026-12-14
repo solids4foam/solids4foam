@@ -923,6 +923,24 @@ nonLinGeomUpdatedLagSolid::nonLinGeomUpdatedLagSolid
             << abort(FatalError);
     }
 
+    // The total deformation gradient at the face quadrature points is
+    // accumulated over the run but is not written, so a continued run would
+    // start it again from I while the cell-centred F is read back
+    if (highOrderResidual() && runTime.startTimeIndex() > 0)
+    {
+        FatalErrorInFunction
+            << "Continuing from time " << runTime.timeName()
+            << " is not supported with highOrderResidual." << nl << nl
+            << "    The deformation gradient at the face quadrature points "
+            << "is accumulated over the run but is not written, so the "
+            << "continued run would start it again from the identity." << nl
+            << nl
+            << "    Run the case again from its start time, or use "
+            << "nonLinearGeometryTotalLagrangianTotalDisplacement, which "
+            << "can be continued with highOrderResidual."
+            << exit(FatalError);
+    }
+
     // A multi-material run needs a material-aware gradient
     checkFrameworkGradScheme(DD().name());
 
@@ -1358,22 +1376,29 @@ label nonLinGeomUpdatedLagSolid::formResidual
     // F = div(sigma) + rho*g
     //     - rho*d2dt2(D) - dampingCoeff*rho*ddt(D) + stabilisationTerm
     // where, here, we roll the stabilisationTerm into the div(sigma)
-    vectorField residual
-    (
-        fvc::div(force)
-      + rho()
-       *(
-           g() - dampingCoeff()*fvc::ddt(D())
-        )
-    );
+    vectorField residual(fvc::div(force));
 
     if (highOrderResidual())
     {
-        residual -= rho()*hofvc::d2dt2(D());
+        // Inertia and damping: the cell averages of the reconstructed
+        // acceleration and velocity (unchanged for cell-average unknowns).
+        // The damping term is evaluated only if there is damping
+        residual += rho()*(g() - hofvc::d2dt2(D()));
+
+        if (dampingCoeff().value() > SMALL)
+        {
+            residual -= dampingCoeff()*rho()*hofvc::ddt(D());
+        }
     }
     else
     {
-        residual -= rho()*fvcD2dt2Compat(D());
+        residual +=
+            rho()
+           *(
+                g()
+              - fvcD2dt2Compat(D())
+              - dampingCoeff()*fvc::ddt(D())
+            );
     }
 
     // Make residual extensive as fvc operators are intensive (per unit volume)

@@ -22,11 +22,15 @@ fi
 # Restore the stored case format
 solids4Foam::restoreCaseFormat .
 
-# Restore the default initial velocity after ./Allrun shortOutlet
-if [ -f 0/U.default ]
-then
-    \mv 0/U.default 0/U
-fi
+# Restore the default initial fields after ./Allrun shortOutlet or
+# ./Allrun backflowPressure
+for field in U p
+do
+    if [ -f 0/${field}.default ]
+    then
+        \mv 0/${field}.default 0/${field}
+    fi
+done
 
 # Reset the fluid model selected by ./Allrun <fluidModel>
 solids4Foam::requireGnuSed

@@ -84,7 +84,7 @@ The following entries of the coefficients sub-dictionary are relevant:
 | `solutionAlgorithm` | `implicitSegregated` | Must be `PETScSNES` |
 | `velocityBasedMomentumStabilisation` | `false` | See below |
 | `tractionPatchSurfaceGradient` | `false` | Traction-face area, see below |
-| `highOrderCoeffs` | none | `highOrderResidual`, see below |
+| `highOrderCoeffs` | none | High-order residual, see below |
 | `dampingCoeff` | `0` | Damping in the momentum equation |
 | `restart` | `false` | Needed to restart, see below |
 | `stabilisation` | auto-created if absent | Momentum stabilisation |
@@ -118,6 +118,14 @@ The high-order residual is enabled with `highOrderResidual true;` in the
 reconstruction, as in the `plateHole` tutorial
 (`constant/solidProperties.highOrder`). It is available for
 `nonLinearGeometryTotalLagrangianVelocity` only.
+
+With the high-order residual, the inertia and damping terms are the cell
+averages of the reconstructed acceleration and velocity, from
+`leastSquaresScheme::cellAverageValues()`, rather than their values at the
+cell centres (see the `pointLeastSquares` README). The averaging weights are
+constant, so this equals the backward scheme applied to the cell averages of
+the velocity. For `kExactLeastSquares`, whose unknowns are cell averages, the
+values are used as they are.
 
 #### `tractionPatchSurfaceGradient`
 
