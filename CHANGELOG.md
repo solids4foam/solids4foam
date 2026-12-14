@@ -718,7 +718,10 @@ release. For complete commit-level details and contributor information, see the
   OpenFOAM.com with PETSc the fluid mesh follows the plate with the
   pseudo-solid `meshMotionTotalDisplacement` motion; elsewhere it keeps
   `velocityLaplacian`, which supports only the short regression run, not
-  full FSI2 or FSI3 runs. The regression test now couples from `t = 0`
+  full FSI2 or FSI3 runs. The tutorial no longer runs on foam-extend, whose
+  results differ from those of OpenFOAM.com and OpenFOAM.org by more than
+  the regression tolerances (#871); its foam-extend-only regression
+  references are removed. The regression test now couples from `t = 0`
   with the inflow ramped up over its 100 steps, and its OpenFOAM.com
   references change (tip `u_y` `-1.43503e-4 m`, force on the plate and
   cylinder `Fx 7.55377 N` and `Fy -0.0479641 N`). The verification driver

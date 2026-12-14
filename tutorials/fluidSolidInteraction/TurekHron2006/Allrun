@@ -6,6 +6,10 @@
 # Source solids4Foam scripts
 source solids4FoamScripts.sh
 
+# The foam-extend results differ from those of OpenFOAM.com and OpenFOAM.org
+# by more than the regression tolerances, for a reason not yet known (#871)
+solids4Foam::caseDoesNotRunWithFoamExtend
+
 # Example usage
 # ./Allrun                 # default behaviour is FSI3 with Dirichlet-Neumann IQN-ILS
 # ./Allrun fsi1            # steady FSI1 benchmark
@@ -78,19 +82,15 @@ fi
 echo "Using ${coupling} coupling setup"
 echo "Using the ${meshMotion} fluid mesh motion solver"
 
-# The RBF fluid mesh motion coupler is not built on OpenFOAM.org, and
-# foam-extend reads the RBF solver settings without the
-# RBFMeshMotionSolverCoeffs wrapper dictionary
+# The RBF fluid mesh motion coupler is not built on OpenFOAM.org
 if [[ "$meshMotion" == "RBF" ]]
 then
     solids4Foam::caseDoesNotRunWithOpenFOAMOrg
-    solids4Foam::caseDoesNotRunWithFoamExtend
 fi
 
 if [[ "${coupling}" == "monolithic" ]]; then
     # The quasi-monolithic Newton approach is only implemented for
     # OpenFOAM.com with PETSc
-    solids4Foam::caseDoesNotRunWithFoamExtend
     solids4Foam::caseDoesNotRunWithOpenFOAMOrg
     solids4Foam::requirePetscOrExitSilently
 

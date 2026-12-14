@@ -208,6 +208,11 @@ Optionally, if `gnuplot` is installed, a file `deflection.pdf` will be created
 with the displacement history of point A and a file `force.pdf` will be
 created with the history of the force on the cylinder and plate.
 
+The case does not run with foam-extend: its results differ from those of
+OpenFOAM.com and OpenFOAM.org by more than the regression tolerances, for a
+reason not yet known
+([#871](https://github.com/solids4foam/solids4foam/issues/871)).
+
 The variant is selected with `fsi1`, `fsi2` or `fsi3` (the default):
 
 ```bash
@@ -258,8 +263,8 @@ with AMI.
 On OpenFOAM.com with PETSc, the fluid mesh moves with a linear elastic
 pseudo-solid (`solids4foamSolidModel` with `meshMotionTotalDisplacement`, the
 `*.pseudoSolid` files, which `Allrun` selects), whose stiffness is scaled by
-the inverse distance from the plate and the cylinder. On OpenFOAM.org and
-foam-extend, which do not build that model, and on OpenFOAM.com without
+the inverse distance from the plate and the cylinder. On OpenFOAM.org, which
+does not build that model, and on OpenFOAM.com without
 PETSc, `Allrun` uses the finite volume `velocityLaplacian` mesh motion solver
 instead. It folds cells of the Gmsh fluid meshes at the full plate amplitude of
 `FSI2` and `FSI3`, so on these builds only short runs, such as that of the

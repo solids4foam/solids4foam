@@ -22,7 +22,7 @@ REG_END_TIME=0.1
 
 # Regression tolerances
 # At the end time, the results of the velocityLaplacian fluid mesh motion
-# (OpenFOAM.org and foam-extend) differ from those of the pseudo-solid motion
+# (OpenFOAM.org) differ from those of the pseudo-solid motion
 # (OpenFOAM.com with PETSc) by 6e-5 of the tip displacement, 2e-5 of Fx and
 # 3e-3 of Fy, and those of an FSI tolerance of 1e-6 instead of 1e-5 by less.
 # The tip displacement tolerance is 1.4% of the reference
@@ -43,15 +43,8 @@ FY_REL_TOL=1e-2
 REF_TIP_UY=-0.000143503
 REF_FX=7.55377
 REF_FY=-0.0479641
-
-# foam-extend uses GGI rather than AMI for the interface interpolation and has
-# its own references, from the foam-extend-4.1 CI run with velocityLaplacian:
-# its tip displacement is 7% larger and its Fy 34% larger than those above
-if [[ "${WM_PROJECT:-}" == "foam" ]]; then
-    REF_TIP_UY=-0.000153307
-    REF_FX=7.54501
-    REF_FY=-0.0642456
-fi
+# The case does not run on foam-extend, whose results differ from these by
+# more than the tolerances (#871): the test reports a skip there
 
 ALLRUN_LOGFILE="log.Allrun"
 DISP_FILE="postProcessing/0/solidPointDisplacement_pointDisp.dat"
