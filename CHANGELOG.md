@@ -597,6 +597,13 @@ release. For complete commit-level details and contributor information, see the
   catch a regression introduced on a branch; this closes that gap. Run by the
   `preCICE coupling test` workflow for pull requests targeting `master`, for
   any pull request labelled `test-precice`, and on request.
+- Added `applications/scripts/solids4FoamCheckCaseFileHeaders.sh` and the
+  `checkCaseFileHeaders.yml` workflow, which check that every case file with
+  the solids4foam banner gives the version set in
+  `solids4FoamUpdateCaseFileHeader.sh`. With `-f`, the script rewrites the
+  Version lines, and nothing else, which sets a new version at a release. The
+  `twistingHemisphere` and `flatEndedRigidIndenter` case files, which still
+  gave v2.0, now give v2.4.
 - Added six hyperelastic tutorials ported from the `solid-benchmarks`
   repository, each with a README comparing it with its published reference and
   a `regressionTest.sh`: `cantileverVibration`, `cooksMembrane`,
