@@ -1913,6 +1913,92 @@ release. For complete commit-level details and contributor information, see the
   gradients are unaffected. A cell whose centre lies in the plane of its
   symmetry face is now a fatal error instead of a division by zero.
 
+### Upgrade notes
+
+These notes are for users upgrading from v2.4. The entries marked
+**Breaking** above give the details.
+
+- **Mechanical laws: the `mechanicalConstitutiveLaw` framework is the only
+  mechanical model.** The legacy `mechanicalModel` (with
+  `dualMechanicalModel`, `solidSubMeshes` and `mechanicalLaw`) is removed. The
+  framework reads the same `constant/mechanicalProperties`, so a case whose
+  laws were ported needs no conversion of the dictionary:
+  - Entries only the legacy laws read, such as `pressureDisplacement`,
+    `impKcoeff`, `tangentEps`, `regionName` and `pressureFieldRegion`, are
+    ignored with a warning naming them; remove them. The mixed
+    displacement-pressure formulation is selected in the solid model, with
+    `solvePressure yes`, not with a law's `pressureDisplacement`.
+  - `materialTolerance` is ignored, with a note, and the material residual
+    is gone: the residual output and `residual.dat` have one column fewer
+    (`matRes`). Update any script that reads the columns by position.
+  - `useMechanicalConstitutiveLawManager` is no longer read: `yes` gives a
+    note, and `no` stops the run.
+  - Multiple materials are defined per cell by cellZones, as described in
+    `src/solids4FoamModels/mechanicalConstitutiveLaw/README.md`.
+  - Results come from the framework, not the legacy laws. Where a result
+    matters, compare it with the one from v2.4.
+- **Removed mechanical laws.** `linearElasticCt`, `linearElasticFromFile`,
+  `orthotropicLinearElastic`, `GentElastic`,
+  `StVenantKirchhoffOrthotropicElastic`, `YeohElastic` and
+  `viscoNeoHookeanElastic` are removed, with no replacement, and a case
+  selecting one fails to construct its mechanical model. Each may return with
+  a tutorial and a regression case (#457; #458 for the two orthotropic laws).
+  The other three of the ten laws removed, `diffusionElastic`,
+  `diffusionHyperElastic` and `isotropicFungElastic`, have been ported to the
+  framework and can be selected as before. The `abaqusUMATs` library and its
+  `plateHoleTotalDispUMAT` tutorial are removed; the `abaqusMeshToFoam` and
+  `foamMeshToAbaqus` utilities remain.
+- **Withdrawn solid models.** `weakThermalLinearGeometry` and
+  `vertexCentredNonLinTotalLagGeometry` are no longer compiled (#459);
+  `thermalLinearGeometry` may cover the problems the first was written for.
+  `unsLinearGeometry`, `unsNonLinearGeometryTotalLagrangian` and
+  `unsNonLinearGeometryUpdatedLagrangian` are deleted.
+  `nonLinearGeometryUpdatedLagrangian` no longer supports `solvePressure`:
+  use `nonLinearGeometryTotalLagrangianTotalDisplacement`.
+- **Convergence entries (#606).** `thermalSolid`, `thermalLinGeomSolid`,
+  `nonLinGeomUpdatedLagSolid` and `poroLinGeomSolid` use the `rTol`, `aTol`
+  and `sTol` criteria of the total displacement solid models. A case that
+  still sets `solutionTolerance`, `alternativeTolerance` or
+  `absoluteTemperatureTolerance` for them stops with an error naming the new
+  entries.
+- **Poroelasticity.** The pore pressure field of `poroLinearGeometry`, and
+  the default pore pressure field of `poroMechanicalLaw`, is now
+  `porePressure`, not `p`. Rename `0/p` to `0/porePressure`, and the field
+  name inside it.
+- **Fluid-solid interaction.**
+  - The `predictor` switch in `fsiProperties` now defaults to `yes`, also for
+    `Aitken` and `fixedRelaxation`. Set `predictor no` to recover the
+    previous first coupling iteration of each time step.
+  - Partitioned coupling stops with an error if the fluid velocity on a
+    coupled interface patch is `fixedValue` or `noSlip`. Use
+    `newMovingWallVelocity`, or `elasticWallVelocity` for Robin-Neumann
+    coupling.
+  - `newMovingWallVelocity` and `elasticWallVelocity` take the wall-normal
+    gradient of the normal velocity from continuity by default (#670), which
+    changes the results of cases with stretching walls. Set
+    `continuityNormalGradient no` on the patch to recover the previous zero
+    gradient.
+  - `movingWallPressure` and `elasticWallPressure` include the viscous term
+    by default (#721), which changes the results of existing cases. Set
+    `viscousTerm no` to reproduce earlier results.
+- **Downstream code.** The public `solidModel::newDeltaT()` is removed, with
+  no equivalent, as nothing called it.
+- **OpenFOAM versions.** OpenFOAM.com versions older than v2312 are no longer
+  supported.
+- **Renamed and removed tutorials.**
+  - `fluidSolidInteraction/HronTurekFsi3` is now
+    `fluidSolidInteraction/TurekHron2006`, which runs the FSI1, FSI2 and FSI3
+    benchmarks.
+  - `solids/hyperelasticity/heartTissueBeam` and `idealisedVentricle` are now
+    `solids/hyperelasticity/LandEtAl2015/problem1` and `problem2`, with
+    `problem3` added.
+  - `tutorials/fluidSolidInteraction-preCICE` is removed: solids4foam's
+    preCICE cases are maintained in the preCICE tutorials.
+- **Restart files of the law history.** History-dependent laws write their
+  restart fields as `<material>_<topology>_<variable>`. Only development
+  builds wrote the earlier names with colons: to restart from them, replace
+  each `:` with `_` in the file names.
+
 ## [v2.4] - 2026-08-24
 
 ### Added in v2.4
