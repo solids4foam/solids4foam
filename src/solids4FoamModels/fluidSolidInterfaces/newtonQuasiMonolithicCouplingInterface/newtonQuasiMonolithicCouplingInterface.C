@@ -3408,17 +3408,26 @@ void newtonQuasiMonolithicCouplingInterface::setBlockConvergence(SNES snes)
     PetscBool acceptStol = PETSC_FALSE;
     PetscOptionsGetBool
     (
-        nullptr, nullptr, "-s4f_block_convergence_split_fluid", &splitFluid,
+        nullptr,
+        nullptr,
+        "-s4f_block_convergence_split_fluid",
+        &splitFluid,
         nullptr
     );
     PetscOptionsGetBool
     (
-        nullptr, nullptr, "-s4f_block_convergence_initial_reference",
-        &initialReference, nullptr
+        nullptr,
+        nullptr,
+        "-s4f_block_convergence_initial_reference",
+        &initialReference,
+        nullptr
     );
     PetscOptionsGetBool
     (
-        nullptr, nullptr, "-s4f_block_convergence_accept_stol", &acceptStol,
+        nullptr,
+        nullptr,
+        "-s4f_block_convergence_accept_stol",
+        &acceptStol,
         nullptr
     );
     blockConvergenceSplitFluid_ = splitFluid;
@@ -3441,7 +3450,22 @@ void newtonQuasiMonolithicCouplingInterface::setBlockConvergence(SNES snes)
     // after a failed line search without calling the convergence test
     if (!blockConvergenceAcceptStol_ && snesStol > 0)
     {
+#if PETSC_VERSION_GE(3, 22, 0)
+        // Negative values have special meanings from PETSc 3.22 (e.g. an
+        // unlimited function count), so leave the other tolerances as they
+        // are rather than passing back the values read above
+        SNESSetTolerances
+        (
+            snes,
+            PETSC_CURRENT,
+            PETSC_CURRENT,
+            0.0,
+            PETSC_CURRENT,
+            PETSC_CURRENT
+        );
+#else
         SNESSetTolerances(snes, snesAtol, snesRtol, 0.0, maxIt, maxFuncs);
+#endif
     }
 
     // Tolerances: rtol (default snes_rtol) relative to the step reference,
@@ -3566,6 +3590,26 @@ void newtonQuasiMonolithicCouplingInterface::setBlockConvergence(SNES snes)
                 << ", run reference " << blockConvergenceRunRef_[b];
         }
         Info<< endl;
+
+        // The per-block test replaces the default test of the SNES, so make
+        // its tolerances that are no longer used visible
+        PetscBool atolSet = PETSC_FALSE;
+        PetscBool stolSet = PETSC_FALSE;
+        PetscOptionsHasName(nullptr, nullptr, "-snes_atol", &atolSet);
+        PetscOptionsHasName(nullptr, nullptr, "-snes_stol", &stolSet);
+        if (atolSet)
+        {
+            WarningInFunction
+                << "snes_atol is not used by the per-block Newton "
+                << "convergence test; give s4f_block_convergence_<block>_atol "
+                << "instead, or set s4f_block_convergence false" << endl;
+        }
+        if (stolSet && !blockConvergenceAcceptStol_ && snesStol > 0)
+        {
+            Info<< "    snes_stol " << snesStol << " is not used; set "
+                << "s4f_block_convergence_accept_stol true to use it, or "
+                << "s4f_block_convergence false" << endl;
+        }
     }
 }
 
