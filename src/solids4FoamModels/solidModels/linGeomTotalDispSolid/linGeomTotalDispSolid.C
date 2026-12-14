@@ -821,6 +821,24 @@ linGeomTotalDispSolid::linGeomTotalDispSolid
     // A multi-material run needs a material-aware gradient
     checkFrameworkGradScheme(D().name());
 
+    // Stop rather than silently run with the default tolerances
+    if
+    (
+        solidModelDict().found("solutionTolerance")
+     || solidModelDict().found("alternativeTolerance")
+    )
+    {
+        FatalIOErrorInFunction(solidModelDict())
+            << "solutionTolerance and alternativeTolerance are no longer used "
+            << "by " << typeName << "." << nl
+            << "Set the convergence tolerances with rTol, aTol and sTol "
+            << "instead, for example:" << nl << nl
+            << "    rTol    1e-06;" << nl
+            << "    aTol    1e-50;" << nl
+            << "    sTol    1e-10;" << nl
+            << exit(FatalIOError);
+    }
+
     // Force all required old-time fields to be created
     fvm::d2dt2(D());
 

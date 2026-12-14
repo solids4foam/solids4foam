@@ -800,6 +800,15 @@ release. For complete commit-level details and contributor information, see the
   the model never used) are no longer read, and a case that still sets them
   stops with an error naming `sTol`. Its tutorials set `sTol` to their former
   `solutionTolerance`, so their results are unchanged.
+- `linGeomTotalDispSolid` and `nonLinGeomTotalLagTotalDispSolid` stop with an
+  error naming `rTol`, `aTol` and `sTol` when a case sets
+  `solutionTolerance` or `alternativeTolerance`, with every
+  `solutionAlgorithm` (#606). These models check convergence with `rTol`,
+  `aTol` and `sTol` and did not read the older entries, so a case that set
+  only those ran with the defaults. The tutorials that still set them no
+  longer do, which changes no results. The segregated total Lagrangian
+  `rigidRotation` cases, which matched the old and new names with a regular
+  expression, set `sTol` and `rTol` directly, with the same values.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,
