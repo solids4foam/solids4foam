@@ -553,10 +553,11 @@ Plotting these errors on a log-log plot demonstrates that second-order is
 The regression test also runs `Test-fvcDdt` on the mesh of the case. It checks
  the `BDF` ddt scheme for orders 1 to 6: the start-up order ramp, exactness
  for time polynomials, the observed order of accuracy for $$dy/dt = \lambda y$$,
- that a restart reproduces an uninterrupted run, and the handling of a density
- or flux without stored old-time levels. It uses its own fields and schemes,
- so the solver results are unaffected, and it must be built and available on
- `PATH`.
+ each with a constant and a variable time step, that a restart reproduces an
+ uninterrupted run, also with a variable time step, and the handling of a
+ density or flux without stored old-time levels. It uses its own fields and
+ schemes, so the solver results are unaffected, and it must be built and
+ available on `PATH`.
 
 Last, the regression test runs the steady forced Stokes study of the
 verification with the high-order residual, k = 3 on 20 and 40 cells per side,

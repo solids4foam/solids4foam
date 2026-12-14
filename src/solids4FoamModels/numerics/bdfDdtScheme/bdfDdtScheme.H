@@ -19,9 +19,8 @@ Class
     Foam::fv::bdfDdtScheme
 
 Description
-    Implicit backward differentiation formula (BDF) ddt of order 1 to 6. BDF 1
-    and BDF 2 allow a variable time-step; BDF 3 to BDF 6 require a constant
-    one.
+    Implicit backward differentiation formula (BDF) ddt of order 1 to 6, for a
+    constant or a variable time step.
 
     Usage in system/fvSchemes, where the order is 1 to 6:
 
@@ -38,7 +37,7 @@ Description
         ddt(phi)^(n+1) = (1/dt) sum_{k=0..q} a_k phi^(n+1-k)
     \endverbatim
 
-    with the coefficients hard-coded for each order q:
+    with, for a constant time step, the coefficients of each order q:
 
     \table
         q | a_0    | a_1 | a_2  | a_3   | a_4  | a_5  | a_6
@@ -112,10 +111,12 @@ Description
     U_0_0, and BDF 6 writes U_0 to U_0_0_0_0_0. On a moving mesh the cell
     volumes and the mesh flux meshPhi keep q old levels as well. Neither
     history is written: fvMesh writes meshPhi but not its old levels (see
-    Restart on a moving mesh).
+    Restart on a moving mesh). The sizes of the last six time steps are
+    written to uniform/bdfDdtTimeSteps (see Time step).
 
-    Time step. BDF 1 and BDF 2 support a variable time step, including
-    adjustTimeStep yes. BDF 2 then uses the variable-step coefficients
+    Time step. Every order supports a variable time step, including
+    adjustTimeStep yes and a change of deltaT on restart. BDF 2 uses the
+    variable-step coefficients
 
     \verbatim
         a_0 = (1 + 2 w)/(1 + w),  a_1 = -(1 + w),  a_2 = w^2/(1 + w)
@@ -123,22 +124,53 @@ Description
 
     with w = deltaT/deltaT0, which are exactly those of OpenFOAM's backward
     scheme, so BDF 2 is a drop-in replacement for backward on a static mesh.
+    BDF 3 to BDF 6 use the coefficients of the time levels themselves,
 
-    BDF 3 to BDF 6 require a constant time step, so adjustTimeStep yes cannot
-    be used with them. Their variable-step coefficients would need the older
-    step sizes as well, but Time records only the current and previous step.
-    A change of step is therefore detected on the step it happens and is
-    fatal, rather than silently applying uniform weights to a non-uniform
-    stencil.
+    \verbatim
+        a_k = dt l_k'(t^(n+1)),  k = 0..q
+    \endverbatim
+
+    with l_k the Lagrange basis polynomial of level k on the times t^(n+1),
+    t^n, ..., t^(n+1-q), which are those of the table for a constant step.
+    The table is used when the q steps are equal, so that the results of a
+    constant step do not depend on the round-off of the general formula.
+
+    These weights need the sizes of the last q steps, but Time records only
+    the current and the previous one. The scheme therefore keeps its own
+    record of the last six (bdfDdtTimeSteps), shared by all fields and mesh
+    regions, and writes it at each write time to
+    <time>/uniform/bdfDdtTimeSteps, with full precision, so that a restart
+    continues with the exact steps. Steps older than the record, on the
+    first steps of a run started from supplied old-time fields (U_0,
+    U_0_0, ...) or restarted from a time written without the record, are
+    taken equal to the oldest step known, i.e. constant.
+
+    Step ratio. With a variable step, BDF 3 to BDF 6 are only zero-stable if
+    the step does not grow too fast. For a step ratio w = dt^(n+1)/dt^n kept
+    constant, the roots of the characteristic polynomial of the formula
+    stay in the unit circle up to
+
+    \table
+        q     | 2     | 3     | 4     | 5     | 6
+        w max | 2.414 | 1.618 | 1.280 | 1.127 | 1.044
+    \endtable
+
+    A step that shrinks is stable at every order. A warning is printed, once
+    per run, when a ratio of two steps of a formula of order 3 or above
+    exceeds the limit of that order. The limit is necessary, not sufficient:
+    for an arbitrary sequence of ratios the proven bounds are lower, e.g.
+    1.476 for BDF 3 (Calvo, Grande and Grigorieff, Numer. Math. 57, 1990).
+    The Courant-number control of OpenFOAM's solvers and of the solids4foam
+    fluid models lets the step grow by up to a factor of 1.2 per step, which
+    is within the limits of BDF 3 and BDF 4 but not of BDF 5 and BDF 6.
 
     Restart with a changed deltaT. With adjustTimeStep no, Time takes deltaT
     from controlDict on restart and sets deltaT0 to it on the first step, so
-    the step the old levels were stored with is lost. On that first step the
-    scheme therefore reads it from <startTime>/uniform/time instead: BDF 2
-    uses it in its variable-step weights, and BDF 3 to BDF 6 stop with a
-    fatal error if it differs from the new deltaT. A change is detected to a
-    relative tolerance of 1e-5, as uniform/time holds deltaT to writePrecision
-    digits only.
+    the step the old levels were stored with is lost. The scheme takes it
+    from its record of the steps, or, if the start time has no record, from
+    <startTime>/uniform/time, and every order then uses its variable-step
+    weights. A change is detected to a relative tolerance of 1e-5, as
+    uniform/time holds deltaT to writePrecision digits only.
 
     Moving meshes. On a moving mesh the formula is applied to the cell
     integral, as backward applies it with V0 and V00:
@@ -269,6 +301,9 @@ namespace fv
 //  field type.
 extern bool bdfDdtSchemeWarned;
 
+//- Whether the step ratio warning has been printed, once per run
+extern bool bdfDdtSchemeRatioWarned;
+
 
 /*---------------------------------------------------------------------------*\
                         Class bdfDdtScheme Declaration
@@ -283,11 +318,6 @@ class bdfDdtScheme
 
         //- Order used once enough old time levels are available
         const label order_;
-
-        //- Relative tolerance on a change of time step, as in
-        //  bdfD2dt2Scheme. It allows for a deltaT read back from
-        //  uniform/time, which has only writePrecision (default 6) digits.
-        static constexpr scalar deltaTTol_ = 1e-5;
 
 
     // Private Member Functions
@@ -344,14 +374,18 @@ class bdfDdtScheme
             const GeoField3& f3
         ) const;
 
-        //- The previous time step. On the first step after a restart this
-        //  is the deltaT stored in <startTime>/uniform/time, if it differs
-        //  from Time's deltaT0, which is then the new deltaT of controlDict.
-        scalar deltaT0() const;
+        //- Variable-step weights a_0..a_q, q = h.size(), for the step sizes
+        //  h_0..h_(q-1) of the formula, newest first
+        static scalarList variableStepWeights(const scalarList& h);
 
-        //- Difference weights a_0..a_q for order q. BDF 2 uses the
-        //  variable-step weights; otherwise fails if q > 1 and the time step
-        //  has changed.
+        //- Warn, once per run, if a step ratio h_k/h_(k+1) of the formula
+        //  exceeds the zero-stability limit of its order, q = h.size() = 3
+        //  to 6
+        void warnStepRatios(const scalarList& h) const;
+
+        //- Difference weights a_0..a_q for order q, for the sizes of the q
+        //  steps the formula spans: the table for a constant step, the
+        //  variable-step weights otherwise
         scalarList weights(const label q) const;
 
         //- The old-time part of the formula, sum_{k=1..q} (-a_k) vf^(n+1-k).

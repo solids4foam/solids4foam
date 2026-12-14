@@ -16,9 +16,9 @@ License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 
 Description
-    Implementation of the BDF ddt scheme: the coefficients of each order,
-    the start-up handling, the fvm::ddt and fvc::ddt members and the ddtCorr
-    flux corrections.
+    Implementation of the BDF ddt scheme: the coefficients of each order, for
+    a constant or a variable time step, the start-up handling, the fvm::ddt
+    and fvc::ddt members and the ddtCorr flux corrections.
 
 Author
     David Kelly, UCD.
@@ -26,6 +26,7 @@ Author
 \*---------------------------------------------------------------------------*/
 
 #include "bdfDdtScheme.H"
+#include "bdfDdtTimeSteps.H"
 #include "surfaceInterpolate.H"
 #include "fvcDiv.H"
 #include "fvMatrices.H"
@@ -316,101 +317,135 @@ label bdfDdtScheme<Type>::order
 
 
 template<class Type>
-scalar bdfDdtScheme<Type>::deltaT0() const
+scalarList bdfDdtScheme<Type>::variableStepWeights(const scalarList& h)
 {
-    const Time& runTime = mesh().time();
-    const scalar deltaT0 = runTime.deltaT0Value();
+    const label q = h.size();
 
-    // On the first step after a restart with adjustTimeStep no, Time has set
-    // deltaT0 to the deltaT of controlDict, not the step the old levels were
-    // stored with. That step is in <startTime>/uniform/time, which the
-    // previous run wrote.
-    if (runTime.timeIndex() == runTime.startTimeIndex() + 1)
+    // The positions of the time levels relative to t^(n+1), in units of the
+    // current step: tau_0 = 0, tau_k = -(h_0 + ... + h_(k-1))/h_0
+    scalarList tau(q + 1, Zero);
+
+    for (label k = 1; k <= q; ++k)
     {
-        const IOdictionary timeDict
-        (
-            IOobject
-            (
-                "time",
-                runTime.timeName(runTime.startTime().value()),
-                "uniform",
-                runTime,
-                IOobject::READ_IF_PRESENT,
-                IOobject::NO_WRITE,
-                IOobject::NO_REGISTER
-            )
-        );
-
-        scalar storedDeltaT = deltaT0;
-
-        // The stored value has only writePrecision digits: use it only if
-        // it differs by more than that, so that an unchanged step keeps the
-        // exact deltaT0 and a restart reproduces a continuous run
-        if
-        (
-            timeDict.readIfPresent("deltaT", storedDeltaT)
-         && mag(storedDeltaT - deltaT0) > deltaTTol_*deltaT0
-        )
-        {
-            return storedDeltaT;
-        }
+        tau[k] = tau[k - 1] - h[k - 1]/h[0];
     }
 
-    return deltaT0;
+    // a_k = h_0 l_k'(t^(n+1)), with l_k the Lagrange basis polynomial of
+    // level k; a_0 is set so that the weights sum to zero, as the
+    // derivative of a constant must
+    scalarList a(q + 1, Zero);
+
+    for (label k = 1; k <= q; ++k)
+    {
+        scalar ak = 1/tau[k];
+
+        for (label m = 1; m <= q; ++m)
+        {
+            if (m != k)
+            {
+                ak *= tau[m]/(tau[m] - tau[k]);
+            }
+        }
+
+        a[k] = ak;
+        a[0] -= ak;
+    }
+
+    return a;
+}
+
+
+template<class Type>
+void bdfDdtScheme<Type>::warnStepRatios(const scalarList& h) const
+{
+    if (bdfDdtSchemeRatioWarned)
+    {
+        return;
+    }
+
+    // The largest step ratio h_k/h_(k+1) for which BDF q is zero-stable when
+    // the ratio is kept constant, for q = 3 to 6, rounded down
+    static const scalarList maxRatio({1.618, 1.280, 1.127, 1.044});
+
+    const label q = h.size();
+    const scalar limit = maxRatio[q - 3];
+
+    for (label k = 0; k < q - 1; ++k)
+    {
+        const scalar ratio = h[k]/h[k + 1];
+
+        if (ratio > limit)
+        {
+            bdfDdtSchemeRatioWarned = true;
+
+            WarningInFunction
+                << "At time " << mesh().time().timeName() << " a time step"
+                << " of the BDF " << q << " ddt formula is " << ratio
+                << " times the one before it. BDF " << q << " is zero-stable"
+                << " for a constant step ratio up to " << limit << " only:"
+                << " if the step keeps growing faster, the scheme becomes"
+                << " unstable. Limit the growth of the time step, or use a"
+                << " lower order. This warning is not repeated." << endl;
+
+            return;
+        }
+    }
 }
 
 
 template<class Type>
 scalarList bdfDdtScheme<Type>::weights(const label q) const
 {
-    if (q > 1)
+    // The step is recorded on every use, also of order 1, as on the first
+    // step of a run, so that the record has no gaps
+    const bdfDdtTimeSteps& timeSteps = bdfDdtTimeSteps::New(mesh().time());
+
+    if (q == 1)
     {
-        const scalar deltaT = mesh().time().deltaTValue();
-        const scalar deltaT0 = this->deltaT0();
+        return scalarList({1, -1});
+    }
 
-        if (order_ == 2)
+    // The sizes of the q steps the formula spans, newest first
+    const scalarList h(timeSteps.steps(q));
+
+    if (q == 2)
+    {
+        // Variable-step BDF2, which needs only deltaT and deltaT0. These are
+        // backward's coefficients, and are exactly 3/2, -2, 1/2 for a
+        // constant step.
+        const scalar omega = h[0]/h[1];
+
+        return scalarList
+        (
+            {
+                (1 + 2*omega)/(1 + omega),
+                -(1 + omega),
+                sqr(omega)/(1 + omega)
+            }
+        );
+    }
+
+    bool uniform = true;
+
+    for (label k = 1; k < q; ++k)
+    {
+        if (h[k] != h[0])
         {
-            // Variable-step BDF2, which needs only deltaT and deltaT0. These
-            // are backward's coefficients, and reduce to 3/2, -2, 1/2 for a
-            // constant step.
-            const scalar omega = deltaT/deltaT0;
-
-            return scalarList
-            (
-                {
-                    (1 + 2*omega)/(1 + omega),
-                    -(1 + omega),
-                    sqr(omega)/(1 + omega)
-                }
-            );
-        }
-
-        // From order 3 the step ratios of older steps are needed as well,
-        // which Time does not record, so the step must be constant. This
-        // also applies to the BDF2 start-up steps of a higher order, whose
-        // levels are reused by the full-order formula later.
-        if (mag(deltaT - deltaT0) > deltaTTol_*deltaT)
-        {
-            FatalErrorInFunction
-                << "BDF " << order_ << " ddt requires a constant time step,"
-                << " but deltaT changed from " << deltaT0 << " to " << deltaT
-                << " at time " << mesh().time().timeName() << "." << nl
-                << "    Its coefficients are for a uniform step; applying"
-                << " them to a non-uniform stencil would silently lose the"
-                << " order of accuracy. BDF 1 and BDF 2 support a variable"
-                << " time step, including a change of deltaT on restart."
-                << exit(FatalError);
+            uniform = false;
         }
     }
 
+    if (!uniform)
+    {
+        warnStepRatios(h);
+
+        return variableStepWeights(h);
+    }
+
+    // A constant step keeps the table, so that its results do not depend on
+    // the round-off of the variable-step weights
     switch (q)
     {
-        case 1:
-            return scalarList({1, -1});
-
-        case 2:
-            return scalarList({3.0/2.0, -2, 1.0/2.0});
-
         case 3:
             return scalarList({11.0/6.0, -3, 3.0/2.0, -1.0/3.0});
 
@@ -1222,7 +1257,7 @@ tmp<surfaceScalarField> bdfDdtScheme<Type>::meshPhi
     // b_j = a_0 + .. + a_j,
     // and the mesh flux of step n+1-j integrates to that step's change of
     // volume over its own dt, so meshPhi = sum_j b_j (dt_j/dt) meshPhi^(n+1-j)
-    // over the q steps used. Only BDF 2 may have dt_1 != dt.
+    // over the q steps used.
     //
     // Order q uses the mesh fluxes of q - 1 old steps, so the order is also
     // limited by the genuine old levels of the mesh flux: a copied level
@@ -1234,6 +1269,10 @@ tmp<surfaceScalarField> bdfDdtScheme<Type>::meshPhi
     const label q = order(vf);
     const surfaceScalarField& phi = mesh().phi();
     const scalarList a(weights(min(q, meshFluxLevels() + 1)));
+    const scalarList h
+    (
+        bdfDdtTimeSteps::New(mesh().time()).steps(a.size() - 1)
+    );
 
     scalar b = a[0];
 
@@ -1258,10 +1297,7 @@ tmp<surfaceScalarField> bdfDdtScheme<Type>::meshPhi
     {
         b += a[j];
 
-        const scalar dtRatio =
-            j == 1 ? deltaT0()/mesh().time().deltaTValue() : 1;
-
-        tmeshPhi.ref() += (b*dtRatio)*level(phi, j);
+        tmeshPhi.ref() += (b*(h[j]/h[0]))*level(phi, j);
     }
 
     return tmeshPhi;
