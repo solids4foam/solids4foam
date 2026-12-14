@@ -363,8 +363,12 @@ finite volume discretisation unless stated otherwise.
     [https://doi.org/10.13140/RG.2.2.22896.33283](https://doi.org/10.13140/RG.2.2.22896.33283);
     this solver currently works best with triangular and tetrahedral grids.
 
-  - `kirchhoffPlateSolid`: this model solves the Kirchhoff plate equations using
-    a segregated finite area method; _requires OpenFOAM.com v2412 or newer_.
+  - `kirchhoffPlateSolid`: this model solves the Kirchhoff plate equations in
+    the rotation-free form, for the moment sum `M` and the deflection `w`, with
+    the finite area method. The two equations are solved in a segregated manner
+    or, with `coupled yes;`, as one block-coupled system with PETSc. Clamped,
+    simply supported, symmetry and free edges are available; free edges and the
+    coupled solver run in serial only; _requires OpenFOAM.com v2412 or newer_.
 
 - **Nonlinear geometry solid models**
 
