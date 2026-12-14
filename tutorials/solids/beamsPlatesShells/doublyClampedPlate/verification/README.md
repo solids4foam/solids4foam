@@ -80,6 +80,27 @@ is the order the finite area mesh builds its patch edges in; the script checks
 that each edge value is close to the value of its adjacent cell before using
 them.
 
+## Finite element reference
+
+The reference values are those of the ACM element on 64 x 64 and 128 x 128
+elements, extrapolated with the second order that the element has for the
+deflection, $$w_\infty = w_{128} + (w_{128} - w_{64})/3$$:
+
+| Elements | Free-edge midpoint (m) | Centre (m) |
+|---:|---:|---:|
+| 32 x 32 | 0.00158588 | 0.00139781 |
+| 64 x 64 | 0.00158762 | 0.00139768 |
+| 128 x 128 | 0.00158807 | 0.00139765 |
+| extrapolated | 0.00158822 | 0.00139763 |
+
+The order observed from three successive meshes is 2.0 for the free-edge
+midpoint and 2.2 for the centre. Extrapolating with the observed orders
+instead, or including a 256 x 256 solution, changes the limits by less than
+0.0003%. The recorded references are these limits to five significant
+figures, which leaves them 0.001% (free-edge midpoint) and 0.003% (centre)
+below the limits: differences from the references below about 0.003% are not
+significant.
+
 ## Acceptance criteria
 
 The reference is a converged solution of the same equations, so the error
@@ -136,7 +157,8 @@ the free edges through the edge value of `M` (`strongFreeEdgeMoment yes;`):
 
 The successive orders of the free-edge midpoint error are 2.40, 1.90 and 1.75
 (net order 2.02), and Richardson extrapolation of the three finest meshes
-gives 0.00158826 m, 0.004% above the finite element reference.
+gives 0.00158826 m, 0.004% above the finite element reference and 0.002%
+above its unrounded limit, which is within the uncertainty of the reference.
 
 ## References
 

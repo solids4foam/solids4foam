@@ -60,6 +60,12 @@ moment sum as the fields `wExact` and `MExact` for comparison in ParaView. The
 utility takes the plate lengths from the mesh and the thickness and material
 from the case dictionaries.
 
+The plate has one straight free edge between two symmetry lines. The case
+therefore does not test the corners of a free edge, with a clamped or with
+another free edge, or the terms of a curved free edge: those are compared
+with reference solutions in the `cantileverPlate`, `doublyClampedPlate` and
+`annularPlate` tutorials.
+
 Three meshes with the same nominal spacing are available:
 
 - `hex`: a uniform $$50 \times 50$$ quadrilateral mesh from `blockMesh`

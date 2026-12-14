@@ -77,7 +77,8 @@ need a smaller factor than the `0.01` used here (the verification study uses
 There is no closed-form Kirchhoff solution for a plate with three free edges.
 The reference is a converged Kirchhoff plate finite element solution of the
 same problem (12-DOF ACM rectangular element, Richardson-extrapolated from
-64 x 64 and 128 x 128 elements), which gives the deflection at the midpoint
+64 x 64 and 128 x 128 elements and uncertain to about 0.0005%, see the
+verification README), which gives the deflection at the midpoint
 of the free tip edge as $$w = 0.070475$$ m, the mean deflection along that edge
 as $$0.070121$$ m, and the corner deflection as $$0.069470$$ m. For comparison,
 the Euler-Bernoulli strip estimate $$p L^4 / (8 D)$$ is $$0.06825$$ m: the plate

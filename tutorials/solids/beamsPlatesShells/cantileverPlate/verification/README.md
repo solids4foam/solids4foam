@@ -80,6 +80,27 @@ is the order the finite area mesh builds its patch edges in; the script checks
 that each edge value is close to the value of its adjacent cell before using
 them.
 
+## Finite element reference
+
+The reference values are those of the ACM element on 64 x 64 and 128 x 128
+elements, extrapolated with the second order that the element has for the
+deflection, $$w_\infty = w_{128} + (w_{128} - w_{64})/3$$:
+
+| Elements | Tip midpoint (m) | Tip mean (m) |
+|---:|---:|---:|
+| 32 x 32 | 0.07047663 | 0.07012076 |
+| 64 x 64 | 0.07047504 | 0.07012106 |
+| 128 x 128 | 0.07047480 | 0.07012129 |
+| extrapolated | 0.07047472 | 0.07012137 |
+
+The convergence of the element is not uniform on this plate: the order
+observed from three successive meshes is 2.5 to 2.7 for the tip midpoint, and
+the tip mean is not monotonic. The extrapolation moves the 128 x 128 values
+by 0.0001%, and a 256 x 256 solution, whose direct solve is already affected
+by round-off, lies 0.0003% above the extrapolated values. The reference is
+therefore taken to be uncertain to about 0.0005%, and differences from it
+below about 0.001% are not significant.
+
 ## Acceptance criteria
 
 The reference is a converged solution of the same equations, so the error
@@ -137,7 +158,8 @@ the free edges through the edge value of `M` (`strongFreeEdgeMoment yes;`):
 
 The successive orders are 1.57, 1.66 and 1.76 (net order 1.66), and
 Richardson extrapolation of the three finest meshes gives 0.0704742 m,
-0.001% below the finite element reference.
+0.001% below the finite element reference, which is the size of the
+uncertainty of that reference.
 
 ## References
 

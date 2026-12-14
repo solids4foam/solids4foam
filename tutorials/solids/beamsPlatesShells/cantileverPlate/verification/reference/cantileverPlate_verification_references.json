@@ -41,7 +41,7 @@
   },
   "primary_metric": "tip_midpoint",
   "reference": {
-    "comment": "Kirchhoff plate finite element solution with the 12-DOF ACM rectangular element, Richardson-extrapolated from 64 x 64 and 128 x 128 elements (p = 1000 Pa, E = 200 GPa, nu = 0.3, h = 0.1 m, L = 10 m)"
+    "comment": "Kirchhoff plate finite element solution with the 12-DOF ACM rectangular element, Richardson-extrapolated with order 2 from 64 x 64 and 128 x 128 elements and uncertain to about 0.0005% (p = 1000 Pa, E = 200 GPa, nu = 0.3, h = 0.1 m, L = 10 m)"
   },
   "acceptance": {
     "relative_tolerance": 0.0005,

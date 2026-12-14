@@ -68,7 +68,10 @@ namespace freeEdgeStencil
     //- Stop with an error if an end of the patch joins another patch with
     //  the same condition for the field without a corner of the plate
     //  between them: the neighbours of an edge are searched for within its
-    //  patch, so a smooth plate edge has to be one patch
+    //  patch, so a smooth plate edge has to be one patch. Stop as well if
+    //  it ends on a patch whose condition is neither that one, nor
+    //  fixed-value, nor zeroGradient: the corner treatment covers only
+    //  these
     void checkPatchEnds(const areaScalarField& fld, const faPatch& p);
 
     //- Stop with an error if an edge of the patch cannot be differentiated

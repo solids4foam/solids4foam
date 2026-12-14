@@ -16,7 +16,9 @@ release. For complete commit-level details and contributor information, see the
   stop with an error in parallel. A smooth free edge has to be one patch: the
   conditions stop with an error where two free edge patches join without a
   corner of the plate. The model also stops with an error if a patch has only
-  one of the two conditions, or fewer than two edges between two corners.
+  one of the two conditions, or fewer than two edges between two corners, and
+  if a free edge ends on an edge whose condition for `w` is neither
+  fixed-value, free nor `zeroGradient`.
 - `kirchhoffPlate` solid model: `coupled yes;` solves the `M` and `w`
   equations with their edge conditions as one block-coupled linear system
   with PETSc (a direct solve by default) instead of the segregated corrector

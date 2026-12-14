@@ -117,22 +117,40 @@ void Foam::freeEdgeStencil::checkPatchEnds
 
         forAll(boundary, patchI)
         {
-            if
-            (
-                patchI == p.index()
-             || fld.boundaryField()[patchI].type() != type
-            )
+            if (patchI == p.index())
             {
                 continue;
             }
 
             const faPatch& q = boundary[patchI];
             const labelList& qPointLabels = q.pointLabels();
+            const faPatchField<scalar>& qfld = fld.boundaryField()[patchI];
 
             forAll(qPointLabels, qPointI)
             {
                 if (qPointLabels[qPointI] != pointLabels[pointI])
                 {
+                    continue;
+                }
+
+                if (qfld.type() != type)
+                {
+                    // The corner is clamped or supported where the other
+                    // edge fixes the value, and lies on a symmetry line
+                    // where the other edge is zeroGradient
+                    if (!qfld.fixesValue() && qfld.type() != "zeroGradient")
+                    {
+                        FatalErrorInFunction
+                            << "The patch " << p.name() << " has the "
+                            << type << " condition for " << fld.name()
+                            << " and ends on the patch " << q.name()
+                            << ", which has the " << qfld.type()
+                            << " condition." << nl
+                            << "A free edge can end on a fixed-value edge, "
+                            << "on another free edge or on a zeroGradient "
+                            << "(symmetry) edge" << abort(FatalError);
+                    }
+
                     continue;
                 }
 

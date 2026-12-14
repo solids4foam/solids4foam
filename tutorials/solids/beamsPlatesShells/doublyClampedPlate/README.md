@@ -44,7 +44,8 @@ both drive the explicit corrector loop.
 The plate behaves like a wide clamped-clamped beam whose free side edges
 deflect more than its centre line. The reference is a converged Kirchhoff plate
 finite element solution of the same problem (12-DOF ACM rectangular element,
-Richardson-extrapolated from 64 x 64 and 128 x 128 elements), which gives the
+Richardson-extrapolated from 64 x 64 and 128 x 128 elements and uncertain to
+about 0.003%, see the verification README), which gives the
 deflection at the midpoint of a free edge as $$w = 0.0015882$$ m and at the
 plate centre as $$0.0013976$$ m. For comparison, the Euler-Bernoulli
 clamped-clamped strip estimate $$p L^4 / (384 D)$$ is $$0.0014219$$ m, which

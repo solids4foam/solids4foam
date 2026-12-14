@@ -195,10 +195,12 @@ A free edge takes `freeEdgeDisplacement` on `w` together with
 `freeEdgeMoment` on `M`, and the model stops with an error if a patch has
 only one of them. The two conditions run in serial only, a smooth free edge
 has to be one patch, and it needs at least two edges between two corners of
-the plate. A simply supported edge is `fixedValue` on `M` with `fixedValue`
-on `w`; a symmetry edge is `zeroGradient` on both. The transverse pressure
-`p` is normally `zeroGradient` on all edges, with its
-internal field setting the load.
+the plate. A free edge can end on a fixed-value edge, on another free edge or
+on a `zeroGradient` edge of `w`; any other condition there stops the run. A
+simply supported edge is `fixedValue` on `M` with `fixedValue` on `w`; a
+symmetry edge is `zeroGradient` on both. The transverse pressure `p` is
+normally `zeroGradient` on all edges, with its internal field setting the
+load.
 
 ### Field glossary
 
