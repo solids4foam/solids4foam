@@ -1521,6 +1521,10 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `kirchhoffPlate` solid model: the model stops with an error when the
+  faces of the finite area mesh lie on more than one patch of the volume
+  mesh. The check compared the patch of the first face with itself, so such
+  a mesh was accepted.
 - FSI interface mappings (`AMI`, `GGI`, `RBF`, `directMap`) print the
   "Interpolating face values using ..." and "Interpolating point values
   using ..." messages, and the `directMap` "Mapping face values" message,

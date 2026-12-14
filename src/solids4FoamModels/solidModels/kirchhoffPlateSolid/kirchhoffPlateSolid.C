@@ -151,7 +151,7 @@ void kirchhoffPlateSolid::calcAreaPatches() const
                 // zone
                 if (faceID < pMeshNFaces)
                 {
-                    const label curPatchID = bm.whichPatch(face0ID);
+                    const label curPatchID = bm.whichPatch(faceID);
 
                     if (curPatchID != areaPatchID_)
                     {
