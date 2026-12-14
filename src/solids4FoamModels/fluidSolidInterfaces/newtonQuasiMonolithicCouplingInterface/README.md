@@ -416,11 +416,13 @@ combine these factors with `forceBalanced`.
 
 The per-block convergence test (the default) acts on the unscaled block
 residuals, and a constant factor of a block cancels in its relative and floor
-tolerances, so the scaling does not change when a solve stops. With left
+tolerances, so the scaling does not change when a solve stops. With full
+Newton steps (`snes_linesearch_type basic`, as in the tutorials), left
 preconditioning and a preconditioner built from the scaled rows, the row
 scaling also cancels in the preconditioned residual, so it changes neither the
-Newton nor the Krylov iterations; it changes the unpreconditioned norm used
-with right preconditioning.
+Newton nor the Krylov iterations, up to round-off; it changes the
+unpreconditioned norm used with right preconditioning, and the step lengths
+of a line search, which acts on the norm of the scaled residual.
 
 With `s4f_block_convergence "false"`, the Newton test acts on the norm of the
 scaled residual, so the factors decide how much each region counts in it.

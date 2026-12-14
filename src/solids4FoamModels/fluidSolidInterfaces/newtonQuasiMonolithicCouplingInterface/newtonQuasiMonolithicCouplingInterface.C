@@ -3639,12 +3639,16 @@ void newtonQuasiMonolithicCouplingInterface::checkSnesConvergence
         return;
     }
 
-    // Keep the divergence reasons of the default test (NaN norm, function
-    // count, line search failure, ...), except the iteration limit, which is
-    // checked below once the block test has been applied, as is the function
-    // count, which the default test does not check once its own residual
-    // test is met
-    if (reason < 0 && reason != SNES_DIVERGED_MAX_IT)
+    // Keep the divergence reasons of the default test (NaN norm, line search
+    // failure, ...), except the iteration and function-count limits, which
+    // are checked below once the block test has been applied, so that a
+    // solve whose blocks have converged is accepted at either limit
+    if
+    (
+        reason < 0
+     && reason != SNES_DIVERGED_MAX_IT
+     && reason != SNES_DIVERGED_FUNCTION_COUNT
+    )
     {
         return;
     }

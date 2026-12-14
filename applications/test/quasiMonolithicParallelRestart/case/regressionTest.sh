@@ -37,14 +37,15 @@ fi
 #   - on the same decomposition: the tip displacement must agree with the
 #     continuous run to SAME_REL_TOL (the solver tolerance), as the fields
 #     are written with full precision, and the run references of the
-#     per-block Newton test must be read back from <time>/fluid/uniform (the
-#     case is written in binary, the format in which they were once unreadable);
+#     per-block Newton test read back from <time>/fluid/uniform, which is
+#     written in binary, must equal those the continuous run wrote;
 #   - decomposed again region by region (decomposePar -region), which does not
 #     copy <time>/uniform: solids4Foam must stop with an error rather than
 #     continue as a new run;
 #   - decomposed again for all regions in one call with -copyUniform: the
 #     result must agree to REDECOMP_REL_TOL (the decomposition changes the
-#     Krylov iterates, not the converged solution)
+#     Krylov iterates, not the converged solution), and the run references
+#     read back must again equal those written
 # The re-decompositions use the same number of processes with a different
 # method (simple instead of scotch): a 4-vCPU GitHub runner has two cores, and
 # Open MPI refuses to start more processes than cores without oversubscribe
@@ -192,6 +193,36 @@ check_rel() {
     fi
 }
 
+# The run references of the per-block Newton test that a restarted run
+# reports must equal those the continuous run wrote at the restart time, for
+# every block tested
+check_run_refs() {
+    local label="$1" caseDir="$2"
+    local dict="${CONT}/processor0/${RESTART_TIME}/fluid/uniform"
+    dict="${dict}/blockConvergenceReferences"
+    local block written loaded
+    for block in momentum continuity solid
+    do
+        written=$(awk -v b="${block}" \
+            '$1 == b {sub(";", "", $2); print $2}' "${dict}" 2>/dev/null) \
+            || true
+        loaded=$(awk -v b="${block}:" \
+            '$1 == b && /run reference/ {print $NF; exit}' \
+            "${caseDir}/log.solids4Foam" 2>/dev/null) || true
+        if [[ -n "${written}" && -n "${loaded}" ]] \
+        && awk -v w="${written}" -v r="${loaded}" \
+            'BEGIN {d = w - r; if (d < 0) d = -d;
+             exit !(w > 0 && d <= 1e-12*w)}'
+        then
+            echo "PASS: ${label} read the ${block} run reference ${loaded}"
+        else
+            echo "FAIL: ${label} read the ${block} run reference" \
+                 "'${loaded}', written '${written}' (see ${caseDir})"
+            failures=$((failures + 1))
+        fi
+    done
+}
+
 # Continuous run
 CONT="${TEST_ROOT}/continuous"
 prepare_case "${CONT}"
@@ -229,17 +260,7 @@ check_rel "same decomposition" \
     "$(cd "${SAME}" && final_tip_disp "${RESTART_TIME}")" \
     "${ref_disp}" "${SAME_REL_TOL}"
 
-# The restarted run reports the run references it read: a zero momentum
-# reference means that they were not read back
-momentum_ref=$(awk '$1 == "momentum:" && /run reference/ {print $NF; exit}' \
-    "${SAME}/log.solids4Foam")
-if awk -v r="${momentum_ref:-0}" 'BEGIN {exit !(r > 0)}'; then
-    echo "PASS: restart read the run references (momentum ${momentum_ref})"
-else
-    echo "FAIL: restart did not read the run references" \
-         "(see ${SAME}/log.solids4Foam)"
-    failures=$((failures + 1))
-fi
+check_run_refs "same decomposition" "${SAME}"
 
 # Reconstruct the restart time, for the two re-decompositions
 reconstruct_restart_time() {
@@ -299,6 +320,7 @@ reconstruct_restart_time "${ALLREGIONS}"
 check_rel "re-decomposed with uniform" \
     "$(cd "${ALLREGIONS}" && final_tip_disp "${RESTART_TIME}")" \
     "${ref_disp}" "${REDECOMP_REL_TOL}"
+check_run_refs "re-decomposed with uniform" "${ALLREGIONS}"
 
 echo
 if (( failures == 0 )); then
