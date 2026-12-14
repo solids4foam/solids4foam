@@ -30,6 +30,7 @@ License
 #include "gaussGrad.H"
 #include "hofvc.H"
 #include "emptyFvPatchFields.H"
+#include <cstring>
 
 
 namespace
@@ -77,8 +78,9 @@ const Foam::dictionary& solverControls
 }
 
 
-// True if the two lists have the same size and identical values. (Field's
-// operator== is a forced assignment, not a comparison)
+// True if the two lists have the same size and bitwise identical values. The
+// operator!= of the vector types compares with a tolerance, and Field's
+// operator== is a forced assignment, not a comparison
 template<class Type>
 bool sameValues(const Foam::UList<Type>& a, const Foam::UList<Type>& b)
 {
@@ -87,15 +89,9 @@ bool sameValues(const Foam::UList<Type>& a, const Foam::UList<Type>& b)
         return false;
     }
 
-    forAll(a, i)
-    {
-        if (a[i] != b[i])
-        {
-            return false;
-        }
-    }
-
-    return true;
+    return
+        a.size() == 0
+     || std::memcmp(&a[0], &b[0], a.size()*sizeof(Type)) == 0;
 }
 
 
@@ -402,7 +398,6 @@ void newtonIcoFluid::highOrderFaceFluxes
 }
 
 
-
 void newtonIcoFluid::restoreOldTimeState
 (
     const pointField& oldPoints,
@@ -439,6 +434,48 @@ void newtonIcoFluid::restoreOldTimeState
 bool newtonIcoFluid::fitGeometryCurrent() const
 {
     return wallFits_.size() && sameValues(fitPoints_, mesh().points());
+}
+
+
+bool newtonIcoFluid::unkeyedInputsCurrent() const
+{
+    const volVectorField& U = this->U();
+    const surfaceScalarField& phi = this->phi();
+
+    if
+    (
+        cachedUSnGrad_.size() != U.boundaryField().size()
+     || cachedPhiBoundary_.size() != phi.boundaryField().size()
+    )
+    {
+        return false;
+    }
+
+    bool current = sameValues(cachedPhiInternal_, Foam::primitiveField(phi));
+
+    forAll(phi.boundaryField(), patchI)
+    {
+        current =
+            sameValues(cachedPhiBoundary_[patchI], phi.boundaryField()[patchI])
+         && current;
+    }
+
+    // Every condition is evaluated on every processor, whatever the result
+    forAll(U.boundaryField(), patchI)
+    {
+        if (!U.boundaryField()[patchI].coupled())
+        {
+            current =
+                sameValues
+                (
+                    cachedUSnGrad_[patchI],
+                    U.boundaryField()[patchI].snGrad()()
+                )
+             && current;
+        }
+    }
+
+    return current;
 }
 
 
@@ -827,6 +864,24 @@ void newtonIcoFluid::updateViscousCache() const
     // velocity changes only on the processors that hold the interface
     reduce(valid, minOp<label>());
 
+    // For the first use after unpackSolution, the cached fields must also be
+    // those an evaluation would give now, so the inputs that the key does
+    // not hold are compared too. The gradient schemes set the boundary normal
+    // gradient from the snGrad of the velocity conditions, which a condition
+    // may evaluate with the registered gradU() (a non-orthogonal or
+    // continuity correction) that the last evaluation replaced, and a scheme
+    // may interpolate with the flux, which the residual sets after the
+    // evaluation. Later uses for the same state share the fields of that
+    // evaluation. Checked on all processors together, after the decision
+    // above, in case a condition communicates in its snGrad
+    if (valid && viscousCacheUnpacked_)
+    {
+        valid = unkeyedInputsCurrent();
+        reduce(valid, minOp<label>());
+    }
+
+    viscousCacheUnpacked_ = false;
+
     if (valid)
     {
         return;
@@ -841,6 +896,29 @@ void newtonIcoFluid::updateViscousCache() const
     // returns it; it is then not assigned to itself
     volTensorField& gradU = const_cast<newtonIcoFluid&>(*this).gradU();
     {
+        // The inputs outside the key: the flux, and the boundary snGrad the
+        // gradient scheme takes, with the gradU() of before this evaluation
+        const surfaceScalarField& phi = this->phi();
+        cachedPhiInternal_ = Foam::primitiveField(phi);
+        cachedPhiBoundary_.setSize(phi.boundaryField().size());
+        forAll(phi.boundaryField(), patchI)
+        {
+            cachedPhiBoundary_[patchI] = phi.boundaryField()[patchI];
+        }
+
+        cachedUSnGrad_.setSize(U.boundaryField().size());
+        forAll(U.boundaryField(), patchI)
+        {
+            if (U.boundaryField()[patchI].coupled())
+            {
+                cachedUSnGrad_[patchI].clear();
+            }
+            else
+            {
+                cachedUSnGrad_[patchI] = U.boundaryField()[patchI].snGrad();
+            }
+        }
+
         const tmp<volTensorField> tgradU(fvc::grad(U));
 
         if (&tgradU() != &gradU)
@@ -1014,7 +1092,6 @@ newtonIcoFluid::newtonIcoFluid
     blockSize_(fluidModel::twoD() ? 3 : 4),
     convection_(fluidProperties().lookupOrDefault<Switch>("convection", true)),
     highOrderResidual_(false),
-    momentumSourcePtr_(),
     tsLogPtr_(),
     wallFits_(),
     wallGlobalPatches_(),
@@ -1028,7 +1105,12 @@ newtonIcoFluid::newtonIcoFluid
     cachedUBoundary_(),
     cachedTimeIndex_(-1),
     cachedDeltaT_(0),
-    viscousCacheValid_(false)
+    cachedUSnGrad_(),
+    cachedPhiInternal_(),
+    cachedPhiBoundary_(),
+    viscousCacheValid_(false),
+    viscousCacheUnpacked_(false),
+    viscousCacheGradUReplaced_(false)
 {
     // The transpose part of the viscous stress is always included; the
     // former switch is ignored
@@ -1249,42 +1331,6 @@ newtonIcoFluid::newtonIcoFluid
         }
 
         Info<< "    Using the high-order residual" << endl;
-    }
-
-    // Optional momentum source per unit mass, e.g. for a manufactured
-    // solution, read as a field (m/s^2) whose cell values are the cell
-    // averages of the source, as the high-order residual needs. It is added
-    // to the fvOptions sources
-    {
-        // The field is written with the other fields, so that a restart from
-        // a later time reads it back
-        IOobject sourceIO
-        (
-            "momentumSource",
-            runTime.timeName(),
-            mesh(),
-            IOobject::MUST_READ,
-            IOobject::AUTO_WRITE
-        );
-
-#ifdef OPENFOAM_NOT_EXTEND
-        if (sourceIO.typeHeaderOk<volVectorField>(true))
-#else
-        if (sourceIO.headerOk())
-#endif
-        {
-            Info<< "    Reading momentumSource" << endl;
-            momentumSourcePtr_.reset(new volVectorField(sourceIO, mesh()));
-
-            if (momentumSourcePtr_().dimensions() != dimVelocity/dimTime)
-            {
-                FatalErrorInFunction
-                    << "momentumSource is a body force per unit mass and must "
-                    << "have the dimensions " << dimVelocity/dimTime
-                    << ", not " << momentumSourcePtr_().dimensions()
-                    << exit(FatalError);
-            }
-        }
     }
 
 #ifdef OPENFOAM_NOT_EXTEND
@@ -2477,8 +2523,21 @@ void newtonIcoFluid::unpackSolution(const Vec x)
     );
     U.correctBoundaryConditions();
 
-    // The velocity changed (the cache would also see this itself)
-    invalidateViscousCache();
+    // The viscous cache is not invalidated here: its key (the velocity's
+    // internal and boundary values, compared exactly, the mesh points, the
+    // time index and the time step, and at the next use the boundary snGrad
+    // of the velocity and the flux) detects a changed state itself, and
+    // keeping it lets the evaluation that the quasi-monolithic coupling
+    // triggers for the same state just before this residual (the interface
+    // pressure gradient) be reused instead of repeated
+    viscousCacheUnpacked_ = true;
+
+    // The high-order residual replaced gradU() after the last evaluation
+    if (viscousCacheGradUReplaced_)
+    {
+        invalidateViscousCache();
+        viscousCacheGradUReplaced_ = false;
+    }
 
     // Copy the scaled pressure unknown pHat from x into the physical
     // p field via p = pressureUnknownScale_ * pHat. When the scale is
@@ -2840,6 +2899,13 @@ label newtonIcoFluid::formResidual
             (
                 (fvc::div(mesh.magSf()*traction) - cachedDdtU())()
             );
+
+        // gradU() now holds the least-squares gradient, not the gradient the
+        // cached fields were evaluated with, which the cache otherwise leaves
+        // in gradU() for the boundary conditions. Users of the cache before
+        // the next unpackSolution keep this gradU(); unpackSolution then
+        // invalidates the cache, so the next residual re-evaluates it
+        viscousCacheGradUReplaced_ = true;
     }
     else
     {
@@ -2905,12 +2971,6 @@ label newtonIcoFluid::formResidual
         residual += Foam::primitiveField(fvOptionsMomentumSource()());
     }
 #endif
-
-    // Add the optional momentum source
-    if (momentumSourcePtr_.valid())
-    {
-        residual += Foam::primitiveField(momentumSourcePtr_());
-    }
 
     residual *= mesh.V();
 
