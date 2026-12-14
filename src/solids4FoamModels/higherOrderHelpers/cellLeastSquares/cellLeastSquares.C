@@ -2346,7 +2346,7 @@ cellLeastSquares::faceGradCoeffs() const
 
 void cellLeastSquares::clear() const
 {
-    clearFaceCentreValueCoeffs();
+    clearValueCoeffs();
     stencilPtr_.clear();
 
     // Keep the quadrature object, which holds the face triangulation, so that

@@ -1240,7 +1240,7 @@ movingLeastSquares::~movingLeastSquares()
 
 void Foam::movingLeastSquares::clear() const
 {
-    clearFaceCentreValueCoeffs();
+    clearValueCoeffs();
     stencilPtr_.clear();
 
     // Keep the quadrature object, which holds the face triangulation, so that

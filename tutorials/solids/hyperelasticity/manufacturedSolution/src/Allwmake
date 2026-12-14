@@ -2,3 +2,4 @@
 cd "${0%/*}" || exit
 
 wmake "$@" libso
+wmake "$@" initialiseNeoHookeanManufacturedSolution
