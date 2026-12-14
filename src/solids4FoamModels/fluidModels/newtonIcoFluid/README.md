@@ -566,11 +566,12 @@ evaluated, because boundary conditions may look it up in their `snGrad` (the
 non-orthogonal correction of `decayingTaylorGreenVortexVelocity`), which
 the viscous Laplacian calls on the walls: evaluated with the gradient of the
 previous iterate, the Laplacian is inconsistent with the Newton iterate and
-the line search fails (decayingTaylorGreenVortex). The momentum residual, the
-wall pressure gradient of every wall patch and the interface traction share
-these fields. The mesh-dependent part of the surface fit (neighbours,
-weighted tangential distances, regularised inverse) is precomputed per
-fixed-velocity patch and reused until the mesh points change.
+the line search fails (decayingTaylorGreenVortex). The momentum residual and
+the interface traction share these fields; the wall pressure gradient uses the
+face evaluation of `wallNormalMomentum` (see Wall Pressure Gradient). The
+mesh-dependent part of the surface fit (neighbours, weighted tangential
+distances, regularised inverse) is precomputed per fixed-velocity patch and
+reused until the mesh points change.
 
 ### Wall Pressure Gradient
 

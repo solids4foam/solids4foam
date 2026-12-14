@@ -1466,9 +1466,9 @@ newtonIcoFluid::newtonIcoFluid
         {
             Info<< "Patch " << mesh().boundary()[patchI].name()
                 << ": the fixedGradient pressure gradient is set from the "
-                << "wall-normal momentum equation, dp/dn = n.(nu*lap(U) - "
-                << "ddt(U)); use uniformFixedGradient for a prescribed "
-                << "gradient" << endl;
+                << "wall-normal momentum equation at the wall faces, "
+                << "dp/dn = n.(nu*lap(U) - ddt(U)); use uniformFixedGradient "
+                << "for a prescribed gradient" << endl;
         }
     }
 

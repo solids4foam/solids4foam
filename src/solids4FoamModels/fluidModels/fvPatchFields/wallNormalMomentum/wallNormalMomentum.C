@@ -401,7 +401,7 @@ tmp<vectorField> patchPointValues
             const vector dPhi(faceValues[faceJ] - faceValues[faceI]);
             const scalar x = (r & e1)/hf;
             const scalar y = (r & e2)/hf;
-            const scalar w = 1.0/(sqr(x) + sqr(y));
+            const scalar w = 1.0/max(sqr(x) + sqr(y), VSMALL);
             const scalar basis[5] = {x, y, 0.5*sqr(x), x*y, 0.5*sqr(y)};
 
             for (label i = 0; i < 5; ++i)

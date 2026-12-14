@@ -32,12 +32,16 @@ BLOCK_MESH_DICT="$(solids4Foam::blockMeshDictDir)/blockMeshDict"
 rm -rf "${ROOT}"
 mkdir -p "${ROOT}"
 
+# To stderr, so that the message is shown also when called inside a command
+# substitution
 function failed()
 {
-    echo "FAIL: $1"
-    echo "============================================================"
-    echo "Regression test FAILED"
-    echo "============================================================"
+    {
+        echo "FAIL: $1"
+        echo "============================================================"
+        echo "Regression test FAILED"
+        echo "============================================================"
+    } >&2
     exit 1
 }
 

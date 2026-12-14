@@ -248,9 +248,9 @@ class elasticWallPressureFvPatchScalarField
         //- Include the viscous term of the wall-normal momentum equation
         Switch viscousTerm_;
 
-        //- Normal viscous term of the momentum equation in the cells next
-        //  to the patch (kinematic, acceleration units), from the last
-        //  update; zero with viscousTerm no
+        //- Normal viscous term of the momentum equation at the patch faces
+        //  (kinematic, acceleration units), from the last update; zero with
+        //  viscousTerm no
         scalarField viscousNormal_;
 
         //- Local solid wall thickness on the solid patch
@@ -502,8 +502,8 @@ public:
                 return viscousTerm_;
             }
 
-            //- Return the normal viscous term of the momentum equation in
-            //  the cells next to the patch (kinematic), from the last update
+            //- Return the normal viscous term of the momentum equation at
+            //  the patch faces (kinematic), from the last update
             const scalarField& viscousNormal() const
             {
                 return viscousNormal_;
