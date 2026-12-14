@@ -9,7 +9,6 @@ EXE_INC = \
     -Wno-old-style-cast -Wno-deprecated-declarations \
     $(VERSION_SPECIFIC_INC) \
     -I$(SOLIDS4FOAM_ROOT)/ThirdParty/eigen3 \
-    -I$(SOLIDS4FOAM_ROOT)/src/blockCoupledSolids4FoamTools/lnInclude \
     -I$(SOLIDS4FOAM_ROOT)/src/RBFMeshMotionSolver/lnInclude \
     -I$(SOLIDS4FOAM_ROOT)/src/solids4FoamModels/lnInclude \
     -I$(SOLIDS4FOAM_ROOT)/src/solids4FoamModels/numerics/compatibilityFunctions \
@@ -39,6 +38,5 @@ LIB_INC = $(EXE_INC)
 LIB_LIBS = \
     -lfiniteVolume \
     -L$(FOAM_MODULE_LIBBIN) \
-    -lblockCoupledSolids4FoamTools \
     -lRBFMeshMotionSolver \
     -lsolids4FoamModels

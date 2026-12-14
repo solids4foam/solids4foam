@@ -5,7 +5,6 @@ solidModels/solidModel/lookupSolidModel.C
 solidModels/solidModel/checkConvergence.C
 solidModels/solidModel/setCellDisplacements/setCellDisplacements.C
 
-solidModels/coupledUnsLinGeomLinearElasticSolid/coupledUnsLinGeomLinearElasticSolid.C
 solidModels/kirchhoffPlateSolid/kirchhoffPlateSolid.C
 solidModels/kirchhoffPlateSolid/clampedMoment/clampedMomentFaPatchScalarField.C
 solidModels/kirchhoffPlateSolid/freeEdgeDisplacement/freeEdgeDisplacementFaPatchScalarField.C
@@ -253,6 +252,7 @@ numerics/meshDual/dualMeshToMeshMap.C
 numerics/meshDual/meshDualiser.C
 numerics/minEdgeLength/minEdgeLength.C
 numerics/multiplyCoeff/multiplyCoeff.C
+numerics/newLeastSquaresVolPointInterpolation/newLeastSquaresVolPointInterpolation.C
 numerics/newGGIInterpolation/newGGIInterpolationName.C
 numerics/newAMIInterpolation/newAMIInterpolationName.C
 numerics/newFvMeshSubset/newFvMeshSubset.C

@@ -1440,6 +1440,22 @@ release. For complete commit-level details and contributor information, see the
   `unsNonLinearGeometryUpdatedLagrangian`, `weakThermalLinearGeometry` and
   `vertexCentredNonLinTotalLagGeometry` solid models, which depended on the
   legacy model, are deleted.
+- **Breaking:** the foam-extend-only `coupledUnsLinearGeometryLinearElastic`
+  solid model (`coupledUnsLinGeomLinearElasticSolid`) and the
+  `blockCoupledSolids4FoamTools` library are removed, together with the
+  library's `block*` boundary conditions (`blockSolidTraction`,
+  `blockFixedDisplacement`, `blockFixedDisplacementZeroShear`, ...), its
+  `EigenSparseLU` and `myCholesky` block solvers and its
+  `pointGaussLeastSquares*` block schemes. The JFNK solid models, e.g.
+  `linearGeometryTotalDisplacement` with `solutionAlgorithm PETScSNES;`, give
+  the same coupled solution on every OpenFOAM variant and in parallel. The
+  `unsCoupled` variants of the `cantilever2d`, `ellipticPlate` and
+  `narrowTmember` tutorials are removed. The `enhancedVolPointInterpolation`
+  and `newLeastSquaresVolPointInterpolation` classes, which every solid model
+  uses, move to `solids4FoamModels`, so `libblockCoupledSolids4FoamTools` no
+  longer exists to link against: remove `-lblockCoupledSolids4FoamTools` and
+  its `lnInclude` path from the `Make/options` of any application or library
+  built against solids4foam.
 - The material residual is removed from every solid model, with the `matRes`
   column of the residual output and of `residual.dat`, which now hold one
   column fewer. The legacy laws under-relaxed their plastic strain increment,

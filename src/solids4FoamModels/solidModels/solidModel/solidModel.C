@@ -30,8 +30,6 @@ License
 #include "basicSymmetryFvPatchFields.H"
 #ifdef OPENFOAM_NOT_EXTEND
     #include "primitivePatchInterpolation.H"
-#else
-    #include "blockSolidTractionFvPatchVectorField.H"
 #endif
 #include "fvcGradf.H"
 #include "wedgePolyPatch.H"
@@ -3484,18 +3482,6 @@ void Foam::solidModel::setTraction
 
         patchD.setTraction(traction);
     }
-#ifdef FOAMEXTEND
-    else if
-    (
-        tractionPatch.type() == blockSolidTractionFvPatchVectorField::typeName
-    )
-    {
-        blockSolidTractionFvPatchVectorField& patchD =
-            refCast<blockSolidTractionFvPatchVectorField>(tractionPatch);
-
-        patchD.traction() = traction;
-    }
-#endif
     else
     {
         FatalErrorIn
@@ -3510,10 +3496,6 @@ void Foam::solidModel::setTraction
             << " for patch " << tractionPatch.patch().name()
             << " should instead be type "
             << solidTractionFvPatchVectorField::typeName
-#ifdef FOAMEXTEND
-            << " or "
-            << blockSolidTractionFvPatchVectorField::typeName
-#endif
             << abort(FatalError);
     }
 }
@@ -3570,18 +3552,6 @@ void Foam::solidModel::setPressure
 
         patchD.pressure() = pressure;
     }
-#ifdef FOAMEXTEND
-    else if
-    (
-        tractionPatch.type() == blockSolidTractionFvPatchVectorField::typeName
-    )
-    {
-        blockSolidTractionFvPatchVectorField& patchD =
-            refCast<blockSolidTractionFvPatchVectorField>(tractionPatch);
-
-        patchD.pressure() = pressure;
-    }
-#endif
     else
     {
         FatalErrorIn
@@ -3596,10 +3566,6 @@ void Foam::solidModel::setPressure
             << " for patch " << tractionPatch.patch().name()
             << " should instead be type "
             << solidTractionFvPatchVectorField::typeName
-#ifdef FOAMEXTEND
-            << " or "
-            << blockSolidTractionFvPatchVectorField::typeName
-#endif
             << abort(FatalError);
     }
 }

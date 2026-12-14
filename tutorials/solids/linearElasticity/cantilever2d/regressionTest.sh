@@ -44,9 +44,6 @@ REF_EXPLICIT_POINT_D_MEAN=2.69525341068081e-09
 REF_EXPLICIT_DELTAT=8.830682704707e-08
 EXPLICIT_DELTAT_REL_TOL=1e-10
 
-# unsCoupled runs on foam-extend only
-REF_UNSCOUPLED_EPS=0.00044921
-
 # sigma0, given in the law's dictionary, as a field, and as both. The final D
 # agreed with the legacy model's exactly, in all six figures written, on every
 # fork; the dictionary takes precedence when both are given, so dict and both
@@ -63,13 +60,6 @@ declare -A REF_SIGMA0_D_MEAN=(
     [both]=0.00205453796368938
 )
 SIGMA0_D_REL_TOL=1e-5
-
-# unsCoupled: the final max epsilonEq. The same problem with the same material
-# constants read two ways, so the two agreed far more closely than the band
-# allows, in every figure logged. The log gives five, so a round-off difference
-# on another machine can move the last one; the tolerance, 1e-4 relative, is
-# a few units in that figure
-UNSCOUPLED_REL_TOL=1e-4
 
 # The vertex-centred model's final pointD, implicit and explicit: the same
 # linear elastic problem, so the framework reproduced the legacy field to
@@ -97,7 +87,6 @@ ALLRUN_LOGFILE="log.Allrun"
 APPROACHES=(
     petscSnes
     petscSnes-colouredFiniteDifference
-    unsCoupled
     highOrder-movingLeastSquares
     highOrder-kExactLeastSquares
     highOrder-pointLeastSquares
@@ -110,8 +99,8 @@ echo "cantilever2d regression test"
 echo "Max epsilonEq in [${EPS_MIN}, ${EPS_MAX}]"
 echo "Max sigmaEq   in [${SIGMA_MIN}, ${SIGMA_MAX}]"
 echo "High-order DDifference LInf < ${HIGH_ORDER_DISP_TOL}"
-echo "Against the reference: unsCoupled max epsilonEq to ${UNSCOUPLED_REL_TOL},"
-echo "  vertex-centred pointD to ${VERTEX_CENTRED_DISP_REL_TOL}, sigma0 D to ${SIGMA0_D_REL_TOL}"
+echo "Against the reference: vertex-centred pointD to ${VERTEX_CENTRED_DISP_REL_TOL},"
+echo "  sigma0 D to ${SIGMA0_D_REL_TOL}"
 echo "============================================================"
 echo
 
@@ -577,10 +566,6 @@ check_fd_jacobian() {
     return "${failures}"
 }
 
-# The case directory is cleaned between approaches, so the unsCoupled result
-# is captured as it goes and compared with the legacy answer afterwards
-UNSCOUPLED_EPS=""
-
 check_solver_extrema() {
     local approach="$1"
     local epsilon
@@ -593,10 +578,6 @@ check_solver_extrema() {
     if [[ -z "${epsilon}" || -z "${sigma}" ]]; then
         echo "FAIL: Could not extract one or more regression quantities for ${approach}"
         return 1
-    fi
-
-    if [[ "${approach}" == unsCoupled ]]; then
-        UNSCOUPLED_EPS="${epsilon}"
     fi
 
     if awk "BEGIN {exit !(${epsilon} >= ${EPS_MIN} && ${epsilon} <= ${EPS_MAX})}"; then
@@ -795,8 +776,8 @@ if [ "$CHECK_ONLY" = false ]; then
 
     done
 
-    # As for unsCoupled, but on the field rather than on one extremum, since
-    # the framework reproduced the legacy field to round-off everywhere.
+    # Against the reference field rather than one extremum, since the
+    # framework reproduced the legacy field to round-off everywhere.
     # Scheduled on whether the arm ran, not on whether it wrote output: an arm
     # that ran and wrote no pointD is a failure, not a reason to skip
     if [[ -n "${VERTEX_CENTRED_RAN:-}" ]]
@@ -810,24 +791,6 @@ if [ "$CHECK_ONLY" = false ]; then
         fi
 
         if ! run_vertex_centred_explicit_check; then
-            failures=$((failures + 1))
-        fi
-    fi
-
-    # The band above is a correctness bound. The same problem with the same
-    # material constants must also give the legacy answer, far more closely
-    # than the band allows
-    if [[ -n "${UNSCOUPLED_EPS}" ]]
-    then
-        if awk "BEGIN {d = ${UNSCOUPLED_EPS} - ${REF_UNSCOUPLED_EPS};
-                       if (d < 0) d = -d;
-                       exit !(d <= ${UNSCOUPLED_REL_TOL} * ${REF_UNSCOUPLED_EPS})}"
-        then
-            printf "PASS: unsCoupled matches the reference (%.8g vs %.8g)\n" \
-                "${UNSCOUPLED_EPS}" "${REF_UNSCOUPLED_EPS}"
-        else
-            printf "FAIL: unsCoupled differs from the reference (%.8g vs %.8g)\n" \
-                "${UNSCOUPLED_EPS}" "${REF_UNSCOUPLED_EPS}"
             failures=$((failures + 1))
         fi
     fi

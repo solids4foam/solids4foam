@@ -744,9 +744,8 @@ The solid model is not converging
 
 ```tip
 **Solution 2**: try a different (more robust) solid model e.g. linear geometry
- solid models, such as `linGeomTotalDispSolid` and
- `coupledUnsLinGeomLinearElasticSolid`, tend to converge better than the
- non-linear geometry models.
+ solid models, such as `linGeomTotalDispSolid`, tend to converge better than
+ the non-linear geometry models.
 ```
 
 #### General Tips
@@ -772,7 +771,7 @@ The solid model is not converging
 **Tip**: if you are having convergence issues, try a different (more robust)
  fluid model and/or a different (more robust) solid model; the pUCoupledFoam
  fluidModel tends to converge well and the linear geometry solid models (e.g.
- `linGeomTotalDispSolid` or `coupledUnsLinGeomLinearElasticSolid`) tend to
+ `linGeomTotalDispSolid`) tend to
  converge better than the non-linear geometry models
 ```
 
