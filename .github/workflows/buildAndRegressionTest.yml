@@ -116,9 +116,15 @@ jobs:
         with:
           name: regression-test-logs.${{ matrix.container-image.name }}
           # Only the logs: some cases write fields whose names contain ':'
-          # (e.g. sigma:Transformed), which upload-artifact rejects
+          # (e.g. sigma:Transformed), which upload-artifact rejects. The
+          # per-case *.log files hold the output of each case, which Alltest
+          # prints only at the end, so they are the only record of the cases
+          # that were running when the job timed out
           path: |
+            tutorialsTest-regression/*.log
             tutorialsTest-regression/**/log.*
+            tutorialsTest/*.log
+            tutorialsTest/**/log.*
             tutorialsTest/logs
           retention-days: 10
 
