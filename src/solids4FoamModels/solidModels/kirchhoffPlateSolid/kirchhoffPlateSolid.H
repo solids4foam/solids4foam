@@ -40,14 +40,15 @@ Description
     of the segregated algorithm, with the following restrictions of the
     coupled solver: it always uses the least-squares gradient and the
     non-orthogonal correction of the Laplacians, whatever gradSchemes and
-    laplacianSchemes select; and it supports the "Euler" and "steadyState"
-    schemes for ddt(w) only. The non-orthogonal correction of the
-    clampedMoment and freeEdgeDisplacement conditions, for boundary cell
-    centres that are offset along the plate edge, is a second gradient of w
-    and is added as a deferred correction, so the coupled solver needs a
-    few outer iterations on such meshes and one otherwise. The matrix and its
-    factorisation are kept between outer iterations and time steps and
-    reused as long as the coefficients do not change.
+    laplacianSchemes select, and warns when they select other schemes; and
+    it supports the "Euler" and "steadyState" schemes for ddt(w) only. The
+    non-orthogonal correction of the clampedMoment and freeEdgeDisplacement
+    conditions, for boundary cell centres that are offset along the plate
+    edge, is a second gradient of w and is added as a deferred correction,
+    so the coupled solver needs a few outer iterations on such meshes and
+    one otherwise. The matrix and its factorisation are kept between outer
+    iterations and time steps and reused as long as the coefficients do not
+    change.
 
     The coupled solver imposes the vanishing bending moment on a free edge
     through the edge value of M,

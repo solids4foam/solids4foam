@@ -81,11 +81,14 @@ This model does not read `solutionAlgorithm`. It has two solvers:
   and their edge conditions into one matrix and solves it with PETSc, a direct
   solve by default. It needs OpenFOAM.com and solids4foam compiled with PETSc,
   runs in serial, and supports the `Euler` and `steadyState` schemes for
-  `ddt(w)`. The system is linear, apart from a deferred non-orthogonal
-  correction of the clamped edge rows, and of the free edge rows with
-  `strongFreeEdgeMoment no;`, where the boundary cell centres are offset
-  along the edge. One solve is enough where that correction vanishes, and a
-  few outer iterations with the same factorisation are needed otherwise.
+  `ddt(w)`. Its matrix always uses the least-squares gradient of `w` and the
+  non-orthogonal correction of the Laplacians, and the model warns when
+  `faSchemes` selects other schemes for them. The system is linear, apart
+  from a deferred non-orthogonal correction of the clamped edge rows, and of
+  the free edge rows with `strongFreeEdgeMoment no;`, where the boundary cell
+  centres are offset along the edge. One solve is enough where that
+  correction vanishes, and a few outer iterations with the same factorisation
+  are needed otherwise.
 
 ### Model options
 

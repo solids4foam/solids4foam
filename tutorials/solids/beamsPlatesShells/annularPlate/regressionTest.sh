@@ -272,7 +272,11 @@ fi
 echo
 if (( failures == 0 )); then
     echo "============================================================"
-    echo "Regression test PASSED"
+    if [[ -z "${PETSC_DIR:-}" ]]; then
+        echo "Regression test PASSED (coupled solver checks skipped)"
+    else
+        echo "Regression test PASSED"
+    fi
     echo "============================================================"
     exit 0
 else

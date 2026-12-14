@@ -1726,6 +1726,50 @@ kirchhoffPlateSolid::kirchhoffPlateSolid
                 << "same scheme for both" << abort(FatalError);
         }
     }
+
+    // The coupled solver assembles its matrix from its own least-squares
+    // gradient stencils and always corrects the Laplacians for
+    // non-orthogonality
+    if (coupled_)
+    {
+        const word gradName("grad(" + w_.name() + ')');
+        const word gradScheme(aMesh_.gradScheme(gradName));
+
+        if (gradScheme != "leastSquares")
+        {
+            WarningInFunction
+                << "The coupled solver assembles its matrix with the "
+                << "leastSquares gradient:" << nl
+                << "    the scheme " << gradScheme << " of " << gradName
+                << " in faSchemes is not used for it" << endl;
+        }
+
+        const wordList lapNames
+        ({
+            "laplacian(gamma," + M_.name() + ')',
+            "laplacian(" + bendingStiffness_.name() + ',' + w_.name() + ')'
+        });
+
+        forAll(lapNames, i)
+        {
+            const tokenList& lapScheme = aMesh_.laplacianScheme(lapNames[i]);
+
+            if
+            (
+                lapScheme.empty()
+             || !lapScheme.last().isWord()
+             || lapScheme.last().wordToken() != "corrected"
+            )
+            {
+                WarningInFunction
+                    << "The coupled solver always applies the "
+                    << "non-orthogonal correction of the Laplacians:" << nl
+                    << "    the scheme of " << lapNames[i]
+                    << " in faSchemes is not corrected, but the "
+                    << "correction is applied" << endl;
+            }
+        }
+    }
 #endif
 }
 
