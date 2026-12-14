@@ -86,10 +86,9 @@ The hydrostatic stress is smoothed by solving a pressure equation
 (`solvePressureEqn yes`) with `pressureSmoothingScaleFactor 1e4`; the default
 value of 100 fails to converge at about 90% of the stroke. The problem is
 solved as static using the segregated updated Lagrangian
-`nonLinearGeometryUpdatedLagrangian` solid model, with the
-`solutionTolerance` and `alternativeTolerance` settings given in
-`constant/solidProperties`. The mesh, created with `blockMesh`, consists of
-258 hexahedral cells in five blocks.
+`nonLinearGeometryUpdatedLagrangian` solid model, with the `aTol` and
+`sTol` settings given in `constant/solidProperties`. The mesh, created with
+`blockMesh`, consists of 258 hexahedral cells in five blocks.
 
 ![Figure 1: Problem geometry [2]](./images/rubberSeal-geometry.png)
 
