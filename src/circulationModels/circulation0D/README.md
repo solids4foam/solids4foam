@@ -277,7 +277,8 @@ and `libs ("libcirculationCoupling.so");` in `controlDict`. See
   are coupled to the closed-loop healthy-human circulation (a
   `coupledDomain`).
 
-The two pipe cases and `leftVentricle` also run with stock `pimpleFoam` (`./Allrun pimpleFoam`).
+The two pipe cases and `leftVentricle` also run with stock `pimpleFoam`
+(`./Allrun pimpleFoam`).
 
 ## Verification
 
