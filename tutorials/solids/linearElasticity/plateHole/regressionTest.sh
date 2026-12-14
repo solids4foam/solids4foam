@@ -55,6 +55,8 @@ APPROACHES=(
     highOrder-movingLeastSquares-parallel
     highOrder-kExactLeastSquares-parallel
     highOrder-pointLeastSquares-parallel
+    highOrderJacobian-kExactLeastSquares
+    highOrderJacobian-pointLeastSquares
     highOrderFourthOrder
 )
 
@@ -104,6 +106,13 @@ declare -A REF_PD=(
     [pressureDisplacementIncompressible-coarse]="8.66026e-05 31612.4"
 )
 REF_PD_REL_TOL=1e-5
+
+# highOrderJacobian with kExactLeastSquares and pointLeastSquares: the
+# high-order Jacobian preconditions the matrix-free solve, so it changes the
+# Krylov iterations, not the answer. Here it takes 5 in all, against 62 when
+# its symmetry-face rows were assembled with the coefficient layout of
+# movingLeastSquares (OpenFOAM v2512, PETSc 3.22)
+HIGH_ORDER_JACOBIAN_KSP_MAX=20
 
 echo "============================================================"
 echo "Plate-with-hole regression tests"
@@ -175,6 +184,17 @@ run_case() {
                 "${case_dir}/constant/solidProperties.highOrder"
             rm -f "${case_dir}/constant/solidProperties.highOrder.bak"
             set -- highOrder parallel
+            ;;
+        highOrderJacobian-kExactLeastSquares|highOrderJacobian-pointLeastSquares)
+            # The high-order Jacobian with a cell reconstruction, whose
+            # symmetry-face coefficients have their own layout
+            local least_squares_type="${requested#highOrderJacobian-}"
+            sed -E -i.bak \
+                -e "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type ${least_squares_type};/" \
+                -e "s/^([[:space:]]*)highOrderJacobian[[:space:]]+(true|false);/\\1highOrderJacobian true;/" \
+                "${case_dir}/constant/solidProperties.highOrder"
+            rm -f "${case_dir}/constant/solidProperties.highOrder.bak"
+            set -- highOrder "${@:2}"
             ;;
     esac
 
@@ -297,6 +317,26 @@ for approach in "${APPROACHES[@]}"; do
         "${approach}" "stress component-0 LInf" \
         "$(extract_stress_linf_comp0 "${case_dir}")" \
         "${STRESS_TOL}"
+done
+
+for approach in \
+    highOrderJacobian-kExactLeastSquares \
+    highOrderJacobian-pointLeastSquares
+do
+    case_dir="${REGRESSION_ROOT}/${approach}"
+
+    if solids4Foam::regressionCaseSkipped "${case_dir}/${ALLRUN_LOGFILE}"; then
+        continue
+    fi
+
+    ksp_its=$(
+        grep -o "Linear solve converged due to [A-Z_]* iterations [0-9]*" \
+            "${case_dir}/${SOLVER_LOGFILE}" 2>/dev/null \
+            | awk '{n += $NF; found = 1} END {if (found) print n}'
+    )
+    check_less_than \
+        "${approach}" "Krylov iterations" "${ksp_its}" \
+        "$((HIGH_ORDER_JACOBIAN_KSP_MAX + 1))"
 done
 
 # ------------------------------------------------------------
