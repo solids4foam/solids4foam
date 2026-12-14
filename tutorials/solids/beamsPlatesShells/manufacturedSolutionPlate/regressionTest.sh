@@ -142,18 +142,19 @@ fi
 # ============================================================
 # Block-coupled solver
 # Two coarse 25 x 25 cases with "coupled yes;" on the skewHex mesh: one with
-# the default edge conditions, which exercises the deferred non-orthogonal
-# correction of the clamped and free edges, and one with
-# "strongFreeEdgeMoment yes;". The references are recorded from the coupled
-# solver on OpenFOAM.com v2606. The default free edge conditions do not
-# converge on this mesh: their recorded value is about 10% above the exact
-# one, and the test checks only that it does not change.
+# the default free edge condition of the coupled solver and one with
+# "strongFreeEdgeMoment no;", the condition of the segregated solver, which
+# exercises the deferred non-orthogonal correction of the clamped and free
+# edges. The references are recorded from the coupled solver on OpenFOAM.com
+# v2606. The condition of the segregated solver does not converge on this
+# mesh: its recorded value is about 10% above the exact one, and the test
+# checks only that it does not change.
 # The coupled solver requires solids4foam compiled with PETSc.
 # ============================================================
 
 COUPLED_REL_TOL=1e-4
-REF_COUPLED=0.054285169
-REF_COUPLED_STRONG=0.049024
+REF_COUPLED=0.049024
+REF_EXTRAPOLATED=0.054285169
 
 # Largest magnitude in the nonuniform internalField list of a field file
 field_max() {
@@ -181,6 +182,14 @@ edit_file() {
 set_switch() {
     edit_file "$1/constant/solidProperties" \
         "s/^\([[:space:]]*$2[[:space:]]*\)no;/\1yes;/"
+}
+
+# Select the extrapolated edge displacement on the free edges, which is the
+# condition of the segregated solver, instead of the default condition of the
+# coupled solver
+use_extrapolated_edge() {
+    edit_file "$1/constant/solidProperties" \
+        's|^\([[:space:]]*\)// \(strongFreeEdgeMoment[[:space:]]*no;\)|\1\2|'
 }
 
 # Copy of the tutorial on the coarse mesh with the coupled solver
@@ -238,30 +247,30 @@ if [[ -z "${PETSC_DIR:-}" ]]; then
     echo "Skipping the coupled solver checks as PETSc is not installed"
 else
     COUPLED_DIR="${REGRESSION_ROOT}/coupled"
-    STRONG_DIR="${REGRESSION_ROOT}/coupledStrong"
+    EXTRAPOLATED_DIR="${REGRESSION_ROOT}/coupledExtrapolated"
 
     if [ "$CHECK_ONLY" = false ]; then
         prepare_coupled_case "${COUPLED_DIR}"
         ( cd "${COUPLED_DIR}" \
             && ./Allrun skewHex > "${ALLRUN_LOGFILE}" 2>&1 ) || true
-        prepare_coupled_case "${STRONG_DIR}"
-        set_switch "${STRONG_DIR}" strongFreeEdgeMoment
-        ( cd "${STRONG_DIR}" \
+        prepare_coupled_case "${EXTRAPOLATED_DIR}"
+        use_extrapolated_edge "${EXTRAPOLATED_DIR}"
+        ( cd "${EXTRAPOLATED_DIR}" \
             && ./Allrun skewHex > "${ALLRUN_LOGFILE}" 2>&1 ) || true
     fi
 
     check_coupled_value "coupled, skewHex" \
         "${COUPLED_DIR}/1/finite-area/w" "${REF_COUPLED}"
-    check_coupled_value "coupled, skewHex, strong free edge moment" \
-        "${STRONG_DIR}/1/finite-area/w" "${REF_COUPLED_STRONG}"
+    check_coupled_value "coupled, skewHex, extrapolated edge" \
+        "${EXTRAPOLATED_DIR}/1/finite-area/w" "${REF_EXTRAPOLATED}"
 
     check_coupled_converged "coupled, skewHex" "${COUPLED_DIR}"
-    check_coupled_converged "coupled, skewHex, strong free edge moment" \
-        "${STRONG_DIR}"
+    check_coupled_converged "coupled, skewHex, extrapolated edge" \
+        "${EXTRAPOLATED_DIR}"
 
     if [ "$CHECK_ONLY" = false ]; then
         ( cd "${COUPLED_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
-        ( cd "${STRONG_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+        ( cd "${EXTRAPOLATED_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
     fi
 fi
 

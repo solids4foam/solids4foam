@@ -35,7 +35,8 @@ Useful options:
 ./Allverify --levels 1,2,3   # skip the finest level
 ./Allverify --reuse          # resume a sweep without re-running cases
 ./Allverify --coupled        # block-coupled solver, results under work/coupled
-./Allverify --strong         # coupled, strong free edge moment condition
+./Allverify --extrapolated   # coupled, free edge condition of the segregated
+                             # solver, results under work/extrapolated
 ```
 
 Each level is a complete copy of the tutorial under the ignored
@@ -143,11 +144,13 @@ observed order falls towards one as the free-edge error takes over.
 Richardson extrapolation of the three finest meshes gives an observed order of
 1.43 and an extrapolated tip deflection of 0.0704781 m, 0.005% above the
 finite element reference, which confirms that the scheme converges to the
-reference solution. The same values are obtained with `--coupled`, in one or
-two solves per level.
+reference solution. The same values are obtained with `--extrapolated`, the
+coupled solver with `strongFreeEdgeMoment no;`, in one or two solves per
+level.
 
-With `--strong` the coupled solver imposes the vanishing bending moment on
-the free edges through the edge value of `M` (`strongFreeEdgeMoment yes;`):
+With `--coupled` the solver uses its default free edge condition, which
+imposes the vanishing bending moment on the free edges through the edge
+value of `M`:
 
 | Level | Cells | w_m (m) | Error | w_a (m) | Error |
 |---:|---:|---:|---:|---:|---:|

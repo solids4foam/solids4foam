@@ -113,9 +113,14 @@ explicitly and needs thousands of under-relaxed correctors. Setting
 `coupled yes;` in `constant/solidProperties` instead assembles the `M` and `w`
 equations with their edge conditions into one linear system and solves it with
 PETSc (a direct solve with MUMPS by default; a `petscOptions` file in the case
-directory can select another solver). This gives the same solution in one
-solve and a fraction of a second, and requires solids4foam to be compiled
-with PETSc.
+directory can select another solver). This takes one solve and a fraction of
+a second, and requires solids4foam to be compiled with PETSc. The coupled
+solver imposes the vanishing bending moment on the free edges through the
+edge value of `M` instead of through the extrapolated edge displacement,
+which is more accurate, so its solution differs slightly from that of the
+segregated solver: the tip midpoint deflection on the 50 x 50 mesh is
+0.070510 m instead of 0.070567 m. With `strongFreeEdgeMoment no;` it uses
+the condition of the segregated solver and gives the same solution.
 
 ---
 
@@ -150,13 +155,12 @@ finest meshes gives an order of 1.43 and a limit of $$0.070478$$ m, 0.005%
 above the finite element reference, so the scheme converges to the right
 answer. The whole sweep takes about an hour in
 serial on an Apple M4 Pro with the segregated solver, most of it on the
-finest mesh, and under a minute with `./Allverify --coupled`.
+finest mesh.
 
-The coupled solver has a more accurate free edge condition,
-`strongFreeEdgeMoment yes;` in `constant/solidProperties`, which imposes the
-vanishing bending moment through the edge value of `M` instead of through the
-extrapolated edge displacement (see the `manufacturedSolutionPlate` tutorial).
-`./Allverify --strong` repeats the sweep with it:
+The coupled solver imposes the vanishing bending moment on the free edges
+through the edge value of `M` instead of through the extrapolated edge
+displacement (see the `manufacturedSolutionPlate` tutorial).
+`./Allverify --coupled` repeats the sweep with it in under a minute:
 
 | Cells | Tip midpoint | Error | Tip mean | Error |
 |:---:|---:|---:|---:|---:|
@@ -167,7 +171,9 @@ extrapolated edge displacement (see the `manufacturedSolutionPlate` tutorial).
 
 The error is two to four times smaller on every mesh, and the observed order
 rises with refinement instead of falling (successive orders 1.57, 1.66 and
-1.76; net order 1.66).
+1.76; net order 1.66). `./Allverify --extrapolated` runs the coupled solver
+with `strongFreeEdgeMoment no;`, which reproduces the values of the
+segregated solver.
 
 The study is separate from `regressionTest.sh` and is not run by the normal
 tutorial tests. See the verification README for the mesh levels, options and
@@ -177,12 +183,12 @@ acceptance criteria.
 spacing](./images/cantileverPlate-convergence.png)
 
 Figure 2: Relative error of the tip deflection against the mesh spacing with
-the default free edge condition.
+the segregated solver.
 
-![Figure 3: Relative error of the tip deflection with the strong free edge
-condition](./images/cantileverPlate-convergence-strong.png)
+![Figure 3: Relative error of the tip deflection with the coupled
+solver](./images/cantileverPlate-convergence-strong.png)
 
-Figure 3: The same errors with `strongFreeEdgeMoment yes;`.
+Figure 3: The same errors with the coupled solver.
 
 ---
 

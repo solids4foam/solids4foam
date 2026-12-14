@@ -27,6 +27,15 @@ Description
     a smooth plate edge has to be one patch: the condition stops with an
     error where two patches with it join without a corner of the plate.
 
+    The normal slope at the edge is extrapolated from the adjacent cell,
+    which is first-order accurate where the cell centre lies on the normal
+    through the edge centre. Where the cell centre is offset along the
+    edge, as on skewed and triangular meshes, the condition is not
+    consistent: its error does not decrease with the mesh spacing. The
+    kirchhoffPlate solid model warns about such patches, and its coupled
+    solver replaces this condition by default with one that converges on
+    such meshes (strongFreeEdgeMoment).
+
 Author
     Philip Cardiff, UCD.
     Ivan Batistic, FSB.

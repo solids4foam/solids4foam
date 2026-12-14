@@ -33,7 +33,8 @@ Useful options:
 ./Allverify --levels 1,2,3                     # skip the finest level
 ./Allverify --reuse                            # resume without re-running
 ./Allverify --coupled                          # block-coupled solver
-./Allverify --strong                           # coupled, strong free edge
+./Allverify --extrapolated                     # coupled, free edge condition
+                                               # of the segregated solver
 ```
 
 Each level of each configuration is a complete copy of the tutorial under the
@@ -156,8 +157,10 @@ free-edge normal gradient of $$M$$, which the curvature term of
 correctors grows with refinement because the `clampedMoment` relaxation factor
 has to be reduced.
 
-With `--strong` the coupled solver imposes the vanishing bending moment on
-the free edge through the edge value of `M` (`strongFreeEdgeMoment yes;`).
+With `--coupled` the solver uses its default free edge condition, which
+imposes the vanishing bending moment on the free edge through the edge value
+of `M`. `--extrapolated` runs the coupled solver with
+`strongFreeEdgeMoment no;`, the condition of the segregated solver.
 Relative errors of the free-edge deflection and relative $$L_2$$ errors of
 $$w$$ and $$M$$ on the four levels:
 

@@ -111,9 +111,10 @@ Setting `coupled yes;` in `constant/solidProperties` assembles the `M` and
 solved with PETSc (a direct solve with MUMPS by default). The non-orthogonal
 correction of the Laplacians is part of the matrix, so one solve gives the
 solution in a fraction of a second; on the `skewHex` and `tri` meshes the
-clamped and free edge conditions add a deferred correction, which takes four
-to twelve solves with the same factorisation. This requires solids4foam to
-be compiled with PETSc.
+clamped edge condition adds a deferred correction, which takes four to six
+solves with the same factorisation. This requires solids4foam to be compiled
+with PETSc. The coupled solver has its own free edge condition, which is
+compared with that of the segregated solver in the verification study below.
 
 ---
 
@@ -124,8 +125,9 @@ the default settings, on the $$50 \times 50$$ `hex` mesh the relative $$L_2$$
 error of the deflection is 0.57% and that of the moment sum 0.59%; the
 largest deflection is $$0.04984$$ m at the cells next to the free edge, where
 the exact value at those cell centres is $$0.04938$$ m. On the skewed and
-triangular meshes the default free edge conditions do not converge, see the
-verification study below.
+triangular meshes the free edge condition of the segregated solver does not
+converge, and the model warns about it; the coupled solver converges on them,
+see the verification study below.
 
 ---
 
@@ -138,15 +140,17 @@ boundary values on the free and clamped edges, and the observed orders:
 
 ```bash
 cd verification
-./Allverify              # segregated solver
-./Allverify --coupled    # block-coupled solver, seconds per sweep
-./Allverify --strong     # coupled, strong free edge moment condition
+./Allverify                 # segregated solver
+./Allverify --coupled       # block-coupled solver, seconds per sweep
+./Allverify --extrapolated  # coupled, free edge condition of the segregated
+                            # solver
 ```
 
-Two treatments of the free edge are compared. The default one imposes the
-vanishing bending moment through the extrapolated edge displacement
-(`freeEdgeDisplacement`). The experimental `strongFreeEdgeMoment` option of
-the coupled solver imposes it through the edge value of the moment sum,
+Two treatments of the free edge are compared. The segregated solver imposes
+the vanishing bending moment through the extrapolated edge displacement
+(`freeEdgeDisplacement`), which the coupled solver also uses with
+`strongFreeEdgeMoment no;`. By default the coupled solver imposes it
+through the edge value of the moment sum (the strong form),
 $$M_b = -D (1 - \nu) (\partial^2 w_b / \partial s^2 + \kappa\,
 \partial w / \partial n)$$, and adds to the fluxes through free edges the
 correction for the offset between the edge centre and the foot of the normal
@@ -154,14 +158,14 @@ from the cell centre, where the finite area discretisation evaluates the
 normal slope. Relative $$L_2$$ error of $$w$$ on the coarsest and finest
 levels, and the net order:
 
-| Mesh | Default | Strong |
+| Mesh | Extrapolated | Strong |
 |:---|:---:|:---:|
 | `hex` | 1.22% to 0.14%, 1.06 | 0.33% to 0.005%, 2.00 |
 | `skewHex` | 10% to 13%, none | 0.70% to 0.019%, 1.75 |
 | `tri` | 42% to 39%, none | 0.80% to 0.11%, 0.94 |
 
-The default conditions are first order on the uniform mesh and do not converge
-on meshes whose boundary cells are skewed: the extrapolation imposes the
+The extrapolated edge displacement is first order on the uniform mesh and
+does not converge on meshes whose boundary cells are skewed: it imposes the
 vanishing bending moment only through a term of the order of the mesh
 spacing, which leaves the discrete system weakly constrained against a
 smooth bending mode that the skewness excites. The strong form is second

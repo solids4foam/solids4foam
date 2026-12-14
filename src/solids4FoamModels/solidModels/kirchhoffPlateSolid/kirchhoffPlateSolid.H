@@ -35,13 +35,12 @@ Description
     by D gives both blocks coefficients of the same magnitude. The edge
     conditions are written as rows of the system, so that the clamped and
     free edge conditions, which the segregated algorithm couples explicitly
-    with under-relaxation, become implicit. The discrete relations are the
-    same as those of the segregated algorithm, so both approaches converge
-    to the same solution, with the following restrictions of the coupled
-    solver: it always uses the least-squares gradient and the non-orthogonal
-    correction of the Laplacians, whatever gradSchemes and laplacianSchemes
-    select, so the two agree for the "leastSquares" gradient and "corrected"
-    Laplacian schemes; and it supports the "Euler" and "steadyState"
+    with under-relaxation, become implicit. Apart from the free edge
+    condition described below, the discrete relations are the same as those
+    of the segregated algorithm, with the following restrictions of the
+    coupled solver: it always uses the least-squares gradient and the
+    non-orthogonal correction of the Laplacians, whatever gradSchemes and
+    laplacianSchemes select; and it supports the "Euler" and "steadyState"
     schemes for ddt(w) only. The non-orthogonal correction of the
     clampedMoment and freeEdgeDisplacement conditions, for boundary cell
     centres that are offset along the plate edge, is a second gradient of w
@@ -50,17 +49,24 @@ Description
     factorisation are kept between outer iterations and time steps and
     reused as long as the coefficients do not change.
 
-    The coupled solver has one experimental option, off by default.
-    "strongFreeEdgeMoment yes;" imposes the vanishing bending moment on a
-    free edge through the edge value of M,
+    The coupled solver imposes the vanishing bending moment on a free edge
+    through the edge value of M,
     M_b = -D*(1 - nu)*(d2w_b/ds2 + kappa*dw/dn), instead of through the
-    extrapolated edge displacement, which raises the order of accuracy on
-    uniform meshes from one to two and lets skewed and triangular meshes
-    converge. It also corrects the fluxes through free edges for the offset
-    between the edge centre and the foot of the normal from the cell centre
-    on non-orthogonal meshes. It takes w to vanish where a free edge meets a
-    fixed-value edge and stops with an error if w is prescribed a non-zero
-    value there.
+    extrapolated edge displacement of the segregated algorithm, which raises
+    the order of accuracy on uniform meshes from one to two and lets skewed
+    and triangular meshes converge. It also corrects the fluxes through free
+    edges for the offset between the edge centre and the foot of the normal
+    from the cell centre on non-orthogonal meshes. It takes w to vanish
+    where a free edge meets a fixed-value edge and stops with an error if w
+    is prescribed a non-zero value there. "strongFreeEdgeMoment no;" selects
+    the extrapolated edge displacement in the coupled solver as well; both
+    approaches then converge to the same solution for the "leastSquares"
+    gradient and "corrected" Laplacian schemes.
+
+    The extrapolated edge displacement is not consistent where the centres
+    of the cells at a free edge are offset along the edge, as on skewed and
+    triangular meshes: its error does not decrease with the mesh spacing
+    there, and the model warns about such patches.
 
 Author
     Philip Cardiff, UCD.
@@ -165,6 +171,11 @@ class kirchhoffPlateSolid
         //- Solve the M and w equations as one block-coupled linear system
         //  instead of the segregated corrector loop
         const Switch coupled_;
+
+        //- Impose the vanishing bending moment on free edges through the
+        //  edge value of M instead of through the extrapolated edge
+        //  displacement: coupled solver only, where it is the default
+        const Switch strongFreeEdgeMoment_;
 
         //- Matrix and solver of the block-coupled linear system, kept
         //  between time steps

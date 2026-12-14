@@ -524,19 +524,13 @@ void kirchhoffPlateSolid::solveCoupled()
         }
         const vectorField t(freeEdgeStencil::edgeTangents(fap, nbrs));
 
-        // Experimental strong form of the free edge conditions: the
-        // vanishing bending moment is imposed through the edge value of M,
+        // Strong form of the free edge conditions: the vanishing bending
+        // moment is imposed through the edge value of M,
         // M_b = -(1 - nu)*(d2W_b/ds2 + kappa*g), instead of through the
         // extrapolated edge displacement. The edge values sit at the feet
         // of the normals from the cell centres, so these are the abscissae
         // of the differences along the edge
-        const Switch strongMn
-        (
-            solidModelDict().lookupOrDefault<Switch>
-            (
-                "strongFreeEdgeMoment", false
-            )
-        );
+        const bool strongMn = strongFreeEdgeMoment_;
         vectorField X(Ce);
         if (strongMn)
         {
@@ -911,7 +905,7 @@ void kirchhoffPlateSolid::solveCoupled()
                                 << "a non-zero value at the corner "
                                 << points[pointI] << " of the patch "
                                 << fap.name() << "." << nl
-                                << "Use the default free edge conditions "
+                                << "Use the extrapolated edge displacement "
                                 << "(strongFreeEdgeMoment no) for such a "
                                 << "case" << abort(FatalError);
                         }
@@ -1578,6 +1572,13 @@ kirchhoffPlateSolid::kirchhoffPlateSolid
     areaPatchID_(-1),
     areaShadowPatchID_(-1),
     coupled_(solidModelDict().lookupOrDefault<Switch>("coupled", false)),
+    strongFreeEdgeMoment_
+    (
+        solidModelDict().lookupOrDefault<Switch>
+        (
+            "strongFreeEdgeMoment", coupled_
+        )
+    ),
     coupledSystemPtr_(),
     restartDeltaT0_
     (
@@ -1634,11 +1635,7 @@ kirchhoffPlateSolid::kirchhoffPlateSolid
             << exit(FatalIOError);
     }
 
-    if
-    (
-        !coupled_
-     && solidModelDict().lookupOrDefault<Switch>("strongFreeEdgeMoment", false)
-    )
+    if (!coupled_ && strongFreeEdgeMoment_)
     {
         FatalIOErrorInFunction(solidModelDict())
             << "strongFreeEdgeMoment is available in the coupled solver "
@@ -1665,6 +1662,48 @@ kirchhoffPlateSolid::kirchhoffPlateSolid
                 << "A free edge takes freeEdgeDisplacement for " << w_.name()
                 << " together with freeEdgeMoment for " << M_.name()
                 << abort(FatalError);
+        }
+    }
+
+    // The extrapolated edge displacement takes the normal slope of the cell
+    // at a free edge as that on the normal through the edge centre, which
+    // is not consistent where the cell centre is offset along the edge
+    if (!strongFreeEdgeMoment_)
+    {
+        // Largest offset along the edge, relative to the distance of the
+        // cell centre to the edge, that is accepted without a warning
+        const scalar maxRelOffset = 0.05;
+
+        forAll(w_.boundaryField(), patchI)
+        {
+            if (w_.boundaryField()[patchI].type() != "freeEdgeDisplacement")
+            {
+                continue;
+            }
+
+            const faPatch& fap = aMesh_.boundary()[patchI];
+            const vectorField n(fap.edgeNormals());
+            const vectorField delta
+            (
+                fap.edgeCentres() - fap.edgeFaceCentres()
+            );
+            const vectorField k((I - sqr(n)) & delta);
+            const scalarField offset(mag(k)*fap.deltaCoeffs());
+
+            if (offset.size() && max(offset) > maxRelOffset)
+            {
+                WarningInFunction
+                    << "The centres of the cells at the free edge "
+                    << fap.name() << " are offset along the edge by up to "
+                    << max(offset) << nl
+                    << "    times their distance to the edge. The "
+                    << "freeEdgeDisplacement condition is not" << nl
+                    << "    consistent on such cells: its error does not "
+                    << "decrease with the mesh spacing." << nl
+                    << "    The coupled solver (coupled yes) with its "
+                    << "default free edge condition" << nl
+                    << "    converges on such meshes" << endl;
+            }
         }
     }
 

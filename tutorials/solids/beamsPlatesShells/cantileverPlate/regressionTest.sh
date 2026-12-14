@@ -140,19 +140,20 @@ fi
 
 # ============================================================
 # Block-coupled solver
-# Three coarse 25 x 25 cases with "coupled yes;": the static case, three
-# time steps from rest with a density of 1e6 kg/m3, which exercises the
-# inertia term and the old-time fields, and the static case with
-# "strongFreeEdgeMoment yes;". The references of the first two are the values
+# Three coarse 25 x 25 cases with "coupled yes;": the static case, and the
+# static case and three time steps from rest with a density of 1e6 kg/m3,
+# which exercise the inertia term and the old-time fields, with
+# "strongFreeEdgeMoment no;". The reference of the first is recorded from the
+# coupled solver on OpenFOAM.com v2606; those of the other two are the values
 # of the segregated solver on the same mesh, which the coupled solver
-# reproduces; that of the third is recorded from the coupled solver.
+# reproduces with the free edge condition of the segregated solver.
 # The coupled solver requires solids4foam compiled with PETSc.
 # ============================================================
 
 COUPLED_REL_TOL=1e-4
-REF_COUPLED_STATIC=0.070734392
-REF_COUPLED_TRANSIENT=(0.012020714 0.033023455 0.057265691)
-REF_COUPLED_STRONG=0.070580376
+REF_COUPLED=0.070580376
+REF_EXTRAPOLATED_STATIC=0.070734392
+REF_EXTRAPOLATED_TRANSIENT=(0.012020714 0.033023455 0.057265691)
 
 # Largest value in the nonuniform value list of the patch in a field file
 patch_max() {
@@ -174,6 +175,14 @@ patch_max() {
 # Replace the first match of a sed expression in a file, portably
 edit_file() {
     sed -e "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+}
+
+# Select the extrapolated edge displacement on the free edges, which is the
+# condition of the segregated solver, instead of the default condition of the
+# coupled solver
+use_extrapolated_edge() {
+    edit_file "$1/constant/solidProperties" \
+        's|^\([[:space:]]*\)// \(strongFreeEdgeMoment[[:space:]]*no;\)|\1\2|'
 }
 
 # Copy of the tutorial on the coarse mesh with the coupled solver; optional
@@ -243,40 +252,44 @@ if [[ -z "${PETSC_DIR:-}" ]]; then
     echo "Skipping the coupled solver checks as PETSc is not installed"
 else
     COUPLED_DIR="${REGRESSION_ROOT}/coupled"
-    TRANSIENT_DIR="${REGRESSION_ROOT}/coupledTransient"
-    STRONG_DIR="${REGRESSION_ROOT}/coupledStrong"
+    EXTRAPOLATED_DIR="${REGRESSION_ROOT}/coupledExtrapolated"
+    TRANSIENT_DIR="${REGRESSION_ROOT}/coupledExtrapolatedTransient"
 
     if [ "$CHECK_ONLY" = false ]; then
         prepare_coupled_case "${COUPLED_DIR}"
         ( cd "${COUPLED_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+        prepare_coupled_case "${EXTRAPOLATED_DIR}"
+        use_extrapolated_edge "${EXTRAPOLATED_DIR}"
+        ( cd "${EXTRAPOLATED_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) \
+            || true
         prepare_coupled_case "${TRANSIENT_DIR}" 1e6 3
+        use_extrapolated_edge "${TRANSIENT_DIR}"
         ( cd "${TRANSIENT_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
-        prepare_coupled_case "${STRONG_DIR}"
-        edit_file "${STRONG_DIR}/constant/solidProperties" \
-            's/^\([[:space:]]*strongFreeEdgeMoment[[:space:]]*\)no;/\1yes;/'
-        ( cd "${STRONG_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
     fi
 
     check_coupled_value "coupled, static" \
-        "${COUPLED_DIR}/1/finite-area/w" "${REF_COUPLED_STATIC}"
+        "${COUPLED_DIR}/1/finite-area/w" "${REF_COUPLED}"
+
+    check_coupled_value "coupled, extrapolated edge, static" \
+        "${EXTRAPOLATED_DIR}/1/finite-area/w" "${REF_EXTRAPOLATED_STATIC}"
 
     for step in 1 2 3; do
-        check_coupled_value "coupled, transient, time step ${step}" \
+        check_coupled_value \
+            "coupled, extrapolated edge, transient, time step ${step}" \
             "${TRANSIENT_DIR}/${step}/finite-area/w" \
-            "${REF_COUPLED_TRANSIENT[$((step - 1))]}"
+            "${REF_EXTRAPOLATED_TRANSIENT[$((step - 1))]}"
     done
 
-    check_coupled_value "coupled, strong free edge moment" \
-        "${STRONG_DIR}/1/finite-area/w" "${REF_COUPLED_STRONG}"
-
     check_coupled_converged "coupled, static" "${COUPLED_DIR}"
-    check_coupled_converged "coupled, transient" "${TRANSIENT_DIR}"
-    check_coupled_converged "coupled, strong free edge moment" "${STRONG_DIR}"
+    check_coupled_converged "coupled, extrapolated edge, static" \
+        "${EXTRAPOLATED_DIR}"
+    check_coupled_converged "coupled, extrapolated edge, transient" \
+        "${TRANSIENT_DIR}"
 
     if [ "$CHECK_ONLY" = false ]; then
         ( cd "${COUPLED_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+        ( cd "${EXTRAPOLATED_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
         ( cd "${TRANSIENT_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
-        ( cd "${STRONG_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
     fi
 fi
 

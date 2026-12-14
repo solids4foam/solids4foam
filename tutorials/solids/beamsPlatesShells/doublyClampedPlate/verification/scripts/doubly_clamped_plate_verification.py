@@ -59,13 +59,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--coupled",
         action="store_true",
-        help="use the block-coupled solver; results go under work/coupled",
+        help="use the block-coupled solver with its default free edge "
+        "condition; results go under work/coupled",
     )
     parser.add_argument(
-        "--strong",
+        "--extrapolated",
         action="store_true",
-        help="block-coupled solver with the strong free edge moment "
-        "condition; results go under work/strong",
+        help="block-coupled solver with the extrapolated edge displacement "
+        "on free edges, the condition of the segregated solver; results go "
+        "under work/extrapolated",
     )
     return parser.parse_args()
 
@@ -196,6 +198,21 @@ def set_switch(run_dir: Path, name: str) -> None:
     )
     if count != 1:
         raise RuntimeError(f"could not find the {name} entry in {path}")
+    path.write_text(new_text)
+
+
+def use_extrapolated_edge(run_dir: Path) -> None:
+    """Uncomment "strongFreeEdgeMoment no;" in constant/solidProperties."""
+    path = run_dir / "constant" / "solidProperties"
+    new_text, count = re.subn(
+        r"^([ \t]*)// (strongFreeEdgeMoment\s+no;)",
+        r"\1\2",
+        path.read_text(),
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if count != 1:
+        raise RuntimeError(f"could not find strongFreeEdgeMoment in {path}")
     path.write_text(new_text)
 
 
@@ -398,7 +415,7 @@ def run_level(
     reference: dict,
     reuse: bool,
     coupled: bool,
-    strong: bool = False,
+    extrapolated: bool = False,
 ) -> dict:
     run_dir = WORK_DIR / variant_name / f"mesh{level}"
     solver_log = run_dir / "log.solids4Foam"
@@ -422,8 +439,8 @@ def run_level(
         set_clamped_relaxation(run_dir, reference["clamped_patches"], float(relaxation))
         if coupled:
             set_switch(run_dir, "coupled")
-        if strong:
-            set_switch(run_dir, "strongFreeEdgeMoment")
+        if extrapolated:
+            use_extrapolated_edge(run_dir)
         command = ["./Allrun"]
         if variant["approach"]:
             command.append(variant["approach"])
@@ -647,10 +664,10 @@ def create_plot(variant_names: list[str], reference: dict) -> None:
 def main() -> int:
     global WORK_DIR, POST_DIR
     args = parse_args()
-    if args.strong:
+    if args.extrapolated:
         args.coupled = True
-        WORK_DIR = WORK_DIR / "strong"
-        POST_DIR = POST_DIR / "strong"
+        WORK_DIR = WORK_DIR / "extrapolated"
+        POST_DIR = POST_DIR / "extrapolated"
     elif args.coupled:
         WORK_DIR = WORK_DIR / "coupled"
         POST_DIR = POST_DIR / "coupled"
@@ -699,7 +716,7 @@ def main() -> int:
                         reference,
                         args.reuse,
                         args.coupled,
-                        args.strong,
+                        args.extrapolated,
                     )
                 )
             except RuntimeError as error:

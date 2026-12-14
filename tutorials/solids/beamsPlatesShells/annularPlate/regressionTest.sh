@@ -141,16 +141,18 @@ fi
 # ============================================================
 # Block-coupled solver
 # Two coarse 8 x 76 cases with "coupled yes;" and the load p = p0 cos(phi)
-# of the clampedInnerCosineLoad configuration: one with the default edge
-# conditions and one with "strongFreeEdgeMoment yes;". They exercise the
-# curvature terms of the free edge and the utility that writes the load.
+# of the clampedInnerCosineLoad configuration: one with the default free
+# edge condition of the coupled solver and one with
+# "strongFreeEdgeMoment no;", the condition of the segregated solver. They
+# exercise the curvature terms of the free edge and the utility that writes
+# the load.
 # The references are recorded from the coupled solver on OpenFOAM.com v2606.
 # The coupled solver requires solids4foam compiled with PETSc.
 # ============================================================
 
 COUPLED_REL_TOL=1e-4
-REF_COUPLED=7.5010385e-06
-REF_COUPLED_STRONG=7.4474033e-06
+REF_COUPLED=7.4474033e-06
+REF_EXTRAPOLATED=7.5010385e-06
 
 # Largest value in the nonuniform value list of the patch in a field file
 patch_max() {
@@ -172,6 +174,14 @@ patch_max() {
 # Apply a sed expression to a file, portably
 edit_file() {
     sed -e "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+}
+
+# Select the extrapolated edge displacement on the free edges, which is the
+# condition of the segregated solver, instead of the default condition of the
+# coupled solver
+use_extrapolated_edge() {
+    edit_file "$1/constant/solidProperties" \
+        's|^\([[:space:]]*\)// \(strongFreeEdgeMoment[[:space:]]*no;\)|\1\2|'
 }
 
 # Copy of the tutorial on the coarse mesh with the coupled solver
@@ -230,33 +240,32 @@ if [[ -z "${PETSC_DIR:-}" ]]; then
     echo "Skipping the coupled solver checks as PETSc is not installed"
 else
     COUPLED_DIR="${REGRESSION_ROOT}/coupled"
-    STRONG_DIR="${REGRESSION_ROOT}/coupledStrong"
+    EXTRAPOLATED_DIR="${REGRESSION_ROOT}/coupledExtrapolated"
 
     if [ "$CHECK_ONLY" = false ]; then
         prepare_coupled_case "${COUPLED_DIR}"
         ( cd "${COUPLED_DIR}" \
             && ./Allrun clampedInnerCosineLoad > "${ALLRUN_LOGFILE}" 2>&1 ) \
             || true
-        prepare_coupled_case "${STRONG_DIR}"
-        edit_file "${STRONG_DIR}/constant/solidProperties" \
-            's/^\([[:space:]]*strongFreeEdgeMoment[[:space:]]*\)no;/\1yes;/'
-        ( cd "${STRONG_DIR}" \
+        prepare_coupled_case "${EXTRAPOLATED_DIR}"
+        use_extrapolated_edge "${EXTRAPOLATED_DIR}"
+        ( cd "${EXTRAPOLATED_DIR}" \
             && ./Allrun clampedInnerCosineLoad > "${ALLRUN_LOGFILE}" 2>&1 ) \
             || true
     fi
 
     check_coupled_value "coupled, cosine load" \
         "${COUPLED_DIR}/1/finite-area/w" "${REF_COUPLED}"
-    check_coupled_value "coupled, cosine load, strong free edge moment" \
-        "${STRONG_DIR}/1/finite-area/w" "${REF_COUPLED_STRONG}"
+    check_coupled_value "coupled, cosine load, extrapolated edge" \
+        "${EXTRAPOLATED_DIR}/1/finite-area/w" "${REF_EXTRAPOLATED}"
 
     check_coupled_converged "coupled, cosine load" "${COUPLED_DIR}"
-    check_coupled_converged "coupled, cosine load, strong free edge moment" \
-        "${STRONG_DIR}"
+    check_coupled_converged "coupled, cosine load, extrapolated edge" \
+        "${EXTRAPOLATED_DIR}"
 
     if [ "$CHECK_ONLY" = false ]; then
         ( cd "${COUPLED_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
-        ( cd "${STRONG_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+        ( cd "${EXTRAPOLATED_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
     fi
 fi
 

@@ -34,10 +34,10 @@ kirchhoffPlateCoeffs
     // corrector loop (requires solids4foam compiled with PETSc)
     coupled           no;
 
-    // Coupled solver only: impose the vanishing bending moment on free
-    // edges through the edge value of M, which is more accurate than the
-    // default extrapolation of the edge displacement
-    strongFreeEdgeMoment no;
+    // Coupled solver only: it imposes the vanishing bending moment on free
+    // edges through the edge value of M. Uncomment this entry to use the
+    // extrapolated edge displacement of the segregated solver instead
+    // strongFreeEdgeMoment no;
 
     // Convergence tolerance of M and of w: residual relative to the
     // largest residual of the earlier correctors

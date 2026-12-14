@@ -82,10 +82,10 @@ This model does not read `solutionAlgorithm`. It has two solvers:
   solve by default. It needs OpenFOAM.com and solids4foam compiled with PETSc,
   runs in serial, and supports the `Euler` and `steadyState` schemes for
   `ddt(w)`. The system is linear, apart from a deferred non-orthogonal
-  correction of the clamped and free edge rows where the boundary cell
-  centres are offset along the edge. One solve is enough where that
-  correction vanishes, and a few outer iterations with the same factorisation
-  are needed otherwise.
+  correction of the clamped edge rows, and of the free edge rows with
+  `strongFreeEdgeMoment no;`, where the boundary cell centres are offset
+  along the edge. One solve is enough where that correction vanishes, and a
+  few outer iterations with the same factorisation are needed otherwise.
 
 ### Model options
 
@@ -99,12 +99,24 @@ it is missing. The optional entries are:
 | Entry | Default | Description |
 | --- | --- | --- |
 | `coupled` | `no` | Solve `M` and `w` as one block-coupled system |
-| `strongFreeEdgeMoment` | `no` | Experimental free edge form, coupled only |
+| `strongFreeEdgeMoment` | value of `coupled` | Free edge form, coupled only |
 
-`strongFreeEdgeMoment yes;` imposes the vanishing bending moment on a free
-edge through the edge value of `M`. It requires `w` to vanish where a free
-edge meets a fixed-value edge, and the model stops with an error if it is set
-without `coupled yes;`.
+The two solvers treat a free edge differently by default. The segregated
+solver imposes the vanishing bending moment through the extrapolated edge
+displacement (`freeEdgeDisplacement`). The coupled solver imposes it through
+the edge value of `M` (`strongFreeEdgeMoment yes;`), which is second order on
+uniform meshes instead of first and converges on skewed and triangular
+meshes. It requires `w` to vanish where a free edge meets a fixed-value edge
+and stops with an error otherwise. `strongFreeEdgeMoment no;` selects the
+extrapolated edge displacement in the coupled solver, which then gives the
+solution of the segregated solver; the model stops with an error if
+`strongFreeEdgeMoment yes;` is set without `coupled yes;`.
+
+The extrapolated edge displacement is not consistent where the centres of
+the cells at a free edge are offset along the edge, as on skewed and
+triangular meshes: its error does not decrease with the mesh spacing. The
+model warns when the offset on a free edge patch exceeds 5% of the distance
+of the cell centre to the edge.
 
 Both solvers use the same convergence check as the total displacement solid
 models, applied to `M` and to `w` separately:

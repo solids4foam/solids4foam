@@ -25,11 +25,16 @@ release. For complete commit-level details and contributor information, see the
   loop, which takes seconds where the segregated loop takes thousands of
   correctors. It needs OpenFOAM.com and solids4foam compiled with PETSc, runs
   in serial, and supports the `Euler` and `steadyState` schemes for `ddt(w)`.
-  An experimental option of the coupled solver, `strongFreeEdgeMoment`, off
-  by default, raises the accuracy of free edges from first to second order on
-  uniform meshes and lets skewed and triangular meshes converge. It requires
-  `w` to vanish where a free edge meets a fixed-value edge, and stops with an
-  error without `coupled yes;`.
+  The coupled solver imposes the vanishing bending moment on a free edge
+  through the edge value of `M` (`strongFreeEdgeMoment`, on by default with
+  `coupled yes;`), which raises the accuracy of free edges from first to
+  second order on uniform meshes and lets skewed and triangular meshes
+  converge. It requires `w` to vanish where a free edge meets a fixed-value
+  edge. `strongFreeEdgeMoment no;` selects the extrapolated edge displacement
+  of the segregated solver instead, and `strongFreeEdgeMoment yes;` stops
+  with an error without `coupled yes;`. The model warns when the extrapolated
+  edge displacement is used on a free edge whose cell centres are offset
+  along the edge, where it does not converge.
 - Kirchhoff plate tutorials in `tutorials/solids/beamsPlatesShells`:
   `cantileverPlate`, `doublyClampedPlate`, `annularPlate` (curved free
   edges, closed-form solutions) and `manufacturedSolutionPlate` (method of

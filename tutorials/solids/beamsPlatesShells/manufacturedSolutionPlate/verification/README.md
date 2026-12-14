@@ -34,7 +34,8 @@ Useful options:
 ./Allverify --levels 1,2,3          # skip the finest level
 ./Allverify --reuse                 # resume a sweep without re-running cases
 ./Allverify --coupled               # block-coupled solver, results under work/coupled
-./Allverify --strong                # coupled, strong free edge moment condition
+./Allverify --extrapolated          # coupled, free edge condition of the segregated
+                                    # solver, results under work/extrapolated
 ```
 
 Each level is a complete copy of the tutorial under the ignored
@@ -58,8 +59,8 @@ level 2. The three variants are the mesh types of the tutorial `Allrun`:
 | Variant | Mesh | Orders checked |
 |:---|:---|:---:|
 | `hex` | uniform quadrilaterals from `blockMesh` | yes |
-| `skewHex` | smooth fixed skew, up to 35 degrees non-orthogonal | `--strong` |
-| `tri` | unstructured triangles from Gmsh | `--strong` |
+| `skewHex` | smooth fixed skew, up to 35 degrees non-orthogonal | `--coupled` |
+| `tri` | unstructured triangles from Gmsh | `--coupled` |
 
 The loop gain of the explicitly coupled `clampedMoment` condition grows with
 refinement, so the study sets its `relaxationFactor` per level from the
@@ -96,81 +97,86 @@ error on the finest level and the lowest net orders:
 
 | Condition | Variant | Finest $$L_2$$ `w` | Net order `w` | Net order `M` |
 |:---|:---|---:|---:|---:|
-| default | `hex` | 0.3% | 0.95 | 0.8 |
-| `--strong` | `hex` | 0.01% | 1.8 | 1.8 |
-| `--strong` | `skewHex` | 0.04% | 1.5 | 1.1 |
-| `--strong` | `tri` | 0.25% | 0.8 | 0.6 |
+| extrapolated | `hex` | 0.3% | 0.95 | 0.8 |
+| strong | `hex` | 0.01% | 1.8 | 1.8 |
+| strong | `skewHex` | 0.04% | 1.5 | 1.1 |
+| strong | `tri` | 0.25% | 0.8 | 0.6 |
 
-The default free edge conditions use one-sided estimates, so first order is
-the expected behaviour on the `hex` mesh. They are not expected to converge
-on the `skewHex` and `tri` meshes: those variants have no criteria, must only
-complete with finite errors, and the summary says that they were not checked.
-Their results are reported so that the behaviour on skewed meshes is visible.
+The extrapolated edge displacement is the free edge condition of the
+segregated solver and of the `--extrapolated` runs; the strong condition is
+that of the `--coupled` runs. The extrapolated edge displacement uses
+one-sided estimates, so first order is the expected behaviour on the `hex`
+mesh. It is not expected to converge on the `skewHex` and `tri` meshes: those
+variants have no criteria with it, must only complete with finite errors, and
+the summary says that they were not checked. Their results are reported so
+that the behaviour on skewed meshes is visible.
 
 Quick runs (`--quick`) check completion and finite errors only.
 
 ## Reference results
 
 Recorded with OpenFOAM.com v2606 on an Apple M4 Pro with the coupled
-solver. Two treatments of the free edge are compared: the default one
-(`--coupled`) and the strong free edge moment condition (`--strong`). The
+solver. Two treatments of the free edge are compared: the extrapolated edge
+displacement of the segregated solver (`--extrapolated`) and the strong free
+edge moment condition, the default of the coupled solver (`--coupled`). The
 tables give the relative $$L_2$$ errors of `w` and `M`; the other norms are in
 the summary files.
 
-The `clampedMoment` and the default `freeEdgeDisplacement` conditions correct
+The `clampedMoment` and the `freeEdgeDisplacement` conditions correct
 the normal slope of a boundary cell whose centre is offset along the edge from
 the edge centre. The correction is a second gradient of `w`, which the coupled
 solver adds as a deferred correction with the same factorisation: on the
-`skewHex` and `tri` meshes it takes 8 to 12 solves with the default conditions
-and 4 to 6 with the strong condition, which keeps the correction on the
-clamped edge only, and one on the `hex` mesh, where the offset vanishes. The
-finest `hex` level takes a second solve, as the residual of the direct solve
-is above the tolerance after the first. The segregated solver gives the same default
-values to better than $$10^{-4}$$ relative (checked on the two coarsest levels
-of every variant).
+`skewHex` and `tri` meshes it takes 8 to 12 solves with the extrapolated edge
+displacement and 4 to 6 with the strong condition, which keeps the correction
+on the clamped edge only, and one on the `hex` mesh, where the offset
+vanishes. The finest `hex` level takes a second solve, as the residual of the
+direct solve is above the tolerance after the first. The segregated solver
+gives the values of the extrapolated edge displacement to better than
+$$10^{-4}$$ relative (checked on the two coarsest levels of every variant).
 
 ### hex
 
-| Level | Cells | Default w | Default M | Strong w | Strong M |
+| Level | Cells | Extrap. w | Extrap. M | Strong w | Strong M |
 |---:|---:|---:|---:|---:|---:|
 | 1 | 625 | 1.22% | 1.07% | 0.331% | 0.292% |
 | 2 | 2500 | 0.57% | 0.59% | 0.083% | 0.073% |
 | 3 | 10000 | 0.28% | 0.31% | 0.021% | 0.018% |
 | 4 | 40000 | 0.14% | 0.16% | 0.005% | 0.005% |
 
-Net orders: 1.06 and 0.91 with the default conditions, 2.00 and 2.00 with the
-strong condition.
+Net orders: 1.06 and 0.91 with the extrapolated edge displacement, 2.00 and
+2.00 with the strong condition.
 
 ### skewHex
 
-| Level | Cells | Default w | Default M | Strong w | Strong M |
+| Level | Cells | Extrap. w | Extrap. M | Strong w | Strong M |
 |---:|---:|---:|---:|---:|---:|
 | 1 | 625 | 10.4% | 4.81% | 0.702% | 0.533% |
 | 2 | 2500 | 11.8% | 5.20% | 0.192% | 0.191% |
 | 3 | 10000 | 12.3% | 5.37% | 0.056% | 0.080% |
 | 4 | 40000 | 12.6% | 5.44% | 0.019% | 0.037% |
 
-The default conditions do not converge. The strong condition converges at
-orders 1.75 and 1.28.
+The extrapolated edge displacement does not converge. The strong condition
+converges at orders 1.75 and 1.28.
 
 ### tri
 
-| Level | Cells | Default w | Default M | Strong w | Strong M |
+| Level | Cells | Extrap. w | Extrap. M | Strong w | Strong M |
 |---:|---:|---:|---:|---:|---:|
 | 1 | 1472 | 41.8% | 51.0% | 0.805% | 1.87% |
 | 2 | 5828 | 44.3% | 51.8% | 0.387% | 1.06% |
 | 3 | 23266 | 45.0% | 52.1% | 0.213% | 0.48% |
 | 4 | 92578 | 38.9% | 48.2% | 0.114% | 0.34% |
 
-The default conditions do not converge. The strong condition converges at
-about first order (0.94 and 0.83). The largest error of `M` stays at several
-percent in single cells on the clamped edge, where the edge moment is taken
-from the least-squares gradient.
+The extrapolated edge displacement does not converge. The strong condition
+converges at about first order (0.94 and 0.83). The largest error of `M`
+stays at several percent in single cells on the clamped edge, where the edge
+moment is taken from the least-squares gradient.
 
 ## What limits the accuracy on skewed meshes
 
-The error of the default conditions on the skewed and triangular meshes was
-traced by replacing each edge condition in turn by the exact boundary values
+The error of the extrapolated edge displacement on the skewed and triangular
+meshes was traced by replacing each edge condition in turn by the exact
+boundary values
 (evaluated at the foot of the normal) and by distorting only parts of the
 mesh:
 
@@ -206,7 +212,10 @@ that offset to the fluxes through the free edges, which gives the results
 above. On the triangular mesh this correction does not help: the error of `w`
 is 0.083% instead of 0.114% on the finest level without it.
 
-The option is experimental and exists in the block-coupled solver only. A
+The strong condition exists in the block-coupled solver only, so the
+segregated solver keeps the extrapolated edge displacement; the model warns
+when the cell centres at a free edge are offset along the edge by more than
+5% of their distance to it. A
 randomly perturbed mesh was also tried: with all edges clamped it is second
 order, with a free edge the error stays bounded at a few tenths of a percent
 but shows no clear order, since every level has a different random mesh.

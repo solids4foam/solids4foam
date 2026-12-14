@@ -71,9 +71,11 @@ or newer and takes a few seconds on the 50 x 50 mesh.
 
 Setting `coupled yes;` in `constant/solidProperties` solves the `M` and `w`
 equations with their edge conditions as one linear system with PETSc instead
-of the segregated corrector loop; see the `cantileverPlate` tutorial. It gives
-the same solution in one solve and requires solids4foam to be compiled with
-PETSc.
+of the segregated corrector loop; see the `cantileverPlate` tutorial. It takes
+one solve and requires solids4foam to be compiled with PETSc. Its free edge
+condition is more accurate than that of the segregated solver, so the two
+solutions differ slightly; `strongFreeEdgeMoment no;` selects the condition
+of the segregated solver, which gives the same solution.
 
 ---
 
@@ -107,14 +109,12 @@ edge estimates), and Richardson extrapolation of the three finest meshes
 gives an order of 1.39 and a limit of $$0.0015889$$ m, 0.04% above the finite
 element reference, so the scheme converges to the right answer. The whole
 sweep takes about an hour in serial on an Apple M4 Pro with the segregated
-solver, almost all of it on the finest mesh, and a few seconds with
-`./Allverify --coupled`.
+solver, almost all of it on the finest mesh.
 
-The coupled solver has a more accurate free edge condition,
-`strongFreeEdgeMoment yes;` in `constant/solidProperties`, which imposes the
-vanishing bending moment through the edge value of `M` instead of through the
-extrapolated edge displacement (see the `manufacturedSolutionPlate` tutorial).
-`./Allverify --strong` repeats the sweep with it:
+The coupled solver imposes the vanishing bending moment on the free edges
+through the edge value of `M` instead of through the extrapolated edge
+displacement (see the `manufacturedSolutionPlate` tutorial).
+`./Allverify --coupled` repeats the sweep with it in a few seconds:
 
 | Cells | Free-edge midpoint | Error | Centre | Error |
 |:---:|---:|---:|---:|---:|
@@ -126,6 +126,9 @@ extrapolated edge displacement (see the `manufacturedSolutionPlate` tutorial).
 The free-edge deflection now converges at second order (net order 2.02) and
 its error is two to nine times smaller; the centre deflection, which the free
 edges influence less, changes little (0.03% against 0.01% on the finest mesh).
+`./Allverify --extrapolated` runs the coupled solver with
+`strongFreeEdgeMoment no;`, which reproduces the values of the segregated
+solver.
 
 The study is separate from `regressionTest.sh` and is not run by the normal
 tutorial tests. See the verification README for the mesh levels, options and
@@ -135,12 +138,12 @@ acceptance criteria.
 spacing](./images/doublyClampedPlate-convergence.png)
 
 Figure 1: Relative error of the deflection against the mesh spacing with the
-default free edge condition.
+segregated solver.
 
-![Figure 2: Relative error of the deflection with the strong free edge
-condition](./images/doublyClampedPlate-convergence-strong.png)
+![Figure 2: Relative error of the deflection with the coupled
+solver](./images/doublyClampedPlate-convergence-strong.png)
 
-Figure 2: The same errors with `strongFreeEdgeMoment yes;`.
+Figure 2: The same errors with the coupled solver.
 
 ---
 

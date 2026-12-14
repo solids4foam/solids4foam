@@ -115,9 +115,11 @@ tutorial mesh.
 
 Setting `coupled yes;` in `constant/solidProperties` solves the `M` and `w`
 equations with their edge conditions as one linear system with PETSc instead
-of the segregated corrector loop; see the `cantileverPlate` tutorial. It gives
-the same solution in one solve and requires solids4foam to be compiled with
-PETSc.
+of the segregated corrector loop; see the `cantileverPlate` tutorial. It takes
+one solve and requires solids4foam to be compiled with PETSc. Its free edge
+condition is more accurate than that of the segregated solver, so the two
+solutions differ slightly; `strongFreeEdgeMoment no;` selects the condition
+of the segregated solver, which gives the same solution.
 
 ---
 
@@ -152,14 +154,12 @@ The relative $$L_2$$ error of $$w$$ follows the same trend (4.0% to 0.04% for
 `clampedInner`), and the error of the free-edge normal gradient of $$M$$ for
 the cosine load falls from 1.6% to 0.06% (net order 1.63). The whole
 sweep takes about 35 minutes in serial on an Apple M4 Pro with the segregated
-solver, almost all of it on the finest meshes, and under a minute with
-`./Allverify --coupled`.
+solver, almost all of it on the finest meshes.
 
-The coupled solver has a more accurate free edge condition,
-`strongFreeEdgeMoment yes;` in `constant/solidProperties`, which imposes the
-vanishing bending moment through the edge value of `M` instead of through the
-extrapolated edge displacement (see the `manufacturedSolutionPlate` tutorial).
-`./Allverify --strong` repeats the sweep with it:
+The coupled solver imposes the vanishing bending moment on the free edge
+through the edge value of `M` instead of through the extrapolated edge
+displacement (see the `manufacturedSolutionPlate` tutorial).
+`./Allverify --coupled` repeats the sweep with it in under a minute:
 
 | Mesh | Inner clamped | Inner clamped, cosine | Outer clamped |
 |:---:|---:|---:|---:|
@@ -170,10 +170,12 @@ extrapolated edge displacement (see the `manufacturedSolutionPlate` tutorial).
 | Net order | 2.00 | 2.00 | 1.99 |
 
 All three configurations then converge at second order, also in the $$L_2$$
-errors of $$w$$ and $$M$$. The gain is largest where the default condition is
-first order: the error of `clampedOuter` on the finest mesh falls from 0.24%
-to 0.01%. For `clampedInner` the default condition is already second order
-and slightly more accurate.
+errors of $$w$$ and $$M$$. The gain is largest where the extrapolated edge
+displacement is first order: the error of `clampedOuter` on the finest mesh
+falls from 0.24% to 0.01%. For `clampedInner` the extrapolated edge
+displacement is already second order and slightly more accurate.
+`./Allverify --extrapolated` runs the coupled solver with
+`strongFreeEdgeMoment no;`, the condition of the segregated solver.
 
 The study is separate from `regressionTest.sh` and is not run by the normal
 tutorial tests. See the verification README for the mesh levels, options and
@@ -183,13 +185,12 @@ acceptance criteria.
 spacing](./images/annularPlate-convergence.png)
 
 Figure 1: Relative errors of the free-edge deflection and of $$w$$ against the
-radial mesh spacing for the three configurations with the default free edge
-condition.
+radial mesh spacing for the three configurations with the segregated solver.
 
-![Figure 2: Relative errors against the radial mesh spacing with the strong
-free edge condition](./images/annularPlate-convergence-strong.png)
+![Figure 2: Relative errors against the radial mesh spacing with the coupled
+solver](./images/annularPlate-convergence-strong.png)
 
-Figure 2: The same errors with `strongFreeEdgeMoment yes;`.
+Figure 2: The same errors with the coupled solver.
 
 ---
 
