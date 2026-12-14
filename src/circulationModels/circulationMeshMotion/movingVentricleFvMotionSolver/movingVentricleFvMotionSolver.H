@@ -156,7 +156,7 @@ class movingVentricleFvMotionSolver
 
         //- Read the wall flux series and set the target volumes and the
         //  initial wall geometry
-        void initialise();
+        void initialize();
 
         //- Volume of the undeformed mesh, points0, by the divergence theorem
         //  over the boundary faces, without moving the mesh

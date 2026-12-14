@@ -51,7 +51,7 @@ namespace Foam
 
 // * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * * //
 
-void Foam::movingVentricleFvMotionSolver::initialise()
+void Foam::movingVentricleFvMotionSolver::initialize()
 {
     if (patchID_ == -1)
     {
@@ -377,7 +377,7 @@ Foam::movingVentricleFvMotionSolver::movingVentricleFvMotionSolver
     relTol_(coeffDict().getOrDefault<scalar>("relTol", 1e-6)),
     smoothFlow_(coeffDict().getOrDefault<Switch>("smoothFlow", false))
 {
-    initialise();
+    initialize();
 }
 
 
@@ -433,7 +433,7 @@ Foam::movingVentricleFvMotionSolver::movingVentricleFvMotionSolver
     relTol_(coeffDict().getOrDefault<scalar>("relTol", 1e-6)),
     smoothFlow_(coeffDict().getOrDefault<Switch>("smoothFlow", false))
 {
-    initialise();
+    initialize();
 }
 
 
