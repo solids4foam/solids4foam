@@ -35,7 +35,7 @@ source "${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
 # ------------------------------------------------------------
 
 END_TIME=0.01
-NPROCS=2
+PARALLEL_N_PROCS=2
 
 # Mesh M1 (system/meshDict)
 MAX_CELL_SIZE=1.96e-3
@@ -80,7 +80,7 @@ then
 fi
 
 echo "============================================================"
-echo "leftVentricle regression test (M1, t <= ${END_TIME} s, ${NPROCS} ranks)"
+echo "leftVentricle regression test (M1, t <= ${END_TIME} s, ${PARALLEL_N_PROCS} ranks)"
 echo "|dV_LV + dV_0D| < ${VOLUME_TOL} mL, patch pressures within ${PRESSURE_TOL} Pa"
 echo "============================================================"
 echo
@@ -108,7 +108,7 @@ prepare_case() {
 
     set_entry "${d}/system/controlDict" endTime "${END_TIME}"
     set_entry "${d}/system/controlDict" writeInterval "${END_TIME}"
-    set_entry "${d}/system/decomposeParDict" numberOfSubdomains "${NPROCS}"
+    set_entry "${d}/system/decomposeParDict" numberOfSubdomains "${PARALLEL_N_PROCS}"
     set_entry "${d}/system/meshDict" maxCellSize "${MAX_CELL_SIZE}"
     set_entry "${d}/system/meshDict" boundaryLayers/maxFirstLayerThickness \
         "${FIRST_LAYER}"

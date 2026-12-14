@@ -147,6 +147,17 @@ void Foam::movingVentricleFvMotionSolver::initialise()
 
     minYPoint_ = gMin(wall.localPoints().component(vector::Y));
 
+    // The displacement is scaled by y/minYPoint_, so the apex must lie at
+    // negative y
+    if (minYPoint_ >= 0)
+    {
+        FatalErrorInFunction
+            << "The lowest y coordinate of patch " << wall.name()
+            << " is " << minYPoint_ << ", but it must be negative: the wall"
+            << " displacement is scaled by y/yMin, with the apex at negative y"
+            << exit(FatalError);
+    }
+
     initialPatchPoints_ = wall.localPoints();
 
     // Parallel-consistent point normals
@@ -505,8 +516,11 @@ void Foam::movingVentricleFvMotionSolver::solve()
 
         if (mag(dVda) < VSMALL)
         {
-            Info<< "    Newton: tiny slope, stopping" << endl;
-            break;
+            FatalErrorInFunction
+                << "The volume does not change with the displacement scale"
+                << " factor (dV/da = " << dVda << ") at a = " << a
+                << ", volume = " << V << ", target volume = " << targetVolume
+                << exit(FatalError);
         }
 
         scalar aNew = a - (V - targetVolume)/dVda;

@@ -272,11 +272,12 @@ and `libs ("libcirculationCoupling.so");` in `controlDict`. See
 * `pipeWindkessel`: a CFD pipe (`solids4Foam`, `pimpleFluid`) coupled to a
   Windkessel; `scheme explicit/implicit` and `order 1..4` chosen in the
   dictionary, compared with the exact solution.
-* `leftVentricle`: a CFD left ventricle (`pimpleFoam`) with a prescribed
-  moving wall (`movingVentricle`), whose mitral and aortic planes are coupled
-  to the closed-loop healthy-human circulation (a `coupledDomain`).
+* `leftVentricle`: a CFD left ventricle (`solids4Foam`, `pimpleFluid`) with a
+  prescribed moving wall (`movingVentricle`), whose mitral and aortic planes
+  are coupled to the closed-loop healthy-human circulation (a
+  `coupledDomain`).
 
-The two pipe cases also run with stock `pimpleFoam` (`./Allrun pimpleFoam`).
+The two pipe cases and `leftVentricle` also run with stock `pimpleFoam` (`./Allrun pimpleFoam`).
 
 ## Verification
 
