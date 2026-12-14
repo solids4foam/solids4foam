@@ -8,6 +8,41 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- `kirchhoffPlate` solid model: free plate edges. The finite area conditions
+  `freeEdgeDisplacement` (for `w`, rewritten, see Changed) and the new
+  `freeEdgeMoment` (for `M`) impose the vanishing bending moment and
+  Kirchhoff shear force on straight and curved edges, including the corners
+  with clamped, supported and other free edges. They run in serial only and
+  stop with an error in parallel. A smooth free edge has to be one patch: the
+  conditions stop with an error where two free edge patches join without a
+  corner of the plate. The model also stops with an error if a patch has only
+  one of the two conditions, or fewer than two edges between two corners, and
+  if a free edge ends on an edge whose condition for `w` is neither
+  fixed-value, free nor `zeroGradient`.
+- `kirchhoffPlate` solid model: `coupled yes;` solves the `M` and `w`
+  equations with their edge conditions as one block-coupled linear system
+  with PETSc (a direct solve by default) instead of the segregated corrector
+  loop, which takes seconds where the segregated loop takes thousands of
+  correctors. It needs OpenFOAM.com and solids4foam compiled with PETSc, runs
+  in serial, and supports the `Euler` and `steadyState` schemes for `ddt(w)`.
+  Its matrix always uses the least-squares gradient of `w` and the
+  non-orthogonal correction of the Laplacians, and the model warns when
+  `faSchemes` selects other schemes for them. The coupled solver imposes the
+  vanishing bending moment on a free edge through the edge value of `M`
+  (`strongFreeEdgeMoment`, on by default with `coupled yes;`), which raises
+  the accuracy of free edges from first to second order on uniform meshes
+  and lets skewed and triangular meshes converge. It requires `w` to vanish
+  where a free edge meets a fixed-value edge. `strongFreeEdgeMoment no;`
+  selects the extrapolated edge displacement of the segregated solver
+  instead, and `strongFreeEdgeMoment yes;` stops with an error without
+  `coupled yes;`. The model warns when the extrapolated edge displacement is
+  used on a free edge whose cell centres are offset along the edge, where it
+  does not converge.
+- Kirchhoff plate tutorials in `tutorials/solids/beamsPlatesShells`:
+  `cantileverPlate`, `doublyClampedPlate`, `annularPlate` (curved free
+  edges, closed-form solutions) and `manufacturedSolutionPlate` (method of
+  manufactured solutions on uniform, skewed and triangular meshes). Each has
+  a regression test and an opt-in `verification/` mesh-convergence study.
 - Cell-averaged inertia and damping terms in the high-order residual of the
   solid models (`linearGeometryTotalDisplacement`,
   `nonLinearGeometryTotalLagrangianTotalDisplacement`,
@@ -294,6 +329,17 @@ release. For complete commit-level details and contributor information, see the
   OpenFOAM.org it reads `nu` from `transportProperties` in the plain form
   (`nu 1e-06;`) as well as the dimensioned form.
   `cylinderInChannel` gains `./Allrun shortOutlet`, which exercises it.
+- The `backflowStabilisedOutletPressure` outlet pressure condition is its
+  pressure counterpart: the normal part of the same traction, applied
+  through the pressure. The mean outlet pressure is the given `p0`, and each
+  face gets `p0 + c - mean(c)` with `c = -beta*min(u_n, 0)^2` (`beta`
+  default 0.5, which makes the total pressure uniform over the backflow
+  faces). It does not depend on the viscosity or the cell size, needs no
+  smoothing and leaves the velocity condition (e.g.
+  `pressureInletOutletVelocity`) unchanged; it only removes energy at the
+  outlet. It requires a kinematic pressure. `cylinderInChannel` gains
+  `./Allrun shortOutlet backflowPressure`, whose regression check requires
+  it to reduce the backflow against a fixed outlet pressure.
 - A method of manufactured solutions tutorial for transient ALE fluid-solid
   interaction, `tutorials/fluidSolidInteraction/manufacturedSolutionFSI`
   (OpenFOAM.com, with PETSc): a channel flow coupled to a compliant
@@ -427,6 +473,18 @@ release. For complete commit-level details and contributor information, see the
   explicit or implicit schemes of order 1 to 4. The tutorials are in
   `tutorials/fluids/circulationModels`. It is currently only available for
   OpenFOAM.com.
+- `circulationPressure` has an optional backflow stabilisation,
+  `inflowTotalPressure yes;` (default `no`). The network pressure `P` is
+  imposed as the area-weighted mean over the patch, and each face gets
+  `P + rho*(c - mean(c))` with `c = -0.5*min(u_n, 0)^2`, so the total
+  pressure, not the static pressure, is uniform over the faces where fluid
+  enters. It is the normal part of the backflow-stabilised traction of
+  Esmaily Moghadam et al. (2011) with `beta = 0.5`, applied through the
+  pressure, so the velocity condition is unchanged and uniform inflow is left
+  alone. The network and the flux it is given are unchanged; at the patch
+  the option only removes energy. It is the correction of
+  `backflowStabilisedOutletPressure` with `beta = 0.5`, with the network
+  pressure as the mean. The `pipeWindkessel` regression test runs it.
 - Added the `BDF` ddt scheme, `default BDF 3;` in `ddtSchemes`, which applies
   the backward differentiation formula of order 1 to 6 to `fvm::ddt` and
   `fvc::ddt`, including the `ddtCorr` flux corrections used by the
@@ -772,6 +830,32 @@ release. For complete commit-level details and contributor information, see the
   drops the block-structured FSI1, FSI2, FSI3 and coupling studies and the
   `--mesh-family` option; their recorded results are kept in the
   verification README for reference.
+- The finite area condition `freeEdgeDisplacement` of the `kirchhoffPlate`
+  solid model is rewritten. It was unfinished and no tutorial used it: it
+  incremented the edge slope from the edge value of `M`. It now sets the
+  slope from the rotation of the adjacent cell and the normal curvature
+  `nu/(1 - nu) M/D` of that cell, with a non-orthogonal correction and a
+  corner treatment, and it must be paired with `freeEdgeMoment` for `M`.
+  It stops with an error in parallel runs, where it used to run. Cases that
+  use it give different results.
+- `clampedMoment` and `freeEdgeDisplacement` take the solid model from the
+  mesh that the finite area mesh is built on, instead of looking for a mesh
+  named `solid` or `region0`, so they also work for other region names.
+- The moment sum `MVf` written by the `kirchhoffPlate` solid model for
+  visualisation has the dimensions of a moment per unit length,
+  `[1 1 -2 0 0 0 0]`; it was written with `[1 -3 -2 0 0 0 0]`.
+- The inertia term of the `kirchhoffPlate` solid model takes the old velocity
+  over the previous time step, also in the first time step after a restart.
+  It used the current time step, which gave a wrong acceleration after the
+  time step changed. Runs with a constant time step, and with the
+  `steadyState` scheme, are unchanged. The segregated solver stops with an
+  error if the `ddt(w)` and `ddt(w_0)` schemes differ.
+- `kirchhoffPlate` checks the convergence of `M` and `w` with the same `rTol`,
+  `aTol` and `sTol` criteria as the total displacement solid models, each
+  field on its own, in the segregated loop and in the coupled solver (#606).
+  `solutionTolerance` and `alternativeTolerance` are no longer read by this
+  model, and a case that still sets them stops with an error naming the new
+  entries. Its tutorials use `rTol`.
 - `newtonIcoFluid` no longer re-evaluates its cached viscous fields (`grad(U)`,
   the transpose stress and its divergence, the viscous Laplacian and
   `ddt(U)`) every time a residual unpacks the solution. The cache decides
@@ -873,6 +957,18 @@ release. For complete commit-level details and contributor information, see the
   the CI builds OpenFOAM-v2412 and v2312 only for pull requests labelled
   `test-openfoamv2412` or `test-openfoamv2312`, for pull requests into
   master, and when run manually.
+- The new top-level `Alltest` is the single test driver. By default, it runs
+  the regression tests and the one-time-step smoke test of the other
+  tutorials, skipping, as `-skip-regression-cases` does, the cases whose
+  regression test runs their `Allrun`, so each `Allrun` runs once;
+  `--smoke-tests` and `--regression-only` run one kind, and `-j`, `-list` and
+  `-help` work as before. The smoke tests now run concurrently too, through
+  the same scheduler as the regression tests, on all cores by default; cases
+  that share files in a common parent directory, such as the
+  `ArosticaEtAl2025` benchmarks, run one after another.
+  `tutorials/Alltest` and `tutorials/Alltest-regression` call it with
+  `--smoke-tests` and `--regression-only`, and hold no list of their own. The
+  CI regression jobs run `./Alltest` in one step.
 - `pimpleFluid` (OpenFOAM.com) `fluxConsistentPatches` also accepts
   fixed-pressure patches with a `fixedGradient` velocity condition, or one
   derived from it, such as `uniformFixedGradient`. There the boundary flux
@@ -1456,6 +1552,23 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `kirchhoffPlate` solid model: the model stops with an error when the
+  faces of the finite area mesh lie on more than one patch of the volume
+  mesh. The check compared the patch of the first face with itself, so such
+  a mesh was accepted.
+- FSI interface mappings (`AMI`, `GGI`, `RBF`, `directMap`) print the
+  "Interpolating face values using ..." and "Interpolating point values
+  using ..." messages, and the `directMap` "Mapping face values" message,
+  only when the mapping's debug switch is on. They were printed on every
+  transfer, so at least once in every coupling iteration.
+- The `Make/options` of the utilities and boundary conditions inside tutorial
+  cases use `SOLIDS4FOAM_ROOT` from the environment when it is set. They
+  overrode it with the root found from the case (by searching upwards, or a
+  relative path), so a copy of a case outside the solids4foam tree could not
+  build them.
+- `collapsibleChannel`: the `Allrun` stops with an error if `setPoiseuilleFlow`
+  does not build or does not run. It carried on, and the solver started from
+  a fluid at rest instead of the Poiseuille flow.
 - The high-order face quadrature keeps the split of each face into triangles
   when the mesh moves. `fvMeshQuadrature` chose the split again from the moved
   points each time the least-squares data were rebuilt. On OpenFOAM.com and
