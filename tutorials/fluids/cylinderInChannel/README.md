@@ -161,6 +161,21 @@ e.g. at the openings of a heart model coupled to a circulation network, where
 the same correction is the `inflowTotalPressure` option of
 `circulationPressure`. `./Allclean` restores the default `0/U` and `0/p`.
 
+Choosing a condition: without the mean $\overline{c}$, and with
+$\beta = 0.5$, the condition is the standard `totalPressure`,
+$p = p_0 - 0.5|\boldsymbol{v}|^2$ on backflow faces, apart from its use of the
+full velocity.
+
+- `totalPressure`: the traction of Esmaily Moghadam et al. with
+  $\beta = 0.5$. It also stabilises backflow that is uniform over the whole
+  outlet, by lowering the outlet pressure, and so its mean, below $p_0$.
+- `backflowStabilisedOutletPressure`: where the mean outlet pressure must stay
+  at $p_0$. The correction only redistributes the pressure over the outlet, so
+  it gives no stabilisation where the backflow is uniform over the whole
+  outlet.
+- `circulationPressure` with `inflowTotalPressure`: an opening coupled to a
+  circulation network, whose pressure is then the mean.
+
 ---
 
 ## Analysing the Results

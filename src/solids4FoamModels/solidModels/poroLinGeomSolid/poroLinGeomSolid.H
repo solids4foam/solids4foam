@@ -130,21 +130,6 @@ class poroLinGeomSolid
         //- Construct impKf to match impK
         tmp<surfaceScalarField> makeImpKf() const;
 
-        //- Check if the momentum and pressure equations are converged
-        bool converged
-        (
-            const int iCorr,
-#ifdef OPENFOAM_NOT_EXTEND
-            const SolverPerformance<vector>& solverPerfD,
-            const SolverPerformance<scalar>& solverPerfp,
-#else
-            const lduSolverPerformance& solverPerfD,
-            const lduSolverPerformance& solverPerfp,
-#endif
-            const volVectorField& D,
-            const volScalarField& p
-        );
-
         //- Disallow default bitwise copy construct
         poroLinGeomSolid(const poroLinGeomSolid&);
 

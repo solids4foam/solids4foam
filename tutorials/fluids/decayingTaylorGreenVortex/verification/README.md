@@ -2,7 +2,8 @@
 
 These opt-in studies verify the high-order (k-exact) finite volume residual of
 `newtonIcoFluid`. The reconstruction check tests the data the residual needs
-without running the solver. The Stokes studies run the solver.
+without running the solver. The Stokes and Navier-Stokes studies run the
+solver.
 
 A k-exact scheme treats the cell values as cell averages and reconstructs a
 polynomial of degree k in each cell. The cell average differs from the
@@ -119,15 +120,16 @@ averages (`initialiseTaylorGreenVortex -cellAverage`), and the errors are those
 of the cell averages. The body force, the wall velocity and the exact solution
 take the viscosity from `constant/transportProperties`.
 
-- **Steady forced Stokes (step 7).** `initialiseTaylorGreenVortex
-  -steadyStokesSource 0.1` writes the cell averages of the body force
-  $$\mathbf{f} = 2 \pi^2 \nu A(t) \mathbf{u}_0 + \nabla p_0$$ to
-  `0/momentumSource`, with $$A(t) = e^{-2 \pi^2 \nu t}$$. One step of the
-  `steadyState` time scheme to $$t = 0.1$$ then has the exact solution
-  $$\mathbf{u} = A(t) \mathbf{u}_0$$, the Taylor-Green velocity that the
-  walls impose, and $$p = p_0 = \tfrac{1}{4} [\cos(2 \pi x) +
-  \cos(2 \pi y)]$$. This pressure is not constant, so the study tests the
-  pressure force, the mass flux and the stabilisation, and its normal
+- **Steady forced Stokes (step 7).** The `taylorGreenVortexSource` fvOption
+  (`fvOptions.steady`, built in the case's `src`) adds the body force
+  $$\mathbf{f} = 2 \pi^2 \nu A(t) \mathbf{u}_0 + \nabla p_0$$, with
+  $$A(t) = e^{-2 \pi^2 \nu t}$$ at the current time, as its exact cell
+  averages. One step of the `steadyState` time scheme to $$t = 0.1$$ then
+  has the exact solution $$\mathbf{u} = A(t) \mathbf{u}_0$$, the Taylor-Green
+  velocity that the walls impose, and
+  $$p = p_0 = \tfrac{1}{4} [\cos(2 \pi x) + \cos(2 \pi y)]$$. This
+  pressure is not constant, so the study tests the pressure force, the mass
+  flux and the stabilisation, and its normal
   gradient is zero on the walls, so the wall condition of the second-order
   residual is exact. The velocity and pressure errors are checked, the
   pressure up to a constant, on 10 to 80 cells per side.
@@ -181,3 +183,55 @@ reaching the tolerance, Newton needs 11 iterations, and the run takes 30
 minutes, although the solution converges. Most of the high-order cost is
 the residual, which evaluates the reconstructions at every face quadrature
 point from both sides once per Krylov iteration.
+
+## Navier-Stokes studies
+
+`./Allverify navierStokes` runs the two Stokes problems with convection
+(`convection yes`), on the same meshes and with the same settings. The
+Taylor-Green convection is a gradient,
+$$(\mathbf{u}_0 \cdot \nabla) \mathbf{u}_0 = -\nabla p_0$$, which shapes
+both problems.
+
+- **Steady forced Navier-Stokes.** With `convection yes`,
+  `taylorGreenVortexSource` adds the convection of the exact velocity to the
+  Stokes body force,
+  $$\mathbf{f} = 2 \pi^2 \nu A \mathbf{u}_0 +
+  A^2 (\mathbf{u}_0 \cdot \nabla) \mathbf{u}_0 + \nabla p_0$$, so the
+  exact solution is the same, $$\mathbf{u} = A \mathbf{u}_0$$ and
+  $$p = p_0$$.
+- **Unsteady Navier-Stokes.** The decaying vortex with convection is an exact
+  solution of the Navier-Stokes equations with the same velocity and the
+  pressure $$p = A(t)^2 p_0$$. The pressure is no longer constant, so its
+  error is checked too, up to a constant.
+
+Because the convection is a gradient, an error in the convection term that is
+itself a gradient, such as a missing or wrongly scaled term, changes only the
+pressure. Running the steady problem with convection on and the Stokes source
+shows it. The velocity still converges (order 2.6 between 40 and 80 cells per
+side), while the pressure error stays at 0.169 on 20 to 80 cells per side,
+which is $$A^2$$ times the L2 norm of $$p_0$$. Other errors, such as the
+discretisation error of the term, show in both fields, so both are checked.
+
+Only the second-order residual includes convection so far, and the studies
+run it by default. They are the reference for a high-order convection term.
+
+```bash
+./Allverify navierStokes
+./Allverify navierStokes --studies steady --levels 2 3 4
+```
+
+### Navier-Stokes results
+
+L2 errors of the second-order residual on the finest mesh (steady 80 cells
+per side, unsteady 40) and observed orders between the two finest meshes.
+
+| Study | Field | L2 error | Order |
+| ----- | ----- | -------- | ----- |
+| steady | U | 1.61e-4 | 2.36 |
+| steady | p | 9.51e-4 | 1.96 |
+| unsteady | U | 3.58e-4 | 1.97 |
+| unsteady | p | 1.15e-3 | 2.07 |
+
+The errors are close to the Stokes ones, and both fields converge at second
+order. Newton needs three iterations on the steady problem, against two for
+Stokes. Both studies take about a minute on one core.

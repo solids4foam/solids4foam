@@ -39,7 +39,8 @@ backflowStabilisedOutletPressureFvPatchScalarField
     fixedValueFvPatchScalarField(p, iF),
     phiName_("phi"),
     p0_(0),
-    beta_(0.5)
+    beta_(0.5),
+    phiWarned_(false)
 {}
 
 
@@ -54,7 +55,8 @@ backflowStabilisedOutletPressureFvPatchScalarField
     fixedValueFvPatchScalarField(p, iF),
     phiName_(dict.lookupOrDefault<word>("phi", "phi")),
     p0_(readScalar(dict.lookup("p0"))),
-    beta_(dict.lookupOrDefault<scalar>("beta", 0.5))
+    beta_(dict.lookupOrDefault<scalar>("beta", 0.5)),
+    phiWarned_(false)
 {
     if (beta_ < 0)
     {
@@ -107,7 +109,8 @@ backflowStabilisedOutletPressureFvPatchScalarField
     fixedValueFvPatchScalarField(ptf, p, iF, mapper),
     phiName_(ptf.phiName_),
     p0_(ptf.p0_),
-    beta_(ptf.beta_)
+    beta_(ptf.beta_),
+    phiWarned_(false)
 {}
 
 
@@ -121,7 +124,8 @@ backflowStabilisedOutletPressureFvPatchScalarField
     fixedValueFvPatchScalarField(ptf),
     phiName_(ptf.phiName_),
     p0_(ptf.p0_),
-    beta_(ptf.beta_)
+    beta_(ptf.beta_),
+    phiWarned_(false)
 {}
 #endif
 
@@ -136,7 +140,8 @@ backflowStabilisedOutletPressureFvPatchScalarField
     fixedValueFvPatchScalarField(ptf, iF),
     phiName_(ptf.phiName_),
     p0_(ptf.p0_),
-    beta_(ptf.beta_)
+    beta_(ptf.beta_),
+    phiWarned_(false)
 {}
 
 
@@ -150,9 +155,24 @@ void backflowStabilisedOutletPressureFvPatchScalarField::updateCoeffs()
     }
 
     // At start-up, before the solver has created the flux, there is no
-    // backflow to stabilise
+    // backflow to stabilise. A flux still missing after the first time step
+    // is a wrong phi name: report it once
     if (!db().foundObject<surfaceScalarField>(phiName_))
     {
+        if
+        (
+            !phiWarned_
+         && db().time().timeIndex() > db().time().startTimeIndex()
+        )
+        {
+            WarningInFunction
+                << "No flux " << phiName_ << " for patch " << patch().name()
+                << ": the pressure is the fixed p0, without backflow"
+                << " stabilisation" << endl;
+
+            phiWarned_ = true;
+        }
+
         fvPatchScalarField::operator==(p0_);
         fixedValueFvPatchScalarField::updateCoeffs();
         return;
@@ -181,8 +201,10 @@ void backflowStabilisedOutletPressureFvPatchScalarField::updateCoeffs()
     const scalarField c(-beta_*sqr(min(un, scalar(0))));
 
     // All processors take part in the reductions, including those without
-    // faces on the patch
-    const scalar meanC = gSum(c*magSf)/gSum(magSf);
+    // faces on the patch; a patch with no faces on any processor has no mean
+    const scalar area = gSum(magSf);
+    const scalar sumC = gSum(c*magSf);
+    const scalar meanC = area > VSMALL ? sumC/area : 0;
 
     fvPatchScalarField::operator==(p0_ + c - meanC);
 

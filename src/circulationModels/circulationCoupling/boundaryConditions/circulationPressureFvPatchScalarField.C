@@ -162,8 +162,10 @@ void Foam::circulationPressureFvPatchScalarField::updateCoeffs()
         const scalarField c(-0.5*sqr(min(un, scalar(0))));
 
         // All ranks take part in the reductions, including those without
-        // faces on the patch
-        const scalar meanC = gSum(c*magSf)/gSum(magSf);
+        // faces on the patch; a patch with no faces on any rank has no mean
+        const scalar area = gSum(magSf);
+        const scalar sumC = gSum(c*magSf);
+        const scalar meanC = area > VSMALL ? sumC/area : 0;
 
         operator==(pScale*(pPort + coupler.rho()*(c - meanC)));
     }

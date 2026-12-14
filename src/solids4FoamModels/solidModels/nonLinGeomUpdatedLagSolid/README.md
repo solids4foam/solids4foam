@@ -69,13 +69,8 @@ The following `solidModel` options are particularly relevant here:
 | `jacobianCheck` | `false` | Check every finite-difference build |
 | `jacobianCheckTolerance` | `1e-4` | Finite-difference check tolerance |
 | `relaxationMethod` | `fixed` | Under-relaxation method |
-| `nCorrectors` | `10000` | Maximum number of outer correctors |
-| `solutionTolerance` | `1e-06` | Primary convergence tolerance |
-| `alternativeTolerance` | `1e-07` | Secondary convergence tolerance |
-| `infoFrequency` | `100` | Frequency for solver progress output |
 | `restart` | `false` | Writes extra fields needed for a consistent restart |
 | `writeResidualField` | `false` | Writes a residual field during output |
-| `residualFile` | `false` | Writes `residual.dat` in the case directory |
 | `stabilisation` | auto-created if absent | Has `momentum` and `pressure` |
 | `cellDisplacements` | optional | Internal-cell displacement constraints |
 | `solvePressure` | `false` | Not supported; refused at construction |
@@ -88,6 +83,28 @@ residual; see
 For `stabilisation`, the code creates a default dictionary if none is
 provided. The default sub-model is `diffStencilLaplacian` with
 `scaleFactor 0.1` for both momentum and pressure.
+
+### Convergence of the segregated loop
+
+The `implicitSegregated` loop uses the same convergence check as the total
+displacement solid models:
+
+| Entry | Default | Description |
+| --- | --- | --- |
+| `rTol` | `1e-06` | Residual relative to that of the first corrector |
+| `aTol` | `1e-50` | Absolute residual |
+| `sTol` | `1e-10` | Change in `DD` relative to `DD`, as L2 norms |
+| `divTol` | `1e6` | Stop if the residual grows by this factor |
+| `nCorrectors` | `10000` | Maximum number of outer correctors |
+| `stopOnError` | `yes` | Stop on divergence or at `nCorrectors` |
+| `infoFrequency` | `100` | Frequency for solver progress output |
+
+The residual is the initial residual of the `DD` linear solver, and the loop
+stops when any of `rTol`, `aTol` and `sTol` is met. In elastoplastic cases the
+residual often stops falling well above `rTol` times the first one, so the
+tutorials use `aTol` and `sTol`. The older `solutionTolerance` and
+`alternativeTolerance` entries are no longer read; a case that sets them stops
+with an error. The `PETScSNES` path is controlled by the PETSc options instead.
 
 ### Pressure coupling
 
@@ -115,12 +132,11 @@ nonLinearGeometryUpdatedLagrangianCoeffs
     relaxationMethod     fixed;
 
     nCorrectors          10000;
-    solutionTolerance    1e-06;
-    alternativeTolerance 1e-07;
+    aTol                 1e-06;
+    sTol                 1e-07;
     infoFrequency        100;
 
     restart              false;
-    residualFile         false;
     writeResidualField   false;
 
     solvePressure        false;
@@ -272,7 +288,11 @@ Any other algorithm value is treated as unsupported for this class.
 - adds stabilisation and optional damping;
 - enforces traction boundary conditions with `enforceTractionBoundaries()`;
 - applies any cell-displacement constraints through `solidModel::setCellDisps()`;
-- solves, relaxes, and checks convergence;
+- solves and relaxes `DD`;
+- calls `checkConvergence()` (`solidModels/solidModel/checkConvergence.H`)
+  with the initial residual of the `DD` solve, the residual of the first
+  corrector, and the L2 norms of `DD` and of its change since the previous
+  corrector, taken before under-relaxation;
 - updates `D`, `DD`, `gradDD`, `pointDD`, `pointD`, `U`, `A`, `F`, `relF`,
   `relFinv`, `relJ`, and `J`.
 
@@ -338,3 +358,19 @@ The regression test for this tutorial therefore holds the restart comparison to
 1e-4 rather than the 1e-6 used by the small-strain cases, and relies on a
 separate check - that deleting the constitutive history stops the run - to
 catch a lost state rather than on the tolerance.
+
+### Known limitation: no restart with `highOrderResidual`
+
+With `highOrderResidual true`, the model accumulates the total deformation
+gradient at the face quadrature points from step to step, but does not write
+it. A run continued from a time other than the first would start it again from
+the identity, so the model stops at construction instead. Run the case again
+from its start time, or use
+`nonLinearGeometryTotalLagrangianTotalDisplacement`, which computes the
+deformation gradient from the total displacement and can be continued.
+
+A restart would need this gradient written and read back, and the same
+triangulation of each face into the triangles that carry the quadrature points.
+The triangulation is chosen from the mesh points when the quadrature is first
+built, and on a restart those are the moved points
+([#837](https://github.com/solids4foam/solids4foam/issues/837)).

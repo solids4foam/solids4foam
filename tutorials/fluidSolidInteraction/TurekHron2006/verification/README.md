@@ -22,6 +22,7 @@ cd tutorials/fluidSolidInteraction/TurekHron2006/verification
 ./Allverify --study coupling           # Robin vs IQN-ILS, 1x and 2x meshes
 ./Allverify --quick                    # smoke run to t = 2.3 s, no checks
 ./Allverify --reuse                    # re-evaluate completed runs
+./Allverify --coupling monolithic      # FSI3 with the quasi-monolithic coupling
 ./Allverify --mesh-family gmsh         # FSI3 on the Gmsh family, levels 1-3
 ```
 
@@ -543,6 +544,23 @@ The 4x level (`Δt = 0.00025 s`, 16 ranks by default) is reachable with
 `--levels 1,2,4`, but it has not been run. Its end time would first have to
 be checked against the mesh drift described above: the finer mesh
 distorted sooner.
+
+## Quasi-monolithic coupling
+
+`--coupling monolithic` runs the FSI3 mesh study with the quasi-monolithic
+Newton coupling (`./Allrun monolithic`, OpenFOAM.com with PETSc), on the
+tutorial meshes and time steps, so that it can be compared with the
+partitioned couplings on identical meshes. The interface faces of the fluid
+and solid meshes do not match, so the interface data are transferred with
+AMI. The fluid mesh moves with a linear elastic pseudo-solid
+(`meshMotionTotalDisplacement` with `diffusionElastic`) whose stiffness is
+scaled by the inverse distance to the plate and the cylinder, recalculated
+on the current mesh at every time step. As in the partitioned runs, the
+plate is held fixed until the coupling starts at `t = 2 s`, with the fixed
+time step of the study from `t = 0`: the coupling needs a fixed time step, so
+the start-up cannot use another one. The FSI1 and FSI2 benchmarks, the
+coupling study and the Gmsh family are available for the partitioned
+couplings only.
 
 ## FSI3 on the Gmsh mesh family
 

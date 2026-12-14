@@ -350,8 +350,12 @@ bool linGeomTotalDispSolid::evolveImplicitSegregated()
 
         // Velocity
         U() = fvc::ddt(D());
+
+        // A mesh owned by another model, e.g. the fluid mesh that this model
+        // moves through the solids4foamSolidModel motion solver, is not
+        // updated here: its update would solve this model again
     }
-    while (solidModel::mesh().update());
+    while (!sharedMesh() && solidModel::mesh().update());
 
 #ifdef OPENFOAM_NOT_EXTEND
     SolverPerformance<vector>::debug = 1;
@@ -1221,22 +1225,29 @@ label linGeomTotalDispSolid::formResidual
     // F = div(sigma) + rho*g
     //     - rho*d2dt2(D) - dampingCoeff*rho*ddt(D) + stabilisationTerm
     // where, here, we roll the stabilisationTerm into the div(sigma)
-    vectorField residual
-    (
-        fvc::div(mesh.magSf()*traction)
-      + rho()
-       *(
-            g() - dampingCoeff()*fvc::ddt(D)
-        )
-    );
+    vectorField residual(fvc::div(mesh.magSf()*traction));
 
     if (highOrderResidual())
     {
-        residual -= rho()*hofvc::d2dt2(D);
+        // Inertia and damping: the cell averages of the reconstructed
+        // acceleration and velocity (unchanged for cell-average unknowns).
+        // The damping term is evaluated only if there is damping
+        residual += rho()*(g() - hofvc::d2dt2(D));
+
+        if (dampingCoeff().value() > SMALL)
+        {
+            residual -= dampingCoeff()*rho()*hofvc::ddt(D);
+        }
     }
     else
     {
-        residual -= rho()*fvcD2dt2Compat(D);
+        residual +=
+            rho()
+           *(
+                g()
+              - fvcD2dt2Compat(D)
+              - dampingCoeff()*fvc::ddt(D)
+            );
     }
 
     // Make residual extensive as fvc operators are intensive (per unit volume)
