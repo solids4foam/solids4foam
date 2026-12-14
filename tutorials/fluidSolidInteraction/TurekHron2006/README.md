@@ -63,8 +63,8 @@ from the cylinder and plate, up to `7 mm` in the wake and `16 mm` elsewhere.
 The first cell next to the cylinder, the plate and the channel walls is
 `0.3`, `0.3` and `0.4 mm` high, and each long side of the plate is lined by
 222 faces, 215 of them uniform. The mesh is stored, gzipped, in
-`constant/fluid/polyMesh.orig`, which `Allrun` copies to `constant/fluid/polyMesh`. It is regenerated, with
-Gmsh 4.11.1, by
+`constant/fluid/polyMesh.orig`, which `Allrun` copies to
+`constant/fluid/polyMesh`. It is regenerated, with Gmsh 4.11.1, by
 
 ```bash
 python3 verification/gmsh/fsi3_gmsh_mesh.py --level 0 --out L0
