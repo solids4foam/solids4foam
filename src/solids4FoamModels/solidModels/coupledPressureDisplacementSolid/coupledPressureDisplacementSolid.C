@@ -1341,16 +1341,10 @@ bool coupledPressureDisplacementSolid::evolve()
             blockLduMatrix::debug
          || (iCorr % infoFrequency()) == 0
          || res < curConvergenceTolerance
-         || maxIterReached() == nCorr()
         )
         {
             Info<< "Corr " << iCorr << ", relative residual = "
                 << res << endl;
-        }
-
-        if (maxIterReached() == nCorr())
-        {
-            maxIterReached()++;
         }
 
         // Interpolate D to pointD. Only one material is allowed

@@ -1404,6 +1404,17 @@ release. For complete commit-level details and contributor information, see the
   `solidModel` no longer reads `solutionTolerance` and `alternativeTolerance`.
   Solid models outside solids4foam that call `converged()` should use
   `checkConvergence` (`checkConvergence.H`) instead.
+- The summary at the end of a solid model run ("The momentum equation
+  converged in all time-steps", or "The maximum momentum correctors were
+  reached in N time-steps") is removed, together with
+  `solidModel::maxIterReached()` (#606). No solid model counted these steps
+  any more, so the summary always said that every step converged. The models
+  that use `checkConvergence` stop the run when a step does not converge, or,
+  with `stopOnError no`, print a warning in that step. The `plateHole` and
+  `contactPatchTest` verification scripts now check for that warning.
+- The `residualFile` option of the solid models is removed (#606). Only
+  `solidModel::converged()` wrote `residual.dat`, so no solid model wrote it
+  any more. A case that still sets it runs as before, without the file.
 
 ### Fixed
 

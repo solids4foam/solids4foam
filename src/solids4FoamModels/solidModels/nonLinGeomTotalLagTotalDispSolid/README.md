@@ -75,7 +75,6 @@ The following `solidModel` options are particularly relevant here:
 | `relaxationMethod` | `fixed` | Under-relaxation method |
 | `restart` | `false` | Writes extra fields needed for a consistent restart |
 | `writeResidualField` | `false` | Writes a residual field during output |
-| `residualFile` | `false` | Writes `residual.dat` in the case directory |
 | `stabilisation` | auto-created if absent | Has `momentum` and `pressure` |
 | `cellDisplacements` | optional | Internal-cell displacement constraints |
 | `solvePressure` | `false` | Pressure unknown, only with `PETScSNES` |
@@ -145,7 +144,6 @@ nonLinearGeometryTotalLagrangianTotalDisplacementCoeffs
     infoFrequency        100;
 
     restart              false;
-    residualFile         false;
     writeResidualField   false;
 
     solvePressure        false;

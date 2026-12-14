@@ -256,13 +256,6 @@ private:
         //- Maximum number of momentum correctors
         const int nCorr_;
 
-        //- Number of times the maximum number of correctors was reached in the
-        //  momentum equation
-        int maxIterReached_;
-
-        //- Residual file
-        autoPtr<OFstream> residualFilePtr_;
-
         //- Switch to write the residual field
         const Switch writeResidualField_;
 
@@ -686,12 +679,6 @@ protected:
             return nCorr_;
         }
 
-        //- Return maxIterReached
-        int& maxIterReached()
-        {
-            return maxIterReached_;
-        }
-
         //- Return const reference to momentum stabilisation
         const stabilisationModel& momentumStabilisation() const
         {
@@ -738,7 +725,7 @@ protected:
         //- Return non-const access to rhoD2dt2D
         volVectorField& rhoD2dt2D() const;
 
-        //- Return maxIterReached
+        //- Return whether the pressure equation is solved
         const Switch& solvePressure() const
         {
             return solvePressure_;
