@@ -1342,7 +1342,12 @@ newtonIcoFluid::newtonIcoFluid
         // Gauss linear, the central flux, is implemented
         if (convection_)
         {
-            const ITstream& divPhiU = mesh().divScheme("div(phi,U)");
+            const ITstream& divPhiU =
+#ifdef OPENFOAM_NOT_EXTEND
+                mesh().divScheme("div(phi,U)");
+#else
+                mesh().schemesDict().divScheme("div(phi,U)");
+#endif
 
             if
             (
