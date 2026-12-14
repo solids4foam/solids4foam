@@ -257,33 +257,33 @@ class newtonQuasiMonolithicCouplingInterface
         //  -s4f_block_convergence false selects the PETSc test on the norm
         //  of the scaled coupled residual). The settings below are read from
         //  the PETSc options before each solve
-        bool blockConvergence_{true};
+        bool blockConvergence_;
 
         //- Test the fluid momentum and continuity blocks separately
         //  (default), rather than the fluid block as a whole
-        bool blockConvergenceSplitFluid_{true};
+        bool blockConvergenceSplitFluid_;
 
         //- Take the step reference from the first Newton iteration only
-        bool blockConvergenceInitialReference_{false};
+        bool blockConvergenceInitialReference_;
 
         //- Accept a small Newton step (snes_stol) as convergence
-        bool blockConvergenceAcceptStol_{false};
+        bool blockConvergenceAcceptStol_;
 
         //- SNES step tolerance, used with blockConvergenceAcceptStol_
-        scalar blockConvergenceStol_{0};
+        scalar blockConvergenceStol_;
 
         //- Relative, absolute and floor tolerances of each block
-        blockScalarList blockConvergenceRtol_{0, 0, 0, 0};
-        blockScalarList blockConvergenceAtol_{0, 0, 0, 0};
-        blockScalarList blockConvergenceFloor_{0, 0, 0, 0};
+        blockScalarList blockConvergenceRtol_;
+        blockScalarList blockConvergenceAtol_;
+        blockScalarList blockConvergenceFloor_;
 
         //- Step reference of each block: the larger of its unscaled norms at
         //  the first two Newton iterations of the current solve
-        blockScalarList blockConvergenceStepRef_{0, 0, 0, 0};
+        blockScalarList blockConvergenceStepRef_;
 
         //- Run reference of each block: the largest step reference of the
         //  converged solves so far in the run
-        blockScalarList blockConvergenceRunRef_{0, 0, 0, 0};
+        blockScalarList blockConvergenceRunRef_;
 
         //- Written copy of the run references, read on a restart
         autoPtr<IOdictionary> blockConvergenceRefDictPtr_;
@@ -642,10 +642,10 @@ public:
             virtual void checkSnesConvergence
             (
                 SNES snes,
-                const label it,
-                const double xnorm,
-                const double snorm,
-                int& reason
+                const PetscInt it,
+                const PetscReal xnorm,
+                const PetscReal snorm,
+                SNESConvergedReason& reason
             ) override;
 
             //- Calculate the residual (PETSc array) given the solution (PETSc

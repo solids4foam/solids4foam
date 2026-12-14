@@ -53,6 +53,9 @@ SourceFiles
     typedef struct _p_Mat*  Mat;
     typedef struct _p_Vec*  Vec;
     typedef struct _p_SNES* SNES;
+    typedef long PetscInt;
+    typedef double PetscReal;
+    typedef int SNESConvergedReason;
 #endif
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -155,10 +158,10 @@ public:
         virtual void checkSnesConvergence
         (
             SNES snes,
-            const label it,
-            const double xnorm,
-            const double snorm,
-            int& reason
+            const PetscInt it,
+            const PetscReal xnorm,
+            const PetscReal snorm,
+            SNESConvergedReason& reason
         )
         {}
 };

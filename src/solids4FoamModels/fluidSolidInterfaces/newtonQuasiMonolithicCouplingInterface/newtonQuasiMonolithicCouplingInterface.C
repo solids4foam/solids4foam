@@ -2478,7 +2478,18 @@ newtonQuasiMonolithicCouplingInterface::newtonQuasiMonolithicCouplingInterface
     solidJacobianStep_(0),
     solidJacobianInterval_(solidJacobianTrialInterval_),
     solidJacobianNextTrial_(2),
-    solidJacobianTrialTime_{-1, -1}
+    solidJacobianTrialTime_{-1, -1},
+    blockConvergence_(true),
+    blockConvergenceSplitFluid_(true),
+    blockConvergenceInitialReference_(false),
+    blockConvergenceAcceptStol_(false),
+    blockConvergenceStol_(0),
+    blockConvergenceRtol_(0.0),
+    blockConvergenceAtol_(0.0),
+    blockConvergenceFloor_(0.0),
+    blockConvergenceStepRef_(0.0),
+    blockConvergenceRunRef_(0.0),
+    blockConvergenceRefDictPtr_()
 {
     // The coupling builds the interface traction itself, from the fluid
     // pressure and viscous stress, in the residual and the Jacobian; the
@@ -3617,10 +3628,10 @@ void newtonQuasiMonolithicCouplingInterface::setBlockConvergence(SNES snes)
 void newtonQuasiMonolithicCouplingInterface::checkSnesConvergence
 (
     SNES snes,
-    const label it,
-    const double xnorm,
-    const double snorm,
-    int& reason
+    const PetscInt it,
+    const PetscReal xnorm,
+    const PetscReal snorm,
+    SNESConvergedReason& reason
 )
 {
     if (!blockConvergence_)
