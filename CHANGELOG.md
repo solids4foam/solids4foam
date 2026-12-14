@@ -8,11 +8,67 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- Cell-averaged inertia and damping terms in the high-order residual of the
+  solid models (`linearGeometryTotalDisplacement`,
+  `nonLinearGeometryTotalLagrangianTotalDisplacement`,
+  `nonLinearGeometryUpdatedLagrangian` and
+  `nonLinearGeometryTotalLagrangianVelocity`): the cell averages of the
+  reconstructed acceleration and velocity, from the new
+  `leastSquaresScheme::cellAverageValues()`, replace their values at the cell
+  centres. With the point-value schemes, `pointLeastSquares` and
+  `movingLeastSquares`, the centre values limited the transient terms to
+  second order in space. In the dynamic hyperelastic `manufacturedSolution`
+  case (total Lagrangian, p = 3, BDF4 with 160 time steps), the displacement
+  order between the 10^3 and 15^3 meshes rises from 2.4 to 3.9
+  (`pointLeastSquares`) and from 2.7 to 4.6 (`movingLeastSquares`), as in the
+  steady case, and the errors on 15^3 fall about five times. The time scheme
+  and the cell average are both weighted sums with constant weights, so any
+  `d2dt2Schemes` and `ddtSchemes` scheme can be used. The results are
+  unchanged for `kExactLeastSquares`, whose unknowns are cell averages, and
+  in steady cases. The approximate Jacobian (the preconditioner) still has
+  the diagonal mass matrix, so the Krylov iterations rise by 30-80 % at small
+  time steps (20-30 % longer runs in that case); a consistent preconditioner
+  is to follow. `Test-highOrderGrad` also checks that `cellAverageValues()`
+  reproduces the exact cell averages of polynomials up to the reconstruction
+  order.
+- The `dynamic` mode of the hyperelastic `manufacturedSolution` tutorial
+  starts from the exact solution history, so that the time scheme runs at its
+  full order from the first time step. The new
+  `initialiseNeoHookeanManufacturedSolution` utility in the tutorial's `src/`
+  folder, built by `src/Allwmake` and run by `Allrun` before the solver,
+  writes the exact displacement at the old time levels `D_0`, `D_0_0`, ...
+  (one level for `Euler`, three for `backward`, 2k - 1 for `BDF k`), or the
+  exact initial velocity and acceleration, `NewmarkV(D)` and `NewmarkA(D)`,
+  for `NewmarkBeta`. With `-cellAverage`, used for `kExactLeastSquares`, the
+  cell values are exact cell averages. `neoHookeanManufacturedSolution`
+  gains `acceleration()`. The steady mode is unchanged. In the temporal
+  verification (`verification/Allverify`, re-run on OpenFOAM.com v2606),
+  `NewmarkBeta` with the `cosine` time function now converges at second
+  order instead of first; a variant can set its own `time_steps` in the
+  reference JSON, and the `Euler-*-cosine` variants run up to 2560 time steps,
+  as their error reaches the first-order range only beyond 640. The dynamic
+  high-order regression tolerances are tightened to 2.5e-4 m and 1.1e3 Pa.
+  `Allrun` also accepts the `BDF2`, `BDF3` and `BDF4` time schemes, and the
+  README has the spatial convergence of the dynamic mode (BDF4, 160 time
+  steps) with the settings that reproduce it.
+- Quasi-monolithic (`NewtonQuasiMonolithic`) variants of the
+  `collapsibleChannel`, `TurekHron2006` (FSI3), `womersleyTube` and `3dTube`
+  tutorials, selected with `./Allrun monolithic` and restored by `Allclean`.
+  They use a fixed time step, a PETSc SNES mesh-motion solid and the
+  second-order backward time scheme. `collapsibleChannel` and `TurekHron2006`
+  couple non-conformal interfaces by AMI, the former with the conservative
+  traction transfer and a coloured finite-difference solid block, and the FSI3
+  mesh motion is stiffened by the inverse distance to the plate and the
+  cylinder. The `womersleyTube`, `TurekHron2006` and `3dTube` verification
+  drivers can run their studies with the coupling, the `collapsibleChannel`,
+  `womersleyTube` and `3dTube` regression tests check the monolithic results,
+  and the new `quasiMonolithicParallelRestart` test checks that a restarted
+  parallel run of the FSI3 variant continues as the uninterrupted run does.
 - Navier-Stokes order studies for the `decayingTaylorGreenVortex`
-  verification, run with `verification/Allverify navierStokes`.
-  `initialiseTaylorGreenVortex -steadyNavierStokesSource` writes a body force
-  that also balances the convection, and the unsteady study checks the
-  pressure, which the Taylor-Green convection sets. They verify the
+  verification, run with `verification/Allverify navierStokes`. The steady
+  body force also balances the convection (`convection yes` in the
+  tutorial's `taylorGreenVortexSource` fvOption), and the unsteady study
+  checks the pressure, which the Taylor-Green convection sets. They verify the
   second-order `newtonIcoFluid` residual with convection, as the reference for
   a high-order convection term.
 - A high-order residual for `newtonIcoFluid`, for the Stokes equations.
@@ -26,10 +82,11 @@ release. For complete commit-level details and contributor information, see the
   serial run, no momentum stabilisation or `addDivPhiUDamping`, the same
   `polynomialOrder` for U and p, a velocity condition that fixes the value on
   every patch that is not empty, and `snes_mf_operator`.
-  `newtonIcoFluid` also reads an optional `momentumSource` field, and the
-  `leastSquaresReconstruction` registry gains a `velocity` role. The
+  The `leastSquaresReconstruction` registry gains a `velocity` role. The
   `decayingTaylorGreenVortex` verification has steady (forced) and unsteady
-  Stokes studies, run with `verification/Allverify stokes`, and the
+  Stokes studies, run with `verification/Allverify stokes`, the steady one
+  with a tutorial-local fvOption, `taylorGreenVortexSource`, that adds the
+  exact cell averages of the body force, and the
   tutorial's regression test runs the steady k = 3 study on two coarse
   meshes. The results of existing cases are unchanged.
 - A high-order test bench for the `decayingTaylorGreenVortex` tutorial, to
@@ -707,12 +764,41 @@ release. For complete commit-level details and contributor information, see the
   gradient at the same state, which halves the viscous-field evaluations per
   residual when no velocity condition reads `grad(U)`. Results are unchanged
   (#854).
+- The `solidPointDisplacementAlongLine` function object now runs in
+  parallel, sorts the points by their distance from `startPoint`, and writes
+  one row each time it writes: the time, then `Dx Dy Dz` at each point in
+  turn, with the point coordinates in the file header. With OpenFOAM it
+  writes in `write()`, so `writeControl` and `writeInterval` set how often.
+  Before, it stopped in parallel, wrote every time-step whatever
+  `writeControl` was, and wrote one line per point
+  (`PointID PointCoord Dx Dy Dz magD`) with no time, so files written by
+  earlier versions have another format.
+- The `3dTube` tutorial meshes give the wall vertices and arc points to 15
+  significant digits instead of four, so the fluid wall and the inner wall of
+  the solid coincide to round-off on every refinement level. With four digits
+  they were up to 1e-6 m apart, more than the `directMap` matching tolerance
+  on verification level 3, where the quasi-monolithic variant stopped at
+  start-up; it now starts there. The wall moves by at most 1e-6 m (0.02% of the
+  radius). The regression references were recorded again with OpenFOAM v2512.
+  The meshes change the regression results by at most 2e-4 (relative); the
+  partitioned references had also drifted from the current solver's answers,
+  by up to 1.7%, within their tolerances. The final displacement reference is
+  the middle of the fork spread, which is now 0.7%.
 - `thermalSolid` checks the convergence of its heat equation with the same
   `rTol`, `aTol` and `sTol` criteria as the total displacement solid models
   (#606). `solutionTolerance`, `alternativeTolerance` and
   `absoluteTemperatureTolerance` are no longer read by this model, and a case
   that still sets them stops with an error naming the new entries. The
   `thermalCavity` and `flowOverHeatedPlate` tutorials use `rTol`.
+- The gradients at the face quadrature points of the high-order
+  least-squares reconstructions (`kExactLeastSquares`, `pointLeastSquares`
+  and `movingLeastSquares`) gather the stencil values once per internal face,
+  instead of looking each one up again for every quadrature point of the
+  face. The sums are taken in the same order, so the results are identical.
+  On a steady neo-Hookean manufactured solution on 30x30x30 hexahedra with
+  `polynomialOrder 3`, the nonlinear solution takes 84 s instead of 127 s
+  with `pointLeastSquares` and 74 s instead of 110 s with
+  `movingLeastSquares`.
 - The matrix-free PETSc SNES options of the `wobblyNewton` and
   `LandEtAl2015/problem2` tutorials (`petscOptions.mf.hypre`,
   `petscOptions.hypre`) use GMRES with a restart of 100 and an inexact Newton
@@ -731,6 +817,33 @@ release. For complete commit-level details and contributor information, see the
   `heatedPlatePlaneStress` after one iteration with `D = 0`. The `hotSphere`
   and `hotTJunction` regression references were re-recorded: the old check
   stopped early, and the old code converged tightly gives the new answers.
+- `nonLinGeomUpdatedLagSolid` checks the convergence of its segregated loop
+  with the same `rTol`, `aTol` and `sTol` criteria as the total displacement
+  solid models (#606). `solutionTolerance` and `alternativeTolerance` are no
+  longer read by this model, and a case that still sets them stops with an
+  error naming the new entries. A case that sets neither now runs with the
+  defaults `rTol 1e-06`, `aTol 1e-50` and `sTol 1e-10`, rather than
+  `solutionTolerance 1e-06` and `alternativeTolerance 1e-07`. Its tutorials
+  set `aTol` and `sTol` to their former `solutionTolerance` and
+  `alternativeTolerance`; the eight that run on OpenFOAM.com need 0.80 to
+  1.00 times the correctors they needed before.
+  `rTol` does not suit them: the residual of these elastoplastic cases stops
+  falling well above `rTol` times the first one, and they needed up to eight
+  times more correctors with it. The hyperelastic `cylinderCrush` sets
+  `rTol 1e-12`, `aTol 1e-8` and `sTol 1e-7`: with the default `rTol`, its
+  steps stopped before the displacement increment converged, and its force
+  was 1.6% too small. Its regression test now converges the comparison run
+  tightly and has a re-recorded reference. The old reference, from the
+  removed legacy `mechanicalModel` (largest and mean displacement component
+  magnitude 0.0066666666744038 and 0.00116545530838457 m), was 1.3e-5 of
+  the largest displacement short of the converged solution, more than the
+  test's tolerance of 1e-6. The updated Lagrangian variants of
+  `rigidRotation` set `rTol` and `sTol` to 1e-12. A time step that reaches
+  `nCorrectors` now stops the run unless `stopOnError no` is set; before,
+  the run went on with a warning. `cylinderCrush` (both), `neckingBar`,
+  `pipeCrush`, `shallowIroning`, `twistingHemisphere` and `upsetBillet` set
+  `stopOnError no`, because some of their steps reach `nCorrectors`. With
+  this model, `residualFile` no longer writes anything to `residual.dat`.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,
@@ -753,6 +866,23 @@ release. For complete commit-level details and contributor information, see the
   the outlet layer goes and the fluid velocity and pressure converge at
   second order (#750). A new tutorial, `fluids/stagnationPointFlow`, checks
   it against an exact unsteady solution. Patches not listed are unchanged.
+- `poroLinGeomSolid` checks the convergence of its pore pressure and
+  displacement with the same `rTol`, `aTol` and `sTol` criteria as the total
+  displacement solid models, each field on its own (#606). Each residual is
+  measured against the largest one of the earlier iterations in the time step,
+  because a field can have no residual in the first iteration, before the
+  other field's update reaches it; a residual that grows by `divTol` over that
+  stops the run. `solutionTolerance` and `alternativeTolerance` are no longer
+  read by this model, and a case that still sets them stops with an error
+  naming the new entries. Its tutorials (`stripFooting`, `rodAndSeabed`,
+  `suctionCaission`) use `rTol`. `suctionCaission`, and `stripFooting` on
+  OpenFOAM, do not reach it within `nCorrectors` on any step, so they set
+  `stopOnError no` to warn and go on, as before (#844). On foam-extend,
+  `stripFooting` now meets `rTol` in its first 28 steps and stops there, which
+  moves its final D by 4e-4 relative; its foam-extend regression reference was
+  re-recorded. The OpenFOAM.com `suctionCaission` regression reference was
+  re-recorded: it no longer matched `development` before this change, which
+  leaves the results unchanged (#844).
 - The cell condition-number field written by the high-order schemes with
   `calcConditionNumber true` is now named after the scheme,
   `kExactLeastSquaresCellConditionNumber` or
@@ -1307,6 +1437,36 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- The high-order face quadrature keeps the split of each face into triangles
+  when the mesh moves. `fvMeshQuadrature` chose the split again from the moved
+  points each time the least-squares data were rebuilt. On OpenFOAM.com and
+  foam-extend the split of a quadrilateral starts at its largest angle, which
+  flips between nearly equal angles, so the face quadrature points moved to
+  other places on the face. `nonLinearGeometryUpdatedLagrangian` with
+  `highOrderResidual` rebuilds the data every time step and accumulates the
+  deformation gradient at the face quadrature points, so it attached the
+  stored gradient to other points: on the hexahedral `blockPunch` mesh about
+  two thirds of the faces were split differently after a step. The split,
+  including the fallback to a face-centre split, is now chosen once and kept
+  until the topology changes. Results without mesh motion are unchanged, and
+  triangular faces were not affected. The quadrature stops if the stored split
+  no longer matches the faces, and warns when a face has become concave so
+  that a triangle of its split has folded over, as the integrals over that
+  face are then too large.
+- `nonLinearGeometryUpdatedLagrangian` with `highOrderResidual` stops when a
+  run is continued from a time other than the first. It accumulates the total
+  deformation gradient at the face quadrature points over the run but does not
+  write it, so a continued run started it again from the identity and silently
+  computed a different solution.
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` with `highOrderResidual`
+  is not affected: continued from t = 0.5 s, `blockPunch` matches the
+  uninterrupted run to round-off.
+- Tutorials decomposed with Scotch no longer change their decomposition from
+  run to run because of Scotch's threads. Scotch 7 maps the graph with one
+  thread per core by default, and the resulting decomposition, and hence the
+  parallel results, could vary; e.g. the fluid of `blobInTreacle` was
+  decomposed 7 different ways in 8 runs. `solids4FoamScripts.sh` now sets
+  `SCOTCH_PTHREAD_NUMBER=1` unless it is already set.
 - `nonLinearGeometryUpdatedLagrangian` with `highOrderResidual` applies the
   pressure of a `solidTraction` boundary along the deformed face normal. It
   applied it along the normal at the start of the time step, so the load

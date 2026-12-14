@@ -561,8 +561,8 @@ The regression test also runs `Test-fvcDdt` on the mesh of the case. It checks
 Last, the regression test runs the steady forced Stokes study of the
 verification with the high-order residual, k = 3 on 20 and 40 cells per side,
 and compares the L2 errors of U and p with reference values to within 1%.
-This covers `convection no`, `momentumSource` and `highOrderCoeffs`, and is
-skipped when `python3` is not available.
+This covers `convection no`, the `taylorGreenVortexSource` fvOption and
+`highOrderCoeffs`, and is skipped when `python3` is not available.
 
 ## Verification and Convergence Study
 
@@ -583,12 +583,12 @@ order k.
 
 `verification/Allverify stokes` runs `newtonIcoFluid` without convection
 (`convection no`) and with its high-order residual (`highOrderCoeffs`) on two
-Stokes problems: a steady forced problem, whose body force
-(`initialiseTaylorGreenVortex -steadyStokesSource`) gives a non-constant
-exact pressure, and the unsteady decaying vortex with the time step refined
-as $$h^2$$. With `polynomialOrder 3`, the velocity and the pressure converge
-at fourth order (Figure 3). See `verification/README.md` for the method and
-results.
+Stokes problems: a steady forced problem, whose body force (the
+`taylorGreenVortexSource` fvOption, built in the case's `src`) gives a
+non-constant exact pressure, and the unsteady decaying vortex with the time
+step refined as $$h^2$$. With `polynomialOrder 3`, the velocity and the
+pressure converge at fourth order (Figure 3). See `verification/README.md` for
+the method and results.
 
 ![High-order Stokes convergence](images/highOrderStokesConvergence.png)
 
@@ -596,12 +596,12 @@ results.
 high-order residuals of `newtonIcoFluid` on the Stokes problems.**
 
 `verification/Allverify navierStokes` runs the same two problems with
-convection (`convection yes`). The steady body force
-(`initialiseTaylorGreenVortex -steadyNavierStokesSource`) also balances the
-convection, and the unsteady vortex is an exact Navier-Stokes solution whose
-pressure decays as $$A(t)^2 p_0$$. Only the second-order residual includes
-convection so far, and it converges at second order in the velocity and the
-pressure. These studies are the reference for a high-order convection term.
+convection (`convection yes`). The steady body force, with `convection yes` in
+`taylorGreenVortexSource`, also balances the convection, and the unsteady
+vortex is an exact Navier-Stokes solution whose pressure decays as
+$$A(t)^2 p_0$$. Only the second-order residual includes convection so far,
+and it converges at second order in the velocity and the pressure. These
+studies are the reference for a high-order convection term.
 
 ## References
 

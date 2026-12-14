@@ -120,15 +120,16 @@ averages (`initialiseTaylorGreenVortex -cellAverage`), and the errors are those
 of the cell averages. The body force, the wall velocity and the exact solution
 take the viscosity from `constant/transportProperties`.
 
-- **Steady forced Stokes (step 7).** `initialiseTaylorGreenVortex
-  -steadyStokesSource 0.1` writes the cell averages of the body force
-  $$\mathbf{f} = 2 \pi^2 \nu A(t) \mathbf{u}_0 + \nabla p_0$$ to
-  `0/momentumSource`, with $$A(t) = e^{-2 \pi^2 \nu t}$$. One step of the
-  `steadyState` time scheme to $$t = 0.1$$ then has the exact solution
-  $$\mathbf{u} = A(t) \mathbf{u}_0$$, the Taylor-Green velocity that the
-  walls impose, and $$p = p_0 = \tfrac{1}{4} [\cos(2 \pi x) +
-  \cos(2 \pi y)]$$. This pressure is not constant, so the study tests the
-  pressure force, the mass flux and the stabilisation, and its normal
+- **Steady forced Stokes (step 7).** The `taylorGreenVortexSource` fvOption
+  (`fvOptions.steady`, built in the case's `src`) adds the body force
+  $$\mathbf{f} = 2 \pi^2 \nu A(t) \mathbf{u}_0 + \nabla p_0$$, with
+  $$A(t) = e^{-2 \pi^2 \nu t}$$ at the current time, as its exact cell
+  averages. One step of the `steadyState` time scheme to $$t = 0.1$$ then
+  has the exact solution $$\mathbf{u} = A(t) \mathbf{u}_0$$, the Taylor-Green
+  velocity that the walls impose, and
+  $$p = p_0 = \tfrac{1}{4} [\cos(2 \pi x) + \cos(2 \pi y)]$$. This
+  pressure is not constant, so the study tests the pressure force, the mass
+  flux and the stabilisation, and its normal
   gradient is zero on the walls, so the wall condition of the second-order
   residual is exact. The velocity and pressure errors are checked, the
   pressure up to a constant, on 10 to 80 cells per side.
@@ -191,9 +192,9 @@ Taylor-Green convection is a gradient,
 $$(\mathbf{u}_0 \cdot \nabla) \mathbf{u}_0 = -\nabla p_0$$, which shapes
 both problems.
 
-- **Steady forced Navier-Stokes.** `initialiseTaylorGreenVortex
-  -steadyNavierStokesSource 0.1` adds the convection of the exact velocity to
-  the Stokes body force,
+- **Steady forced Navier-Stokes.** With `convection yes`,
+  `taylorGreenVortexSource` adds the convection of the exact velocity to the
+  Stokes body force,
   $$\mathbf{f} = 2 \pi^2 \nu A \mathbf{u}_0 +
   A^2 (\mathbf{u}_0 \cdot \nabla) \mathbf{u}_0 + \nabla p_0$$, so the
   exact solution is the same, $$\mathbf{u} = A \mathbf{u}_0$$ and

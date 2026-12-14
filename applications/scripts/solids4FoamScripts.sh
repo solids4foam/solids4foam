@@ -40,6 +40,12 @@ esac
 SOLIDS4FOAM_SED="${SOLIDS4FOAM_SED:-}"
 export SOLIDS4FOAM_SED
 
+# Scotch 7 maps the graph with one thread per core by default, which does not
+# give a repeatable decomposition: the processor of each cell, and hence the
+# parallel results, can change from run to run. Use one thread unless
+# SCOTCH_PTHREAD_NUMBER is already set.
+export SCOTCH_PTHREAD_NUMBER="${SCOTCH_PTHREAD_NUMBER:-1}"
+
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # Case format
 #
@@ -917,6 +923,36 @@ function solids4Foam::restoreCaseVariant()
     done < "${RECORD}"
 
     rm -f "${RECORD}"
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# restoreCaseVariantInCopy
+#     Restores the stored case in a copy of a case in which a variant may be
+#     selected. A copy made with "<case>"/* misses the hidden record of the
+#     variant, so the copy would hold the variant links and the kept
+#     <file>.default originals with nothing to undo them. The record is copied,
+#     if there is one, and the variant is undone in the copy, before a script
+#     edits the copy's dictionaries: editing a variant link in place would
+#     replace it with a regular file that restoreCaseVariant refuses to
+#     overwrite.
+# Arguments:
+#     1: SOURCE_CASE_DIR
+#     2: TARGET_CASE_DIR
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::restoreCaseVariantInCopy()
+{
+    # Check number of input parameters is correct
+    if [[ $# -ne 2 ]]
+    then
+        solids4Foam::err \
+            "restoreCaseVariantInCopy: incorrect number of parameters"
+    fi
+
+    if [[ -f "$1/.solids4FoamCaseVariant" ]]
+    then
+        \cp -a "$1/.solids4FoamCaseVariant" "$2/"
+        solids4Foam::restoreCaseVariant "$2"
+    fi
 }
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
