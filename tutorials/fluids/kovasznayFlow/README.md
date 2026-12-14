@@ -61,7 +61,9 @@ residual does.
 `constant/fluidProperties` selects the high-order residual
 (`highOrderCoeffs`) with cubic reconstructions (`polynomialOrder 3`),
 convection (`convection yes`) and the `alpha` pressure stabilisation. The
-high-order convective flux is central. The pressure is set to zero in the cell
+high-order convective flux is central, selected with `div(phi,U) Gauss linear`
+in `system/fvSchemes`. The verification's second-order runs use
+`Gauss linearUpwind grad(U)` instead. The pressure is set to zero in the cell
 at `pRefPoint`.
 
 The steady problem is solved in one step of the `steadyState` time scheme,

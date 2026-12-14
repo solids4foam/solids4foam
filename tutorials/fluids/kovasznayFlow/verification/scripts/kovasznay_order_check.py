@@ -131,6 +131,12 @@ def prepare_case(case: Path, study: str, config: str, level: int) -> None:
     if k == 0:
         substitute(fluid_properties, r"highOrderResidual\s+yes;",
                    "highOrderResidual no;", 1)
+        # Gauss linear is there for the high-order residual. The
+        # second-order residual uses linearUpwind, as the
+        # decayingTaylorGreenVortex tutorial does
+        substitute(case / "system" / "fvSchemes",
+                   r"div\(phi,U\)(\s+)Gauss linear;",
+                   r"div(phi,U)\g<1>Gauss linearUpwind grad(U);", 1)
     else:
         substitute(fluid_properties, r"polynomialOrder(\s+)3;",
                    rf"polynomialOrder\g<1>{k};", 2)

@@ -34,9 +34,10 @@ gradSchemes
 divSchemes
 {
     default none;
-    // The second-order residual and the Jacobian used to precondition the
-    // high-order residual, whose convective flux is central
-    div(phi,U)      Gauss linearUpwind grad(U);
+    // Gauss linear is the central convective flux of the high-order
+    // residual, the only one it implements. jacobian-div(phi,U) is the
+    // convection of the Jacobian that preconditions it
+    div(phi,U)      Gauss linear;
     jacobian-div(phi,U) Gauss upwind;
     div(U) Gauss linear;
     div((nuEff*dev2(T(grad(U))))) Gauss linear;
