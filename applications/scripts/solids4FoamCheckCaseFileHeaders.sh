@@ -65,10 +65,12 @@ then
     exit 2
 fi
 
-# The banner line that marks a solids4foam case file, and the Version line
-# expected in it: the version is padded so that the line ends in column 79,
-# as the other lines of the banner do
-banner="| solids4foam: solid mechanics and fluid-solid interaction simulations"
+# The banner line that marks a solids4foam case file, as a basic regular
+# expression anchored at the start of the line, so that the line quoted in
+# this script does not count, and the Version line expected in the file: the
+# version is padded so that the line ends in column 79, as the other lines of
+# the banner do
+banner="^| solids4foam: solid mechanics and fluid-solid interaction simulations"
 expected="$(printf '| Version:     %-63s|' "${version}")"
 
 echo "Expected case file header version: ${version}"
@@ -111,7 +113,7 @@ do
                 "$(grep -m1 '^| Version:' "${file}" | tr -s ' ')"
         fi
     fi
-done < <(git grep -lz -F -e "${banner}" -- .)
+done < <(git grep -lz -G -e "${banner}" -- .)
 
 echo "${nChecked} case files checked, ${nWrong} with another version"
 
