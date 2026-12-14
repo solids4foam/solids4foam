@@ -2787,6 +2787,16 @@ label newtonIcoFluid::formResidual
                 << "meshes" << exit(FatalError);
         }
 
+        // The high-order convective flux takes the convecting velocity from
+        // the current reconstruction of U, so it cannot follow a request for
+        // the extrapolated flux
+        if (extrapolatedFlux)
+        {
+            FatalErrorInFunction
+                << "The high-order residual does not support the extrapolated "
+                << "flux" << exit(FatalError);
+        }
+
         // Replace the gradients by the least-squares gradients
         gradp() = pressureLeastSquares().grad(p);
         gradU() = velocityLeastSquares().grad(U);
