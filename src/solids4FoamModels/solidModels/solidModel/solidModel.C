@@ -1542,19 +1542,6 @@ Foam::solidModel::solidModel
     momentumStabilisationPtr_(),
     pressureStabilisationPtr_(),
     rAUfPtr_(),
-    // Not added to the dictionary, so that models that use checkConvergence
-    // can tell whether a case still sets these old entries
-    solutionTol_
-    (
-        solidModelDict().lookupOrDefault<scalar>("solutionTolerance", 1e-06)
-    ),
-    alternativeTol_
-    (
-        solidModelDict().lookupOrDefault<scalar>
-        (
-            "alternativeTolerance", 1e-07
-        )
-    ),
     infoFrequency_
     (
         solidModelDict().lookupOrAddDefault<int>("infoFrequency", 100)

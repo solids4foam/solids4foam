@@ -1399,6 +1399,11 @@ release. For complete commit-level details and contributor information, see the
   upstream foam-extend `meshPhi` does not conserve the cell volumes when the
   time-step changes. With foam-extend, the fluid models now stop with an error
   if the mesh is moving, the ddt scheme is backward and the time-step changes.
+- `solidModel::converged()` and the `solutionTol()` and `alternativeTol()`
+  accessors are removed (#606). No solid model uses them any more, and
+  `solidModel` no longer reads `solutionTolerance` and `alternativeTolerance`.
+  Solid models outside solids4foam that call `converged()` should use
+  `checkConvergence` (`checkConvergence.H`) instead.
 
 ### Fixed
 

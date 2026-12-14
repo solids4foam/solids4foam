@@ -38,7 +38,6 @@ Author
 
 SourceFiles
     solidModel.C
-    solidModelTemplates.C
 
 \*---------------------------------------------------------------------------*/
 
@@ -250,12 +249,6 @@ private:
         //  Used as the stabilisation diffusivity in the pressure equation,
         //  analogous to rAUf in pressure-velocity coupling
         mutable autoPtr<surfaceScalarField> rAUfPtr_;
-
-        //- Solution standard tolerance
-        const scalar solutionTol_;
-
-        //- Solution tighter tolerance
-        const scalar alternativeTol_;
 
         //- Write frequency for residuals information
         const int infoFrequency_;
@@ -680,29 +673,6 @@ protected:
 
         //- Apply fixed or Aitken's adaptive under-relaxation to the field
         void relaxField(volVectorField& D, int iCorr);
-
-        //- Check if the equation has converged
-        template<class Type>
-        bool converged
-        (
-            const int iCorr,
-            const scalar solverPerfInitRes,
-            const int solverPerfNIters,
-            const GeometricField<Type, fvPatchField, volMesh>& vf,
-            const bool writeResiduals = true
-        );
-
-        //- Return solution standard tolerance
-        scalar solutionTol() const
-        {
-            return solutionTol_;
-        }
-
-        //- Return solution tighter tolerance
-        scalar alternativeTol() const
-        {
-            return alternativeTol_;
-        }
 
         //- Return write frequency for residuals information
         int infoFrequency() const
@@ -1424,11 +1394,7 @@ public:
 
 } // End namespace Foam
 
-#ifdef NoRepository
-#   include "solidModelTemplates.C"
-#endif
-
-// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+// * * ** * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 #endif
 
