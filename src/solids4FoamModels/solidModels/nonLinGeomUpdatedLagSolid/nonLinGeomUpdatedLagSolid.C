@@ -324,11 +324,15 @@ bool nonLinGeomUpdatedLagSolid::evolveImplicitSegregated()
     }
 
     int iCorr = 0;
+    scalar currentResidualNorm = 0;
+    scalar initialResidualNorm = 0;
+    scalar deltaXNorm = 0;
+    scalar xNorm = 0;
+    const convergenceParameters convParam =
+        readConvergenceParameters(solidModelDict());
 #ifdef OPENFOAM_NOT_EXTEND
-    SolverPerformance<vector> solverPerfDD;
     SolverPerformance<vector>::debug = 0;
 #else
-    lduSolverPerformance solverPerfDD;
     blockLduMatrix::debug = 0;
 #endif
 
@@ -390,8 +394,39 @@ bool nonLinGeomUpdatedLagSolid::evolveImplicitSegregated()
         // Enforce any cell displacements
         solidModel::setCellDisps(DDEqn);
 
-        // Solve the linear system
-        solverPerfDD = DDEqn.solve();
+        // Solve the linear system and store the residual
+        currentResidualNorm = mag(DDEqn.solve().initialResidual());
+
+        // Norm of the solution correction
+        deltaXNorm =
+            sqrt
+            (
+                gSum
+                (
+                    magSqr
+                    (
+#ifdef OPENFOAM_NOT_EXTEND
+                        DD().primitiveField() - DD().prevIter().primitiveField()
+#else
+                        DD().internalField() - DD().prevIter().internalField()
+#endif
+                    )
+                )
+            );
+
+        // Norm of the solution
+#ifdef OPENFOAM_NOT_EXTEND
+        xNorm = sqrt(gSum(magSqr(DD().primitiveField())));
+#else
+        xNorm = sqrt(gSum(magSqr(DD().internalField())));
+#endif
+
+        if (iCorr == 0)
+        {
+            initialResidualNorm = currentResidualNorm;
+            Info<< "Initial Residual Norm = " << initialResidualNorm << nl
+                << "Initial Solution Norm = " << xNorm << endl;
+        }
 
         // Under-relax the DD field using fixed or adaptive under-relaxation
         relaxField(DD(), iCorr);
@@ -427,18 +462,15 @@ bool nonLinGeomUpdatedLagSolid::evolveImplicitSegregated()
     }
     while
     (
-       !converged
+        !checkConvergence
         (
-            iCorr,
-#ifdef OPENFOAM_NOT_EXTEND
-            mag(solverPerfDD.initialResidual()),
-            cmptMax(solverPerfDD.nIterations()),
-#else
-            solverPerfDD.initialResidual(),
-            solverPerfDD.nIterations(),
-#endif
-            DD()
-        ) && ++iCorr < nCorr()
+            currentResidualNorm,
+            initialResidualNorm,
+            deltaXNorm,
+            xNorm,
+            ++iCorr,
+            convParam
+        )
     );
 
     // Total displacement
@@ -891,8 +923,44 @@ nonLinGeomUpdatedLagSolid::nonLinGeomUpdatedLagSolid
             << abort(FatalError);
     }
 
+    // The total deformation gradient at the face quadrature points is
+    // accumulated over the run but is not written, so a continued run would
+    // start it again from I while the cell-centred F is read back
+    if (highOrderResidual() && runTime.startTimeIndex() > 0)
+    {
+        FatalErrorInFunction
+            << "Continuing from time " << runTime.timeName()
+            << " is not supported with highOrderResidual." << nl << nl
+            << "    The deformation gradient at the face quadrature points "
+            << "is accumulated over the run but is not written, so the "
+            << "continued run would start it again from the identity." << nl
+            << nl
+            << "    Run the case again from its start time, or use "
+            << "nonLinearGeometryTotalLagrangianTotalDisplacement, which "
+            << "can be continued with highOrderResidual."
+            << exit(FatalError);
+    }
+
     // A multi-material run needs a material-aware gradient
     checkFrameworkGradScheme(DD().name());
+
+    // Stop rather than silently run with the default tolerances
+    if
+    (
+        solidModelDict().found("solutionTolerance")
+     || solidModelDict().found("alternativeTolerance")
+    )
+    {
+        FatalIOErrorInFunction(solidModelDict())
+            << "solutionTolerance and alternativeTolerance are no longer used "
+            << "by " << typeName << "." << nl
+            << "Set the convergence tolerances with rTol, aTol and sTol "
+            << "instead, for example:" << nl << nl
+            << "    rTol    1e-06;" << nl
+            << "    aTol    1e-50;" << nl
+            << "    sTol    1e-10;" << nl
+            << exit(FatalIOError);
+    }
 
     // Force all required old-time fields to be created
     fvm::d2dt2(rho_, DD());
@@ -1308,22 +1376,29 @@ label nonLinGeomUpdatedLagSolid::formResidual
     // F = div(sigma) + rho*g
     //     - rho*d2dt2(D) - dampingCoeff*rho*ddt(D) + stabilisationTerm
     // where, here, we roll the stabilisationTerm into the div(sigma)
-    vectorField residual
-    (
-        fvc::div(force)
-      + rho()
-       *(
-           g() - dampingCoeff()*fvc::ddt(D())
-        )
-    );
+    vectorField residual(fvc::div(force));
 
     if (highOrderResidual())
     {
-        residual -= rho()*hofvc::d2dt2(D());
+        // Inertia and damping: the cell averages of the reconstructed
+        // acceleration and velocity (unchanged for cell-average unknowns).
+        // The damping term is evaluated only if there is damping
+        residual += rho()*(g() - hofvc::d2dt2(D()));
+
+        if (dampingCoeff().value() > SMALL)
+        {
+            residual -= dampingCoeff()*rho()*hofvc::ddt(D());
+        }
     }
     else
     {
-        residual -= rho()*fvcD2dt2Compat(D());
+        residual +=
+            rho()
+           *(
+                g()
+              - fvcD2dt2Compat(D())
+              - dampingCoeff()*fvc::ddt(D())
+            );
     }
 
     // Make residual extensive as fvc operators are intensive (per unit volume)

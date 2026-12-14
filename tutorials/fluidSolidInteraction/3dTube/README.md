@@ -132,7 +132,10 @@ In this tutorial, we will compare seven variants of the approaches above:
 In all approaches, the solid domain setup is the same, where an
 incremental small strain formulation is used (the `linearGeometry` solid model).
 One-quarter of the tube's cross-section is considered, although the case could
-be modelled as 2-D axisymmetric. The test is run for 0.02 s. A
+be modelled as 2-D axisymmetric. The fluid wall and the inner wall of the
+solid mesh are given by the same exact arc points, so their faces coincide to
+round-off on every refinement level; the quasi-monolithic variant's direct
+interface transfer (`directMap`) needs this. The test is run for 0.02 s. A
 relatively tight FSI loop tolerance of 1e-6 is used for all approaches based on
 the interface motion. For approach 6 (preCICE), the relative displacement
 tolerance was set to 1e-6, and the relative force tolerance was set to 1e-3.

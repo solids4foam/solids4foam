@@ -63,11 +63,12 @@ Description
             }
         }
 
-    An optional momentumSource field (m/s^2) in the start time directory is
-    added to the momentum equation, e.g. for a manufactured solution. Its cell
-    values are the cell averages of the body force per unit mass, and they do
-    not change in time. It is added to any fvOptions sources, and it is
-    written with the other fields, so a restart reads it back.
+    On OpenFOAM.com, fvOptions sources acting on U are added to the momentum
+    residual, also the high-order one, as fvOptions(U) & U per unit mass. An
+    explicit source enters with its cell values, which for the high-order
+    residual must be the cell averages of the body force. An implicit part
+    multiplies the cell-average velocity, which is only second order where
+    its coefficient varies within a cell.
 
 Author
     Philip Cardiff, UCD.
@@ -202,11 +203,6 @@ class newtonIcoFluid
 
         //- Use the high-order (k-exact least-squares) residual
         Switch highOrderResidual_;
-
-        //- Optional momentum source per unit mass, read from the start time
-        //  directory and written with the other fields; its cell values are
-        //  cell averages and do not change in time
-        autoPtr<volVectorField> momentumSourcePtr_;
 
         //- Optional file for recording the time step sizes and number of
         //  nonlinear iterations

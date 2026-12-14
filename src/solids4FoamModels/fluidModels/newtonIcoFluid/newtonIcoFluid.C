@@ -402,7 +402,6 @@ void newtonIcoFluid::highOrderFaceFluxes
 }
 
 
-
 void newtonIcoFluid::restoreOldTimeState
 (
     const pointField& oldPoints,
@@ -1014,7 +1013,6 @@ newtonIcoFluid::newtonIcoFluid
     blockSize_(fluidModel::twoD() ? 3 : 4),
     convection_(fluidProperties().lookupOrDefault<Switch>("convection", true)),
     highOrderResidual_(false),
-    momentumSourcePtr_(),
     tsLogPtr_(),
     wallFits_(),
     wallGlobalPatches_(),
@@ -1249,42 +1247,6 @@ newtonIcoFluid::newtonIcoFluid
         }
 
         Info<< "    Using the high-order residual" << endl;
-    }
-
-    // Optional momentum source per unit mass, e.g. for a manufactured
-    // solution, read as a field (m/s^2) whose cell values are the cell
-    // averages of the source, as the high-order residual needs. It is added
-    // to the fvOptions sources
-    {
-        // The field is written with the other fields, so that a restart from
-        // a later time reads it back
-        IOobject sourceIO
-        (
-            "momentumSource",
-            runTime.timeName(),
-            mesh(),
-            IOobject::MUST_READ,
-            IOobject::AUTO_WRITE
-        );
-
-#ifdef OPENFOAM_NOT_EXTEND
-        if (sourceIO.typeHeaderOk<volVectorField>(true))
-#else
-        if (sourceIO.headerOk())
-#endif
-        {
-            Info<< "    Reading momentumSource" << endl;
-            momentumSourcePtr_.reset(new volVectorField(sourceIO, mesh()));
-
-            if (momentumSourcePtr_().dimensions() != dimVelocity/dimTime)
-            {
-                FatalErrorInFunction
-                    << "momentumSource is a body force per unit mass and must "
-                    << "have the dimensions " << dimVelocity/dimTime
-                    << ", not " << momentumSourcePtr_().dimensions()
-                    << exit(FatalError);
-            }
-        }
     }
 
 #ifdef OPENFOAM_NOT_EXTEND
@@ -2905,12 +2867,6 @@ label newtonIcoFluid::formResidual
         residual += Foam::primitiveField(fvOptionsMomentumSource()());
     }
 #endif
-
-    // Add the optional momentum source
-    if (momentumSourcePtr_.valid())
-    {
-        residual += Foam::primitiveField(momentumSourcePtr_());
-    }
 
     residual *= mesh.V();
 

@@ -309,6 +309,15 @@ evidence is in `results/` (`3dTube_evidence.json`, `3dTube_mesh_study.csv`,
 earlier versions of this section and the Apple M1 values of the original
 two-level study (which used the faulty point transfer on level 2).
 
+The values in this section were computed with the wall arc points given to
+four digits, which put the fluid and solid walls up to 1e-6 m (0.02% of the
+radius) apart. With the exact arc points of the tutorial meshes, level 1
+gives a `u_r,max(A)` 0.10% lower with the Robin-Neumann coupling and 0.11%
+lower with the quasi-monolithic coupling, and changes `u_z,min(A)`,
+`t_arr(A)` and `c_p` by at most 0.02% (OpenFOAM v2512 on macOS, both meshes
+run with the same build). The change in `u_r,max(A)` is a sixth of its
+level-2-to-3 change (0.6%), and the conclusions below do not depend on it.
+
 ### Mesh study: three levels
 
 Time step halved with the mesh (`Iter.` is the mean number of FSI iterations
@@ -498,10 +507,11 @@ the results are identical, but level 2 takes 26 218 s, eight times as long:
 the LU of the 3-D solid block dominates even with the Jacobian lagged.
 
 The interface faces of the fluid and solid meshes must match for the direct
-interface transfer of the variant. On levels 1 and 2 they do; on level 3 the
-wall arc points of the tutorial meshes, given to four digits, leave the two
-walls up to 1e-6 m apart, beyond the matching tolerance, so the level-3 run
-stops at start-up.
+interface transfer of the variant (`directMap` matches face centres to 1% of
+the smallest interface edge, 9.8e-7 m on level 3). The tutorial meshes give
+the wall arc points exactly, so the fluid wall and the inner solid wall
+coincide to round-off on every level, and the variant starts and converges
+on level 3 (checked for five steps; no level-3 results are recorded).
 
 ## References
 

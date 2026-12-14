@@ -21,11 +21,11 @@ solidModel     nonLinearGeometryUpdatedLagrangian;
 
 nonLinearGeometryUpdatedLagrangianCoeffs
 {
-    // Solution tolerance for displacement
-    "solutionTolerance|sTol"       1e-12;
+    // Change in DD over a corrector, relative to DD
+    sTol            1e-12;
 
-    // Alternative solution tolerance for displacement
-    "alternativeTolerance|rTol"    1e-12;
+    // Residual relative to that of the first corrector
+    rTol            1e-12;
 
     // Stabilisation term
     stabilisation
