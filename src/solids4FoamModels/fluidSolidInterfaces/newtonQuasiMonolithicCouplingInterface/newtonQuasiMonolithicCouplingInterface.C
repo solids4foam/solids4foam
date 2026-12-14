@@ -3511,20 +3511,47 @@ void newtonQuasiMonolithicCouplingInterface::setBlockConvergence(SNES snes)
             )
         );
 
-        const List<scalar> runRef
+        // The references are stored as one scalar per block, which reads
+        // back whatever the writeFormat (a list of scalars is written as
+        // text by the dictionary but read as raw data in binary format).
+        // Files written as a list are read as text, in either format
+        if
         (
-            blockConvergenceRefDictPtr_().lookupOrDefault<List<scalar>>
-            (
-                "runReference", List<scalar>()
-            )
-        );
-
-        if (runRef.size() == N_CONVERGENCE_BLOCKS)
+            blockConvergenceRefDictPtr_().found("runReference")
+         && !blockConvergenceRefDictPtr_().isDict("runReference")
+        )
         {
-            forAll(runRef, b)
+            ITstream& is =
+                blockConvergenceRefDictPtr_().lookup("runReference");
+            is.format(IOstream::ASCII);
+            const List<scalar> runRef(is);
+
+            if (runRef.size() == N_CONVERGENCE_BLOCKS)
             {
-                blockConvergenceRunRef_[b] =
-                    max(blockConvergenceRunRef_[b], runRef[b]);
+                forAll(runRef, b)
+                {
+                    blockConvergenceRunRef_[b] =
+                        max(blockConvergenceRunRef_[b], runRef[b]);
+                }
+            }
+        }
+        else if (blockConvergenceRefDictPtr_().found("runReference"))
+        {
+            const dictionary& runRefDict =
+                blockConvergenceRefDictPtr_().subDict("runReference");
+
+            for (label b = 0; b < N_CONVERGENCE_BLOCKS; ++b)
+            {
+                const word name(blockConvergenceNames[b]);
+
+                if (runRefDict.found(name))
+                {
+                    blockConvergenceRunRef_[b] = max
+                    (
+                        blockConvergenceRunRef_[b],
+                        readScalar(runRefDict.lookup(name))
+                    );
+                }
             }
         }
 
@@ -3694,10 +3721,16 @@ void newtonQuasiMonolithicCouplingInterface::checkSnesConvergence
     if (reason > 0)
     {
         blockConvergenceRunRef_ = runRef;
-        blockConvergenceRefDictPtr_().set
-        (
-            "runReference", List<scalar>(blockConvergenceRunRef_)
-        );
+
+        dictionary runRefDict;
+        for (label b = 0; b < N_CONVERGENCE_BLOCKS; ++b)
+        {
+            runRefDict.add
+            (
+                word(blockConvergenceNames[b]), blockConvergenceRunRef_[b]
+            );
+        }
+        blockConvergenceRefDictPtr_().set("runReference", runRefDict);
     }
 }
 

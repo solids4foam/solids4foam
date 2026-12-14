@@ -36,7 +36,9 @@ fi
 # from RESTART_TIME:
 #   - on the same decomposition: the tip displacement must agree with the
 #     continuous run to SAME_REL_TOL (the solver tolerance), as the fields
-#     are written with full precision;
+#     are written with full precision, and the run references of the
+#     per-block Newton test must be read back from <time>/fluid/uniform (the
+#     case is written in binary, the format in which they were once unreadable);
 #   - decomposed again region by region (decomposePar -region), which does not
 #     copy <time>/uniform: solids4Foam must stop with an error rather than
 #     continue as a new run;
@@ -140,6 +142,7 @@ prepare_case() {
             -e "s/^\(writeControl[[:space:]]*\).*/\1timeStep;/" \
             -e "s/^\(writeInterval[[:space:]]*\).*/\110;/" \
             -e "s/^\(writePrecision[[:space:]]*\).*/\116;/" \
+            -e "s/^\(writeFormat[[:space:]]*\).*/\1binary;/" \
             system/controlDict
         # Couple from the start, so that the plate and the fluid mesh move
         # before the restart time (the benchmark holds the plate fixed until
@@ -171,6 +174,11 @@ failures=0
 
 check_rel() {
     local label="$1" value="$2" reference="$3" tolerance="$4"
+    if [[ -z "${value}" ]]; then
+        echo "FAIL: ${label}: the run did not reach the end time"
+        failures=$((failures + 1))
+        return 0
+    fi
     if awk -v v="${value}" -v r="${reference}" -v t="${tolerance}" \
         'BEGIN {d = v - r; if (d < 0) d = -d; a = (r < 0 ? -r : r);
          exit !(d <= t*a + 1e-30)}'
@@ -209,11 +217,29 @@ cp -a "${CONT}" "${SAME}"
     remove_later_times
     "${SOLIDS4FOAM_SED}" -i \
         "s/^\(startFrom[[:space:]]*\).*/\1latestTime;/" system/controlDict
-    solids4Foam::runParallel -o solids4Foam > /dev/null
 )
+# Only the run is guarded, as set -e does not apply inside a command
+# followed by ||
+(cd "${SAME}" && solids4Foam::runParallel -o solids4Foam > /dev/null) || {
+    echo "FAIL: same-decomposition restart exited with an error" \
+         "(see ${SAME}/log.solids4Foam)"
+    failures=$((failures + 1))
+}
 check_rel "same decomposition" \
     "$(cd "${SAME}" && final_tip_disp "${RESTART_TIME}")" \
     "${ref_disp}" "${SAME_REL_TOL}"
+
+# The restarted run reports the run references it read: a zero momentum
+# reference means that they were not read back
+momentum_ref=$(awk '$1 == "momentum:" && /run reference/ {print $NF; exit}' \
+    "${SAME}/log.solids4Foam")
+if awk -v r="${momentum_ref:-0}" 'BEGIN {exit !(r > 0)}'; then
+    echo "PASS: restart read the run references (momentum ${momentum_ref})"
+else
+    echo "FAIL: restart did not read the run references" \
+         "(see ${SAME}/log.solids4Foam)"
+    failures=$((failures + 1))
+fi
 
 # Reconstruct the restart time, for the two re-decompositions
 reconstruct_restart_time() {
@@ -262,8 +288,14 @@ reconstruct_restart_time "${ALLREGIONS}"
     cd "${ALLREGIONS}"
     decomposePar -regions '(fluid solid)' -copyUniform \
         -time "${RESTART_TIME}" > log.decomposePar 2>&1
-    solids4Foam::runParallel -o solids4Foam > /dev/null
 )
+(
+    cd "${ALLREGIONS}" && solids4Foam::runParallel -o solids4Foam > /dev/null
+) || {
+    echo "FAIL: re-decomposed restart exited with an error" \
+         "(see ${ALLREGIONS}/log.solids4Foam)"
+    failures=$((failures + 1))
+}
 check_rel "re-decomposed with uniform" \
     "$(cd "${ALLREGIONS}" && final_tip_disp "${RESTART_TIME}")" \
     "${ref_disp}" "${REDECOMP_REL_TOL}"

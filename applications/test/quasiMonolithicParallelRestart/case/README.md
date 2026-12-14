@@ -9,7 +9,10 @@ start with a gently ramped inflow, and runs it on two MPI processes.
 `./regressionTest.sh` runs the case to t = 0.03 s, and again from t = 0.02 s:
 
 - on the same decomposition, the tip displacement must agree with the
-  uninterrupted run to 1e-6 (the fields are written with full precision);
+  uninterrupted run to 1e-6 (the fields are written with full precision), and
+  the run references of the per-block Newton convergence test must be read
+  back from `<time>/fluid/uniform/blockConvergenceReferences` (the case is
+  written in binary);
 - decomposed again region by region (`decomposePar -region`), which does not
   copy `<time>/uniform`, `solids4Foam` must stop with an error rather than
   continue as a new run;
