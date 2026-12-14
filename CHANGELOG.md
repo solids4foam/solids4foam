@@ -806,9 +806,9 @@ release. For complete commit-level details and contributor information, see the
   every `solutionAlgorithm` (#606). The error asks for them to be removed and
   says what controls convergence instead: `rTol`, `aTol` and `sTol` with
   `implicitSegregated`, and the PETSc options with `PETScSNES`; `explicit`
-  has no tolerances. Their segregated loop checks convergence with `rTol`, `aTol`
-  and `sTol` and did not read the older entries, so a case that set only
-  those ran with the defaults. The tutorials that still set them no
+  has no tolerances. Their segregated loop checks convergence with `rTol`,
+  `aTol` and `sTol` and did not read the older entries, so a case that set
+  only those ran with the defaults. The tutorials that still set them no
   longer do, which changes no results. The segregated total Lagrangian
   `rigidRotation` cases, which matched the old and new names with a regular
   expression, set `sTol` and `rTol` directly, with the same values.
