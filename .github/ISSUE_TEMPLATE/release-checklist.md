@@ -17,8 +17,10 @@ assignees: ""
       licence): Zenodo uses `.zenodo.json` in preference to `CITATION.cff`
 - [ ] Update `CONTRIBUTORS.md` if new contributors since last release
 - [ ] Update `solids4foamVersion` in
-      `applications/scripts/solids4FoamUpdateCaseFileHeader.sh` and run the
-      script across all tutorial cases
+      `applications/scripts/solids4FoamUpdateCaseFileHeader.sh`, then run
+      `applications/scripts/solids4FoamCheckCaseFileHeaders.sh -f` to set
+      the version in every case file header (the `checkCaseFileHeaders.yml`
+      workflow fails until they agree)
 - [ ] Tutorial/README docs reflect any new features or breaking changes
 
 ## Tag and publish
