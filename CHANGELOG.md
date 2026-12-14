@@ -52,15 +52,22 @@ release. For complete commit-level details and contributor information, see the
   README has the spatial convergence of the dynamic mode (BDF4, 160 time
   steps) with the settings that reproduce it.
 - The high-order `newtonIcoFluid` residual includes the convection term, so
-  it no longer needs `convection no`. The convective flux is central. At each
-  face quadrature point it uses the average of the two cells'
-  reconstructions, the same face velocity as the volume flux. The steady and
-  unsteady Navier-Stokes studies of the `decayingTaylorGreenVortex`
-  verification check k = 3, which converges at fourth order in the velocity
-  and the pressure. The flux has no upwind dissipation, and the steady k = 3
-  study keeps its order down to ν = 0.001, a cell Reynolds number of 25. The
-  tutorial's `regressionTest.sh` checks the steady Navier-Stokes k = 3 errors
-  on 20 and 40 cells per side.
+  it no longer needs `convection no`. The convective flux is central, selected
+  with `div(phi,U) Gauss linear` in `fvSchemes`, and any other `div(phi,U)`
+  scheme stops the run at start-up. At each face quadrature point it uses the
+  average of the two cells' reconstructions, the same face velocity as the
+  volume flux. The steady and unsteady Navier-Stokes studies of the
+  `decayingTaylorGreenVortex` verification check k = 3, which converges at
+  fourth order in the velocity and the pressure. The flux has no upwind
+  dissipation, and the steady k = 3 study keeps its order down to ν = 0.001,
+  a cell Reynolds number of 25. The tutorial's `regressionTest.sh` checks the
+  steady Navier-Stokes k = 3 errors on 20 and 40 cells per side. The
+  verification's linear solves now set the differencing parameter of the
+  matrix-free product (`mat_mffd_err 1e-6`), use `ksp_rtol 1e-6` and
+  BoomerAMG on the pressure block. With PETSc's default parameter,
+  rounding left a floor in the true linear residual above the tighter
+  tolerance, and the k = 3 solves on 80 cells per side stalled at 10,000
+  GMRES iterations.
 - Quasi-monolithic (`NewtonQuasiMonolithic`) variants of the
   `collapsibleChannel`, `TurekHron2006` (FSI3), `womersleyTube` and `3dTube`
   tutorials, selected with `./Allrun monolithic` and restored by `Allclean`.

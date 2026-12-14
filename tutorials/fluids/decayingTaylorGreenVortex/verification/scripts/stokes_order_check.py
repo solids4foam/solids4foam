@@ -90,7 +90,7 @@ DEFAULT_LEVELS = {"steady": [2, 3, 4, 5], "unsteady": [2, 3, 4]}
 
 # Configurations run by default. k = 1 is left out of both: its steady linear
 # solves stall at the iteration limit (the solution still converges, in about
-# 30 minutes on the finest mesh), and on the unsteady meshes it has not reached
+# 20 minutes on the finest mesh), and on the unsteady meshes it has not reached
 # its asymptotic order (1.76 between 20 and 40 cells per side). k = 2 is
 # second order and is left out of the unsteady study. Run them with --configs
 DEFAULT_CONFIGS = {
@@ -219,7 +219,33 @@ def prepare_case(
     replace_once(fv_solution, 'snes_rtol "1e-3";',
                  'snes_rtol "1e-10";\n            snes_atol "1e-13";')
     replace_once(fv_solution, 'snes_stol "1e-3";', 'snes_stol "1e-14";')
-    replace_once(fv_solution, 'ksp_rtol "1e-2";', 'ksp_rtol "1e-10";')
+    # The matrix-free product is a finite difference of the residual. With
+    # the default differencing parameter, rounding stops the true linear
+    # residual at 2e-7 to 3e-5 of its initial value on 80 cells per side,
+    # while the GMRES estimate goes on falling, so a tighter ksp_rtol can
+    # stall at the iteration limit. A larger parameter lowers that floor, and
+    # ksp_rtol stays above it. BoomerAMG on the pressure block reduces the
+    # iterations further
+    replace_once(fv_solution, 'ksp_rtol "1e-2";',
+                 'ksp_rtol "1e-6";\n            mat_mffd_err "1e-6";')
+    replace_once(
+        fv_solution,
+        "fieldsplit_1_pc_type asm;\n"
+        "            fieldsplit_1_sub_pc_type ilu;\n"
+        '            fieldsplit_1_sub_pc_factor_levels "3";',
+        "fieldsplit_1_pc_type hypre;\n"
+        "            fieldsplit_1_pc_hypre_type boomeramg;",
+    )
+
+    # The high-order convective flux is the Gauss linear scheme of
+    # div(phi,U), the only one the high-order residual implements. The
+    # second-order residual keeps the tutorial's scheme
+    if CONFIGS[config] and convection:
+        replace_once(
+            case / "system" / "fvSchemes",
+            "    div(phi,U)      Gauss linearUpwind grad(U);",
+            "    div(phi,U)      Gauss linear;",
+        )
 
     control_dict = case / "system" / "controlDict"
     h = 1.0/(5*2**(level - 1))

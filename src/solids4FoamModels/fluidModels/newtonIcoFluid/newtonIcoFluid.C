@@ -30,6 +30,7 @@ License
 #include "gaussGrad.H"
 #include "hofvc.H"
 #include "emptyFvPatchFields.H"
+#include "OStringStream.H"
 #include <cstring>
 
 
@@ -1337,11 +1338,39 @@ newtonIcoFluid::newtonIcoFluid
 
         Info<< "    Using the high-order residual" << endl;
 
+        // The convective flux follows the div(phi,U) scheme, of which only
+        // Gauss linear, the central flux, is implemented
         if (convection_)
         {
-            Info<< "    The high-order convective flux is central, without "
-                << "upwind dissipation, so the mesh must resolve the flow "
-                << "(see the decayingTaylorGreenVortex verification)" << endl;
+            const ITstream& divPhiU = mesh().divScheme("div(phi,U)");
+
+            if
+            (
+                divPhiU.size() != 2
+             || !divPhiU[0].isWord()
+             || divPhiU[0].wordToken() != "Gauss"
+             || !divPhiU[1].isWord()
+             || divPhiU[1].wordToken() != "linear"
+            )
+            {
+                OStringStream scheme;
+                forAll(divPhiU, tokenI)
+                {
+                    if (tokenI)
+                    {
+                        scheme<< ' ';
+                    }
+                    scheme<< divPhiU[tokenI];
+                }
+
+                FatalErrorInFunction
+                    << "The high-order residual supports only the Gauss "
+                    << "linear scheme for div(phi,U), but fvSchemes gives "
+                    << scheme.str() << exit(FatalError);
+            }
+
+            Info<< "    The high-order convective flux is div(phi,U) Gauss "
+                << "linear" << endl;
         }
     }
 
