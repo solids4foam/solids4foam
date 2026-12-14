@@ -393,7 +393,11 @@ int main(int argc, char *argv[])
 
             setExactValues
             (
-                D0, mms, &neoHookeanManufacturedSolution::displacement, t, quad
+                D0,
+                mms,
+                &neoHookeanManufacturedSolution::displacement,
+                t,
+                quad
             );
 
             Info<< "Writing " << fieldName << " (t = " << t << ")" << endl;

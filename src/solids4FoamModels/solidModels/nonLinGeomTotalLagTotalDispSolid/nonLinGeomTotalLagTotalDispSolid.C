@@ -1622,10 +1622,9 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
 
     if (highOrderResidual())
     {
-        // Inertia and damping: with highOrderTimeTerms, the cell averages of
-        // the reconstructed acceleration and velocity (unchanged for
-        // cell-average unknowns), otherwise the cell values. The damping
-        // term is evaluated only if there is damping
+        // Inertia and damping: the cell averages of the reconstructed
+        // acceleration and velocity (unchanged for cell-average unknowns).
+        // The damping term is evaluated only if there is damping
         residual += rho()*(g() - hofvc::d2dt2(D));
 
         if (dampingCoeff().value() > SMALL)

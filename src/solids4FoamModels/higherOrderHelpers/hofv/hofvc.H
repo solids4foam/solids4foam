@@ -127,9 +127,8 @@ namespace hofvc
     );
 
     //- As above, using the displacement least squares scheme of the solid
-    //  model, if its highOrderTimeTerms switch is on; otherwise the
-    //  acceleration of the cell values, i.e. at the cell centres for
-    //  point-value reconstructions
+    //  model. The cell-centre acceleration would limit the inertia term to
+    //  second order in space for point-value reconstructions
     tmp<volVectorField> d2dt2
     (
         const volVectorField& D
@@ -145,8 +144,7 @@ namespace hofvc
     );
 
     //- As above, using the displacement least squares scheme of the solid
-    //  model, if its highOrderTimeTerms switch is on; otherwise the
-    //  velocity of the cell values
+    //  model
     tmp<volVectorField> ddt
     (
         const volVectorField& D

@@ -255,8 +255,9 @@ tmp<surfaceVectorField> hofvc::surfaceIntegrate
 
 namespace
 {
-    // Cell averages of a time derivative. A zero field, e.g. from a
-    // steadyState scheme, is returned as it is, so that a steady run does
+    // Cell averages of a time derivative. The field is returned as it is
+    // when it already holds cell averages (cell-average unknowns), and when
+    // it is zero, e.g. from a steadyState scheme, so that a steady run does
     // not build the averaging weights
     tmp<volVectorField> cellAverageTimeDerivative
     (
@@ -264,7 +265,11 @@ namespace
         const tmp<volVectorField>& tdDdt
     )
     {
-        if (gMax(mag(Foam::primitiveField(tdDdt()))()) < VSMALL)
+        if
+        (
+            ls.cellAverageUnknowns()
+         || gMax(mag(Foam::primitiveField(tdDdt()))()) < VSMALL
+        )
         {
             return tdDdt;
         }
@@ -289,16 +294,7 @@ tmp<volVectorField> hofvc::d2dt2
     const volVectorField& D
 )
 {
-    const solidModel& solMod = lookupSolidModel(D.mesh());
-
-    if (!solMod.highOrderTimeTerms())
-    {
-        // The acceleration at the cell centres (second order in space for
-        // point-value reconstructions)
-        return fvcD2dt2Compat(D);
-    }
-
-    return d2dt2(solMod.displacementLeastSquares(), D);
+    return d2dt2(lookupSolidModel(D.mesh()).displacementLeastSquares(), D);
 }
 
 
@@ -317,15 +313,7 @@ tmp<volVectorField> hofvc::ddt
     const volVectorField& D
 )
 {
-    const solidModel& solMod = lookupSolidModel(D.mesh());
-
-    if (!solMod.highOrderTimeTerms())
-    {
-        // The velocity at the cell centres
-        return fvc::ddt(D);
-    }
-
-    return ddt(solMod.displacementLeastSquares(), D);
+    return ddt(lookupSolidModel(D.mesh()).displacementLeastSquares(), D);
 }
 
 // ************************************************************************* //

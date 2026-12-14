@@ -81,16 +81,16 @@ cell averages of the exact solution.
 
 ## Transient terms
 
-The momentum balance of a cell holds cell averages. With
-`highOrderTimeTerms true;` in `highOrderCoeffs`, the inertia and damping terms
-of the solid models' high-order residual are the cell averages of the
-reconstructed acceleration and velocity,
+The momentum balance of a cell holds cell averages. In the solid models'
+high-order residual, the inertia and damping terms are therefore the cell
+averages of the reconstructed acceleration and velocity,
 `leastSquaresScheme::cellAverageValues()` of the `d2dt2Schemes` and
 `ddtSchemes` derivatives of the cell values. Both the time scheme and the cell
 average are weighted sums with constant weights, so on a fixed mesh this
 equals the time scheme applied to the cell averages of the displacement, for
-any scheme. The default, `false`, uses the derivatives at the cell centres,
-which limits the transient terms to second order in space; the approximate
-Jacobian (the preconditioner) keeps the diagonal mass matrix in both cases.
-For `kExactLeastSquares`, whose unknowns are cell averages, both settings are
-the same.
+any scheme. The derivatives at the cell centres would limit the transient
+terms to second order in space. The approximate Jacobian (the
+preconditioner) keeps the diagonal mass matrix, without the averaging
+weights, which slows the Krylov convergence at small time steps but does not
+change the converged solution. For `kExactLeastSquares`, whose unknowns are
+cell averages, the derivatives are used as they are.

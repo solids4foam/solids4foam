@@ -18,9 +18,11 @@ DYNAMIC_STRESS_TOL=1.9e4
 STEADY_HIGH_ORDER_DISP_TOL=8e-5
 STEADY_HIGH_ORDER_STRESS_TOL=1e3
 
-# The dynamic high-order cases start from the exact history and use
-# highOrderTimeTerms. Their largest errors, movingLeastSquares on
-# OpenFOAM.org 9 and foam-extend 4.1, are 2.10e-4 m and 965 Pa
+# The dynamic high-order cases start from the exact history, and their
+# inertia term is the cell average of the reconstructed acceleration. Their
+# largest errors, movingLeastSquares on OpenFOAM.org 9 and foam-extend 4.1,
+# are 2.10e-4 m and 965 Pa. With the acceleration at the cell centres they
+# would be about 3.2e-4 m, above the tolerance
 DYNAMIC_HIGH_ORDER_DISP_TOL=2.5e-4
 DYNAMIC_HIGH_ORDER_STRESS_TOL=1.1e3
 
