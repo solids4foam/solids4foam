@@ -29,6 +29,7 @@ Author
 #include "addToRunTimeSelectionTable.H"
 #include "fvPatchFieldMapper.H"
 #include "volFields.H"
+#include "surfaceFields.H"
 
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
@@ -41,7 +42,8 @@ circulationPressureFvPatchScalarField
 :
     fixedValueFvPatchScalarField(p, iF),
     propertiesName_("circulationProperties"),
-    phiName_("phi")
+    phiName_("phi"),
+    inflowTotalPressure_(false)
 {}
 
 
@@ -58,7 +60,11 @@ circulationPressureFvPatchScalarField
     (
         dict.getOrDefault<word>("network", "circulationProperties")
     ),
-    phiName_(dict.getOrDefault<word>("phi", "phi"))
+    phiName_(dict.getOrDefault<word>("phi", "phi")),
+    inflowTotalPressure_
+    (
+        dict.getOrDefault<Switch>("inflowTotalPressure", false)
+    )
 {}
 
 
@@ -73,7 +79,8 @@ circulationPressureFvPatchScalarField
 :
     fixedValueFvPatchScalarField(ptf, p, iF, mapper),
     propertiesName_(ptf.propertiesName_),
-    phiName_(ptf.phiName_)
+    phiName_(ptf.phiName_),
+    inflowTotalPressure_(ptf.inflowTotalPressure_)
 {}
 
 
@@ -85,7 +92,8 @@ circulationPressureFvPatchScalarField
 :
     fixedValueFvPatchScalarField(ptf),
     propertiesName_(ptf.propertiesName_),
-    phiName_(ptf.phiName_)
+    phiName_(ptf.phiName_),
+    inflowTotalPressure_(ptf.inflowTotalPressure_)
 {}
 
 
@@ -98,7 +106,8 @@ circulationPressureFvPatchScalarField
 :
     fixedValueFvPatchScalarField(ptf, iF),
     propertiesName_(ptf.propertiesName_),
-    phiName_(ptf.phiName_)
+    phiName_(ptf.phiName_),
+    inflowTotalPressure_(ptf.inflowTotalPressure_)
 {}
 
 
@@ -138,10 +147,32 @@ void Foam::circulationPressureFvPatchScalarField::updateCoeffs()
             << " is required" << exit(FatalError);
     }
 
-    operator==
-    (
-        pScale*coupler.patchPressure(coupler.portOfPatch(patch().index()))
-    );
+    const scalar pPort =
+        coupler.patchPressure(coupler.portOfPatch(patch().index()));
+
+    if (inflowTotalPressure_)
+    {
+        const scalarField& magSf = patch().magSf();
+
+        // Normal velocity of each face, positive leaving the domain
+        const scalarField& phip =
+            patch().lookupPatchField<surfaceScalarField, scalar>(phiName_);
+        const scalarField un(phip/magSf);
+
+        const scalarField c(-0.5*sqr(min(un, scalar(0))));
+
+        // All ranks take part in the reductions, including those without
+        // faces on the patch; a patch with no faces on any rank has no mean
+        const scalar area = gSum(magSf);
+        const scalar sumC = gSum(c*magSf);
+        const scalar meanC = area > VSMALL ? sumC/area : 0;
+
+        operator==(pScale*(pPort + coupler.rho()*(c - meanC)));
+    }
+    else
+    {
+        operator==(pScale*pPort);
+    }
 
     fixedValueFvPatchScalarField::updateCoeffs();
 }
@@ -155,6 +186,12 @@ void Foam::circulationPressureFvPatchScalarField::write(Ostream& os) const
         "network", "circulationProperties", propertiesName_
     );
     os.writeEntryIfDifferent<word>("phi", "phi", phiName_);
+    os.writeEntryIfDifferent<Switch>
+    (
+        "inflowTotalPressure",
+        false,
+        inflowTotalPressure_
+    );
     fvPatchField<scalar>::writeValueEntry(os);
 }
 

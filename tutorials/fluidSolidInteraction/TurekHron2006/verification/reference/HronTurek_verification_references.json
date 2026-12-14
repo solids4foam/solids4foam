@@ -557,5 +557,118 @@
         }
       ]
     }
+  },
+  "gmsh": {
+    "levels": [
+      1,
+      2,
+      3
+    ],
+    "defaultLevels": [
+      1,
+      2,
+      3
+    ],
+    "gmshVersion": "4.11.1",
+    "fluidCells": [
+      96712,
+      194183,
+      387219
+    ],
+    "pointsMd5": [
+      "13890c5f7c5b4ca65093bcfd17dedc6d",
+      "a2eac580e785500f8f0e9410155b6a7b",
+      "8a74309d848141974fec7801fb11a123"
+    ],
+    "solidDivisions": [
+      [
+        62,
+        368,
+        24
+      ],
+      [
+        88,
+        520,
+        34
+      ],
+      [
+        124,
+        736,
+        48
+      ]
+    ],
+    "deltaTs": [
+      0.0002,
+      0.000141421,
+      0.0001
+    ],
+    "couplingStartTime": 2.0,
+    "endTime": 6.2,
+    "writeEvery": 0.25,
+    "analysisEnd": 6.0,
+    "periods": 5,
+    "driftFrom": 5.0,
+    "windowSensitivityFrom": 3.5,
+    "quick": {
+      "endTime": 2.05
+    },
+    "cores": {
+      "1": 24,
+      "2": 32,
+      "3": 128,
+      "default": 24
+    },
+    "recordedTolerance": 0.001,
+    "recorded": {
+      "iqnils": {
+        "1": {
+          "ux_midrange": -0.002889809894,
+          "ux_amplitude": 0.002736970869,
+          "uy_amplitude": 0.034981804,
+          "frequency": 5.471382525,
+          "drag_midrange": 460.9866389,
+          "drag_amplitude": 28.42675947,
+          "lift_amplitude": 163.6917804
+        },
+        "2": {
+          "ux_midrange": -0.00294107205,
+          "ux_amplitude": 0.002782115974,
+          "uy_amplitude": 0.03523942584,
+          "frequency": 5.473725329,
+          "drag_midrange": 461.1675694,
+          "drag_amplitude": 28.28484551,
+          "lift_amplitude": 160.9049315
+        },
+        "3": {
+          "ux_midrange": -0.002946987302,
+          "ux_amplitude": 0.002786044101,
+          "uy_amplitude": 0.03532670323,
+          "frequency": 5.474564853,
+          "drag_midrange": 461.2760969,
+          "drag_amplitude": 28.33478638,
+          "lift_amplitude": 159.0937327
+        }
+      },
+      "robin": {
+        "1": {
+          "ux_midrange": -0.002889829329,
+          "ux_amplitude": 0.00273698391,
+          "uy_amplitude": 0.03498188885,
+          "frequency": 5.471379533,
+          "drag_midrange": 460.9861062,
+          "drag_amplitude": 28.42692208,
+          "lift_amplitude": 163.6888777
+        }
+      }
+    },
+    "failerRichter2020": {
+      "ux_midrange": -0.00289,
+      "ux_amplitude": 0.002729,
+      "uy_amplitude": 0.03503,
+      "drag_midrange": 460.5,
+      "drag_amplitude": 27.91,
+      "lift_amplitude": 156.6
+    },
+    "recorded_source": "Recorded with solids4foam 9e6d1bfb2 (branch verification/fsi3-gmsh-partitioned) and OpenFOAM v2512: levels 1-2 on UCD Sonic (24 and 32 ranks), level 3 on MeluXina (128 ranks); see verification/README.md"
   }
 }

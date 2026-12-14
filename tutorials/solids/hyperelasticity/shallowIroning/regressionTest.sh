@@ -165,8 +165,8 @@ check_converged() {
     local status
     status=$(awk -v t="${time}" '
         /^Time = / {cur = $3; next}
-        (cur - t)^2 < 1e-8 && /Max iterations reached/ {s = "capped"}
-        (cur - t)^2 < 1e-8 && /residual has converged|Both residuals have converged/ {s = "converged"}
+        (cur - t)^2 < 1e-8 && /Failed - Maximum iterations reached/ {s = "capped"}
+        (cur - t)^2 < 1e-8 && /: Converged - / {s = "converged"}
         END {print s}' "${CASE_DIR}/${SOLVER_LOGFILE}")
 
     if [[ "${status}" == "converged" ]]; then
@@ -180,7 +180,8 @@ check_converged() {
 # Check that no time step reached the maximum number of correctors
 check_no_capped_steps() {
     local nCapped
-    nCapped=$(grep -c "Max iterations reached" "${CASE_DIR}/${SOLVER_LOGFILE}" || true)
+    nCapped=$(grep -c "Failed - Maximum iterations reached" \
+        "${CASE_DIR}/${SOLVER_LOGFILE}" || true)
 
     if [[ "${nCapped}" == "0" ]]; then
         echo "PASS: No time step reached the maximum number of correctors"

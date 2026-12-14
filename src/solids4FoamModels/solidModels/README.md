@@ -371,6 +371,11 @@ finite volume discretisation unless stated otherwise.
   - `nonLinGeomTotalLagTotalDispSolid`: a total Lagrangian nonlinear geometry
     version of `linGeomTotalDispSolid`; solves for total displacement
     $$\boldsymbol{d}$$ (`D`).
+  - `nonLinGeomTotalLagVelocitySolid`: a total Lagrangian nonlinear geometry
+    model which solves for the velocity $$\boldsymbol{u}$$ (`U`) with PETSc
+    SNES; the displacement follows from it with the backward (BDF2) scheme,
+    and the stress is evaluated at the new time. `linGeomVelocitySolid` is its
+    linear geometry variant.
   - `nonLinGeomUpdatedLagSolid`: an updated Lagrangian nonlinear geometry solid
     model which solves for the increment of displacement
     $$\Delta \boldsymbol{d}$$ (`DD`) using a segregated approach.
@@ -452,8 +457,10 @@ Known limitations, at the time of writing:
   v2412, `backward` `d2dt2`), so a further restart from those times starts
   the `backward` scheme from incomplete old-time data
   ([#555](https://github.com/solids4foam/solids4foam/issues/555)).
-- `nonLinGeomUpdatedLagSolid` does not reproduce a continuous run exactly; see
-  its own documentation page.
+- `nonLinGeomUpdatedLagSolid` does not reproduce a continuous run exactly, and
+  with `highOrderResidual` it stops rather than continue a run
+  ([#837](https://github.com/solids4foam/solids4foam/issues/837)); see its own
+  documentation page.
 
 The `restart` switch belongs to the solid models; the fluid models have no
 equivalent switch.

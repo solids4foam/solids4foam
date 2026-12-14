@@ -976,6 +976,7 @@ Foam::fluidModel::fluidModel
 #endif
     fsiMeshUpdate_(false),
     fsiMeshUpdateChanged_(false),
+    fsiCoupled_(false),
     globalPatchesPtrList_()
 {
     // Set the useBoundaryFaceValues fields
