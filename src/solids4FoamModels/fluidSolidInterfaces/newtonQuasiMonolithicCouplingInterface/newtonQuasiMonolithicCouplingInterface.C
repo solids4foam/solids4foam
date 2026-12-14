@@ -163,6 +163,20 @@ PetscBool petscOptionEnabled(const char* name)
 }
 
 
+// Names of the blocks of the per-block convergence test, in the order of
+// newtonQuasiMonolithicCouplingInterface::convergenceBlock
+const char* const blockConvergenceNames[] =
+{
+    "momentum",
+    "continuity",
+    "fluid",
+    "solid"
+};
+
+// Default floor tolerance of a block, relative to its run reference
+const scalar blockConvergenceDefaultFloor = 1e-7;
+
+
 }
 
 
@@ -2464,7 +2478,18 @@ newtonQuasiMonolithicCouplingInterface::newtonQuasiMonolithicCouplingInterface
     solidJacobianStep_(0),
     solidJacobianInterval_(solidJacobianTrialInterval_),
     solidJacobianNextTrial_(2),
-    solidJacobianTrialTime_{-1, -1}
+    solidJacobianTrialTime_{-1, -1},
+    blockConvergence_(true),
+    blockConvergenceSplitFluid_(true),
+    blockConvergenceInitialReference_(false),
+    blockConvergenceAcceptStol_(false),
+    blockConvergenceStol_(0),
+    blockConvergenceRtol_(0.0),
+    blockConvergenceAtol_(0.0),
+    blockConvergenceFloor_(0.0),
+    blockConvergenceStepRef_(0.0),
+    blockConvergenceRunRef_(0.0),
+    blockConvergenceRefDictPtr_()
 {
     // The coupling builds the interface traction itself, from the fluid
     // pressure and viscous stress, in the residual and the Jacobian; the
@@ -3345,6 +3370,8 @@ void newtonQuasiMonolithicCouplingInterface::customiseSolver(SNES snes)
         PCFieldSplitSetIS(pc, "solid", isSolid());
         configuredNestedFluidSplit_ = true;
     }
+
+    setBlockConvergence(snes);
 }
 
 
@@ -3358,6 +3385,411 @@ void newtonQuasiMonolithicCouplingInterface::resetCustomSolverState()
     {
         MatDestroy(&Pmat_);
         Pmat_ = nullptr;
+    }
+}
+
+
+labelList newtonQuasiMonolithicCouplingInterface::blockConvergenceTested() const
+{
+    if (blockConvergenceSplitFluid_)
+    {
+        return labelList({MOMENTUM_BLOCK, CONTINUITY_BLOCK, SOLID_BLOCK});
+    }
+
+    return labelList({FLUID_BLOCK, SOLID_BLOCK});
+}
+
+
+void newtonQuasiMonolithicCouplingInterface::setBlockConvergence(SNES snes)
+{
+    PetscBool enabled = PETSC_TRUE;
+    PetscOptionsGetBool
+    (
+        nullptr, nullptr, "-s4f_block_convergence", &enabled, nullptr
+    );
+    blockConvergence_ = enabled;
+
+    if (!blockConvergence_)
+    {
+        return;
+    }
+
+    PetscBool splitFluid = PETSC_TRUE;
+    PetscBool initialReference = PETSC_FALSE;
+    PetscBool acceptStol = PETSC_FALSE;
+    PetscOptionsGetBool
+    (
+        nullptr,
+        nullptr,
+        "-s4f_block_convergence_split_fluid",
+        &splitFluid,
+        nullptr
+    );
+    PetscOptionsGetBool
+    (
+        nullptr,
+        nullptr,
+        "-s4f_block_convergence_initial_reference",
+        &initialReference,
+        nullptr
+    );
+    PetscOptionsGetBool
+    (
+        nullptr,
+        nullptr,
+        "-s4f_block_convergence_accept_stol",
+        &acceptStol,
+        nullptr
+    );
+    blockConvergenceSplitFluid_ = splitFluid;
+    blockConvergenceInitialReference_ = initialReference;
+    blockConvergenceAcceptStol_ = acceptStol;
+
+    PetscReal snesAtol = 0;
+    PetscReal snesRtol = 0;
+    PetscReal snesStol = 0;
+    PetscInt maxIt = 0;
+    PetscInt maxFuncs = 0;
+    SNESGetTolerances
+    (
+        snes, &snesAtol, &snesRtol, &snesStol, &maxIt, &maxFuncs
+    );
+    blockConvergenceStol_ = snesStol;
+
+    // Unless a small step is accepted, disable the step criterion of the
+    // SNES: SNESNEWTONLS can otherwise return SNES_CONVERGED_SNORM_RELATIVE
+    // after a failed line search without calling the convergence test
+    if (!blockConvergenceAcceptStol_ && snesStol > 0)
+    {
+#if PETSC_VERSION_GE(3, 22, 0)
+        // Negative values have special meanings from PETSc 3.22 (e.g. an
+        // unlimited function count), so leave the other tolerances as they
+        // are rather than passing back the values read above
+        SNESSetTolerances
+        (
+            snes,
+            PETSC_CURRENT,
+            PETSC_CURRENT,
+            0.0,
+            PETSC_CURRENT,
+            PETSC_CURRENT
+        );
+#else
+        SNESSetTolerances(snes, snesAtol, snesRtol, 0.0, maxIt, maxFuncs);
+#endif
+    }
+
+    // Tolerances: rtol (default snes_rtol) relative to the step reference,
+    // floor (default blockConvergenceDefaultFloor) relative to the run
+    // reference, atol (default 0) in the units of the unscaled block. The
+    // momentum and continuity blocks take the fluid tolerances by default
+    const label order[N_CONVERGENCE_BLOCKS] =
+    {
+        FLUID_BLOCK,
+        SOLID_BLOCK,
+        MOMENTUM_BLOCK,
+        CONTINUITY_BLOCK
+    };
+    for (const label b : order)
+    {
+        const bool fluidPart = (b == MOMENTUM_BLOCK || b == CONTINUITY_BLOCK);
+        const word prefix =
+            word("-s4f_block_convergence_") + blockConvergenceNames[b] + "_";
+
+        PetscReal rtol =
+            fluidPart ? blockConvergenceRtol_[FLUID_BLOCK] : snesRtol;
+        PetscOptionsGetReal
+        (
+            nullptr, nullptr, (prefix + "rtol").c_str(), &rtol, nullptr
+        );
+
+        PetscReal atol = fluidPart ? blockConvergenceAtol_[FLUID_BLOCK] : 0;
+        PetscOptionsGetReal
+        (
+            nullptr, nullptr, (prefix + "atol").c_str(), &atol, nullptr
+        );
+
+        PetscReal floorTol =
+            fluidPart
+          ? blockConvergenceFloor_[FLUID_BLOCK]
+          : blockConvergenceDefaultFloor;
+        PetscOptionsGetReal
+        (
+            nullptr, nullptr, (prefix + "floor").c_str(), &floorTol, nullptr
+        );
+
+        blockConvergenceRtol_[b] = rtol;
+        blockConvergenceAtol_[b] = atol;
+        blockConvergenceFloor_[b] = floorTol;
+    }
+
+    // First solve of the run: read the run references written at the start
+    // time, if any, and report the settings. The time has already been
+    // advanced, so the start time is given explicitly
+    if (!blockConvergenceRefDictPtr_)
+    {
+        const Time& runTime = fluidMesh().time();
+
+        blockConvergenceRefDictPtr_.reset
+        (
+            new IOdictionary
+            (
+                IOobject
+                (
+                    "blockConvergenceReferences",
+                    runTime.timeName(runTime.startTime().value()),
+                    "uniform",
+                    fluidMesh(),
+                    IOobject::READ_IF_PRESENT,
+                    IOobject::AUTO_WRITE
+                )
+            )
+        );
+
+        // The references are stored as one scalar per block, which reads
+        // back whatever the writeFormat (a list of scalars is written as
+        // text by the dictionary but read as raw data in binary format).
+        // Files written as a list are read as text, in either format
+        if
+        (
+            blockConvergenceRefDictPtr_().found("runReference")
+         && !blockConvergenceRefDictPtr_().isDict("runReference")
+        )
+        {
+            ITstream& is =
+                blockConvergenceRefDictPtr_().lookup("runReference");
+            is.format(IOstream::ASCII);
+            const List<scalar> runRef(is);
+
+            if (runRef.size() == N_CONVERGENCE_BLOCKS)
+            {
+                forAll(runRef, b)
+                {
+                    blockConvergenceRunRef_[b] =
+                        max(blockConvergenceRunRef_[b], runRef[b]);
+                }
+            }
+        }
+        else if (blockConvergenceRefDictPtr_().found("runReference"))
+        {
+            const dictionary& runRefDict =
+                blockConvergenceRefDictPtr_().subDict("runReference");
+
+            for (label b = 0; b < N_CONVERGENCE_BLOCKS; ++b)
+            {
+                const word name(blockConvergenceNames[b]);
+
+                if (runRefDict.found(name))
+                {
+                    blockConvergenceRunRef_[b] = max
+                    (
+                        blockConvergenceRunRef_[b],
+                        readScalar(runRefDict.lookup(name))
+                    );
+                }
+            }
+        }
+
+        Info<< "Per-block Newton convergence test of the unscaled residual "
+            << "blocks:";
+        for (const label b : blockConvergenceTested())
+        {
+            Info<< nl << "    " << blockConvergenceNames[b]
+                << ": rtol " << blockConvergenceRtol_[b]
+                << ", atol " << blockConvergenceAtol_[b]
+                << ", floor " << blockConvergenceFloor_[b]
+                << ", run reference " << blockConvergenceRunRef_[b];
+        }
+        Info<< endl;
+
+        // The per-block test replaces the default test of the SNES, so make
+        // its tolerances that are no longer used visible
+        PetscBool atolSet = PETSC_FALSE;
+        PetscBool stolSet = PETSC_FALSE;
+        PetscOptionsHasName(nullptr, nullptr, "-snes_atol", &atolSet);
+        PetscOptionsHasName(nullptr, nullptr, "-snes_stol", &stolSet);
+        if (atolSet)
+        {
+            WarningInFunction
+                << "snes_atol is not used by the per-block Newton "
+                << "convergence test; give s4f_block_convergence_<block>_atol "
+                << "instead, or set s4f_block_convergence false" << endl;
+        }
+        if (stolSet && !blockConvergenceAcceptStol_ && snesStol > 0)
+        {
+            Info<< "    snes_stol " << snesStol << " is not used; set "
+                << "s4f_block_convergence_accept_stol true to use it, or "
+                << "s4f_block_convergence false" << endl;
+        }
+    }
+}
+
+
+void newtonQuasiMonolithicCouplingInterface::checkSnesConvergence
+(
+    SNES snes,
+    const PetscInt it,
+    const PetscReal xnorm,
+    const PetscReal snorm,
+    SNESConvergedReason& reason
+)
+{
+    if (!blockConvergence_)
+    {
+        return;
+    }
+
+    // Keep the divergence reasons of the default test (NaN norm, line search
+    // failure, ...), except the iteration and function-count limits, which
+    // are checked below once the block test has been applied, so that a
+    // solve whose blocks have converged is accepted at either limit
+    if
+    (
+        reason < 0
+     && reason != SNES_DIVERGED_MAX_IT
+     && reason != SNES_DIVERGED_FUNCTION_COUNT
+    )
+    {
+        return;
+    }
+
+    PetscInt maxIt = 0;
+    PetscInt maxFuncs = 0;
+    PetscInt nFuncs = 0;
+    SNESGetTolerances(snes, nullptr, nullptr, nullptr, &maxIt, &maxFuncs);
+    SNESGetNumberFunctionEvals(snes, &nFuncs);
+
+    // Unscaled norms of the blocks of the current residual
+    Vec F = nullptr;
+    SNESGetFunction(snes, &F, nullptr, nullptr);
+
+    auto blockNorm = [F](IS is)
+    {
+        PetscReal norm = 0;
+        Vec sub = nullptr;
+        VecGetSubVector(F, is, &sub);
+        VecNorm(sub, NORM_2, &norm);
+        VecRestoreSubVector(F, is, &sub);
+        return norm;
+    };
+
+    blockScalarList norm(0.0);
+    norm[MOMENTUM_BLOCK] =
+        blockNorm(isFluidVelocity())/mag(fluidSystemScaleFactor_);
+    norm[CONTINUITY_BLOCK] =
+        blockNorm(isFluidPressure())/mag(fluidSystemScaleFactor_);
+    norm[FLUID_BLOCK] =
+        Foam::sqrt(sqr(norm[MOMENTUM_BLOCK]) + sqr(norm[CONTINUITY_BLOCK]));
+    norm[SOLID_BLOCK] = blockNorm(isSolid())/mag(solidSystemScaleFactor_);
+
+    // Step reference: the larger of the norms at the first two iterations
+    // (the first only with initial_reference), so that a block whose residual
+    // is zero at the start of a step, e.g. an unloaded solid, is converged
+    // relative to the residual it acquires in the first Newton update. Later
+    // iterations do not change it, so a diverging solve cannot loosen the
+    // test
+    if (it == 0)
+    {
+        blockConvergenceStepRef_ = norm;
+    }
+    else if (it == 1 && !blockConvergenceInitialReference_)
+    {
+        forAll(norm, b)
+        {
+            blockConvergenceStepRef_[b] =
+                max(blockConvergenceStepRef_[b], norm[b]);
+        }
+    }
+
+    // Run reference: the characteristic magnitude of the block's residual,
+    // to which the floor is relative, so that near a steady state, where the
+    // residual at the start of a step is already small, the test does not
+    // chase the round-off of the matrix-free residual
+    blockScalarList runRef(0.0);
+    forAll(norm, b)
+    {
+        runRef[b] =
+            max(blockConvergenceRunRef_[b], blockConvergenceStepRef_[b]);
+    }
+
+    // A block converges when its norm meets the absolute tolerance or the
+    // floor or, after the first iteration, the relative tolerance
+    bool allConverged = true;
+    bool allAbsolute = true;
+    Info<< "    Block convergence: iteration " << it;
+    for (const label b : blockConvergenceTested())
+    {
+        const bool absolute =
+            norm[b] <= blockConvergenceAtol_[b]
+         || norm[b] <= blockConvergenceFloor_[b]*runRef[b];
+        const bool converged =
+            absolute
+         || (
+                it > 0
+             && norm[b] <= blockConvergenceRtol_[b]*blockConvergenceStepRef_[b]
+            );
+
+        allConverged = allConverged && converged;
+        allAbsolute = allAbsolute && absolute;
+
+        Info<< ", " << blockConvergenceNames[b] << " " << norm[b]
+            << " (" << norm[b]/max(blockConvergenceStepRef_[b], VSMALL)
+            << " of step, " << norm[b]/max(runRef[b], VSMALL) << " of run"
+            << (converged ? ", converged)" : ")");
+    }
+    Info<< endl;
+
+    if (allConverged)
+    {
+        reason =
+            allAbsolute
+          ? SNES_CONVERGED_FNORM_ABS
+          : SNES_CONVERGED_FNORM_RELATIVE;
+    }
+    else if
+    (
+        blockConvergenceAcceptStol_
+     && it > 0
+     && snorm < blockConvergenceStol_*xnorm
+    )
+    {
+        // Optionally accept a small Newton step as convergence, e.g. where
+        // a block residual stagnates at the round-off level of the
+        // matrix-free Jacobian-vector products. Tested here, not taken from
+        // the default test, which reports a residual criterion first
+        reason = SNES_CONVERGED_SNORM_RELATIVE;
+    }
+    else if (maxFuncs >= 0 && nFuncs >= maxFuncs)
+    {
+        reason = SNES_DIVERGED_FUNCTION_COUNT;
+    }
+    else if (it >= maxIt)
+    {
+        reason = SNES_DIVERGED_MAX_IT;
+    }
+    else
+    {
+        reason = SNES_CONVERGED_ITERATING;
+    }
+
+    // Commit the run references of a converged solve; a failed solve stops
+    // the run. With accept_stol, a solve that SNESNEWTONLS ends with
+    // SNES_CONVERGED_SNORM_RELATIVE after a failed line search does not
+    // reach this test and commits nothing, which keeps the floor at the
+    // previous, smaller, references
+    if (reason > 0)
+    {
+        blockConvergenceRunRef_ = runRef;
+
+        dictionary runRefDict;
+        for (label b = 0; b < N_CONVERGENCE_BLOCKS; ++b)
+        {
+            runRefDict.add
+            (
+                word(blockConvergenceNames[b]), blockConvergenceRunRef_[b]
+            );
+        }
+        blockConvergenceRefDictPtr_().set("runReference", runRefDict);
     }
 }
 
