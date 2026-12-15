@@ -27,15 +27,19 @@ Description
 
     The target volume at time t is the volume of the undeformed mesh plus the
     integral of a prescribed wall flux, timeVsFlowSeries (m3/s against s).
-    Each point of the wall patch moves along its initial unit normal by
+    Each point of the wall patch moves from its position in the undeformed
+    mesh, points0, along its unit normal there by
 
         d = a max(0, y0/yMin) n0
 
-    where y0 is the initial y coordinate of the point and yMin the smallest
-    on the patch, so the motion is largest at the apex (the most negative y)
-    and vanishes for y0 >= 0. The scale factor a is found by a Newton loop
-    (forward-difference slope, damped) that meets the target volume to relTol
-    times the target. The interior points follow by a Laplacian of the cell
+    where y0 is the y coordinate of the point in points0 and yMin the
+    smallest on the patch, so the motion is largest at the apex (the most
+    negative y) and vanishes for y0 >= 0. As the wall shape comes from
+    points0, a restart continues the same motion. The scale factor a is found
+    by a Newton loop (forward-difference slope, damped) that meets the target
+    volume to relTol times the target; the volume of each trial displacement
+    is computed from the boundary points by the divergence theorem, without
+    moving the mesh. The interior points follow by a Laplacian of the cell
     displacement, as in displacementLaplacian.
 
     With smoothFlow the wall flux is a natural cubic spline through the
@@ -120,10 +124,12 @@ class movingVentricleFvMotionSolver
         //- Index of the moving wall patch
         const label patchID_;
 
-        //- Volume of the undeformed mesh, points0
+        //- Volume of the undeformed mesh, points0: the reference of the
+        //  prescribed volume, also on a restart, where the mesh the solver
+        //  is constructed on is already deformed
         const scalar volumeMin_;
 
-        //- Smallest initial y coordinate on the wall patch
+        //- Smallest y coordinate of the undeformed wall patch
         scalar minYPoint_;
 
         //- Tolerance on the volume, as a fraction of the target volume
@@ -145,22 +151,22 @@ class movingVentricleFvMotionSolver
         //- Second derivatives of the wall flux spline at the samples
         scalarField splineM_;
 
-        //- Initial wall patch points
+        //- Wall patch points of the undeformed mesh, points0
         vectorField initialPatchPoints_;
 
-        //- Initial wall patch point unit normals
+        //- Wall patch point unit normals of the undeformed mesh, points0
         vectorField initialPatchPointNormals_;
 
 
     // Private Member Functions
 
         //- Read the wall flux series and set the target volumes and the
-        //  initial wall geometry
+        //  wall geometry of the undeformed mesh, points0
         void initialize();
 
-        //- Volume of the undeformed mesh, points0, by the divergence theorem
-        //  over the boundary faces, without moving the mesh
-        scalar points0Volume() const;
+        //- Volume of the mesh with the given points, by the divergence
+        //  theorem over the boundary faces, without moving the mesh
+        scalar meshVolume(const pointField& points) const;
 
         //- Prescribed ventricle volume at time t
         scalar targetVolume(const scalar t) const;
@@ -184,7 +190,8 @@ class movingVentricleFvMotionSolver
         //  mesh volume it gives
         scalar wallVolume(const scalar a);
 
-        //- Mesh volume with the wall points displaced from points0
+        //- Mesh volume with the wall points displaced from points0, without
+        //  moving the mesh
         scalar calculateVolume(const vectorField& displacement) const;
 
         //- No copy construct

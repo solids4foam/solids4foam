@@ -23,6 +23,7 @@ License
 #include "fvmLaplacian.H"
 #include "interpolationTable.H"
 #include "PatchTools.H"
+#include "primitivePatch.H"
 #include "mapPolyMesh.H"
 #include "addToRunTimeSelectionTable.H"
 #include <algorithm>
@@ -145,7 +146,19 @@ void Foam::movingVentricleFvMotionSolver::initialize()
 
     const polyPatch& wall = fvMesh_.boundaryMesh()[patchID_];
 
-    minYPoint_ = gMin(wall.localPoints().component(vector::Y));
+    // The wall of the undeformed mesh, points0: on a restart the current
+    // points are already deformed, but the displacement is applied to
+    // points0. The faces, and so the order of the points, are those of the
+    // wall patch.
+    const primitivePatch wall0
+    (
+        SubList<face>(fvMesh_.faces(), wall.size(), wall.start()),
+        points0()
+    );
+
+    initialPatchPoints_ = wall0.localPoints();
+
+    minYPoint_ = gMin(initialPatchPoints_.component(vector::Y));
 
     // The displacement is scaled by y/minYPoint_, so the apex must lie at
     // negative y
@@ -158,24 +171,20 @@ void Foam::movingVentricleFvMotionSolver::initialize()
             << exit(FatalError);
     }
 
-    initialPatchPoints_ = wall.localPoints();
-
     // Parallel-consistent point normals
-    initialPatchPointNormals_ = PatchTools::pointNormals(fvMesh_, wall);
+    initialPatchPointNormals_ = PatchTools::pointNormals(fvMesh_, wall0);
 }
 
 
-Foam::scalar Foam::movingVentricleFvMotionSolver::points0Volume() const
+Foam::scalar Foam::movingVentricleFvMotionSolver::meshVolume
+(
+    const pointField& points
+) const
 {
-    // The prescribed volume is the volume of the undeformed mesh plus the
-    // integral of the flow, so the reference must be the undeformed volume:
-    // on a restart the mesh the solver is constructed on is already deformed.
-    //
     // V = (1/3) sum over boundary faces of (x_f . S_f): with OpenFOAM's
     // face-centre pyramid decomposition this equals the sum of the cell
-    // volumes exactly. Processor faces are seen from both sides with
+    // volumes, to round-off. Processor faces are seen from both sides with
     // opposite normals and cancel in the global sum.
-    const pointField& p0 = points0();
     const faceList& faces = fvMesh_.faces();
 
     scalar sum = 0;
@@ -187,7 +196,7 @@ Foam::scalar Foam::movingVentricleFvMotionSolver::points0Volume() const
     )
     {
         const face& f = faces[facei];
-        sum += (f.centre(p0) & f.areaNormal(p0));
+        sum += (f.centre(points) & f.areaNormal(points));
     }
 
     return returnReduce(sum, sumOp<scalar>())/3;
@@ -301,13 +310,12 @@ Foam::scalar Foam::movingVentricleFvMotionSolver::calculateVolume
     const vectorField& displacement
 ) const
 {
-    // Move the mesh to points0 with the wall points displaced, take its
-    // volume and move it back. Only the boundary points affect the total
-    // volume, so the interior points are left at points0.
-    fvMesh& mesh = const_cast<fvMesh&>(fvMesh_);
-
-    const pointField oldPoints(mesh.points());
-    const labelList& wallPoints = mesh.boundaryMesh()[patchID_].meshPoints();
+    // The volume of points0 with the wall points displaced, which is the
+    // volume the mesh will have once it is moved. Only the boundary points
+    // affect it, so the interior points are left at points0, and the mesh
+    // itself is moved only once per step, after the solve.
+    const labelList& wallPoints =
+        fvMesh_.boundaryMesh()[patchID_].meshPoints();
 
     pointField newPoints(points0());
     forAll(wallPoints, pointi)
@@ -315,13 +323,7 @@ Foam::scalar Foam::movingVentricleFvMotionSolver::calculateVolume
         newPoints[wallPoints[pointi]] += displacement[pointi];
     }
 
-    mesh.movePoints(newPoints);
-
-    const scalar totalVolume = gSum(mesh.cellVolumes());
-
-    mesh.movePoints(oldPoints);
-
-    return totalVolume;
+    return meshVolume(newPoints);
 }
 
 
@@ -372,7 +374,7 @@ Foam::movingVentricleFvMotionSolver::movingVentricleFvMotionSolver
     (
         mesh.boundaryMesh().findPatchID(coeffDict().get<word>("patchName"))
     ),
-    volumeMin_(points0Volume()),
+    volumeMin_(meshVolume(points0())),
     minYPoint_(0),
     relTol_(coeffDict().getOrDefault<scalar>("relTol", 1e-6)),
     smoothFlow_(coeffDict().getOrDefault<Switch>("smoothFlow", false))
@@ -428,7 +430,7 @@ Foam::movingVentricleFvMotionSolver::movingVentricleFvMotionSolver
     (
         mesh.boundaryMesh().findPatchID(coeffDict().get<word>("patchName"))
     ),
-    volumeMin_(points0Volume()),
+    volumeMin_(meshVolume(this->points0())),
     minYPoint_(0),
     relTol_(coeffDict().getOrDefault<scalar>("relTol", 1e-6)),
     smoothFlow_(coeffDict().getOrDefault<Switch>("smoothFlow", false))
