@@ -124,6 +124,7 @@ with the `Allrun` script:
 
 ```bash
 ./Allrun                      # quasi-monolithic (IQN-ILS on other forks)
+./Allrun monolithic highOrder # quasi-monolithic, high-order solid
 ./Allrun iqnils               # partitioned IQN-ILS, high-order solid
 ./Allrun standard             # partitioned IQN-ILS, standard solid
 ./Allrun aitken               # partitioned Aitken, high-order solid
@@ -131,8 +132,9 @@ with the `Allrun` script:
 ./Allrun iqnils parallel
 ```
 
-The `highOrder` and `standard` options only apply to the partitioned case, so
-giving one without a coupling selects IQN-ILS.
+The `highOrder` and `standard` options select the solid discretisation: the
+default is `standard` with the quasi-monolithic coupling and `highOrder` with the
+partitioned ones. Giving one without a coupling selects IQN-ILS.
 
 The `Allrun` script links the selected `fsiProperties` and `solidProperties`,
 and the fluid `fvSolution` for the loaded fork, builds the
@@ -163,9 +165,13 @@ variant are stored beside the partitioned ones as `*.monolithic` files, which
 `Allrun` links in and `Allclean` removes again.
 
 The membrane is the velocity-based `nonLinearGeometryTotalLagrangianVelocity`
-solid, with the same St Venant-Kirchhoff law, mesh and momentum stabilisation
-as `solidProperties.standard`; the high-order residual is not available for
-it. The interface pressure has the `fixedGradient` condition that the coupling
+solid, with the same St Venant-Kirchhoff law and mesh as in the partitioned
+case. By default it uses the standard second-order discretisation, with the
+momentum stabilisation of `solidProperties.standard`
+(`solidProperties.monolithicStandard`); `./Allrun monolithic highOrder` selects
+the high-order one, with the reconstruction and stabilisation of
+`solidProperties.highOrder` (`solidProperties.monolithicHighOrder`). The
+interface pressure has the `fixedGradient` condition that the coupling
 sets from the wall-normal momentum equation (`0/fluid/p.monolithic`). The
 fluid mesh is moved by a hyperelastic solid, `meshMotionTotalDisplacement` with
 `finiteStrain yes` (`constant/fluid/solidProperties.monolithic`), solved for the
@@ -191,6 +197,14 @@ at most 0.5% of the peak. The difference is larger during the start-up, at most
 10.5 mm at 6.5 s, and shrinks with refinement: on the 64 x 64 mesh with
 $$\Delta t = 0.025$$ s it is at most 4.4 mm. The mesh and time-step studies of
 this coupling are in `verification/README.md`.
+
+With the high-order solid (`./Allrun monolithic highOrder`) the peak, trough and
+mean are 0.2895 m, 0.1993 m and 0.2433 m, and the history is within 0.5% of the
+peak of that with the standard solid after $$t = 20$$ s, and within 14 mm during
+the start-up. It needs four Newton iterations per step and about 48 Krylov
+iterations each, and takes about three times as long. It also runs on the
+64 x 64 mesh at $$\Delta t = 0.05$$ s (peak 0.2879 m, trough 0.2023 m, mean
+0.2444 m), but it is not part of the verification study.
 
 ---
 

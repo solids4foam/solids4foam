@@ -9,7 +9,8 @@ source solids4FoamScripts.sh
 # Example usage
 # ./Allrun                      # default: quasi-monolithic Newton coupling on
 #                               # OpenFOAM.com, with its own velocity-based
-#                               # solid; IQNILS on the other forks
+#                               # standard solid; IQNILS on the other forks
+# ./Allrun monolithic highOrder # quasi-monolithic, high-order solid
 # ./Allrun iqnils               # partitioned IQNILS, high-order solid
 # ./Allrun standard             # partitioned IQNILS, standard solid
 # ./Allrun aitken               # partitioned Aitken, high-order solid
@@ -54,7 +55,7 @@ do
 done
 
 # The quasi-monolithic coupling is the default where it is available. Selecting
-# a solid discretisation selects the partitioned case, as they only apply there
+# only a solid discretisation selects the partitioned case
 if [[ -z "${coupling}" ]]; then
     if [[ -z "${solid}" && "$(solids4Foam::foamFlavour)" == "com" ]]; then
         coupling=monolithic
@@ -62,15 +63,16 @@ if [[ -z "${coupling}" ]]; then
         coupling=iqnils
     fi
 fi
-solid=${solid:-highOrder}
 
 if [[ "${coupling}" == "monolithic" ]]; then
     # The quasi-monolithic Newton approach is only implemented for
     # OpenFOAM.com; its files are stored as *.monolithic variants
     solids4Foam::caseDoesNotRunWithFoamExtend
     solids4Foam::caseDoesNotRunWithOpenFOAMOrg
-    echo "Using ${coupling} coupling and the velocity-based solid"
+    solid=${solid:-standard}
+    echo "Using ${coupling} coupling and the velocity-based ${solid} solid"
 else
+    solid=${solid:-highOrder}
     echo "Using ${coupling} coupling and the ${solid} solid discretisation"
 fi
 
@@ -91,6 +93,14 @@ else
 fi
 
 if [[ "${coupling}" == "monolithic" ]]; then
+    if [[ "${solid}" == "highOrder" ]]; then
+        ln -vnsf solidProperties.monolithicHighOrder \
+            constant/solid/solidProperties.monolithic
+    else
+        ln -vnsf solidProperties.monolithicStandard \
+            constant/solid/solidProperties.monolithic
+    fi
+
     # Replaces the fsiProperties, solid and fluid solver settings links
     solids4Foam::selectCaseVariant . monolithic
 fi
