@@ -16,7 +16,7 @@ moves the fluid mesh with a solid model, e.g. the
 `meshMotionTotalDisplacement` solid model on the fluid mesh; see the
 [fluid-solid interface page](../../../fluidSolidInterfaces/README.md). The
 dictionary layout common to all laws is described in the
-[material models page](../../../materialModels/README.md), and the framework
+[material models page](../README.md), and the framework
 itself in the [framework README](../../README.md).
 
 ---

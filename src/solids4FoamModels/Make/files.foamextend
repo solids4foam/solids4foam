@@ -58,8 +58,8 @@ $(interfaceToInterface)/ggiInterfaceToInterfaceMapping/ggiInterfaceToInterfaceMa
 $(interfaceToInterface)/directMapInterfaceToInterfaceMapping/directMapInterfaceToInterfaceMapping.C
 $(interfaceToInterface)/rbfInterfaceToInterfaceMapping/rbfInterfaceToInterfaceMapping.C
 
-materialModels/thermalModel/thermalModel.C
-thermalLaws = materialModels/thermalModel/thermalLaws
+thermalModel/thermalModel.C
+thermalLaws = thermalModel/thermalLaws
 $(thermalLaws)/thermalLaw/thermalLaw.C
 $(thermalLaws)/constantThermal/constantThermal.C
 

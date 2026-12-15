@@ -859,6 +859,13 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- `src/solids4FoamModels/materialModels` is removed. The thermal model moves,
+  unchanged, to `src/solids4FoamModels/thermalModel`; downstream code that
+  includes its headers through `lnInclude` is not affected. The material
+  models page (the `constant/mechanicalProperties` user guide) moves to
+  `mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/README.md`, next to
+  the law pages, and the `constant/thermalProperties` documentation moves to
+  `src/solids4FoamModels/README.md`.
 - `TurekHron2006` uses a coarse level-0 member of the Gmsh fluid mesh family
   of the verification study (27 610 cells, stored gzipped in
   `constant/fluid/polyMesh.orig` and copied by `Allrun`, so Gmsh is not

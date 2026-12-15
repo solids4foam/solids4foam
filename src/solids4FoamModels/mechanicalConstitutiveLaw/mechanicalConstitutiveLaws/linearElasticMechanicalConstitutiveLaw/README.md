@@ -14,7 +14,7 @@ linearElastic
 It is the most widely used law in the solids4foam tutorials, and the law most
 often nested inside `thermoMechanicalLaw` and `poroMechanicalLaw`. The
 dictionary layout common to all laws is described in the
-[material models page](../../../materialModels/README.md), and the framework
+[material models page](../README.md), and the framework
 itself in the [framework README](../../README.md).
 
 ---
