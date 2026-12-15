@@ -13,9 +13,9 @@ data must also be exact at the face quadrature points, not only at the face
 centres.
 
 The studies are not run by `tutorials/Alltest` or
-`tutorials/Alltest-regression`, except a coarse part of the steady Stokes
-study (k = 3 on 20 and 40 cells per side), which `regressionTest.sh` runs and
-compares with reference errors.
+`tutorials/Alltest-regression`, except a coarse part of the steady Stokes and
+Navier-Stokes studies (k = 3 on 20 and 40 cells per side), which
+`regressionTest.sh` runs and compares with reference errors.
 
 ## Reconstruction check
 
@@ -120,6 +120,15 @@ averages (`initialiseTaylorGreenVortex -cellAverage`), and the errors are those
 of the cell averages. The body force, the wall velocity and the exact solution
 take the viscosity from `constant/transportProperties`.
 
+The velocity and the pressure use the same `polynomialOrder` k. The residual
+requires it, because the boundary fluxes take the pressure at the face
+quadrature points of the velocity. With k = 3 both fields are expected to
+converge at fourth order here, because the exact pressure has zero normal
+gradient on the walls. Where it does not, the pressure is one order lower
+next to those boundaries. On the square shifted by (0.25, 0.25), the k = 3
+pressure error is third order in the three cell layers next to the walls and
+fourth order inside, so the L2 order of the pressure tends to 3.5 there.
+
 - **Steady forced Stokes (step 7).** The `taylorGreenVortexSource` fvOption
   (`fvOptions.steady`, built in the case's `src`) adds the body force
   $$\mathbf{f} = 2 \pi^2 \nu A(t) \mathbf{u}_0 + \nabla p_0$$, with
@@ -149,6 +158,41 @@ residuals; `--configs` selects others.
 ./Allverify stokes --studies steady --configs secondOrder k1 k2 k3
 ```
 
+### Solver settings
+
+The studies tighten the Newton tolerances of the tutorial (`snes_rtol 1e-10`,
+`snes_atol 1e-13`), so that the errors are those of the converged discrete
+solution. The linear solves use the tutorial's LGMRES(100) with
+`ksp_rtol 1e-6` and its Schur `fieldsplit` preconditioner, with ILU(0) on the
+velocity block and BoomerAMG (hypre) on the pressure block.
+
+The high-order residual is solved with `snes_mf_operator`, so the
+Jacobian-vector products are finite differences of the residual. Their
+differencing parameter is set with `mat_mffd_err 1e-6`. With PETSc's default,
+rounding stops the true linear residual (`-ksp_monitor_true_residual`) at
+$$2 \times 10^{-7}$$ to $$3 \times 10^{-5}$$ of its initial value on 80 cells
+per side, while the GMRES estimate goes on falling. A `ksp_rtol` below that
+floor, such as $$10^{-10}$$, then runs to the 10,000 iteration limit. With
+`mat_mffd_err 1e-6` the floor is 60 to 400 times lower. The GMRES iterations
+per Newton step of the steady k = 3 Navier-Stokes problem are below, with
+PETSc's default parameter, LGMRES(100), ASM/ILU(3) on the pressure block and
+`ksp_rtol 1e-10` (A), and with the settings above (B):
+
+| ν | Cells per side | A | B |
+| --- | --- | --- | --- |
+| 0.1 | 40 | 96, 96, 141 | 51, 49, 69 |
+| 0.1 | 80 | 278, 10000, 493 | 90, 89, 161 |
+| 0.01 | 40 | 190, 193, 187 | 88, 89, 110 |
+| 0.01 | 80 | 1790, 10000, 10000 | 284, 206, 329 |
+
+Newton takes three iterations in each, and the L2 errors agree to five
+digits. `mat_mffd_err 1e-6` matters most. With it alone no solve reaches the
+limit. On 80 cells per side, BoomerAMG then lowers the iterations by about
+30 % and the looser `ksp_rtol` by about half, and on 40 cells per side both
+change them by about 10 %. GMRES(200) instead of LGMRES(100) changes the
+k = 3 iterations by less than 25 %, but for k = 1 its solves end in a
+breakdown.
+
 ### Stokes results
 
 L2 errors on the finest mesh and observed orders between the two finest
@@ -175,14 +219,15 @@ converges at fourth order. k = 1 on the unsteady meshes has not reached its
 asymptotic order; with a small fixed time step it reaches 2.26 on 80 cells
 per side.
 
-Run times on one core, finest meshes: steady 1.4 s (second order), 11 s
-(k = 2) and 33 s (k = 3); unsteady 11 s (second order) and 330 s (k = 3).
+Run times on one core, finest meshes: steady 1 s (second order), 4 s
+(k = 2) and 13 s (k = 3); unsteady 11 s (second order) and 150 s (k = 3).
 Newton converges in two iterations in all of these. The steady k = 1 run is
 the exception. Its linear solves stop at the 10,000 iteration limit before
-reaching the tolerance, Newton needs 11 iterations, and the run takes 30
-minutes, although the solution converges. Most of the high-order cost is
-the residual, which evaluates the reconstructions at every face quadrature
-point from both sides once per Krylov iteration.
+reaching the tolerance, also with the solver settings above, Newton needs six
+iterations, and the run takes 18 minutes, although the solution converges.
+Most of the high-order cost is the residual, which evaluates the
+reconstructions at every face quadrature point from both sides once per
+Krylov iteration.
 
 ## Navier-Stokes studies
 
@@ -212,8 +257,14 @@ side), while the pressure error stays at 0.169 on 20 to 80 cells per side,
 which is $$A^2$$ times the L2 norm of $$p_0$$. Other errors, such as the
 discretisation error of the term, show in both fields, so both are checked.
 
-Only the second-order residual includes convection so far, and the studies
-run it by default. They are the reference for a high-order convection term.
+The high-order residual includes convection with a central flux. At each
+face quadrature point the convective flux uses the average of the
+reconstructions of the two cells, the same face velocity as the volume flux.
+It is selected with `div(phi,U) Gauss linear` in `fvSchemes`, the only scheme
+the high-order residual implements, and any other scheme stops the run at
+start-up. `Allverify` sets it for the high-order runs, and the second-order
+runs keep the tutorial's `Gauss linearUpwind grad(U)`.
+By default both studies run the second-order and k = 3 residuals.
 
 ```bash
 ./Allverify navierStokes
@@ -222,16 +273,40 @@ run it by default. They are the reference for a high-order convection term.
 
 ### Navier-Stokes results
 
-L2 errors of the second-order residual on the finest mesh (steady 80 cells
-per side, unsteady 40) and observed orders between the two finest meshes.
+L2 errors on the finest mesh (steady 80 cells per side, unsteady 40) and
+observed orders between the two finest meshes.
 
-| Study | Field | L2 error | Order |
-| ----- | ----- | -------- | ----- |
-| steady | U | 1.61e-4 | 2.36 |
-| steady | p | 9.51e-4 | 1.96 |
-| unsteady | U | 3.58e-4 | 1.97 |
-| unsteady | p | 1.15e-3 | 2.07 |
+| Study | Residual | Field | L2 error | Order |
+| ----- | -------- | ----- | -------- | ----- |
+| steady | second order | U | 1.61e-4 | 2.36 |
+| steady | second order | p | 9.51e-4 | 1.96 |
+| steady | k = 3 | U | 9.46e-8 | 4.24 |
+| steady | k = 3 | p | 1.82e-7 | 4.29 |
+| unsteady | second order | U | 3.58e-4 | 1.97 |
+| unsteady | second order | p | 1.15e-3 | 2.07 |
+| unsteady | k = 3 | U | 1.33e-6 | 4.41 |
+| unsteady | k = 3 | p | 3.45e-6 | 4.10 |
 
-The errors are close to the Stokes ones, and both fields converge at second
-order. Newton needs three iterations on the steady problem, against two for
-Stokes. Both studies take about a minute on one core.
+The errors are close to the Stokes ones. Both fields converge at second order
+with the second-order residual and at fourth order with k = 3. Newton needs
+three iterations on the steady problem, against two for Stokes, and two per
+time step in the unsteady one, as for Stokes. On one core the solver time is
+about 30 s for the steady study and 3 minutes for the unsteady one, and
+`./Allverify navierStokes` takes about 4.5 minutes, as `./Allverify stokes`
+does.
+
+The central flux has no upwind dissipation, so it relies on the viscosity to
+damp what the mesh does not resolve. Lowering ν in
+`constant/transportProperties`, which the initialiser, the source, the
+velocity condition and the error check all read, shows how far that goes. The
+steady k = 3 study keeps fourth order or better down to ν = 0.001, a cell
+Reynolds number h|u|/ν of 25 on 40 cells per side, and the grid-scale part of
+its error shrinks as the mesh is refined. On 20 cells per side, where the cell
+Reynolds number reaches 50 at ν = 0.001, the GMRES solves do not converge,
+also with the solver settings above, and Newton stops. The preconditioner is
+the assembled Jacobian of the second-order residual with first-order upwind
+convection, and at this cell Reynolds number it is too far from the central
+high-order operator. An upwind term for the high-order flux is left for
+later.
+
+![High-order Navier-Stokes convergence for three viscosities](../images/highOrderNavierStokesViscositySweep.png)

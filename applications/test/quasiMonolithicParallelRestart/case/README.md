@@ -9,12 +9,16 @@ start with a gently ramped inflow, and runs it on two MPI processes.
 `./regressionTest.sh` runs the case to t = 0.03 s, and again from t = 0.02 s:
 
 - on the same decomposition, the tip displacement must agree with the
-  uninterrupted run to 1e-6 (the fields are written with full precision);
+  uninterrupted run to 1e-6 (the fields are written with full precision), and
+  the run references of the per-block Newton convergence test read back from
+  `<time>/fluid/uniform/blockConvergenceReferences` (the case is written in
+  binary) must equal, block by block, those the uninterrupted run wrote;
 - decomposed again region by region (`decomposePar -region`), which does not
   copy `<time>/uniform`, `solids4Foam` must stop with an error rather than
   continue as a new run;
 - decomposed again for all regions in one call with `-copyUniform`, the tip
   displacement must agree to 1e-5, as the decomposition changes the Krylov
-  iterates but not the converged solution.
+  iterates but not the converged solution, and the run references read back
+  must again equal those written.
 
 The test needs OpenFOAM.com built with PETSc, and is skipped otherwise.
