@@ -30,17 +30,22 @@ Description
 
         // High-order (k-exact least-squares) residual, in the format of the
         // solid models' highOrderCoeffs with velocity in place of
-        // displacement. The stress and the volume flux are integrated over
-        // the face quadrature points of the reconstructions of U and p, and
-        // the second-order Jacobian is kept as the preconditioner. It needs
-        // convection off, a static mesh, a serial run, a pressure
-        // stabilisation that supports it, e.g. alpha, no momentum
+        // displacement. The stress, the convective flux and the volume flux
+        // are integrated over the face quadrature points of the
+        // reconstructions of U and p, and the second-order Jacobian is kept
+        // as the preconditioner. It needs a static mesh, a serial run, a
+        // pressure stabilisation that supports it, e.g. alpha, no momentum
         // stabilisation or addDivPhiUDamping, the same polynomialOrder for
         // velocity and pressure, a velocity condition that fixes the value on
-        // every patch that is not empty, and snes_mf_operator, as the
-        // assembled Jacobian stays second order. The written phi is the
-        // second-order flux, not the high-order volume flux that the residual
-        // uses
+        // every patch that is not empty, div(phi,U) Gauss linear (the central
+        // convective flux, the only one implemented) with convection, and
+        // snes_mf_operator, as the assembled Jacobian stays second order.
+        // On fine meshes the default differencing parameter of the
+        // matrix-free product leaves a rounding floor in the linear
+        // residual, so a larger one (mat_mffd_err 1e-6) and a ksp_rtol above
+        // the floor (1e-6) keep GMRES from stalling at the iteration limit.
+        // The written phi is the second-order flux, not the high-order
+        // volume flux that the residual uses
         highOrderCoeffs
         {
             highOrderResidual yes;
@@ -327,9 +332,10 @@ class newtonIcoFluid
             const GeometricField<Type, fvPatchField, volMesh>& field
         );
 
-        //- Calculate the face traction (the stress integrated over each face
-        //  with the face quadrature, divided by the face area) and the face
-        //  volume flux from the high-order reconstructions of U and p
+        //- Calculate the face traction (the stress, less the convective flux
+        //  when convection is on, integrated over each face with the face
+        //  quadrature and divided by the face area) and the face volume flux
+        //  from the high-order reconstructions of U and p
         void highOrderFaceFluxes
         (
             const volVectorField& U,
