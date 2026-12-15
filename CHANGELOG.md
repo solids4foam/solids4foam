@@ -1235,15 +1235,16 @@ release. For complete commit-level details and contributor information, see the
   ventricle, is added beside them (#422, #541). Scripts that run the
   tutorials by path need the new names.
 - **Breaking:** `newMovingWallVelocity` and `elasticWallVelocity` take the
-  wall-normal gradient of the normal velocity from continuity by default,
-  as minus the surface divergence of the wall-cell velocity gradient, instead
-  of setting it to zero (#670, #671). The zero gradient is exact only when the
-  wall velocity has no surface divergence; on a stretching wall it removed
-  most of the normal viscous stress passed to the solid, which converged to
-  about 0.3 of the exact value on `womersleyTube` and is now about 0.9. This
-  changes the results of FSI cases with these conditions, slightly where the
-  walls stretch little. Set `continuityNormalGradient no` on the patch to
-  recover the previous zero gradient.
+  wall-normal gradient of the normal velocity from continuity by default, as
+  minus the surface divergence of the wall-cell velocity gradient, instead of
+  setting it to zero (#670, #671). The zero gradient is exact only when the wall
+  velocity has no surface divergence; on a stretching wall it removed most of
+  the normal viscous stress passed to the solid, which converged to 0.30 of the
+  exact value on the finest `womersleyTube` mesh and is now 0.89 (the
+  `AllverifyTraction` study of #632; see #671). This changes the results of FSI
+  cases with these conditions, slightly where the walls stretch little. Set
+  `continuityNormalGradient no` on the patch to recover the previous zero
+  gradient.
 - `movingWallPressure` and `elasticWallPressure` include the viscous term
   of the wall-normal momentum equation by default (`viscousTerm yes`), which
   changes the results of existing cases with either condition; set
