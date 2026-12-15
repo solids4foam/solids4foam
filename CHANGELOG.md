@@ -2110,12 +2110,17 @@ These notes are for users upgrading from v2.4. The entries marked
     displacement-pressure formulation is selected in the solid model, with
     `solvePressure yes`, not with a law's `pressureDisplacement`.
   - `materialTolerance` is ignored, with a note, and the material residual
-    is gone: the residual output and `residual.dat` have one column fewer
-    (`matRes`). Update any script that reads the columns by position.
+    is gone.
   - `useMechanicalConstitutiveLawManager` is no longer read: `yes` gives a
     note, and `no` stops the run.
   - Multiple materials are defined per cell by cellZones, as described in
     `src/solids4FoamModels/mechanicalConstitutiveLaw/README.md`.
+  - A case with more than one material stops at construction unless
+    `fvSchemes` sets `grad(D) leastSquaresS4f;` (`grad(DD)` for
+    `nonLinearGeometryUpdatedLagrangian`), the material-aware gradient that
+    keeps a cell's stencil within its own material. A v2.4 case using
+    another scheme, such as `pointCellsLeastSquares` in `layeredPipe`, must
+    change it.
   - Results come from the framework, not the legacy laws. Where a result
     matters, compare it with the one from v2.4.
 - **Removed mechanical laws.** `linearElasticCt`, `linearElasticFromFile`,
@@ -2136,16 +2141,35 @@ These notes are for users upgrading from v2.4. The entries marked
   `unsNonLinearGeometryUpdatedLagrangian` are deleted.
   `nonLinearGeometryUpdatedLagrangian` no longer supports `solvePressure`:
   use `nonLinearGeometryTotalLagrangianTotalDisplacement`.
-- **Convergence entries (#606).** `thermalSolid`, `thermalLinGeomSolid`,
-  `nonLinGeomUpdatedLagSolid` and `poroLinGeomSolid` use the `rTol`, `aTol`
-  and `sTol` criteria of the total displacement solid models. A case that
-  still sets `solutionTolerance`, `alternativeTolerance` or
-  `absoluteTemperatureTolerance` for them stops with an error naming the new
-  entries.
+- **Convergence entries and output (#606).** No solid model reads
+  `solutionTolerance` or `alternativeTolerance` any more.
+  - `linearGeometryTotalDisplacement`,
+    `nonLinearGeometryTotalLagrangianTotalDisplacement`,
+    `nonLinearGeometryUpdatedLagrangian`, `thermalSolid`,
+    `thermalLinearGeometry`, `poroLinearGeometry`, `kirchhoffPlate` and
+    `coupledPressureDisplacementSolid` stop with an error when a case still
+    sets either of them, or, for the two thermal models,
+    `absoluteTemperatureTolerance`. Remove them and set `rTol`, `aTol` and
+    `sTol` instead; `coupledPressureDisplacementSolid` reads only `sTol`,
+    which takes the former `solutionTolerance`.
+  - `nonLinearGeometryUpdatedLagrangian`, `thermalSolid`,
+    `thermalLinearGeometry`, `poroLinearGeometry` and `kirchhoffPlate` now
+    check convergence with `checkConvergence`, which by default stops the run
+    when a time step reaches `nCorrectors` or diverges. In v2.4 such a step
+    only printed a warning and the run went on. Set `stopOnError no` in the
+    solid model's coefficients to keep the old behaviour.
+  - The `residualFile` option is removed, and no solid model writes
+    `residual.dat` any more; a case that still sets it runs without the
+    file. The per-iteration `Corr, res, relRes, matRes, iters` output and the
+    end-of-run convergence summary are gone too. Scripts that read the solid
+    residual output need rewriting for the `checkConvergence` output.
 - **Poroelasticity.** The pore pressure field of `poroLinearGeometry`, and
   the default pore pressure field of `poroMechanicalLaw`, is now
   `porePressure`, not `p`. Rename `0/p` to `0/porePressure`, and the field
-  name inside it.
+  name inside it, and every `p` entry of the case to `porePressure`: in
+  `fvSchemes`, for example `ddt(p)` and `laplacian(p)`, which a case with
+  `default none` needs; and in `fvSolution`, the `p` solver and relaxation
+  factors.
 - **Fluid-solid interaction.**
   - The `predictor` switch in `fsiProperties` now defaults to `yes`, also for
     `Aitken` and `fixedRelaxation`. Set `predictor no` to recover the
@@ -2162,8 +2186,20 @@ These notes are for users upgrading from v2.4. The entries marked
   - `movingWallPressure` and `elasticWallPressure` include the viscous term
     by default (#721), which changes the results of existing cases. Set
     `viscousTerm no` to reproduce earlier results.
-- **Downstream code.** The public `solidModel::newDeltaT()` is removed, with
-  no equivalent, as nothing called it.
+- **Downstream code.** Code outside solids4foam that used these no longer
+  compiles:
+  - `solidModel::newDeltaT()` is removed, with no equivalent, as nothing
+    called it.
+  - `solidModel::mechanical()` is removed: use `mechanicalManager()`.
+  - The protected `solidModel::converged()`, `solutionTol()`,
+    `alternativeTol()`, `materialTol()` and `maxIterReached()` are removed:
+    use `checkConvergence` (`checkConvergence.H`).
+  - `fluidSolidInterface::updateMovingWallPressureAcceleration()` is removed,
+    with no replacement: `movingWallPressure` takes the wall acceleration
+    from `newMovingWallVelocity`.
+  - The private virtual `initialiseSnes()` of `foamPetscSnesHelper` is
+    removed: override `customiseSolver(SNES)` instead, which is called
+    before every `SNESSolve()`.
 - **OpenFOAM versions.** OpenFOAM.com versions older than v2312 are no longer
   supported.
 - **Renamed and removed tutorials.**
