@@ -34,8 +34,9 @@ Description
       again from a time written after the first restart.
     - Restart with a variable step: BDF 6 restarted in a new Time and mesh,
       from the old-time fields and the time steps written by the stopped
-      run, reproduces an uninterrupted run, and the time steps are written
-      exactly at a write precision of 6.
+      run, reproduces an uninterrupted run, with an ASCII and a binary
+      writeFormat, and the time steps are written exactly at a write
+      precision of 6.
     - A rho without stored history: fvc::ddt(rho, U) is exact for a rho
       linear in time, rather than weighting its copied levels.
     - Fluxes without stored history: the ddtCorr flux corrections keep the
@@ -576,10 +577,14 @@ void testVariableStepRestart
 (
     Time& runTime,
     const fvMesh& mesh,
-    const argList& args
+    const argList& args,
+    const IOstreamOption::streamFormat format
 )
 {
-    Info<< nl << "Restart with a variable time step" << endl;
+    const word formatName(IOstreamOption::formatNames[format]);
+
+    Info<< nl << "Restart with a variable time step, writeFormat "
+        << formatName << endl;
 
     // Away from the times of the case, so as not to overwrite its results
     const scalar t0 = 200;
@@ -614,9 +619,12 @@ void testVariableStepRestart
         }
     }
 
-    // The same run stopped and written after step nStop, to full precision
-    // so that the old-time fields read back are exact
+    // The same run stopped and written after step nStop, in the given
+    // format and, for ASCII, to full precision, so that the old-time fields
+    // read back are exact. The time steps are written in ASCII whatever the
+    // format.
     const unsigned int oldPrecision = IOstream::defaultPrecision(17);
+    const IOstreamOption::streamFormat oldFormat = runTime.writeFormat(format);
 
     startRun(runTime, t0, dt);
     fileName writeDir;
@@ -662,7 +670,8 @@ void testVariableStepRestart
     check
     (
         isFile(historyFile),
-        "the time steps are written to uniform/bdfDdtTimeSteps"
+        "the time steps are written to uniform/bdfDdtTimeSteps, writeFormat "
+      + formatName
     );
 
     // Restart from the written time, as a new run would: a new Time, whose
@@ -733,7 +742,8 @@ void testVariableStepRestart
     (
         error < 1e-12,
         "BDF 6 restarted with a variable step reproduces the uninterrupted"
-        " run, relative difference " + Foam::name(error)
+        " run, writeFormat " + formatName + ", relative difference "
+      + Foam::name(error)
     );
 
     // The history keeps the exact steps when the fields are written with
@@ -761,10 +771,12 @@ void testVariableStepRestart
         (
             stepsRead.timeIndex() == steps.timeIndex()
          && stepsRead.deltaTs() == steps.deltaTs(),
-            "the time steps are read back exactly at a write precision of 6"
+            "the time steps are read back exactly at a write precision of 6,"
+            " writeFormat " + formatName
         );
     }
     IOstream::defaultPrecision(oldPrecision);
+    runTime.writeFormat(oldFormat);
 
     rmDir(writeDir);
 }
@@ -997,7 +1009,8 @@ int main(int argc, char *argv[])
     testConvergence(runTime, mesh);
     testVariableStepConvergence(runTime, mesh);
     testRestart(runTime, mesh);
-    testVariableStepRestart(runTime, mesh, args);
+    testVariableStepRestart(runTime, mesh, args, IOstreamOption::ASCII);
+    testVariableStepRestart(runTime, mesh, args, IOstreamOption::BINARY);
     testRhoWithoutHistory(runTime, mesh);
     testFluxWithoutHistory(runTime, mesh);
 

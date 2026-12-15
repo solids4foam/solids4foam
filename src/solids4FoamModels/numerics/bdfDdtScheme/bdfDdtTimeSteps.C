@@ -257,6 +257,20 @@ bool bdfDdtTimeSteps::writeData(Ostream& os) const
 }
 
 
+bool bdfDdtTimeSteps::writeObject
+(
+    IOstreamOption,
+    const bool writeOnProc
+) const
+{
+    return regIOobject::writeObject
+    (
+        IOstreamOption(IOstreamOption::ASCII),
+        writeOnProc
+    );
+}
+
+
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 } // End namespace fv

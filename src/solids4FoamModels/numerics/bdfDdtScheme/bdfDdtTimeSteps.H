@@ -26,8 +26,8 @@ Description
     One history is kept per Time and registered on it, so that the fields of
     every mesh region see the same steps. It is updated by each use of the
     scheme, and written at each write time to <time>/uniform/bdfDdtTimeSteps,
-    with full precision whatever the writePrecision, so that a restart
-    continues with the exact steps:
+    in ASCII and with full precision whatever the writeFormat and
+    writePrecision, so that a restart continues with the exact steps:
 
     \verbatim
         index   12;
@@ -176,6 +176,15 @@ public:
 
         //- Write the history with full precision
         virtual bool writeData(Ostream& os) const;
+
+        //- Write in ASCII whatever the writeFormat, as Time writes
+        //  uniform/time: in binary, the deltaT list could not be read back as
+        //  a dictionary entry
+        virtual bool writeObject
+        (
+            IOstreamOption streamOpt,
+            const bool writeOnProc
+        ) const;
 };
 
 
