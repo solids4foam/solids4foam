@@ -357,6 +357,13 @@ else
     if ! check_gradient_log; then
         failures=$((failures + 1))
     fi
+
+    # The stencil rank test uses no case output, so it runs here too
+    echo
+    echo "Testing leastSquaresS4f stencil rank test"
+    if ! run_rank_test; then
+        failures=$((failures + 1))
+    fi
 fi
 
 if [ "$CHECK_ONLY" = false ]; then

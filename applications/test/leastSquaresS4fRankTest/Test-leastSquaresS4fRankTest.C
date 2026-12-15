@@ -36,10 +36,16 @@ Description
     It also checks a tensor with a repeated eigenvalue,
     (19/3, -1/30, -1/30, 19/3, 1/30, 19/3), with eigenvalues (6.3, 6.3, 6.4).
 
-    eigenValues(symmTensor) gets these wrong: it misses the rank-deficient
-    cells for h <= 1e-2, where it treats the tensor as diagonal, and flags
-    about half of the full-rank cells for h >= 0.1, where the repeated
-    eigenvalue gives a complex root (solids4foam issue #863).
+    eigenValues(symmTensor) gets these wrong, in a way that depends on the
+    variant (solids4foam issue #863):
+    - OpenFOAM.com misses the rank-deficient cells for h <= 1e-2, where it
+      treats the tensor as diagonal, and flags about half of the full-rank
+      cells for h >= 0.1, where the repeated eigenvalue gives a complex root;
+    - OpenFOAM.org sets a complex root to zero, so it flags about half of the
+      full-rank cells at every h, and stops with a fatal error for some
+      stencils;
+    - foam-extend flags almost every full-rank cell for h <= 1e-3, and about
+      half of them for h >= 0.1.
 
     The application returns a non-zero exit code if any check fails.
 
@@ -98,10 +104,17 @@ static void addStencilVector
 
 // * * * * * * * * * * * * * * * * * * Main * * * * * * * * * * * * * * * * //
 
-int main(int argc, char *argv[])
+int main()
 {
     label nFailed = 0;
     scalar lambdaMin = 0;
+
+    // The tolerance on the eigenvalues returned by the test, relative to the
+    // largest. The trigonometric eigenvalues lose about half the digits near
+    // a repeated eigenvalue, where acos is evaluated close to 1, so this is
+    // far looser than the rounding error. The rank decision itself is
+    // checked exactly
+    const scalar eigenTol = 1e-6;
     scalar lambdaMax = 0;
 
     // A tensor with a repeated eigenvalue
@@ -118,8 +131,8 @@ int main(int argc, char *argv[])
 
         const bool pass =
             !flagged
-         && mag(lambdaMin - 6.3) < 1e-8
-         && mag(lambdaMax - 6.4) < 1e-8;
+         && mag(lambdaMin - 6.3) < eigenTol*6.4
+         && mag(lambdaMax - 6.4) < eigenTol*6.4;
 
         Info<< (pass ? "PASS" : "FAIL")
             << ": repeated eigenvalue: lambdaMin = " << lambdaMin
@@ -152,6 +165,7 @@ int main(int argc, char *argv[])
 
         label nFullRankFlagged = 0;
         label nWrongRatio = 0;
+        scalar maxRatioError = 0;
         label nRankDeficientMissed = 0;
         label nEmptyFlagged = 0;
 
@@ -197,9 +211,15 @@ int main(int argc, char *argv[])
             {
                 ++nFullRankFlagged;
             }
-            else if (mag(lambdaMin/lambdaMax - 0.5) > 1e-8)
+            else
             {
-                ++nWrongRatio;
+                const scalar ratioError = mag(lambdaMin/lambdaMax - 0.5);
+                maxRatioError = max(maxRatioError, ratioError);
+
+                if (ratioError > eigenTol)
+                {
+                    ++nWrongRatio;
+                }
             }
 
             if
@@ -244,6 +264,7 @@ int main(int argc, char *argv[])
         Info<< (pass ? "PASS" : "FAIL") << ": h = " << h << ", "
             << nRotations << " rotations: full-rank flagged "
             << nFullRankFlagged << ", wrong eigenvalue ratio " << nWrongRatio
+            << " (largest error " << maxRatioError << ")"
             << ", rank-deficient not flagged " << nRankDeficientMissed
             << ", 2-D cell flagged " << nEmptyFlagged << endl;
 
