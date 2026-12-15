@@ -119,7 +119,16 @@ def read_result(case_dir: Path, variant: str, references: dict[str, float]) -> d
 
     analytical_sigma = references["analytical_sigma_y_magnitude_pa"]
     sigma_eq_error = abs(sigma_eq - analytical_sigma) / analytical_sigma * 100.0
-    converged = "The momentum equation converged in all time-steps" in log
+    # The run reached the end, and no time step stopped without converging
+    converged = (
+        re.search(r"^End\s*$", log, re.MULTILINE) is not None
+        and re.search(
+            r"FOAM FATAL|Failed - Maximum iterations reached"
+            r"|Diverged - Residual grew",
+            log,
+        )
+        is None
+    )
     passed = (
         converged
         and sigma_y_error

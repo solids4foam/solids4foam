@@ -40,6 +40,12 @@ esac
 SOLIDS4FOAM_SED="${SOLIDS4FOAM_SED:-}"
 export SOLIDS4FOAM_SED
 
+# Scotch 7 maps the graph with one thread per core by default, which does not
+# give a repeatable decomposition: the processor of each cell, and hence the
+# parallel results, can change from run to run. Use one thread unless
+# SCOTCH_PTHREAD_NUMBER is already set.
+export SCOTCH_PTHREAD_NUMBER="${SCOTCH_PTHREAD_NUMBER:-1}"
+
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # Case format
 #

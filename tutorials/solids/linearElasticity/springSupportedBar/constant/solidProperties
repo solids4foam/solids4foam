@@ -25,12 +25,6 @@ linearGeometryTotalDisplacementCoeffs
     // Maximum number of momentum correctors
     nCorrectors     2000;
 
-    // Solution tolerance for displacement
-    solutionTolerance 1e-10;
-
-    // Alternative solution tolerance for displacement
-    alternativeTolerance 1e-10;
-
     // Material law solution tolerance
     materialTolerance 1e-10;
 

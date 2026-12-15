@@ -5,6 +5,9 @@ IFS=$'\n\t'
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
 
+# Source solids4Foam scripts
+source "${SCRIPT_DIR}/../../../applications/scripts/solids4FoamScripts.sh"
+
 # ============================================================
 # cavityFlexibleBottom FSI regression test
 # ============================================================
@@ -61,11 +64,7 @@ prepare_case() {
         cp -a "${item}" "${CASE_DIR}/"
     done
 
-    # Copy the record of a selected case variant too, so that the Allrun of
-    # the copy can restore the default variant
-    if [[ -f "${SCRIPT_DIR}/.solids4FoamCaseVariant" ]]; then
-        cp -a "${SCRIPT_DIR}/.solids4FoamCaseVariant" "${CASE_DIR}/"
-    fi
+    solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${CASE_DIR}"
 }
 
 # ------------------------------------------------------------

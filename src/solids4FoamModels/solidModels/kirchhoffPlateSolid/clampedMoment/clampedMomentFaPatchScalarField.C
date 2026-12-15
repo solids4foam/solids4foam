@@ -131,20 +131,8 @@ void Foam::clampedMomentFaPatchScalarField::updateCoeffs()
     );
 
     // Lookup fvMesh
-    // Fix for FSI: this is only correct for
-    // Apologies for this ugliness!
-    const fvMesh* vmeshPtr = NULL;
-    if (db().parent().parent().foundObject<fvMesh>("solid"))
-    {
-        vmeshPtr =
-            &db().parent().parent().parent().lookupObject<fvMesh>("solid");
-    }
-    else
-    {
-        vmeshPtr =
-            &db().parent().parent().parent().lookupObject<fvMesh>("region0");
-    }
-    const fvMesh& vmesh = *vmeshPtr;
+    const fvMesh& vmesh =
+        refCast<const fvMesh>(patch().boundaryMesh().mesh().mesh());
 
     // Lookup the solidModel object
     const solidModel& solMod = lookupSolidModel(vmesh);
@@ -156,7 +144,13 @@ void Foam::clampedMomentFaPatchScalarField::updateCoeffs()
     // Lookup flexural stiffness from the solver
     const scalar D = plateSolid.bendingStiffness().value();
 
-    // Set the boundary moment sum to force a clamped edge
+    // Set the boundary moment sum to force a clamped edge: the tangential
+    // curvature vanishes along a clamped edge, so M = -D*d2w/dn2, with the
+    // normal curvature taken as the slope of the boundary cell over its
+    // distance to the edge, where the slope vanishes. The one-sided
+    // combination 6*w_P/d^2 - 2*(n & theta_P)/d, formally of higher order,
+    // was found to converge only at first order on the clamped square plate
+    // and the cantilever, while this form converges at second order
     const scalarField prevMomentSum(*this);
     faPatchField<scalar>::operator==
     (

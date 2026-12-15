@@ -9,7 +9,7 @@ assignees: ""
 ## Pre-release
 
 - [ ] All target PRs merged into `development`; CI green (`buildAndTest`, `buildAndRegressionTest`)
-- [ ] `./Alltest` and `./Alltest-regression` pass locally on each supported OpenFOAM/foam-extend version
+- [ ] `./Alltest` (regression and smoke tests) and `./Alltest --smoke-tests` pass locally on each supported OpenFOAM/foam-extend version
 - [ ] Update and validate `CITATION.cff` for CFF 1.2.0 (`version`,
       `date-released`, `repository-code`, and author affiliations as strings);
       retain any paper DOI under `preferred-citation` unless a software DOI is minted
@@ -17,8 +17,10 @@ assignees: ""
       licence): Zenodo uses `.zenodo.json` in preference to `CITATION.cff`
 - [ ] Update `CONTRIBUTORS.md` if new contributors since last release
 - [ ] Update `solids4foamVersion` in
-      `applications/scripts/solids4FoamUpdateCaseFileHeader.sh` and run the
-      script across all tutorial cases
+      `applications/scripts/solids4FoamUpdateCaseFileHeader.sh`, then run
+      `applications/scripts/solids4FoamCheckCaseFileHeaders.sh -f` to set
+      the version in every case file header (the `checkCaseFileHeaders.yml`
+      workflow fails until they agree)
 - [ ] Tutorial/README docs reflect any new features or breaking changes
 
 ## Tag and publish

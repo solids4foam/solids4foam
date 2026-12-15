@@ -322,7 +322,7 @@ and tolerances of the partitioned study, and writes its summary to
 `postProcessing/verification_summary_monolithic.md`. No results of this study
 are recorded here.
 
-- The coupling takes 2 Newton iterations per time-step on the tutorial.
+- The coupling takes 2 or 3 Newton iterations per time-step on the tutorial.
 - `newtonIcoFluid` has no `fluxConsistentPatches` option, but its coupled
   pressure-velocity solve has no splitting error at the tube ends.
 - The velocity solid starts from the exact displacement with `restart yes`,
