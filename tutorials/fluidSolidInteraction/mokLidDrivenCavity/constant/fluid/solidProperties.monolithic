@@ -16,19 +16,18 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-solidModel    nonLinearGeometryTotalLagrangianTotalDisplacement;
+solidModel    meshMotionTotalDisplacement;
 
-nonLinearGeometryTotalLagrangianTotalDisplacementCoeffs
+meshMotionTotalDisplacementCoeffs
 {
-    solutionAlgorithm    PETScSNES;
+    // Finite-strain law solved on the current fluid mesh. The mesh depends on
+    // the current membrane position only, not on how it got there. The total
+    // Lagrangian form of the same law, solved on the undeformed mesh, also
+    // runs on the 32 x 32 mesh, but on 64 x 64 and finer its solver diverges
+    // at about 14.6 s, as the membrane nears its peak
+    finiteStrain         yes;
 
-    // Start each mesh-motion solve from the extrapolated displacement, so
-    // that the interior moves with the interface: without it, the first
-    // iterate carries the whole interface increment in the cells next to the
-    // interface, which fold once the increment exceeds about half their
-    // height, and the Krylov solve with the lagged preconditioner stagnates
-    // (see collapsibleChannel). Needs a ddt(D) scheme in fvSchemes
-    predictor            yes;
+    solutionAlgorithm    PETScSNES;
 }
 
 // ************************************************************************* //

@@ -167,23 +167,30 @@ solid, with the same St Venant-Kirchhoff law, mesh and momentum stabilisation
 as `solidProperties.standard`; the high-order residual is not available for
 it. The interface pressure has the `fixedGradient` condition that the coupling
 sets from the wall-normal momentum equation (`0/fluid/p.monolithic`). The
-fluid mesh is moved by a hyperelastic solid solved for the total displacement
-(`constant/fluid/dynamicMeshDict.monolithic`), so that the mesh depends only
-on the current membrane position. The velocity-based `velocityLaplacian`
+fluid mesh is moved by a hyperelastic solid, `meshMotionTotalDisplacement` with
+`finiteStrain yes` (`constant/fluid/solidProperties.monolithic`), solved for the
+total displacement, so that the mesh depends only on the current membrane
+position. The velocity-based `velocityLaplacian`
 motion of the partitioned set-up is path dependent: with the quasi-monolithic
 coupling, which moves the fluid mesh once per step to the predicted interface
 displacement, the cells above the membrane are squeezed a little more in every
-lid period, and the Newton solve fails at about 50 s.
+lid period, and the Newton solve fails at about 50 s. The model solves the
+elastic law on the current fluid mesh; with the same law solved on the
+undeformed mesh (`nonLinearGeometryTotalLagrangianTotalDisplacement`) the
+tutorial also runs, but on 64 x 64 and finer meshes that solve diverges at about
+14.6 s.
 
 Each time step needs three Newton iterations, with about 20 Krylov iterations
 each. The case takes about 1.5 minutes in serial, a sixth of the time of the
 partitioned IQN-ILS run on the same machine. Over $$t = 20$$-$$70$$ s the
-midpoint peak, trough and mean are 0.2890 m, 0.2000 m and 0.2437 m, against
+midpoint peak, trough and mean are 0.2893 m, 0.1996 m and 0.2437 m, against
 0.2886 m, 0.1982 m and 0.2423 m for the partitioned run with the high-order
 solid, and the two histories differ by at most 1% of the peak. Against
 `./Allrun standard`, which has the same solid discretisation, they differ by
-at most 0.5% of the peak; the remaining difference comes from the fluid
-solver and the fluid mesh motion.
+at most 0.5% of the peak. The difference is larger during the start-up, at most
+10.5 mm at 6.5 s, and shrinks with refinement: on the 64 x 64 mesh with
+$$\Delta t = 0.025$$ s it is at most 4.4 mm. The mesh and time-step studies of
+this coupling are in `verification/README.md`.
 
 ---
 
@@ -194,9 +201,10 @@ down slightly and then lifted by the developing cavity flow, the membrane
 oscillates with the 5 s period of the lid (Figure 2). On the tutorial mesh the
 midpoint oscillates between 0.200 m and 0.289 m, about a mean of 0.244 m, with
 the quasi-monolithic coupling, and between 0.198 m and 0.289 m, about a mean of
-0.242 m, with the partitioned coupling. Figure 2 and the verification study use
-the partitioned coupling; on the finest mesh of the verification study (96 x 96)
-it oscillates between 0.204 m and 0.286 m.
+0.242 m, with the partitioned coupling. Figure 2 shows the partitioned
+coupling. On the finest mesh of the verification study (96 x 96) the midpoint
+oscillates between 0.203 m and 0.287 m with the quasi-monolithic coupling, and
+between 0.204 m and 0.286 m with the partitioned coupling.
 
 ![Figure 1: Geometry and boundary conditions](images/mokLidDrivenCavity-geometry.png)
 
@@ -212,6 +220,7 @@ published solutions**
 | :--- | ---: | ---: | ---: |
 | solids4foam, quasi-monolithic, tutorial (32 x 32) | 0.289 | 0.200 | 0.244 |
 | solids4foam, partitioned, tutorial (32 x 32) | 0.289 | 0.198 | 0.242 |
+| solids4foam, quasi-monolithic, 96 x 96 | 0.287 | 0.203 | 0.244 |
 | solids4foam, partitioned, 96 x 96 | 0.286 | 0.204 | 0.244 |
 | Kratos, openings fixed, 128 x 128 [6] | 0.283 | 0.206 | 0.244 |
 | Valdés [3] | 0.269 | 0.197 | 0.232 |

@@ -14,8 +14,8 @@ Source an OpenFOAM environment with solids4foam built with PETSc, and run:
 
 ```bash
 cd tutorials/fluidSolidInteraction/mokLidDrivenCavity/verification
-./Allverify                  # all three studies
-./Allverify --study mesh     # one study: mesh, timestep or solid
+./Allverify                  # all five studies
+./Allverify --study mesh     # one study
 ./Allverify --quick          # smoke test: two members per study, to t = 10 s
 ./Allverify --reuse          # reuse members completed with the same settings
 ./Allverify --cores 4        # run every member on 4 MPI ranks
@@ -132,15 +132,16 @@ the `paper-fsi-verification` repository,
 
 ## Studies
 
-All members use the IQN-ILS coupling with the interface predictor, the FSI
-tolerance $$10^{-5}$$, `pimpleFluid` with the second-order backward scheme and
-the tutorial's under-relaxed non-final PIMPLE outer correctors, and a uniform
-mesh-motion diffusivity, as the tutorial does. The comparison window
-is $$t = 20$$-$$70$$ s, after the start-up transient. For each member the driver
-records the mean peak and trough per lid period, the time-mean, their distance
-outside the group B envelope, and the largest distance of the history from the
-band between the Valdés and fixed-opening Kratos curves. In the tables below,
-"FSI its" is the mean/maximum number of coupling iterations per time step.
+The members of the first three studies use the IQN-ILS coupling with the
+interface predictor, the FSI tolerance $$10^{-5}$$, `pimpleFluid` with the
+second-order backward scheme and the tutorial's under-relaxed non-final PIMPLE
+outer correctors, and a uniform mesh-motion diffusivity, as the tutorial does.
+The comparison window is $$t = 20$$-$$70$$ s, after the start-up transient. For
+each member the driver records the mean peak and trough per lid period, the
+time-mean, their distance outside the group B envelope, and the largest distance
+of the history from the band between the Valdés and fixed-opening Kratos curves.
+In the tables below, "FSI its" is the mean/maximum number of coupling iterations
+per time step.
 
 - `mesh`: the fluid and solid meshes are refined together (16, 32, 64 and 96
   cells across the cavity and along the membrane, eight cells through the
@@ -151,6 +152,9 @@ band between the Valdés and fixed-opening Kratos curves. In the tables below,
 - `solid`: the standard solid with two and eight cells through the thickness
   against the high-order solid with eight, on the 64 mesh at
   $$\Delta t = 0.1$$ s.
+- `monolithicMesh` and `monolithicTimestep`: the meshes and time steps of the
+  `mesh` and `timestep` studies with the quasi-monolithic coupling, the default
+  of the tutorial on OpenFOAM.com (OpenFOAM.com only).
 
 ### Mesh study (high-order solid, eight cells through the membrane, 2 ranks)
 
@@ -220,6 +224,33 @@ tutorial and the studies use eight. The high-order solid is the default of the
 partitioned case because it was requested; `./Allrun standard` selects the
 cheaper standard solid with the same result.
 
+### Quasi-monolithic coupling (6 ranks)
+
+| Study | Mesh | $$\Delta t$$ (s) | Peak (m) | Trough (m) | Mean (m) | Newton its |
+|---|---|---|---|---|---|---|
+| `monolithicMesh` | 16 x 16 | 0.2 | 0.2905 | 0.1963 | 0.2427 | 3.5/4 |
+| `monolithicMesh` | 32 x 32 | 0.1 | 0.2893 | 0.1996 | 0.2437 | 3.0/4 |
+| `monolithicMesh` | 64 x 64 | 0.05 | 0.2879 | 0.2024 | 0.2445 | 3.0/3 |
+| `monolithicMesh` | 96 x 96 | 0.025 | 0.2869 | 0.2032 | 0.2445 | 3.0/3 |
+| `monolithicTimestep` | 64 x 64 | 0.1 | 0.2880 | 0.2030 | 0.2448 | 3.0/4 |
+| `monolithicTimestep` | 64 x 64 | 0.05 | 0.2879 | 0.2024 | 0.2445 | 3.0/3 |
+| `monolithicTimestep` | 64 x 64 | 0.025 | 0.2877 | 0.2021 | 0.2443 | 3.0/3 |
+
+The response changes by 1.14%, 0.97% and 0.34% of the peak between successive
+meshes, and by 0.21% and 0.09% between successive time steps. On the 96 x 96
+mesh the peak, trough and mean are within 0.5% of the partitioned ones. As for
+the partitioned coupling, the sequence is not shown to be in the asymptotic
+range.
+
+The start-up is more sensitive to the mesh than the periodic response: the
+history differs from that on the 96 x 96 mesh by at most 22 mm on the 32 x 32
+mesh and 7.4 mm on the 64 x 64 mesh, both between 5 and 6 s, against 4.4 mm and
+1.0 mm after 20 s.
+
+The moving fluid mesh passes `checkMesh` at all 36 written times of every
+member, with a non-orthogonality of at most 66 degrees, and the peak and the
+trough repeat from one lid period to the next to 0.2% of the peak.
+
 ### FSI iterations
 
 With IQN-ILS and the predictor, a time step needs 2.5 coupling iterations on
@@ -279,13 +310,19 @@ convergence does not remove it.
 `Allverify` returns zero only when every check passes. The numbers are in
 `reference/mokLidDrivenCavity_verification_references.json`.
 
-- `mesh` and `timestep`: the change in the periodic response (the larger of
-  the peak and trough changes) between successive members decreases, or is
-  already below 0.1% of the peak, and the last change is below 1% of the peak.
+- `mesh`, `timestep` and their monolithic counterparts: the change in the
+  periodic response (the larger of the peak and trough changes) between
+  successive members decreases, or is already below 0.1% of the peak, and the
+  last change is below 1% of the peak.
+- `monolithicMesh` and `monolithicTimestep`, every member: the fluid mesh,
+  written every 2 s, always passes `checkMesh` with a non-orthogonality below 70
+  degrees, and the peak and the trough repeat from period to period to 0.5% of
+  the peak. These checks cover the failures seen with other mesh motions late in
+  the run, which the regression test, to 5 s, cannot see.
 - `solid`: every member agrees with the high-order solid to 1% of the peak.
-- For the finest `mesh` and `timestep` members and every `solid` member, the
-  result is compared with the group B references rather than with any single
-  one of them:
+- For the finest member of each mesh and time-step study and every `solid`
+  member, the result is compared with the group B references rather than with
+  any single one of them:
   - the peak, trough and mean must lie within 5% of the envelope spanned by
     Valdés, the fixed-opening Kratos solution and Tiba et al. (Tiba gives
     only the peak and the mean): at most 5% above its maximum and at most 5%
@@ -387,6 +424,11 @@ table, indicate the relative, not the absolute, cost. The 96 x 96 member took
 With `--quick` the driver runs the two coarsest members of each study to
 $$t = 10$$ s, which took about 12 minutes on two ranks in the earlier Sonic
 run (not repeated on xenosim).
+
+The quasi-monolithic studies were recorded on 15 December 2026 on a Mac Studio
+(macOS, OpenFOAM v2512, PETSc), on six ranks per member, and pass every
+check: `./Allverify --study monolithicMesh,monolithicTimestep --cores 6`. The
+96 x 96 member took 975 s on six ranks.
 
 ## Known limitations
 

@@ -125,7 +125,9 @@ release. For complete commit-level details and contributor information, see the
   motion of the partitioned set-up squeezes the cells above the membrane in
   every lid period and fails at about 50 s. The periodic peak, trough and mean
   agree with the partitioned high-order run to within 1%, at about a sixth of
-  its run time, and the regression test checks both couplings to t = 5 s.
+  its run time, and the regression test checks both couplings to t = 5 s. The
+  opt-in verification study has mesh and time-step sweeps of the coupling, which
+  also check the quality of the moving fluid mesh over the 70 s.
 - Navier-Stokes order studies for the `decayingTaylorGreenVortex`
   verification, run with `verification/Allverify navierStokes`. The steady
   body force also balances the convection (`convection yes` in the
