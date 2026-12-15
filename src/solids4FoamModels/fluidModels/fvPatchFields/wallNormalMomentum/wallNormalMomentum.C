@@ -27,6 +27,7 @@ License
 #include "wedgePolyPatch.H"
 #include "scalarMatrices.H"
 #include "HashSet.H"
+#include "globalPolyPatch.H"
 #ifdef OPENFOAM_COM
     #include "fvOptions.H"
     #include "fvMatrices.H"
@@ -46,6 +47,11 @@ namespace wallNormalMomentum
 {
 
 // * * * * * * * * * * * * * * * Local Functions * * * * * * * * * * * * * //
+
+// Cosine of the largest angle between the normals of wall faces that are
+// fitted together (45 degrees, the criterion of the newtonIcoFluid wall fits)
+static const scalar sharpEdgeCos = 0.7;
+
 
 // Synchronise the values of the patch points across processor and cyclic
 // boundaries
@@ -206,25 +212,61 @@ tensor tangentialSolve
 }
 
 
-// Return the values at the points of the patch from its face values: the
-// least-squares linear fit to the faces that share the point, or, at the
-// points on the edge of the patch (shared with another non-coupled patch,
-// except empty and wedge), an average with the values of mirrored faces
-// from quadratic fits
-tmp<vectorField> patchPointValues
+// Mark the points of the patch on its edge (shared with another
+// non-coupled patch, except empty and wedge), and those on a sharp edge of
+// the patch: the normal of one of their faces is more than 22.5 degrees from
+// the mean normal of the faces of the point, i.e. two faces more than 45
+// degrees apart where two faces meet. Both are synchronised, so that all
+// processors agree
+void markEdgePoints
 (
     const polyPatch& pp,
-    const vectorField& faceValues
+    scalarField& edgePoint,
+    scalarField& sharpPoint
 )
 {
-    const pointField& points = pp.localPoints();
-    const faceList& faces = pp.localFaces();
     const labelListList& pointFaces = pp.pointFaces();
-    const vectorField Cf(pp.faceCentres());
-    const vectorField Sf(pp.faceAreas());
 
-    // Mark the points on the edge of the patch
-    List<scalar> edgePoint(pp.nPoints(), 0.0);
+    sharpPoint.setSize(pp.nPoints());
+    sharpPoint = 0;
+    {
+        const vectorField Sf(pp.faceAreas());
+        const vectorField nf(Sf/mag(Sf));
+        List<vector> sumN(pp.nPoints(), vector::zero);
+
+        forAll(pointFaces, pointI)
+        {
+            const labelList& pFaces = pointFaces[pointI];
+
+            forAll(pFaces, i)
+            {
+                sumN[pointI] += nf[pFaces[i]];
+            }
+        }
+
+        syncPatchPoints(pp, sumN, plusEqOp<vector>(), vector::zero);
+
+        const scalar cosHalfAngle = Foam::cos(0.5*Foam::acos(sharpEdgeCos));
+
+        forAll(pointFaces, pointI)
+        {
+            const vector nMean(sumN[pointI]/max(mag(sumN[pointI]), VSMALL));
+            const labelList& pFaces = pointFaces[pointI];
+
+            forAll(pFaces, i)
+            {
+                if ((nf[pFaces[i]] & nMean) < cosHalfAngle)
+                {
+                    sharpPoint[pointI] = 1;
+                }
+            }
+        }
+
+        syncPatchPoints(pp, sharpPoint, maxEqOp<scalar>(), scalar(0));
+    }
+
+    edgePoint.setSize(pp.nPoints());
+    edgePoint = 0;
     {
         const Map<label>& meshPointMap = pp.meshPointMap();
         const polyBoundaryMesh& bm = pp.boundaryMesh();
@@ -255,76 +297,38 @@ tmp<vectorField> patchPointValues
 
         syncPatchPoints(pp, edgePoint, maxEqOp<scalar>(), scalar(0));
     }
+}
 
-    // Other points: the value at the point of the least-squares linear fit,
-    // in the tangent plane of the point, to the values of the faces that
-    // share the point; the sums are synchronised before the fit, so that
-    // the fit is the same on every processor
-    List<scalar> sumW(pp.nPoints(), 0.0);
-    List<vector> sumR(pp.nPoints(), vector::zero);
-    List<symmTensor> sumRR(pp.nPoints(), symmTensor::zero);
-    List<vector> sumPhi(pp.nPoints(), vector::zero);
-    List<tensor> sumRPhi(pp.nPoints(), tensor::zero);
-    List<vector> sumSf(pp.nPoints(), vector::zero);
 
-    forAll(pointFaces, pointI)
-    {
-        if (edgePoint[pointI] < 0.5)
-        {
-            const labelList& pFaces = pointFaces[pointI];
+// The quadratic-fit estimates at the edge and sharp-edge points of a whole
+// patch, given by its faces, points, point faces, face centres and area
+// vectors: estimates[faceI][fp] and weights[faceI][fp] are the estimate of
+// the face faceI at its point fp, if the point is on the edge of the patch
+// or on a sharp edge, and its weight (zero otherwise). pointValues are the
+// values of the linear fit at the other points
+void edgeFitEstimates
+(
+    const faceList& faces,
+    const pointField& points,
+    const labelListList& pointFaces,
+    const vectorField& Cf,
+    const vectorField& Sf,
+    const vectorField& faceValues,
+    const vectorField& pointValues,
+    const scalarField& edgePoint,
+    const scalarField& sharpPoint,
+    List<List<vector>>& estimates,
+    List<List<scalar>>& weights
+)
+{
+    estimates.setSize(faces.size());
+    weights.setSize(faces.size());
 
-            forAll(pFaces, i)
-            {
-                const label faceI = pFaces[i];
-                const vector r(Cf[faceI] - points[pointI]);
-
-                sumW[pointI] += 1;
-                sumR[pointI] += r;
-                sumRR[pointI] += sqr(r);
-                sumPhi[pointI] += faceValues[faceI];
-                sumRPhi[pointI] += r*faceValues[faceI];
-                sumSf[pointI] += Sf[faceI];
-            }
-        }
-    }
-
-    syncPatchPoints(pp, sumW, plusEqOp<scalar>(), scalar(0));
-    syncPatchPoints(pp, sumR, plusEqOp<vector>(), vector::zero);
-    syncPatchPoints(pp, sumRR, plusEqOp<symmTensor>(), symmTensor::zero);
-    syncPatchPoints(pp, sumPhi, plusEqOp<vector>(), vector::zero);
-    syncPatchPoints(pp, sumRPhi, plusEqOp<tensor>(), tensor::zero);
-    syncPatchPoints(pp, sumSf, plusEqOp<vector>(), vector::zero);
-
-    tmp<vectorField> tpointValues(new vectorField(pp.nPoints(), vector::zero));
-    vectorField& pointValues = tmpRef(tpointValues);
-
-    forAll(pointValues, pointI)
-    {
-        if (edgePoint[pointI] < 0.5)
-        {
-            // phi = phi_p + (r & G), G tangential: eliminating phi_p gives
-            // M & G = R, solved in the tangent plane with the directions
-            // without data (e.g. the empty direction of a 2-D mesh) left out
-            const scalar W = sumW[pointI];
-            const vector& R1 = sumR[pointI];
-            const vector n(sumSf[pointI]/mag(sumSf[pointI]));
-            const symmTensor P(I - sqr(n));
-            const symmTensor M(symm(P & (sumRR[pointI] - sqr(R1)/W) & P));
-            const tensor R(P & (sumRPhi[pointI] - R1*sumPhi[pointI]/W));
-            const tensor G(tangentialSolve(M, R, n));
-
-            pointValues[pointI] = (sumPhi[pointI] - (R1 & G))/W;
-        }
-    }
-
-    List<vector> sumValues(pp.nPoints(), vector::zero);
-    List<scalar> sumWeights(pp.nPoints(), 0.0);
-
-    // Edge points: the average over the adjacent faces of (phi_f + phi_g)/2,
-    // where g is the face f mirrored through the point and phi_g its value
-    // from a quadratic fit about f. This has the leading error of the
-    // linear fit at the other points, so that the errors of the point values
-    // stay smooth up to the edge of the patch
+    // The estimate of face f at its edge point is (phi_f + phi_g)/2, where g
+    // is the face f mirrored through the point and phi_g its value from a
+    // quadratic fit about f. This has the leading error of the linear fit at
+    // the other points, so that the errors of the point values stay smooth
+    // up to the edge of the patch
 
     forAll(faces, faceI)
     {
@@ -333,7 +337,7 @@ tmp<vectorField> patchPointValues
         bool hasEdgePoint = false;
         forAll(f, fp)
         {
-            if (edgePoint[f[fp]] > 0.5)
+            if (edgePoint[f[fp]] > 0.5 || sharpPoint[f[fp]] > 0.5)
             {
                 hasEdgePoint = true;
             }
@@ -355,7 +359,8 @@ tmp<vectorField> patchPointValues
         const vector e2(n ^ e1);
 
         // Stencil: the faces that share a point with the face, and the faces
-        // that share a point with those (on this processor)
+        // that share a point with those, except those whose normals are more
+        // than 45 degrees from that of the face
         labelHashSet stencil;
         forAll(f, fp)
         {
@@ -371,7 +376,12 @@ tmp<vectorField> patchPointValues
 
                     forAll(gFaces, j)
                     {
-                        if (gFaces[j] != faceI)
+                        if
+                        (
+                            gFaces[j] != faceI
+                         && (n & Sf[gFaces[j]])
+                          > sharpEdgeCos*mag(Sf[gFaces[j]])
+                        )
                         {
                             stencil.insert(gFaces[j]);
                         }
@@ -447,9 +457,9 @@ tmp<vectorField> patchPointValues
         List<scalar> pivots;
         List<vector> c(solveSmallSystem(A, b, pivots));
 
-        // The faces do not determine the fit (e.g. where a processor
-        // boundary cuts the stencil): linear extrapolation from the face
-        // value and the values at the other points of the face instead
+        // The faces do not determine the fit (e.g. too few faces on the
+        // side of a sharp edge): linear extrapolation from the face value
+        // and the values at the other points of the face instead
         bool deficient = (stencil.size() < nKept || !(kept[0] || kept[1]));
         for (label i = 0; i < 5; ++i)
         {
@@ -465,7 +475,7 @@ tmp<vectorField> patchPointValues
             tensor R(tensor::zero);
             forAll(f, fp)
             {
-                if (edgePoint[f[fp]] < 0.5)
+                if (edgePoint[f[fp]] < 0.5 && sharpPoint[f[fp]] < 0.5)
                 {
                     const vector r(points[f[fp]] - Cf[faceI]);
                     M += sqr(r);
@@ -479,11 +489,14 @@ tmp<vectorField> patchPointValues
             c[1] = hf*(e2 & G);
         }
 
+        estimates[faceI].setSize(f.size(), vector::zero);
+        weights[faceI].setSize(f.size(), 0.0);
+
         forAll(f, fp)
         {
             const label pointI = f[fp];
 
-            if (edgePoint[pointI] > 0.5)
+            if (edgePoint[pointI] > 0.5 || sharpPoint[pointI] > 0.5)
             {
                 const vector r(points[pointI] - Cf[faceI]);
                 const scalar x = (r & e1)/hf;
@@ -501,18 +514,249 @@ tmp<vectorField> patchPointValues
                 const scalar yb = (eb & e2)/hf;
 
                 // (phi_f + phi_fit(2 r))/2, without the cross term
-                sumValues[pointI] +=
-                    w
+                const vector estimate
+                (
+                    faceValues[faceI]
+                  + c[0]*x + c[1]*y
+                  + c[2]*sqr(x) + c[3]*2*x*y + c[4]*sqr(y)
+                  - 0.25
                    *(
-                        faceValues[faceI]
-                      + c[0]*x + c[1]*y
-                      + c[2]*sqr(x) + c[3]*2*x*y + c[4]*sqr(y)
-                      - 0.25
-                       *(
-                            c[2]*xa*xb + c[3]*(xa*yb + ya*xb)
-                          + c[4]*ya*yb
-                        )
-                    );
+                        c[2]*xa*xb + c[3]*(xa*yb + ya*xb)
+                      + c[4]*ya*yb
+                    )
+                );
+
+                estimates[faceI][fp] = estimate;
+                weights[faceI][fp] = w;
+            }
+        }
+    }
+}
+
+
+// Return the values of a field on the points of the patch on the points of
+// the global patch
+template<class Type>
+tmp<Field<Type>> globalPatchPointValues
+(
+    const globalPolyPatch& gpp,
+    const Field<Type>& values
+)
+{
+    const Field<Type> zoneValues(gpp.patchPointToGlobal(values));
+    const labelList& zonePoints = gpp.globalPatch().meshPoints();
+
+    tmp<Field<Type>> tresult(new Field<Type>(zonePoints.size()));
+    Field<Type>& result = tmpRef(tresult);
+
+    forAll(zonePoints, pointI)
+    {
+        result[pointI] = zoneValues[zonePoints[pointI]];
+    }
+
+    return tresult;
+}
+
+
+// The value at the point fp of the face faceI of a whole patch, on a sharp
+// edge: the weighted mean of the one-sided estimates of the faces of the
+// point on the side of the edge of faceI (normals within 45 degrees of its
+// normal)
+vector sharpSideValue
+(
+    const faceList& faces,
+    const labelListList& pointFaces,
+    const vectorField& Sf,
+    const List<List<vector>>& estimates,
+    const List<List<scalar>>& weights,
+    const label faceI,
+    const label fp
+)
+{
+    const label pointI = faces[faceI][fp];
+    const labelList& pFaces = pointFaces[pointI];
+
+    vector sideV(vector::zero);
+    scalar sideW = 0;
+
+    forAll(pFaces, i)
+    {
+        const label faceJ = pFaces[i];
+
+        if
+        (
+            (Sf[faceI] & Sf[faceJ])
+          > sharpEdgeCos*mag(Sf[faceI])*mag(Sf[faceJ])
+        )
+        {
+            const label fpJ = faces[faceJ].which(pointI);
+            sideV += weights[faceJ][fpJ]*estimates[faceJ][fpJ];
+            sideW += weights[faceJ][fpJ];
+        }
+    }
+
+    return sideV/max(sideW, VSMALL);
+}
+
+
+// Set the values of a field at the vertices of each face of the patch from
+// its face values. At the points of the patch they are the values of the
+// least-squares linear fit to the faces that share the point, or, at the
+// points on the edge of the patch, the average of the quadratic-fit
+// estimates of its faces (edgeFitEstimates). At a point on a sharp edge of
+// the patch, each face takes the weighted mean of the estimates of the
+// faces on its own side of the edge, so that the point has one value per
+// side.
+//
+// The linear fits and the means at the edge points are synchronised across
+// processor and cyclic boundaries. The quadratic fits, and the values on
+// each side of a sharp edge, use the faces of the whole patch: on a patch
+// with faces on more than one processor, those of the global patch gpp,
+// gathered from all processors, so that they do not depend on the
+// decomposition; gppPtr is null otherwise
+void patchPointValues
+(
+    const polyPatch& pp,
+    const scalarField& edgePoint,
+    const scalarField& sharpPoint,
+    const globalPolyPatch* gppPtr,
+    const vectorField& faceValues,
+    List<List<vector>>& facePointValues
+)
+{
+    const pointField& points = pp.localPoints();
+    const faceList& faces = pp.localFaces();
+    const labelListList& pointFaces = pp.pointFaces();
+    const vectorField Cf(pp.faceCentres());
+    const vectorField Sf(pp.faceAreas());
+
+    // Other points: the value at the point of the least-squares linear fit,
+    // in the tangent plane of the point, to the values of the faces that
+    // share the point; the sums are synchronised before the fit, so that
+    // the fit is the same on every processor
+    List<scalar> sumW(pp.nPoints(), 0.0);
+    List<vector> sumR(pp.nPoints(), vector::zero);
+    List<symmTensor> sumRR(pp.nPoints(), symmTensor::zero);
+    List<vector> sumPhi(pp.nPoints(), vector::zero);
+    List<tensor> sumRPhi(pp.nPoints(), tensor::zero);
+    List<vector> sumSf(pp.nPoints(), vector::zero);
+
+    forAll(pointFaces, pointI)
+    {
+        if (edgePoint[pointI] < 0.5)
+        {
+            const labelList& pFaces = pointFaces[pointI];
+
+            forAll(pFaces, i)
+            {
+                const label faceI = pFaces[i];
+                const vector r(Cf[faceI] - points[pointI]);
+
+                sumW[pointI] += 1;
+                sumR[pointI] += r;
+                sumRR[pointI] += sqr(r);
+                sumPhi[pointI] += faceValues[faceI];
+                sumRPhi[pointI] += r*faceValues[faceI];
+                sumSf[pointI] += Sf[faceI];
+            }
+        }
+    }
+
+    syncPatchPoints(pp, sumW, plusEqOp<scalar>(), scalar(0));
+    syncPatchPoints(pp, sumR, plusEqOp<vector>(), vector::zero);
+    syncPatchPoints(pp, sumRR, plusEqOp<symmTensor>(), symmTensor::zero);
+    syncPatchPoints(pp, sumPhi, plusEqOp<vector>(), vector::zero);
+    syncPatchPoints(pp, sumRPhi, plusEqOp<tensor>(), tensor::zero);
+    syncPatchPoints(pp, sumSf, plusEqOp<vector>(), vector::zero);
+
+    vectorField pointValues(pp.nPoints(), vector::zero);
+
+    forAll(pointValues, pointI)
+    {
+        if (edgePoint[pointI] < 0.5)
+        {
+            // phi = phi_p + (r & G), G tangential: eliminating phi_p gives
+            // M & G = R, solved in the tangent plane with the directions
+            // without data (e.g. the empty direction of a 2-D mesh) left out
+            const scalar W = sumW[pointI];
+            const vector& R1 = sumR[pointI];
+            const vector n(sumSf[pointI]/mag(sumSf[pointI]));
+            const symmTensor P(I - sqr(n));
+            const symmTensor M(symm(P & (sumRR[pointI] - sqr(R1)/W) & P));
+            const tensor R(P & (sumRPhi[pointI] - R1*sumPhi[pointI]/W));
+            const tensor G(tangentialSolve(M, R, n));
+
+            pointValues[pointI] = (sumPhi[pointI] - (R1 & G))/W;
+        }
+    }
+
+
+    // The whole patch, and the indices of the faces of the patch in it (the
+    // order of the points of a face is the same)
+    labelList wholeFace(identity(pp.size()));
+    vectorField globalCf;
+    vectorField globalSf;
+    vectorField globalFaceValues;
+    vectorField globalPointValues;
+    scalarField globalEdgePoint;
+    scalarField globalSharpPoint;
+
+    if (gppPtr)
+    {
+        const globalPolyPatch& gpp = *gppPtr;
+
+        wholeFace = gpp.faceToGlobalAddr();
+        globalCf = gpp.patchFaceToGlobal(Cf);
+        globalSf = gpp.patchFaceToGlobal(Sf);
+        globalFaceValues = gpp.patchFaceToGlobal(faceValues);
+        globalPointValues = globalPatchPointValues(gpp, pointValues);
+        globalEdgePoint = globalPatchPointValues(gpp, edgePoint);
+        globalSharpPoint = globalPatchPointValues(gpp, sharpPoint);
+    }
+
+    const faceList& wholeFaces =
+        gppPtr ? gppPtr->globalPatch().localFaces() : faces;
+    const labelListList& wholePointFaces =
+        gppPtr ? gppPtr->globalPatch().pointFaces() : pointFaces;
+    const vectorField& wholeSf = gppPtr ? globalSf : Sf;
+
+    List<List<vector>> estimates;
+    List<List<scalar>> weights;
+
+    edgeFitEstimates
+    (
+        wholeFaces,
+        gppPtr ? gppPtr->globalPatch().localPoints() : points,
+        wholePointFaces,
+        gppPtr ? globalCf : Cf,
+        wholeSf,
+        gppPtr ? globalFaceValues : faceValues,
+        gppPtr ? globalPointValues : pointValues,
+        gppPtr ? globalEdgePoint : edgePoint,
+        gppPtr ? globalSharpPoint : sharpPoint,
+        estimates,
+        weights
+    );
+
+    // Edge points that are not on a sharp edge: the weighted mean of the
+    // estimates of their faces, summed over the faces of each processor and
+    // synchronised across processor and cyclic boundaries
+    List<vector> sumValues(pp.nPoints(), vector::zero);
+    List<scalar> sumWeights(pp.nPoints(), 0.0);
+
+    forAll(faces, faceI)
+    {
+        const face& f = faces[faceI];
+        const label wholeFaceI = wholeFace[faceI];
+
+        forAll(f, fp)
+        {
+            const label pointI = f[fp];
+
+            if (edgePoint[pointI] > 0.5 && sharpPoint[pointI] < 0.5)
+            {
+                const scalar w = weights[wholeFaceI][fp];
+                sumValues[pointI] += w*estimates[wholeFaceI][fp];
                 sumWeights[pointI] += w;
             }
         }
@@ -523,7 +767,7 @@ tmp<vectorField> patchPointValues
 
     forAll(pointValues, pointI)
     {
-        if (edgePoint[pointI] > 0.5)
+        if (edgePoint[pointI] > 0.5 && sharpPoint[pointI] < 0.5)
         {
             pointValues[pointI] = sumValues[pointI]/sumWeights[pointI];
         }
@@ -574,9 +818,56 @@ tmp<vectorField> patchPointValues
                 pointValues[pointI] = a*(a & pointValues[pointI]);
             }
         }
-    }
 
-    return tpointValues;
+        // The values at the vertices of each face: the point values, except
+        // at the points on a sharp edge, where a face takes the value on its
+        // side of the edge
+        facePointValues.setSize(faces.size());
+
+        forAll(faces, faceI)
+        {
+            const face& f = faces[faceI];
+            List<vector>& values = facePointValues[faceI];
+            values.setSize(f.size());
+
+            forAll(f, fp)
+            {
+                const label pointI = f[fp];
+
+                if (sharpPoint[pointI] < 0.5)
+                {
+                    values[fp] = pointValues[pointI];
+                    continue;
+                }
+
+                vector v
+                (
+                    sharpSideValue
+                    (
+                        wholeFaces,
+                        wholePointFaces,
+                        wholeSf,
+                        estimates,
+                        weights,
+                        wholeFace[faceI],
+                        fp
+                    )
+                );
+
+                if (nWedges[pointI] == 1)
+                {
+                    v = transform(wedgeT[pointI], v);
+                }
+                else if (nWedges[pointI] > 1)
+                {
+                    const vector& a = wedgeAxis[pointI];
+                    v = a*(a & v);
+                }
+
+                values[fp] = v;
+            }
+        }
+    }
 }
 
 
@@ -586,7 +877,7 @@ tmp<vectorField> patchPointValues
 tmp<tensorField> patchSurfaceGradient
 (
     const polyPatch& pp,
-    const vectorField& pointValues
+    const List<List<vector>>& facePointValues
 )
 {
     const pointField& points = pp.localPoints();
@@ -604,6 +895,8 @@ tmp<tensorField> patchSurfaceGradient
 
         // Edge normal times length, in the face plane and pointing out of
         // the face (the points are ordered anticlockwise about n)
+        const List<vector>& values = facePointValues[faceI];
+
         forAll(f, fp)
         {
             const label a = f[fp];
@@ -611,7 +904,7 @@ tmp<tensorField> patchSurfaceGradient
 
             grad[faceI] +=
                 ((points[b] - points[a]) ^ n)
-               *(0.5*(pointValues[a] + pointValues[b]));
+               *(0.5*(values[fp] + values[f.fcIndex(fp)]));
         }
 
         grad[faceI] /= magSf;
@@ -633,6 +926,33 @@ tmp<scalarField> faceViscousNormal
     const label patchI = patch.index();
     const polyPatch& pp = patch.patch();
 
+    // The points on the edge and on sharp edges of the patch and, on a patch
+    // with such points and with faces on more than one processor, the global
+    // patch for their quadratic fits. All processors take the same decision,
+    // as the global patch communicates
+    scalarField edgePoint;
+    scalarField sharpPoint;
+    markEdgePoints(pp, edgePoint, sharpPoint);
+
+    bool hasEdgePoints = false;
+    forAll(edgePoint, pointI)
+    {
+        if (edgePoint[pointI] > 0.5 || sharpPoint[pointI] > 0.5)
+        {
+            hasEdgePoints = true;
+        }
+    }
+
+    const bool split =
+        returnReduce(hasEdgePoints, orOp<bool>())
+     && returnReduce(label(pp.size() > 0), sumOp<label>()) > 1;
+
+    autoPtr<globalPolyPatch> gpp
+    (
+        split ? new globalPolyPatch(pp.name(), pp.boundaryMesh().mesh()) : NULL
+    );
+    const globalPolyPatch* gppPtr = split ? &gpp() : NULL;
+
     // Velocity gradient at the faces: the surface gradient of the wall
     // velocity, and the normal derivative from the wall velocity and the
     // cell value, corrected for the tangential offset k of the cell centre.
@@ -647,19 +967,25 @@ tmp<scalarField> faceViscousNormal
     const vectorField k(d - nd*n);
     const vectorField& Uw = U.boundaryField()[patchI];
     const vectorField UP(U.boundaryField()[patchI].patchInternalField());
-    const vectorField UwPoints(patchPointValues(pp, Uw));
-    const tensorField surfaceGradUw(patchSurfaceGradient(pp, UwPoints));
+    List<List<vector>> UwFacePoints;
+    patchPointValues(pp, edgePoint, sharpPoint, gppPtr, Uw, UwFacePoints);
+    const tensorField surfaceGradUw(patchSurfaceGradient(pp, UwFacePoints));
     const vectorField kGradUw(k & surfaceGradUw);
     const vectorField dUdn((Uw - UP - kGradUw)/nd);
     const tensorField gradUf(n*dUdn + surfaceGradUw);
 
     // Face vorticity, curl(U) = 2*(*skew(grad(U))) as in fvc::curl
-    const vectorField omegaf(2.0*(*skew(gradUf)));
+    const vectorField halfOmegaf(*skew(gradUf));
+    const vectorField omegaf(2.0*halfOmegaf);
 
     // n & curl(omega) at the faces from the circulation of omega round the
     // face, with the vorticity at the points interpolated from the faces.
     // Boundary faces are ordered anticlockwise about their outward normal
-    const vectorField omegaPoints(patchPointValues(pp, omegaf));
+    List<List<vector>> omegaFacePoints;
+    patchPointValues
+    (
+        pp, edgePoint, sharpPoint, gppPtr, omegaf, omegaFacePoints
+    );
     const pointField& points = pp.localPoints();
     const faceList& faces = pp.localFaces();
 
@@ -668,6 +994,8 @@ tmp<scalarField> faceViscousNormal
     {
         const face& f = faces[faceI];
 
+        const List<vector>& omegaPoints = omegaFacePoints[faceI];
+
         scalar circulation = 0;
         forAll(f, fp)
         {
@@ -675,17 +1003,16 @@ tmp<scalarField> faceViscousNormal
             const label b = f[f.fcIndex(fp)];
 
             circulation +=
-                0.5*(omegaPoints[a] + omegaPoints[b])
+                0.5*(omegaPoints[fp] + omegaPoints[f.fcIndex(fp)])
               & (points[b] - points[a]);
         }
 
         curlOmegaN[faceI] = circulation/patch.magSf()[faceI];
     }
 
-    tmp<scalarField> tresult
-    (
-        new scalarField(-mu.boundaryField()[patchI]*curlOmegaN)
-    );
+    const scalarField muW(mu.boundaryField()[patchI]);
+    const scalarField muCurlOmegaN(muW*curlOmegaN);
+    tmp<scalarField> tresult(new scalarField(-muCurlOmegaN));
 
     // Variable viscosity: 2*n & (symm(grad(U)) & grad(mu)), with the Gauss
     // linear gradient of mu. The maximum and minimum (of the cell and wall
@@ -715,8 +1042,9 @@ tmp<scalarField> faceViscousNormal
         );
         const symmTensorField Df(symm(gradUf));
         const vectorField DfGradMu(Df & gradMuP);
+        const scalarField nDfGradMu(n & DfGradMu);
 
-        tmpRef(tresult) += 2.0*(n & DfGradMu);
+        tmpRef(tresult) += 2.0*nDfGradMu;
     }
 
     return tresult;
@@ -781,9 +1109,9 @@ tmp<scalarField> patchNormal
         const volScalarField& rho = db.lookupObject<volScalarField>("rho");
         const volScalarField muEff(rho*nuEff);
 
-        term =
-            faceViscousNormal(patch, U, muEff)
-           /rho.boundaryField()[patch.index()];
+        const scalarField muTerm(faceViscousNormal(patch, U, muEff));
+
+        term = muTerm/rho.boundaryField()[patch.index()];
     }
     else
     {

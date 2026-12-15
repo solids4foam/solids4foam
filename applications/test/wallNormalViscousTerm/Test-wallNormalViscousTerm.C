@@ -38,6 +38,11 @@ Description
     + div(mu*dev2(T(grad(U)))) in the cells next to the wall, and the
     errors of the wall pressure increment g/deltaCoeffs that each gives.
 
+    The largest error on the faces next to a sharp edge of the wall, where
+    the evaluation does not mix the faces of the two sides (see
+    wallNormalMomentum.H), is also printed (cornerLinf: the faces with a
+    point on an edge between faces more than 45 degrees apart).
+
     Usage: Test-wallNormalViscousTerm [-variableMu] [-parallel]
     prints one line; see case/regressionTest.sh for the checks.
 
@@ -47,6 +52,7 @@ Description
 #include "wallNormalMomentum.H"
 #include "compatibilityFunctions.H"
 #include "wedgePolyPatch.H"
+#include "syncTools.H"
 
 using namespace Foam;
 
@@ -344,6 +350,85 @@ int main(int argc, char *argv[])
     // Mesh size: the mean distance of the wall-cell centres from the wall
     const scalar h = gSum(magSf*deltaInv)/area;
 
+    // Faces with a point on a sharp edge of the wall, and the largest error
+    // there. As in wallNormalMomentum, a point is on a sharp edge if the
+    // normal of one of its faces is more than 22.5 degrees from the mean
+    // normal of its faces, which is summed across processors, so that a
+    // corner whose sides are on different processors is found
+    scalar cornerLinf = 0;
+    {
+        const polyPatch& pp = patch.patch();
+        const labelListList& pointFaces = pp.pointFaces();
+        const vectorField nf(pp.faceNormals());
+        List<vector> sumN(pp.nPoints(), vector::zero);
+
+        forAll(pointFaces, pointI)
+        {
+            const labelList& pFaces = pointFaces[pointI];
+
+            forAll(pFaces, i)
+            {
+                sumN[pointI] += nf[pFaces[i]];
+            }
+        }
+
+#ifdef OPENFOAM_NOT_EXTEND
+        syncTools::syncPointList
+        (
+            mesh, pp.meshPoints(), sumN, plusEqOp<vector>(), vector::zero
+        );
+#else
+        syncTools::syncPointList
+        (
+            mesh, pp.meshPoints(), sumN, plusEqOp<vector>(), vector::zero,
+            false
+        );
+#endif
+
+        const scalar cosHalfAngle = Foam::cos(0.5*Foam::acos(0.7));
+        List<scalar> sharp(pp.nPoints(), 0.0);
+
+        forAll(pointFaces, pointI)
+        {
+            const vector nMean(sumN[pointI]/max(mag(sumN[pointI]), VSMALL));
+            const labelList& pFaces = pointFaces[pointI];
+
+            forAll(pFaces, i)
+            {
+                if ((nf[pFaces[i]] & nMean) < cosHalfAngle)
+                {
+                    sharp[pointI] = 1;
+                }
+            }
+        }
+
+#ifdef OPENFOAM_NOT_EXTEND
+        syncTools::syncPointList
+        (
+            mesh, pp.meshPoints(), sharp, maxEqOp<scalar>(), scalar(0)
+        );
+#else
+        syncTools::syncPointList
+        (
+            mesh, pp.meshPoints(), sharp, maxEqOp<scalar>(), scalar(0), false
+        );
+#endif
+
+        const faceList& faces = pp.localFaces();
+        forAll(faces, faceI)
+        {
+            forAll(faces[faceI], fp)
+            {
+                if (sharp[faces[faceI][fp]] > 0.5)
+                {
+                    cornerLinf = max(cornerLinf, mag(errNew[faceI]));
+                }
+            }
+        }
+
+        reduce(cornerLinf, maxOp<scalar>());
+    }
+
     Info<< "wallNormalViscousTerm"
         << " nFaces " << nFaces
         << " h " << h
@@ -357,6 +442,7 @@ int main(int argc, char *argv[])
         << " oldPL2 " << Foam::sqrt(gSum(magSf*sqr(errOldP))/area)
         << " oldRatio " << gSum(magSf*gOld*gExact)/gSum(magSf*sqr(gExact))
         << " newRatio " << gSum(magSf*gNew*gExact)/gSum(magSf*sqr(gExact))
+        << " cornerLinf " << cornerLinf
         << endl;
 
     Info<< "End" << endl;

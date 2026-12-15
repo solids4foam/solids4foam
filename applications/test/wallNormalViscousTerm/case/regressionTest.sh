@@ -7,9 +7,9 @@ IFS=$'\n\t'
 # Runs Test-wallNormalViscousTerm, which compares the face evaluation of
 # wallNormalMomentum with the exact n & laplacian(u) of a divergence-free
 # field on the curved, non-orthogonal, graded wall of an annular sector, in
-# 2-D and 3-D and with a variable viscosity, and on the wall of an
-# axisymmetric wedge, on a sequence of meshes, and in parallel against
-# serial. See README.md
+# 2-D and 3-D and with a variable viscosity, on the wall of an
+# axisymmetric wedge and round a convex corner of the wall, on a sequence of
+# meshes, and in parallel against serial. See README.md
 # ============================================================
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -140,6 +140,44 @@ function writeWedgeMesh()
     }' > "${BLOCK_MESH_DICT}"
 }
 
+# Write the blockMeshDict of an L-shaped 2-D domain round a convex 90 degree
+# corner of the wall: the fluid is [0, 2]^2 without [0, 1]^2, the wall is
+# x = 1 (0 < y < 1) and y = 1 (0 < x < 1), all rotated by 0.3 rad and
+# shifted. The fluid angle at the corner is 270 degrees, as at the trailing
+# corners of the Turek-Hron flag. Argument: N (cells along each wall side)
+function writeCornerMesh()
+{
+    local N=$1
+
+    awk -v N="${N}" 'BEGIN {
+        a = 0.3; ca = cos(a); sa = sin(a); x0 = 0.2; y0 = 0.1
+        split("0 1 2 0 1 2 1 2", X, " "); split("1 1 1 2 2 2 0 0", Y, " ")
+        print "FoamFile\n{\n    version     2.0;\n    format      ascii;"
+        print "    class       dictionary;\n    object      blockMeshDict;\n}\n"
+        print "vertices\n("
+        for (k = 0; k < 2; k++)
+            for (i = 1; i <= 8; i++)
+                printf "    (%.15g %.15g %.15g)\n", x0 + ca*X[i] - sa*Y[i],
+                    y0 + sa*X[i] + ca*Y[i], 0.1*k
+        print ");\n\nblocks\n("
+        printf "    hex (0 1 4 3 8 9 12 11) (%d %d 1) simpleGrading (1 1.5 1)\n", N, N
+        printf "    hex (1 2 5 4 9 10 13 12) (%d %d 1) simpleGrading (1.5 1.5 1)\n", N, N
+        printf "    hex (6 7 2 1 14 15 10 9) (%d %d 1) simpleGrading (1.5 1 1)\n", N, N
+        print ");\n\nedges\n(\n);\n\nboundary\n("
+        print "    wall\n    {\n        type wall;\n        faces\n        ("
+        print "            (0 1 9 8)\n            (6 14 9 1)\n        );\n    }"
+        print "    outer\n    {\n        type patch;\n        faces\n        ("
+        print "            (0 8 11 3)\n            (3 11 12 4)\n            (4 12 13 5)"
+        print "            (2 5 13 10)\n            (7 2 10 15)\n            (6 7 15 14)"
+        print "        );\n    }"
+        print "    frontAndBack\n    {\n        type empty;\n        faces\n        ("
+        print "            (0 3 4 1)\n            (1 4 5 2)\n            (6 1 2 7)"
+        print "            (8 9 12 11)\n            (9 10 13 12)\n            (14 15 10 9)"
+        print "        );\n    }"
+        print ");"
+    }' > "${BLOCK_MESH_DICT}"
+}
+
 # Run one mesh; prints the result line of the application
 function runCase()
 {
@@ -157,6 +195,9 @@ function runCase()
         if [[ "${DIM}" == "wedge" ]]
         then
             writeWedgeMesh "${N}"
+        elif [[ "${DIM}" == "corner" ]]
+        then
+            writeCornerMesh "${N}"
         else
             writeBlockMesh "${N}" "${DIM}"
         fi
@@ -274,11 +315,31 @@ do
 done
 checkSeries "Axisymmetric (wedge), uniform viscosity" "${LINES[@]}"
 
+# Convex 90 degree corner of the wall. The point fits do not mix the faces
+# of the two sides: each side has its own one-sided value at the corner, so
+# the faces next to the corner (cornerLinf) also converge (mixing the sides
+# gives an error there that grows like 1/h)
+echo "2-D convex corner"
+LINES=()
+for N in 10 20 40 80 160
+do
+    LINES+=("$(runCase "corner-n${N}" "${N}" corner "")")
+done
+checkSeries "2-D convex corner" "${LINES[@]}"
+n=${#LINES[@]}
+echo "  order cornerLinf: $(order cornerLinf "${LINES[n-2]}" "${LINES[n-1]}")" \
+    | tee -a "${CHECKS}"
+awk -v c="$(order cornerLinf "${LINES[n-2]}" "${LINES[n-1]}")" \
+    'BEGIN { exit !(c >= 0.8) }' \
+    || failed "2-D convex corner: order of the error next to the corner"
+LINESCORNER=("${LINES[@]}")
+
 # Parallel against serial: the processor boundary crosses the wall. In 2-D
-# it is away from the edges of the wall patch, and the results must be the
-# same. In 3-D it also crosses the edges of the patch, where the quadratic
-# fits of the edge points use the faces on their own processor only, so the
-# errors may differ slightly
+# it is away from the edges of the wall patch; in 3-D it also crosses the
+# edges of the patch, and on the corner mesh it passes through the corner
+# with the two sides on different processors, and cuts the faces of one side
+# next to it. The quadratic fits at the edges and corners use the faces of
+# the whole patch, so the results must equal the serial ones (to round-off)
 function runParallel()
 {
     local CASE_DIR=$1
@@ -289,6 +350,37 @@ function runParallel()
             || failed "${APP} -parallel"
     )
     grep "^wallNormalViscousTerm" "${CASE_DIR}/log.${APP}.parallel"
+}
+
+# Decompose the corner mesh of N cells per side by hand: processor 1 holds
+# the block below the corner (the wall side x = 1) and the second and third
+# columns of cells from the corner of the block left of it (the wall side
+# y = 1), processor 0 the rest, including the cells of that side at the
+# corner. blockMesh numbers the cells block by block, with i fastest
+function writeCornerDecomposition()
+{
+    local CASE_DIR=$1
+    local N=$2
+
+    awk -v N="${N}" 'BEGIN {
+        print "FoamFile\n{\n    version     2.0;\n    format      ascii;"
+        print "    class       labelList;\n    object      cellDecomposition;"
+        print "}\n"
+        print 3*N*N "\n("
+        for (j = 0; j < N; j++)
+            for (i = 0; i < N; i++)
+                print (i == N - 2 || i == N - 3 ? 1 : 0)
+        for (c = 0; c < N*N; c++) print 0
+        for (c = 0; c < N*N; c++) print 1
+        print ")"
+    }' > "${CASE_DIR}/constant/cellDecomposition"
+
+    awk '{
+        if ($1 == "method") { print "method          manual;" } else { print }
+    } END {
+        print "\nmanualCoeffs\n{\n    dataFile    \"cellDecomposition\";\n}"
+    }' "${CASE_DIR}/system/decomposeParDict" > "${CASE_DIR}/decomposeParDict"
+    mv "${CASE_DIR}/decomposeParDict" "${CASE_DIR}/system/decomposeParDict"
 }
 
 function compareParallel()
@@ -302,7 +394,7 @@ function compareParallel()
         echo "${LABEL}"
         echo "${PARALLEL}"
     } >> "${CHECKS}"
-    for key in newL1 newL2 newLinf
+    for key in newL1 newL2 newLinf cornerLinf
     do
         awk -v a="$(value "${key}" "${SERIAL}")" \
             -v b="$(value "${key}" "${PARALLEL}")" -v tol="${TOL}" \
@@ -318,7 +410,10 @@ then
     compareParallel "2-D parallel" "${LINES2D[1]}" \
         "$(runParallel "${ROOT}/2d-n20")" 1e-8
     compareParallel "3-D parallel" "${LINES3D[1]}" \
-        "$(runParallel "${ROOT}/3d-n16")" 0.02
+        "$(runParallel "${ROOT}/3d-n16")" 1e-8
+    writeCornerDecomposition "${ROOT}/corner-n20" 20
+    compareParallel "2-D convex corner parallel" "${LINESCORNER[1]}" \
+        "$(runParallel "${ROOT}/corner-n20")" 1e-8
 else
     echo "SKIP: parallel check (no mpirun)" | tee -a "${CHECKS}"
 fi

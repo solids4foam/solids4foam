@@ -60,23 +60,40 @@ Description
     patch, where it meets another patch (other than empty or wedge), they
     are the average over the adjacent faces of the face value and the value
     of the face mirrored through the point, from a quadratic fit to the
-    faces within two rings on the same processor, which keeps the error of
-    the point values smooth up to the edge. Where the faces do not determine
-    that fit (e.g. a processor boundary cuts the stencil), the value is
-    extrapolated linearly from the face and its other points instead, which
-    is first-order consistent there only (and not consistent for a face
-    that is alone on its processor at a corner of the patch), so the term
-    near the edge of the patch depends on the decomposition. On
-    axisymmetric (wedge) meshes the point values on a wedge plane are
-    rotated to that plane, and those on the axis keep their axial component
-    only. The surface gradient of a face is that of the Gauss theorem with
-    the point values.
+    faces within two rings, which keeps the error of the point values smooth
+    up to the edge. Wall faces whose normals are more than 45 degrees apart
+    (the criterion of the newtonIcoFluid wall fits) are not fitted together:
+    the quadratic fits leave out such faces, and at a point on a sharp edge
+    of the patch (e.g. a corner of the Turek-Hron flag) each face takes the
+    value from the quadratic fits of the faces on its own side of the edge,
+    so that the point has one value per side. Mixing the two sides would
+    give an O(1/h) error on the faces next to the edge. Where the faces do
+    not determine a quadratic fit, the value is extrapolated linearly from
+    the face and its other points instead. On axisymmetric (wedge) meshes
+    the point values on a wedge plane are rotated to that plane, and those
+    on the axis keep their axial component only. The surface gradient of a
+    face is that of the Gauss theorem with the point values.
 
-    On smooth meshes, also with curved and non-orthogonal walls, the
-    prescribed gradient is then first-order accurate up to the edges of the
-    patch, and the wall pressure second order. At a re-entrant corner the
-    exact pressure gradient is singular and no evaluation converges there
-    pointwise.
+    On a patch with faces on more than one processor and with edge or
+    sharp-edge points, the quadratic fits and the values on each side of a
+    sharp edge use the faces of the whole patch, gathered on every processor
+    (globalPolyPatch, as the newtonIcoFluid wall fits), so that the term
+    does not depend on the decomposition, apart from round-off. This
+    gathers the patch on every processor at each evaluation; the points of
+    the processors are merged by their coordinates, which must therefore
+    agree exactly. On any decomposition, the quadratic-fit stencils and the
+    values on each side of a sharp edge do not cross cyclic boundaries; the
+    means at the edge points are synchronised across them.
+
+    On smooth meshes, also with curved and non-orthogonal walls, and at
+    convex sharp edges, the prescribed gradient is then first-order accurate
+    up to the edges of the patch, and the pressure increment g/deltaCoeffs
+    across the wall cell second order. The wall pressure itself also depends
+    on the treatment of the tangential offset k of the wall-cell centre
+    (k & grad(p)), which the conditions do not include, so on
+    non-orthogonal meshes it is not second-order accurate. At a re-entrant
+    corner the exact pressure gradient is singular and no evaluation
+    converges there pointwise.
 
     For a uniform viscosity the term is -nuEff*n & curl(omega). nuEff is the
     wall value of the fluid's turbulence (momentum transport) model; its

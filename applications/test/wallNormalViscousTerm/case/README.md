@@ -31,30 +31,39 @@ axisymmetric field `u_r = -r f'(z)/2`, `u_z = f(z) + r^2`,
 `f = sin(2 z + 0.3)`, whose radial variation needs the rotation of the point
 values to the wedge planes.
 
+A third mesh is an L-shaped 2-D domain round a convex 90 degree corner of the
+wall (fluid angle 270 degrees, as at the trailing corners of the Turek-Hron
+flag), rotated and graded, with the 2-D field. The point values at the corner
+are not fitted across the two sides; mixing them would give an error on the
+faces next to the corner that grows like `1/h`.
+
 ## Checks
 
 `regressionTest.sh` runs the application on 2-D meshes of 10 to 160 cells
 along the wall (uniform and variable viscosity), on 3-D meshes of 8 to 64
-cells and on wedge meshes of 10 to 80 cells, and checks, on the two finest
-meshes of each series:
+cells, on wedge meshes of 10 to 80 cells and on corner meshes of 10 to 160
+cells per side, and checks, on the two finest meshes of each series:
 
 1. that the face term converges at least at order 0.8 (L2 and maximum over
    the wall), and the wall pressure increment it gives, `g/deltaCoeffs`, at
    least at order 1.8;
 2. that the face term is consistent: its projection on the exact term,
-   `sum(g g_exact)/sum(g_exact^2)`, is within 2 % of 1.
+   `sum(g g_exact)/sum(g_exact^2)`, is within 2 % of 1;
+3. on the corner meshes, that the largest error on the faces next to the
+   corner (`cornerLinf`) converges at least at order 0.8.
 
 The errors of the finite volume operators in the wall cells, which the
 conditions used before, are printed for comparison: their normal component
 does not converge (`oldRatio` is the fraction of the exact term they give),
 so the wall pressure they give is only first-order accurate.
 
-With `mpirun`, the 2-D case of 20 cells and the 3-D case of 16 cells are also
-run on two processors, with the processor boundary across the wall. In 2-D
-the boundary is away from the edges of the wall patch and the errors must
-equal the serial ones to a relative `1e-8`. In 3-D it also crosses the edges
-of the patch, where the quadratic fits of the edge points use the faces on
-their own processor only, and the errors must agree to 2 %.
+With `mpirun`, the 2-D case of 20 cells, the 3-D case of 16 cells and the
+corner case of 20 cells are also run on two processors, with the processor
+boundary across the wall. In 2-D it is away from the edges of the wall
+patch; in 3-D it also crosses the edges of the patch; on the corner mesh it
+passes through the corner and cuts the faces of one side next to it. The
+fits at the edges and corners use the faces of the whole patch, so in each
+case the errors must equal the serial ones to a relative `1e-8`.
 
 The result lines, and the observed orders, are in
 `regressionTests/log.checks`.

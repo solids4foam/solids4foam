@@ -31,8 +31,10 @@ Description
         viscous term = div(nuEff*(grad(U) + T(grad(U))))
 
     is evaluated at the wall faces at the current iterate, with nuEff from
-    the fluid's turbulence (momentum transport) model, so that the wall
-    pressure is second-order accurate; on OpenFOAM.com it includes the
+    the fluid's turbulence (momentum transport) model, so that the pressure
+    increment g/deltaCoeffs across the wall cell is second-order accurate
+    (the wall value also depends on the tangential offset of the wall-cell
+    centre, see wallNormalMomentum); on OpenFOAM.com it includes the
     momentum source of the fvOptions (see wallNormalMomentum). The gradient
     is multiplied by the fluid density when the pressure has the dimensions
     of pressure; rho is then the rho field, if registered, or else the rho
