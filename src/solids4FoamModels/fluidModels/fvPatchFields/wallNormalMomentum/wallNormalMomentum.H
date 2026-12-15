@@ -57,12 +57,16 @@ Description
     The values of U_w and omega at the patch points are those of the
     least-squares linear fit to the faces that share the point, synchronised
     across processor and cyclic boundaries. At the points on the edge of the
-    patch, where it meets another patch (other than empty or wedge), they
-    are the average over the adjacent faces of the face value and the value
-    of the face mirrored through the point, from a quadratic fit to the
-    faces within two rings, which keeps the error of the point values smooth
-    up to the edge. Wall faces whose normals are more than 45 degrees apart
-    (the criterion of the newtonIcoFluid wall fits) are not fitted together:
+    patch, where it meets another patch (other than a processor, cyclic,
+    empty or wedge patch: e.g. a cyclicAMI or GGI patch, across which the
+    point values are not synchronised, is an edge), they are the average
+    over the adjacent faces of the face value and the value of the face
+    mirrored through the point, from a quadratic fit to the faces within two
+    rings, which keeps the error of the point values smooth up to the edge.
+    The edge points are found on any decomposition, also where the faces of
+    the two patches at a point are on different processors. Wall faces
+    whose normals are more than 45 degrees apart (the criterion of the
+    newtonIcoFluid wall fits) are not fitted together:
     the quadratic fits leave out such faces, and at a point on a sharp edge
     of the patch (e.g. a corner of the Turek-Hron flag) each face takes the
     value from the quadratic fits of the faces on its own side of the edge,

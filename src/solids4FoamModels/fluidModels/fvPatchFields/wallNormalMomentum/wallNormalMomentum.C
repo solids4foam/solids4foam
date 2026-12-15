@@ -25,6 +25,8 @@ License
 #include "syncTools.H"
 #include "emptyPolyPatch.H"
 #include "wedgePolyPatch.H"
+#include "processorPolyPatch.H"
+#include "cyclicPolyPatch.H"
 #include "scalarMatrices.H"
 #include "HashSet.H"
 #include "globalPolyPatch.H"
@@ -235,9 +237,11 @@ void tangentialEigen
             ei = e2;
         }
 
-        if (mag(ei) < VSMALL)
+        if (radius <= 1e-8*mag(mean) || mag(ei) < VSMALL)
         {
-            // M is isotropic in the plane: any basis is an eigenbasis
+            // M is isotropic in the plane (to round-off): any basis is an
+            // eigenbasis, and the formulae above would give the same
+            // vector twice
             ei = (i == 0 ? t1 : t2);
         }
 
@@ -271,8 +275,8 @@ tensor tangentialSolve
 }
 
 
-// Mark the points of the patch on its edge (shared with another
-// non-coupled patch, except empty and wedge), and those on a sharp edge of
+// Mark the points of the patch on its edge (shared with another patch,
+// except processor, cyclic, empty and wedge), and those on a sharp edge of
 // the patch: the normal of one of their faces is more than 22.5 degrees from
 // the mean normal of the faces of the point, i.e. two faces more than 45
 // degrees apart where two faces meet. Both are synchronised, so that all
@@ -324,11 +328,19 @@ void markEdgePoints
         syncPatchPoints(pp, sharpPoint, maxEqOp<scalar>(), scalar(0));
     }
 
+    // The points of the other patches are marked on the mesh points and
+    // synchronised across processor and cyclic boundaries before they are
+    // taken to the patch, so that a point is found also where the faces of
+    // the two patches at it are on different processors (e.g. on
+    // tetrahedral meshes). Patches coupled other than through processor or
+    // cyclic boundaries (e.g. cyclicAMI, GGI), across which the point values
+    // are not synchronised, are edges of the patch
     edgePoint.setSize(pp.nPoints());
     edgePoint = 0;
     {
-        const Map<label>& meshPointMap = pp.meshPointMap();
+        const polyMesh& mesh = pp.boundaryMesh().mesh();
         const polyBoundaryMesh& bm = pp.boundaryMesh();
+        List<scalar> meshEdgePoint(mesh.nPoints(), 0.0);
 
         forAll(bm, patchI)
         {
@@ -337,7 +349,8 @@ void markEdgePoints
             if
             (
                 patchI != pp.index()
-             && !otherPatch.coupled()
+             && !isA<processorPolyPatch>(otherPatch)
+             && !isA<cyclicPolyPatch>(otherPatch)
              && !isA<emptyPolyPatch>(otherPatch)
              && !isA<wedgePolyPatch>(otherPatch)
             )
@@ -346,15 +359,29 @@ void markEdgePoints
 
                 forAll(otherMeshPoints, i)
                 {
-                    if (meshPointMap.found(otherMeshPoints[i]))
-                    {
-                        edgePoint[meshPointMap[otherMeshPoints[i]]] = 1;
-                    }
+                    meshEdgePoint[otherMeshPoints[i]] = 1;
                 }
             }
         }
 
-        syncPatchPoints(pp, edgePoint, maxEqOp<scalar>(), scalar(0));
+#ifdef OPENFOAM_NOT_EXTEND
+        syncTools::syncPointList
+        (
+            mesh, meshEdgePoint, maxEqOp<scalar>(), scalar(0)
+        );
+#else
+        syncTools::syncPointList
+        (
+            mesh, meshEdgePoint, maxEqOp<scalar>(), scalar(0), false
+        );
+#endif
+
+        const labelList& meshPoints = pp.meshPoints();
+
+        forAll(meshPoints, pointI)
+        {
+            edgePoint[pointI] = meshEdgePoint[meshPoints[pointI]];
+        }
     }
 }
 
@@ -1075,7 +1102,11 @@ const fitGeometry& patchFitGeometry(const polyPatch& pp)
             geom.linE[pointI] = vector::zero;
             geom.linLambda[pointI] = scalar(0);
 
-            if (geom.edgePoint[pointI] < 0.5)
+            // The values at the points on a sharp edge are not used (their
+            // faces take the values on their own side of the edge), and the
+            // mean normal there can be zero, e.g. on a patch with both sides
+            // of a baffle
+            if (geom.edgePoint[pointI] < 0.5 && geom.sharpPoint[pointI] < 0.5)
             {
                 // phi = phi_p + (r & G), G tangential: eliminating phi_p
                 // gives M & G = R, solved in the tangent plane with the
