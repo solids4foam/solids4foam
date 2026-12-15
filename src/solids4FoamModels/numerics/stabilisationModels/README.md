@@ -53,9 +53,8 @@ The currently available model types in this directory are:
 - `JamesonSchmidtTurkel`
 - `laplacian`
 - `multiple` — composite model combining two or more models (see below)
-
-`RhieChow` is implemented as a helper under
-[`diffStencilLaplacianStab/RhieChowStab`](https://github.com/solids4foam/solids4foam/blob/development/src/solids4FoamModels/numerics/stabilisationModels/diffStencilLaplacianStab/RhieChowStab).
+- `RhieChow` — Rhie-Chow-type stabilisation, implemented in
+  [`diffStencilLaplacianStab/RhieChowStab`](https://github.com/solids4foam/solids4foam/blob/development/src/solids4FoamModels/numerics/stabilisationModels/diffStencilLaplacianStab/RhieChowStab)
 
 ## Usage Pattern
 

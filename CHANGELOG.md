@@ -1509,7 +1509,9 @@ release. For complete commit-level details and contributor information, see the
 - **Breaking:** the `gradDiv`, `generalisedEvenOrderLaplacian` and
   `volStrainRate` stabilisation models, which no tutorial or test used, are
   removed; use `alpha`, `laplacian`, `diffStencilLaplacian`, `RhieChow` or
-  `JamesonSchmidtTurkel`. The foam-extend-only `cellRemovalFvMesh` dynamic
+  `JamesonSchmidtTurkel`. The `physicalDamping` mode of `volStrainRate` has
+  no direct replacement; the removed models can be restored from the git
+  history if needed. The foam-extend-only `cellRemovalFvMesh` dynamic
   mesh and its `epsilonPEq` cell removal law, and the foam-extend-only
   `newDynamicBodyFvMesh`, are removed too.
 - Unused sources are removed from `solids4FoamModels`: `SymmTensor4thOrder`,
