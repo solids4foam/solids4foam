@@ -10,9 +10,11 @@ the gmsh executable:
 - elsewhere, Blossom recombination of a Frontal-Delaunay mesh whose size
   grows linearly with the distance from the cylinder and flag, capped in the
   wake band (y = 0.10-0.30 m, x < 1.5 m) and elsewhere;
-- level L scales the size field by s = 2^(-(L-1)/2) and the layer counts by
-  1/s, except the first cell of the flag-tip corner blocks, which is capped
-  at tip_y1 on every level.
+- level L >= 1 scales the size field by s = 2^(-(L-1)/2) and the layer
+  counts by 1/s, except the first cell of the flag-tip corner blocks, which
+  is capped at tip_y1 on every level;
+- level 0 is the coarse mesh of the TurekHron2006 tutorial: s = 2, with the
+  level-1 first-cell heights on the cylinder, flag and channel walls (LEVEL0).
 
 The patch names and order are those of the TurekHron2006 fluid mesh. The 2-D
 mesh is extruded one cell (0.015 m) in z by extrude_msh.py.
@@ -61,6 +63,12 @@ DEFAULTS = dict(
                       # to the tip corner), and the first cell of the tip corner
                       # blocks capped at tip_y1 on every level (min T/nl)
 )
+
+
+# Level 0, the TurekHron2006 tutorial mesh: scale s = 2 instead of the
+# 2^(1/2) of the level formula, and first-cell heights that, scaled by s, give
+# those of level 1
+LEVEL0 = dict(bl_y1=0.15e-3, w_y1=0.2e-3)
 
 
 def even(x: float) -> int:
@@ -296,11 +304,18 @@ def main() -> int:
     ap.add_argument("--level", type=int, default=1)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--no-mesh", action="store_true")
-    for k, v in DEFAULTS.items():
-        ap.add_argument("--" + k.replace("_", "-"), type=float, default=v)
+    for k in DEFAULTS:
+        ap.add_argument("--" + k.replace("_", "-"), type=float)
     a = ap.parse_args()
-    p = {k: getattr(a, k) for k in DEFAULTS}
-    s = 2.0 ** (-(a.level - 1) / 2)
+    if a.level == 0:
+        # The tutorial mesh: the size field of s = 2, with the first cells of
+        # the level 1 collars and wall strips kept, so that they keep five
+        # and six layers
+        defaults, s = {**DEFAULTS, **LEVEL0}, 2.0
+    else:
+        defaults, s = DEFAULTS, 2.0 ** (-(a.level - 1) / 2)
+    p = {k: defaults[k] if getattr(a, k) is None else getattr(a, k)
+         for k in DEFAULTS}
     a.out.mkdir(parents=True, exist_ok=True)
     text, info = geo(p, s)
     (a.out / "mesh.geo").write_text(text)
