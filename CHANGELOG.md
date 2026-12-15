@@ -1227,6 +1227,23 @@ release. For complete commit-level details and contributor information, see the
   ends in April 2027). The Dockerfiles of these base images, with OpenFOAM,
   PETSc and Gmsh, are now kept in `.docker/base`, with a workflow that builds
   them (#767).
+- **Breaking:** the `solids/hyperelasticity/heartTissueBeam` and
+  `idealisedVentricle` tutorials are renamed to
+  `solids/hyperelasticity/LandEtAl2015/problem1` and `problem2`, after
+  problems 1 and 2 of the cardiac mechanics benchmark of Land et al. (2015),
+  and `problem3`, the inflation and active contraction of an idealised
+  ventricle, is added beside them (#422, #541). Scripts that run the
+  tutorials by path need the new names.
+- **Breaking:** `newMovingWallVelocity` and `elasticWallVelocity` take the
+  wall-normal gradient of the normal velocity from continuity by default,
+  as minus the surface divergence of the wall-cell velocity gradient, instead
+  of setting it to zero (#670, #671). The zero gradient is exact only when the
+  wall velocity has no surface divergence; on a stretching wall it removed
+  most of the normal viscous stress passed to the solid, which converged to
+  about 0.3 of the exact value on `womersleyTube` and is now about 0.9. This
+  changes the results of FSI cases with these conditions, slightly where the
+  walls stretch little. Set `continuityNormalGradient no` on the patch to
+  recover the previous zero gradient.
 - `movingWallPressure` and `elasticWallPressure` include the viscous term
   of the wall-normal momentum equation by default (`viscousTerm yes`), which
   changes the results of existing cases with either condition; set
@@ -1321,12 +1338,12 @@ release. For complete commit-level details and contributor information, see the
   them too, in a tutorial directory or in `tutorials/`. Each `verification/`
   directory has an `Allclean` for its generated cases and results (#542).
 - Renamed the `fluidSolidInteraction/HronTurekFsi3` tutorial to
-  `fluidSolidInteraction/HronTurek`, which now covers all three Turek-Hron
-  benchmarks: `./Allrun fsi1`, `./Allrun fsi2` or `./Allrun fsi3` (the
-  default) selects the inflow, plate material and run control of each, and
-  combines with the existing `robin` and `parallel` options. The stored case
-  and its regression test remain FSI3, now with the benchmark's
-  `StVenantKirchhoffElastic` plate in place of `neoHookeanElastic`.
+  `fluidSolidInteraction/TurekHron2006` (first `HronTurek`, #541), which now
+  covers all three Turek-Hron benchmarks: `./Allrun fsi1`, `./Allrun fsi2` or
+  `./Allrun fsi3` (the default) selects the inflow, plate material and run
+  control of each, and combines with the existing `robin` and `parallel`
+  options. The stored case and its regression test remain FSI3, now with the
+  benchmark's `StVenantKirchhoffElastic` plate in place of `neoHookeanElastic`.
 - `Allwmake` and `Allwclean` now stop with an error when an unsupported
   OpenFOAM version is sourced, listing the supported versions, where before
   they printed a warning and carried on.
@@ -1538,19 +1555,20 @@ release. For complete commit-level details and contributor information, see the
   active tension along a fibre. It stops at construction rather than solving a
   different material. Use `nonLinearGeometryTotalLagrangianTotalDisplacement`,
   which asks the law for the two parts separately.
-- **Breaking:** ten mechanical laws are removed: `diffusionElastic`,
-  `linearElasticCt`, `linearElasticFromFile`, `orthotropicLinearElastic`,
-  `GentElastic`, `StVenantKirchhoffOrthotropicElastic`, `YeohElastic`,
-  `diffusionHyperElastic`, `isotropicFungElastic` and `viscoNeoHookeanElastic`.
-  A case selecting any of these now fails to construct its mechanical model.
-  None of the ten was ported to the `mechanicalConstitutiveLaw` framework, and
-  none is selected by any tutorial, so none has ever had regression coverage on
-  either path; three carry open correctness issues that nothing would have
-  caught. Keeping unported, untested laws alive is what the framework exists to
-  get away from, and `linearElasticCt` was in neither build list already, so it
-  could not be selected at run time in any case. Each may return, but only
-  together with a tutorial and a regression case that pins its numbers; see
-  #457, and #458 for the two orthotropic laws in particular.
+- **Breaking:** seven mechanical laws are removed: `linearElasticCt`,
+  `linearElasticFromFile`, `orthotropicLinearElastic`, `GentElastic`,
+  `StVenantKirchhoffOrthotropicElastic`, `YeohElastic` and
+  `viscoNeoHookeanElastic`. A case selecting any of these now fails to construct
+  its mechanical model. Three more, `diffusionElastic`, `diffusionHyperElastic`
+  and `isotropicFungElastic`, were removed with them and have since been ported
+  (see Added). None of the seven was ported to the `mechanicalConstitutiveLaw`
+  framework, and none is selected by any tutorial, so none has ever had
+  regression coverage on either path; three carry open correctness issues that
+  nothing would have caught. Keeping unported, untested laws alive is what the
+  framework exists to get away from, and `linearElasticCt` was in neither build
+  list already, so it could not be selected at run time in any case. Each may
+  return, but only together with a tutorial and a regression case that pins its
+  numbers; see #457, and #458 for the two orthotropic laws in particular.
 - **Breaking:** the `abaqusUMATs` library, its `plateHoleTotalDispUMAT`
   tutorial and the `S4F_USE_GFORTRAN` build hook are removed. It was a proof of
   concept that never covered the full Abaqus UMAT interface. The
@@ -2096,8 +2114,8 @@ release. For complete commit-level details and contributor information, see the
 
 ### Upgrade notes
 
-These notes are for users upgrading from v2.4. The entries marked
-**Breaking** above give the details.
+These notes are for users upgrading from v2.4. The entries above give the
+details, most of them marked **Breaking**.
 
 - **Mechanical laws: the `mechanicalConstitutiveLaw` framework is the only
   mechanical model.** The legacy `mechanicalModel` (with
@@ -2127,11 +2145,12 @@ These notes are for users upgrading from v2.4. The entries marked
   `orthotropicLinearElastic`, `GentElastic`,
   `StVenantKirchhoffOrthotropicElastic`, `YeohElastic` and
   `viscoNeoHookeanElastic` are removed, with no replacement, and a case
-  selecting one fails to construct its mechanical model. Each may return with
-  a tutorial and a regression case (#457; #458 for the two orthotropic laws).
-  The other three of the ten laws removed, `diffusionElastic`,
-  `diffusionHyperElastic` and `isotropicFungElastic`, have been ported to the
-  framework and can be selected as before. The `abaqusUMATs` library and its
+  selecting one fails to construct its mechanical model. Each may return with a
+  tutorial and a regression case (#457; #458 for the two orthotropic laws).
+  Three laws removed with them, `diffusionElastic`, `diffusionHyperElastic` and
+  `isotropicFungElastic`, have since been ported to the framework and can be
+  selected as before; the `diffusivity` entries of the two diffusion laws move
+  from the law to the `dynamicMeshDict`. The `abaqusUMATs` library and its
   `plateHoleTotalDispUMAT` tutorial are removed; the `abaqusMeshToFoam` and
   `foamMeshToAbaqus` utilities remain.
 - **Withdrawn solid models.** `weakThermalLinearGeometry` and
@@ -2163,13 +2182,13 @@ These notes are for users upgrading from v2.4. The entries marked
     file. The per-iteration `Corr, res, relRes, matRes, iters` output and the
     end-of-run convergence summary are gone too. Scripts that read the solid
     residual output need rewriting for the `checkConvergence` output.
-- **Poroelasticity.** The pore pressure field of `poroLinearGeometry`, and
-  the default pore pressure field of `poroMechanicalLaw`, is now
-  `porePressure`, not `p`. Rename `0/p` to `0/porePressure`, and the field
-  name inside it, and every `p` entry of the case to `porePressure`: in
-  `fvSchemes`, for example `ddt(p)` and `laplacian(p)`, which a case with
-  `default none` needs; and in `fvSolution`, the `p` solver and relaxation
-  factors.
+- **Poroelasticity.** The pore pressure field of `poroLinearGeometry`, and the
+  default `pressureFieldName` of the `poroMechanicalLaw` law (still selected by
+  that name), is now `porePressure`, not `p`. Rename `0/p` to `0/porePressure`,
+  and the field name inside it, and every `p` entry of the case to
+  `porePressure`: in `fvSchemes`, for example `ddt(p)` and `laplacian(p)`, which
+  a case with `default none` needs; and in `fvSolution`, the `p` solver and
+  relaxation factors.
 - **Fluid-solid interaction.**
   - The `predictor` switch in `fsiProperties` now defaults to `yes`, also for
     `Aitken` and `fixedRelaxation`. Set `predictor no` to recover the
