@@ -18,6 +18,8 @@ Prepared by Philip Cardiff
 - Demonstrates the high-order finite volume solid discretisation on a structure
   with a thickness-to-length ratio of 1:500.
 - Demonstrates IQN-ILS Dirichlet-Neumann coupling with an interface predictor.
+- Demonstrates the quasi-monolithic Newton coupling on the same problem
+  (`./Allrun monolithic`).
 
 ---
 
@@ -116,6 +118,8 @@ with the `Allrun` script:
 ./Allrun standard             # standard second-order solid
 ./Allrun aitken               # Aitken coupling
 ./Allrun parallel             # run in parallel
+./Allrun monolithic           # quasi-monolithic Newton coupling
+./Allrun monolithic parallel
 ```
 
 The `Allrun` script links the selected `fsiProperties` and `solidProperties`,
@@ -135,6 +139,40 @@ unrelaxed outer correctors until #795 is fixed, gives 0.1326 m, with a lower
 pressure next to the membrane and a vertical force about a tenth of that on
 the other forks; the cause has not been investigated. The verification study
 was run on OpenFOAM.com.
+
+### Quasi-monolithic variant
+
+`./Allrun monolithic` (optionally with `parallel`) runs the case with the
+quasi-monolithic Newton coupling (`fluidSolidInterface NewtonQuasiMonolithic`),
+which needs OpenFOAM.com and PETSc. The fluid velocity and pressure
+(`newtonIcoFluid`) and the membrane velocity are solved together with PETSc
+SNES in every time step, so there are no FSI sub-iterations. The files of this
+variant are stored beside the partitioned ones as `*.monolithic` files, which
+`Allrun` links in and `Allclean` removes again; the `highOrder` and
+`standard` options do not apply.
+
+The membrane is the velocity-based `nonLinearGeometryTotalLagrangianVelocity`
+solid, with the same St Venant-Kirchhoff law, mesh and momentum stabilisation
+as `solidProperties.standard`; the high-order residual is not available for
+it. The interface pressure has the `fixedGradient` condition that the coupling
+sets from the wall-normal momentum equation (`0/fluid/p.monolithic`). The
+fluid mesh is moved by a hyperelastic solid solved for the total displacement
+(`constant/fluid/dynamicMeshDict.monolithic`), so that the mesh depends only
+on the current membrane position. The velocity-based `velocityLaplacian`
+motion of the partitioned set-up is path dependent: with the quasi-monolithic
+coupling, which moves the fluid mesh once per step to the predicted interface
+displacement, the cells above the membrane are squeezed a little more in every
+lid period, and the Newton solve fails at about 50 s.
+
+Each time step needs three Newton iterations, with about 20 Krylov iterations
+each. The case takes about 1.5 minutes in serial, a sixth of the time of the
+partitioned IQN-ILS default on the same machine. Over $$t = 20$$-$$70$$ s the
+midpoint peak, trough and mean are 0.2890 m, 0.2000 m and 0.2437 m, against
+0.2886 m, 0.1982 m and 0.2423 m for the partitioned run with the high-order
+solid, and the two histories differ by at most 1% of the peak. Against
+`./Allrun standard`, which has the same solid discretisation, they differ by
+at most 0.5% of the peak; the remaining difference comes from the fluid
+solver and the fluid mesh motion.
 
 ---
 

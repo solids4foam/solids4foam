@@ -72,6 +72,7 @@ prepare_case() {
         fi
         cp -a "${item}" "${CASE_DIR}/"
     done
+    solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${CASE_DIR}"
 
     solids4Foam::requireGnuSed
     "${SOLIDS4FOAM_SED}" -i "s/^\(endTime[[:space:]]*\).*/\1${REG_END_TIME};/" "${CASE_DIR}/system/controlDict"
@@ -234,6 +235,80 @@ if awk "BEGIN {exit !(${final_fy_diff_abs} < ${FY_TOL})}"; then
 else
     printf "FAIL: final Fy = %.6g\n" "${final_fy}"
     failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
+# Quasi-monolithic coupling
+# ------------------------------------------------------------
+# The same horizon run with the quasi-monolithic coupling
+# (./Allrun monolithic): the midpoint displacement must match the reference,
+# recorded with OpenFOAM v2512, and the mean number of Krylov iterations per
+# Newton iteration of the coupled system must stay small (about 17)
+QM_CASE_DIR="${REGRESSION_ROOT}/monolithic"
+QM_REF_MID_UY=0.142541
+QM_DISP_TOL=1e-5
+QM_MAX_KRYLOV=40
+
+rm -rf "${QM_CASE_DIR}"
+mkdir -p "${QM_CASE_DIR}"
+for item in "${SCRIPT_DIR}"/*; do
+    base_item=$(basename "${item}")
+    if [[ "${base_item}" == "regressionTests" \
+       || "${base_item}" == "verification" ]]; then
+        continue
+    fi
+    cp -a "${item}" "${QM_CASE_DIR}/"
+done
+solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${QM_CASE_DIR}"
+"${SOLIDS4FOAM_SED}" -i "s/^\(endTime[[:space:]]*\).*/\1${REG_END_TIME};/" \
+    "${QM_CASE_DIR}/system/controlDict"
+( cd "${QM_CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+( cd "${QM_CASE_DIR}" && ./Allrun monolithic > "${ALLRUN_LOGFILE}" 2>&1 ) \
+    || true
+
+if solids4Foam::regressionCaseSkipped "${QM_CASE_DIR}/${ALLRUN_LOGFILE}"; then
+    echo "Skipping the quasi-monolithic checks: the tutorial skipped in" \
+         "this environment"
+elif ! grep -q "^End[[:space:]]*$" "${QM_CASE_DIR}/log.solids4Foam" \
+    2>/dev/null; then
+    echo "FAIL: quasi-monolithic solids4Foam did not finish" \
+         "(see ${QM_CASE_DIR}/log.solids4Foam)"
+    failures=$((failures + 1))
+else
+    awk \
+        -v endTime="${REG_END_TIME}" \
+        -v ref="${QM_REF_MID_UY}" \
+        -v tol="${QM_DISP_TOL}" '
+    /^#/ { next }
+    { t = $1; v = $3 }
+    END {
+        d = v - ref; if (d < 0) d = -d
+        if ((t - endTime)^2 > 1e-12 || d >= tol) {
+            printf "FAIL: QM final midpoint Uy at t = %g s = %.6g", t, v
+            printf " (reference %.6g)\n", ref
+            exit 1
+        }
+        printf "PASS: QM final midpoint Uy = %.6g", v
+        printf " (reference %.6g, diff %.3g)\n", ref, d
+    }' "${QM_CASE_DIR}/${DISP_FILE}" || failures=$((failures + 1))
+
+    awk -v maxK="${QM_MAX_KRYLOV}" '
+    /Solving the monolithic momentum-continuity system/ { coupled = 1; next }
+    /Solving the momentum equation for D/ { coupled = 0 }
+    coupled && /Linear solve (converged|did not converge) due to/ {
+        sum += $NF; n++
+    }
+    END {
+        if (n == 0) { print "FAIL: no coupled linear solves found"; exit 1 }
+        mean = sum/n
+        if (mean > maxK) {
+            printf "FAIL: mean Krylov iterations per Newton iteration"
+            printf " %.1f > %g\n", mean, maxK
+            exit 1
+        }
+        printf "PASS: mean Krylov iterations per Newton iteration"
+        printf " %.1f (limit %g)\n", mean, maxK
+    }' "${QM_CASE_DIR}/log.solids4Foam" || failures=$((failures + 1))
 fi
 
 echo

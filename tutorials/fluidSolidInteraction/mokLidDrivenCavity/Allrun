@@ -12,6 +12,10 @@ source solids4FoamScripts.sh
 # ./Allrun aitken               # Aitken coupling
 # ./Allrun parallel             # run in parallel
 # ./Allrun aitken standard parallel
+# ./Allrun monolithic           # quasi-monolithic Newton coupling (OpenFOAM.com
+#                               # only), with its own velocity-based solid (the
+#                               # highOrder and standard options do not apply)
+# ./Allrun monolithic parallel
 
 # PETSc is required for this case
 solids4Foam::requirePetscOrExitSilently
@@ -29,6 +33,9 @@ do
         iqnils|IQNILS)
             coupling=iqnils
             ;;
+        monolithic|Monolithic)
+            coupling=monolithic
+            ;;
         highOrder)
             solid=highOrder
             ;;
@@ -40,15 +47,29 @@ do
             ;;
         *)
             echo "Unknown option: $arg"
-            echo "Usage: ./Allrun [iqnils|aitken] [highOrder|standard] [parallel]"
+            echo "Usage: ./Allrun [iqnils|aitken|monolithic]" \
+                 "[highOrder|standard] [parallel]"
             exit 1
             ;;
     esac
 done
 
-echo "Using ${coupling} coupling and the ${solid} solid discretisation"
+if [[ "${coupling}" == "monolithic" ]]; then
+    # The quasi-monolithic Newton approach is only implemented for
+    # OpenFOAM.com; its files are stored as *.monolithic variants
+    solids4Foam::caseDoesNotRunWithFoamExtend
+    solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+    echo "Using ${coupling} coupling and the velocity-based solid"
+else
+    echo "Using ${coupling} coupling and the ${solid} solid discretisation"
+fi
 
-ln -vnsf "fsiProperties.${coupling}" constant/fsiProperties
+# Start from the stored case
+solids4Foam::restoreCaseVariant .
+
+if [[ "${coupling}" != "monolithic" ]]; then
+    ln -vnsf "fsiProperties.${coupling}" constant/fsiProperties
+fi
 ln -vnsf "solidProperties.${solid}" constant/solid/solidProperties
 
 # foam-extend keeps the unrelaxed PIMPLE outer correctors until pimpleFluid
@@ -57,6 +78,11 @@ if [[ "$(solids4Foam::foamFlavour)" == "foamextend" ]]; then
     ln -vnsf fvSolution.unrelaxed system/fluid/fvSolution
 else
     ln -vnsf fvSolution.relaxed system/fluid/fvSolution
+fi
+
+if [[ "${coupling}" == "monolithic" ]]; then
+    # Replaces the fsiProperties, solid and fluid solver settings links
+    solids4Foam::selectCaseVariant . monolithic
 fi
 
 # Build the lid and inlet velocity boundary condition
