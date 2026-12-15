@@ -954,8 +954,9 @@ release. For complete commit-level details and contributor information, see the
   with the same `rTol`, `aTol` and `sTol` criteria as the total displacement
   solid models (#606). `solutionTolerance` and `alternativeTolerance` are no
   longer read by this model, and a case that still sets them stops with an
-  error naming the new entries. A case that sets neither now runs with the
-  defaults `rTol 1e-06`, `aTol 1e-50` and `sTol 1e-10`, rather than
+  error naming the new entries, or the PETSc options with `PETScSNES`. A case
+  that sets neither now runs with the defaults `rTol 1e-06`, `aTol 1e-50`
+  and `sTol 1e-10`, rather than
   `solutionTolerance 1e-06` and `alternativeTolerance 1e-07`. Its tutorials
   set `aTol` and `sTol` to their former `solutionTolerance` and
   `alternativeTolerance`; the eight that run on OpenFOAM.com need 0.80 to
@@ -977,6 +978,27 @@ release. For complete commit-level details and contributor information, see the
   `pipeCrush`, `shallowIroning`, `twistingHemisphere` and `upsetBillet` set
   `stopOnError no`, because some of their steps reach `nCorrectors`. With
   this model, `residualFile` no longer writes anything to `residual.dat`.
+- `coupledPressureDisplacementSolid` reads its convergence tolerance from
+  `sTol` instead of `solutionTolerance` (#606). How it is used is unchanged:
+  the corrector loop stops when the largest change in `DD`, relative to the
+  largest `DD`, falls below `sTol` times the largest value it has had in the
+  time step, or below `sTol` when that value is less than one. The default is
+  still 1e-06. This model does not use `rTol`, `aTol`, `divTol` or
+  `stopOnError` (#521). `solutionTolerance` and `alternativeTolerance` (which
+  the model never used) are no longer read, and a case that still sets them
+  stops with an error naming `sTol`. Its tutorials set `sTol` to their former
+  `solutionTolerance`, so their results are unchanged.
+- `linGeomTotalDispSolid` and `nonLinGeomTotalLagTotalDispSolid` stop with an
+  error when a case sets `solutionTolerance` or `alternativeTolerance`, with
+  every `solutionAlgorithm` (#606). The error asks for them to be removed and
+  says what controls convergence instead: `rTol`, `aTol` and `sTol` with
+  `implicitSegregated`, and the PETSc options with `PETScSNES`; `explicit`
+  has no tolerances. Their segregated loop checks convergence with `rTol`,
+  `aTol` and `sTol` and did not read the older entries, so a case that set
+  only those ran with the defaults. The tutorials that still set them no
+  longer do, which changes no results. The segregated total Lagrangian
+  `rigidRotation` cases, which matched the old and new names with a regular
+  expression, set `sTol` and `rTol` directly, with the same values.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,
@@ -1579,6 +1601,22 @@ release. For complete commit-level details and contributor information, see the
   upstream foam-extend `meshPhi` does not conserve the cell volumes when the
   time-step changes. With foam-extend, the fluid models now stop with an error
   if the mesh is moving, the ddt scheme is backward and the time-step changes.
+- `solidModel::converged()` and the `solutionTol()` and `alternativeTol()`
+  accessors are removed (#606). No solid model uses them any more, and
+  `solidModel` no longer reads `solutionTolerance` and `alternativeTolerance`.
+  Solid models outside solids4foam that call `converged()` should use
+  `checkConvergence` (`checkConvergence.H`) instead.
+- The summary at the end of a solid model run ("The momentum equation
+  converged in all time-steps", or "The maximum momentum correctors were
+  reached in N time-steps") is removed, together with
+  `solidModel::maxIterReached()` (#606). No solid model counted these steps
+  any more, so the summary always said that every step converged. The models
+  that use `checkConvergence` stop the run when a step does not converge, or,
+  with `stopOnError no`, print a warning in that step. The `plateHole` and
+  `contactPatchTest` verification scripts now check for that warning.
+- The `residualFile` option of the solid models is removed (#606). Only
+  `solidModel::converged()` wrote `residual.dat`, so no solid model wrote it
+  any more. A case that still sets it runs as before, without the file.
 
 ### Fixed
 

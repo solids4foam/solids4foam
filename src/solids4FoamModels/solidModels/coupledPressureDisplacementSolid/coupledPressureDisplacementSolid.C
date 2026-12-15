@@ -247,7 +247,7 @@ scalar coupledPressureDisplacementSolid::residual
 
     if (refRes < SMALL)
     {
-        refRes = 10*refRes/solutionTol();
+        refRes = 10*refRes/sTol_;
     }
 
     return
@@ -655,14 +655,7 @@ coupledPressureDisplacementSolid::coupledPressureDisplacementSolid
             dimensionedScalar("K", dimless/dimTime, 0)
         )
     ),
-    relativeTol_
-    (
-        solidModelDict().lookupOrDefault<scalar>
-        (
-            "solutionTolerance",
-            solutionTol()
-        )
-    ),
+    sTol_(solidModelDict().lookupOrDefault<scalar>("sTol", 1e-06)),
     refPoints_
     (
         IOobject
@@ -750,6 +743,22 @@ coupledPressureDisplacementSolid::coupledPressureDisplacementSolid
             << "displacement gradient has been removed. Remove the "
             << "stdDispGrad entry from " << solidModelDict().name()
             << abort(FatalError);
+    }
+
+    // Stop rather than silently run with the default tolerance
+    if
+    (
+        solidModelDict().found("solutionTolerance")
+     || solidModelDict().found("alternativeTolerance")
+    )
+    {
+        FatalIOErrorInFunction(solidModelDict())
+            << "solutionTolerance and alternativeTolerance are no longer used "
+            << "by " << typeName << "." << nl
+            << "Set the convergence tolerance with sTol instead, for example:"
+            << nl << nl
+            << "    sTol    1e-06;" << nl
+            << exit(FatalIOError);
     }
 
     // One material only: on foam-extend - the only fork this model is built
@@ -969,7 +978,7 @@ bool coupledPressureDisplacementSolid::evolve()
     blockLduMatrix::debug = 1;
     scalar res = 1.0;
     scalar maxRes = 0;
-    scalar curConvergenceTolerance = solutionTol();
+    scalar curConvergenceTolerance = sTol_;
 
     scalar sumLocalContErr = 0;
     scalar globalContErr = 0;
@@ -1320,11 +1329,11 @@ bool coupledPressureDisplacementSolid::evolve()
             maxRes = res;
         }
 
-        curConvergenceTolerance = maxRes*relativeTol_;
+        curConvergenceTolerance = maxRes*sTol_;
 
-        if (curConvergenceTolerance < solutionTol())
+        if (curConvergenceTolerance < sTol_)
         {
-            curConvergenceTolerance = solutionTol();
+            curConvergenceTolerance = sTol_;
         }
 
         if
@@ -1332,16 +1341,10 @@ bool coupledPressureDisplacementSolid::evolve()
             blockLduMatrix::debug
          || (iCorr % infoFrequency()) == 0
          || res < curConvergenceTolerance
-         || maxIterReached() == nCorr()
         )
         {
             Info<< "Corr " << iCorr << ", relative residual = "
                 << res << endl;
-        }
-
-        if (maxIterReached() == nCorr())
-        {
-            maxIterReached()++;
         }
 
         // Interpolate D to pointD. Only one material is allowed
