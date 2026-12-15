@@ -21,8 +21,16 @@ Prepared by Amirhossein Taran
 ## Case Overview
 
 The Kovasznay flow [^kovasznay1948] is an exact steady solution of the
-incompressible Navier-Stokes equations, resembling the wake behind a row of
-cylinders:
+incompressible Navier-Stokes equations, resembling the laminar wake behind a
+row of cylinders. A uniform stream moves in the $$x$$ direction, carrying a
+disturbance that is periodic in $$y$$, with a period of 1 m, and decays
+downstream.
+
+![Kovasznay flow domain, patches, boundary conditions and the exact velocity profiles on left and right](images/kovasznayFlowSchematic.png)
+
+The domain, shown above, is the rectangle $$-0.5 \le x \le 1$$ m,
+$$-0.5 \le y \le 1.5$$ m, two periods high, meshed with $$24 \times 32$$
+square cells ($$h = 1/16$$ m). The exact solution is
 
 $$
 u = 1 - e^{\lambda x} \cos(2 \pi y), \qquad
@@ -35,16 +43,21 @@ $$
 $$
 
 with $$Re = 1/\nu$$ for unit velocity and length scales. The case uses
-$$Re = 40$$ ($$\nu = 0.025$$ m$$^2$$/s), so $$\lambda \approx -0.9637$$. The
-domain is $$[-0.5, 1] \times [-0.5, 1.5]$$ m, meshed with
-$$24 \times 32$$ square cells ($$h = 1/16$$ m).
+$$Re = 40$$ ($$\nu = 0.025$$ m$$^2$$/s), so $$\lambda \approx -0.9637$$, and
+the disturbance decays as $$e^{\lambda x}$$ from `left` to `right`. On each
+boundary:
 
-In the decaying Taylor-Green vortex the convection term
-$$(\mathbf{u} \cdot \nabla)\mathbf{u}$$ is a gradient, which the pressure
-balances, so it tests the convective flux only weakly. Here the convection is
-not a gradient: its rotational part balances the viscous term. The flow enters
-through the `left` boundary and leaves through the `right` one, and the
-pressure has a non-zero normal gradient there.
+- `left` ($$x = -0.5$$ m): the flow enters, except near $$y = 0$$ and
+  $$y = 1$$ ($$|y| < 0.144$$ and $$|y - 1| < 0.144$$), where the disturbance
+  reverses it and it leaves the domain. $$u$$ ranges from $$-0.62$$ to
+  $$2.62$$ m/s.
+- `right` ($$x = 1$$ m): the flow leaves the domain, with $$u$$ from $$0.62$$
+  to $$1.38$$ m/s.
+- `bottom` and `top` ($$y = -0.5$$ and $$1.5$$ m): $$v = 0$$, so no flow
+  crosses them, and the flow is tangential to them.
+
+The pressure depends on $$x$$ only. Its normal gradient is zero on `bottom`
+and `top`, and non-zero on `left` and `right`.
 
 | Boundary | Velocity | Pressure |
 | --- | --- | --- |
@@ -52,11 +65,16 @@ pressure has a non-zero normal gradient there.
 
 The exact velocity is set by the `kovasznayFlowVelocity` condition, built in
 the case's `src`, which also gives the exact velocity at the face quadrature
-points of the high-order residual. The exact normal pressure gradient depends
-on $$x$$ only, so it is a uniform `fixedGradientCorrected` value on each patch.
-The high-order residual takes the boundary pressure from the reconstruction
-in the boundary cell and does not use these gradients. The second-order
-residual does.
+points of the high-order residual. The exact normal pressure gradient is
+uniform on each patch, so it is a uniform `fixedGradientCorrected` value. The
+high-order residual takes the boundary pressure from the reconstruction in
+the boundary cell and does not use these gradients. The second-order residual
+does.
+
+In the decaying Taylor-Green vortex the convection term
+$$(\mathbf{u} \cdot \nabla)\mathbf{u}$$ is a gradient, which the pressure
+balances, so it tests the convective flux only weakly. Here the convection is
+not a gradient: its rotational part balances the viscous term.
 
 `constant/fluidProperties` selects the high-order residual
 (`highOrderCoeffs`) with cubic reconstructions (`polynomialOrder 3`),
