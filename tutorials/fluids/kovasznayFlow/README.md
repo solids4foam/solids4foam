@@ -28,6 +28,13 @@ downstream.
 
 ![Kovasznay flow domain, patches, boundary conditions and the exact velocity profiles on left and right](images/kovasznayFlowSchematic.png)
 
+The arrows on `left` and `right` show the exact $$u$$, 0.12 m long per m/s.
+Blue arrows ($$u > 0$$) point into the domain on `left` and out of it on
+`right`. Red arrows ($$u < 0$$) show the backflow out of the domain through
+`left`. On all four boundaries the velocity is the exact value
+(`kovasznayFlowVelocity`) and the pressure has the exact normal gradient
+(`fixedGradientCorrected`).
+
 The domain, shown above, is the rectangle $$-0.5 \le x \le 1$$ m,
 $$-0.5 \le y \le 1.5$$ m, two periods high, meshed with $$24 \times 32$$
 square cells ($$h = 1/16$$ m). The exact solution is
