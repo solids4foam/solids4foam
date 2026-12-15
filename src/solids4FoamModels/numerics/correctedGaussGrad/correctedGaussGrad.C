@@ -22,6 +22,8 @@ License
 #include "volFields.H"
 #include "ITstream.H"
 #include "extrapolatedCalculatedFvPatchFields.H"
+#include "mixedFvPatchFields.H"
+#include "directionMixedFvPatchFields.H"
 
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
@@ -46,8 +48,9 @@ Foam::fv::correctedGaussGrad<Type>::correctedGaussGrad
             << nCorr_ << ' ' << relax_ << exit(FatalIOError);
     }
 
-    // Optional tolerance, then keyword-value pairs. An ITstream from a
-    // dictionary must not be read past its end
+    // Keyword-value pairs, up to the first token that is not a word, which
+    // is left for a wrapping scheme (e.g. the coefficient of cellLimited).
+    // An ITstream from a dictionary must not be read past its end
     const ITstream* its = dynamic_cast<const ITstream*>(&schemeData);
     auto more = [&]()
     {
@@ -57,48 +60,89 @@ Foam::fv::correctedGaussGrad<Type>::correctedGaussGrad
     while (more())
     {
         token t(schemeData);
-        if (!t.good() || t.isPunctuation())
+        if (!t.good())
         {
             break;
         }
-        if (t.isNumber())
+        if (!t.isWord())
         {
-            tolerance_ = t.number();
-            continue;
+            schemeData.putBack(t);
+            break;
         }
-        if (!t.isWord() || !more())
+
+        const word key(t.wordToken());
+        if (!more())
         {
             FatalIOErrorInFunction(schemeData)
-                << "correctedGauss: expected keyword-value pairs, found "
-                << t << exit(FatalIOError);
+                << "correctedGauss: no value for " << key
+                << exit(FatalIOError);
         }
-        const word key(t.wordToken());
+
+        if (key == "tolerance")
+        {
+            tolerance_ = readScalar(schemeData);
+            if (tolerance_ < 0)
+            {
+                FatalIOErrorInFunction(schemeData)
+                    << "correctedGauss: tolerance must be >= 0, not "
+                    << tolerance_ << exit(FatalIOError);
+            }
+            continue;
+        }
+
         const word value(schemeData);
 
         auto bad = [&]()
         {
             FatalIOErrorInFunction(schemeData)
                 << "correctedGauss: unknown " << key << ' ' << value
-                << "; use normalisation tensor|volume, start lagged|gauss"
-                << exit(FatalIOError);
+                << "; use tolerance <scalar>, normalisation tensor|volume,"
+                << " start lagged|gauss" << exit(FatalIOError);
         };
 
         if (key == "normalisation")
         {
-            if (value == "tensor") tensorNormalisation_ = true;
-            else if (value == "volume") tensorNormalisation_ = false;
-            else bad();
+            if (value == "tensor")
+            {
+                tensorNormalisation_ = true;
+            }
+            else if (value == "volume")
+            {
+                tensorNormalisation_ = false;
+            }
+            else
+            {
+                bad();
+            }
         }
         else if (key == "start")
         {
-            if (value == "lagged") lagged_ = true;
-            else if (value == "gauss") lagged_ = false;
-            else bad();
+            if (value == "lagged")
+            {
+                lagged_ = true;
+            }
+            else if (value == "gauss")
+            {
+                lagged_ = false;
+            }
+            else
+            {
+                bad();
+            }
         }
         else
         {
             bad();
         }
+    }
+
+    // With no correction, the lagged start would return the stored gradient
+    // unchanged on every call
+    if (nCorr_ == 0 && lagged_)
+    {
+        FatalIOErrorInFunction(schemeData)
+            << "correctedGauss: nCorr 0 needs start gauss (it is then the"
+            << " uncorrected Gauss gradient)" << exit(FatalIOError);
     }
 }
 
@@ -154,6 +198,20 @@ Foam::fv::correctedGaussGrad<Type>::calcGrad
                 T[fc[i]] += pSf[i]*(pCf[i] - C[fc[i]]);
             }
         }
+
+        // Empty directions of a 2-D mesh have no faces: make T invertible
+        // there, which leaves the gradient zero in those directions
+        const Vector<label>& geomD = mesh.geometricD();
+        for (direction cmpt = 0; cmpt < vector::nComponents; ++cmpt)
+        {
+            if (geomD[cmpt] == -1)
+            {
+                vector e(Zero);
+                e[cmpt] = 1;
+                T += sqr(e);
+            }
+        }
+
         Tinv = inv(T);
     }
 
@@ -228,34 +286,71 @@ Foam::fv::correctedGaussGrad<Type>::calcGrad
             Field<Type> qb;
             if (pq.coupled())
             {
-                const scalarField& pw = mesh.weights().boundaryField()[patchi];
+                const scalarField& pw =
+                    mesh.weights().boundaryField()[patchi];
                 qb = pw*qP + (1 - pw)*pq.patchNeighbourField();
                 if (correct)
                 {
-                    const fvPatchField<GradType>& pg = g.boundaryField()[patchi];
+                    const fvPatchField<GradType>& pg =
+                        g.boundaryField()[patchi];
                     const vectorField Cn(p.Cn());
-                    const vectorField cPrime(Cn + (1 - pw)*p.delta());
-                    qb +=
-                        (pCf - cPrime)
-                      & (
-                            pw*pg.patchInternalField()
-                          + (1 - pw)*pg.patchNeighbourField()
-                        );
+                    const vectorField pDelta(p.delta());
+                    const vectorField dc(pCf - (Cn + (1 - pw)*pDelta));
+                    const Field<GradType> gf
+                    (
+                        pw*pg.patchInternalField()
+                      + (1 - pw)*pg.patchNeighbourField()
+                    );
+                    qb += dc & gf;
                 }
             }
-            else if (pq.fixesValue() || !correct)
+            else if (!correct)
             {
                 qb = pq;
             }
             else
             {
-                // Value at the face centre implied by the patch condition:
-                // its normal gradient along n, the cell gradient tangentially
-                const vectorField d(pCf - p.Cn());
+                // The value at the face centre that the patch condition
+                // implies, where its value is not that: the normal gradient
+                // along n and the cell gradient tangentially. A mixed
+                // condition weights this by 1 - valueFraction
+                const vectorField Cn(p.Cn());
+                const vectorField d(pCf - Cn);
                 const vectorField n(p.nf());
                 const scalarField dn(n & d);
+                const vectorField dt(d - n*dn);
                 const Field<GradType> gP(g.primitiveField(), fc);
-                qb = qP + dn*pq.snGrad() + ((d - n*dn) & gP);
+                const Field<Type> qt(qP + (dt & gP));
+
+                if (isA<mixedFvPatchField<Type>>(pq))
+                {
+                    const mixedFvPatchField<Type>& mpq =
+                        refCast<const mixedFvPatchField<Type>>(pq);
+                    const scalarField& vf = mpq.valueFraction();
+                    const scalarField gradFraction(1 - vf);
+                    const Field<Type> qg(qt + dn*mpq.refGrad());
+                    qb = vf*mpq.refValue() + gradFraction*qg;
+                }
+                else if (isA<directionMixedFvPatchField<Type>>(pq))
+                {
+                    const directionMixedFvPatchField<Type>& dpq =
+                        refCast<const directionMixedFvPatchField<Type>>(pq);
+                    const symmTensorField& vf = dpq.valueFraction();
+                    const symmTensorField gradFraction(I - vf);
+                    const Field<Type> qg(qt + dn*dpq.refGrad());
+                    qb =
+                        transform(vf, dpq.refValue())
+                      + transform(gradFraction, qg);
+                }
+                else if (pq.fixesValue())
+                {
+                    qb = pq;
+                }
+                else
+                {
+                    const Field<Type> sng(pq.snGrad());
+                    qb = qt + dn*sng;
+                }
             }
 
             forAll(fc, i)
@@ -282,7 +377,11 @@ Foam::fv::correctedGaussGrad<Type>::calcGrad
         {
             const GradFieldType& stored =
                 mesh.lookupObject<GradFieldType>(name);
-            if (stored.size() == mesh.nCells())
+
+            // A zero stored gradient (not yet computed) would make the
+            // first corrections start from zero rather than from Gauss
+            const scalar storedMax = gMax(mag(stored.primitiveField())());
+            if (stored.size() == mesh.nCells() && storedMax > 0)
             {
                 g.primitiveFieldRef() = stored.primitiveField();
                 started = true;

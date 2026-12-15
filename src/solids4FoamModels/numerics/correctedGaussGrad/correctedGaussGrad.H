@@ -43,30 +43,48 @@ Description
     - boundary values: a value patch (fixesValue) gives its face-centre
       value; any other non-coupled patch, whose patch value is not the field
       value at the face centre, gives the value its condition implies there,
-      q_P + snGrad (n.d) + grad(q)_P.(d - n (n.d)) with d = c_f - c_P. Pure
-      extrapolation q_P + grad(q)_P.d is not offered: a cell with fewer
-      interior faces than dimensions then has no unique fixed point
-    - start: the stored gradient of the same name, when there is one (lagged,
-      the default), so that one correction per call in an outer iteration
-      converges with the outer iteration (Syrakos et al., eq. 22); or the
-      uncorrected Gauss gradient (gauss)
+      q_P + snGrad (n.d) + grad(q)_P.(d - n (n.d)) with d = c_f - c_P. A
+      mixed condition gives f refValue + (1 - f) q_g, and a directionMixed
+      one f.refValue + (I - f).q_g, with f the value fraction and q_g that
+      value with refGrad as the normal gradient. Pure extrapolation
+      q_P + grad(q)_P.d is not offered: a cell with fewer interior faces
+      than dimensions then has no unique fixed point
+    - start: the stored gradient of the same name, when there is one and it
+      is not zero (lagged, the default), so that one correction per call in
+      an outer iteration converges with the outer iteration (Syrakos et al.,
+      eq. 22); or the uncorrected Gauss gradient (gauss)
 
-    Coupled patches (processor, cyclic) are corrected as internal faces.
+    Coupled patches (processor, cyclic) are corrected as internal faces. On
+    a 2-D mesh the gradient is zero in the empty direction.
+
+    The lagged start makes the result depend on the stored gradient as well
+    as on the field, and each call advances the correction only when its
+    result is assigned to the stored gradient (gradD = fvc::grad(D)). It is
+    meant for segregated solvers, whose outer iterations converge the
+    gradient with the solution, and needs those to converge. Where the
+    gradient must be a function of the field alone, as in a Newton (PETSc
+    SNES) residual, its finite-difference Jacobian, a single pass per time
+    step or a function object, use start gauss with enough corrections and
+    a tolerance.
 
 Usage
     \verbatim
     gradSchemes
     {
-        // nCorr relax [tolerance] [keyword value ...]
+        // nCorr relax [keyword value ...]
         grad(q)     correctedGauss 1 0.5;
-        grad(T)     correctedGauss 50 0.5 1e-8;
+        grad(T)     correctedGauss 50 0.5 tolerance 1e-8 start gauss;
         grad(U)     correctedGauss 2 0.5 normalisation volume start gauss;
+        grad(V)     cellLimited correctedGauss 1 0.5 1;
     }
     \endverbatim
 
     nCorr corrections per call, each under-relaxed by relax (0.5 is robust;
     1 can diverge on tetrahedra), stopping early when the relative change
     max|g_new - g|/max|g_new| falls below tolerance (default 0: never).
+    nCorr 0 is the uncorrected Gauss gradient, and needs start gauss. The
+    keywords end at the first token that is not a word, which is left for a
+    wrapping scheme such as cellLimited.
 
 SourceFiles
     correctedGaussGrad.C
