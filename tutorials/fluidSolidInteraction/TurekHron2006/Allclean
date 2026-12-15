@@ -10,7 +10,7 @@ cleanCase
 cleanCase fluid
 cleanCase solid
 (cd constant/solid/polyMesh && find . ! -name 'blockMeshDict' -type f -exec rm -f {} +)
-(cd constant/fluid/polyMesh && find . ! -name 'blockMeshDict' -type f -exec rm -f {} +)
+rm -rf constant/fluid/polyMesh
 rm -rf case.foam residuals force.pdf deflection.pdf postProcessing
 
 # Restore the stored FSI3 dictionaries if an Allrun benchmark run was

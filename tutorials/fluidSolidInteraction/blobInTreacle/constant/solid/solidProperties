@@ -27,12 +27,6 @@ nonLinearGeometryTotalLagrangianTotalDisplacementCoeffs
 {
     // Maximum number of momentum correctors
     nCorrectors     1000;
-
-    // Solution tolerance for displacement
-    solutionTolerance 1e-9;
-
-    // Alternative solution tolerance for displacement
-    alternativeTolerance 1e-9;
 }
 
 // ************************************************************************* //

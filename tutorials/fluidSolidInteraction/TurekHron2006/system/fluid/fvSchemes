@@ -16,14 +16,24 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
+// The d2dt2 and grad(D) entries are used by the pseudo-solid fluid mesh
+// motion (constant/fluid/*.pseudoSolid)
+d2dt2Schemes
+{
+    default none;
+    d2dt2(D) steadyState;
+}
+
 ddtSchemes
 {
     default backward;
+    d2dt2(D) steadyState;
 }
 
 gradSchemes
 {
     default leastSquares;
+    grad(D) leastSquaresS4f;
 }
 
 divSchemes
@@ -36,7 +46,8 @@ divSchemes
 
 laplacianSchemes
 {
-    default none;
+    // The pseudo-solid fluid mesh motion uses the default
+    default Gauss linear corrected;
     laplacian(nuEff,U) Gauss linear corrected;
     laplacian((1|A(U)),p) Gauss linear corrected;
     laplacian(diffusivity,cellMotionU) Gauss linear corrected;

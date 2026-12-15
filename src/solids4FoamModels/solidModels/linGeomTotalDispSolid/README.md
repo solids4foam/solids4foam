@@ -64,13 +64,8 @@ The following `solidModel` options are particularly relevant here:
 | `jacobianCheck` | `false` | Check every finite-difference build |
 | `jacobianCheckTolerance` | `1e-4` | Finite-difference check tolerance |
 | `relaxationMethod` | `fixed` | Under-relaxation method |
-| `nCorrectors` | `10000` | Maximum number of outer correctors |
-| `solutionTolerance` | `1e-06` | Primary convergence tolerance |
-| `alternativeTolerance` | `1e-07` | Secondary convergence tolerance |
-| `infoFrequency` | `100` | Frequency for solver progress output |
 | `restart` | `false` | Writes extra fields needed for a consistent restart |
 | `writeResidualField` | `false` | Writes a residual field during output |
-| `residualFile` | `false` | Writes `residual.dat` in the case directory |
 | `stabilisation` | auto-created if absent | `momentum` always used |
 | `cellDisplacements` | optional | Internal-cell displacement constraints |
 | `solvePressure` | `false` | Pressure unknown, only with `PETScSNES` |
@@ -85,6 +80,26 @@ provided. The `momentum` sub-dictionary is always used. The `pressure`
 sub-dictionary is only used when `solvePressure` is enabled. The default
 sub-model is `diffStencilLaplacian` with `scaleFactor 0.1`. The old flat
 format is not accepted.
+
+### Convergence of the segregated loop
+
+The `implicitSegregated` loop stops when any of `rTol`, `aTol` and `sTol` is
+met:
+
+| Entry | Default | Description |
+| --- | --- | --- |
+| `rTol` | `1e-06` | Residual relative to that of the first corrector |
+| `aTol` | `1e-50` | Absolute residual |
+| `sTol` | `1e-10` | Change in `D` relative to `D`, as L2 norms |
+| `divTol` | `1e6` | Stop if the residual grows by this factor |
+| `nCorrectors` | `10000` | Maximum number of outer correctors |
+| `stopOnError` | `yes` | Stop on divergence or at `nCorrectors` |
+| `infoFrequency` | `100` | Frequency for solver progress output |
+
+The residual is the initial residual of the `D` linear solver. The older
+`solutionTolerance` and `alternativeTolerance` entries are not read; a case
+that sets them stops with an error. The `PETScSNES` path is controlled by the
+PETSc options instead.
 
 ### Pressure coupling special case
 
@@ -130,12 +145,10 @@ linearGeometryTotalDisplacementCoeffs
     relaxationMethod    fixed;
 
     nCorrectors         10000;
-    solutionTolerance   1e-06;
-    alternativeTolerance 1e-07;
+    rTol                1e-06;
     infoFrequency       100;
 
     restart             false;
-    residualFile        false;
     writeResidualField  false;
 
     solvePressure       false;

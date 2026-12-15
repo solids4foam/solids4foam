@@ -558,11 +558,12 @@ The regression test also runs `Test-fvcDdt` on the mesh of the case. It checks
  so the solver results are unaffected, and it must be built and available on
  `PATH`.
 
-Last, the regression test runs the steady forced Stokes study of the
-verification with the high-order residual, k = 3 on 20 and 40 cells per side,
-and compares the L2 errors of U and p with reference values to within 1%.
-This covers `convection no`, the `taylorGreenVortexSource` fvOption and
-`highOrderCoeffs`, and is skipped when `python3` is not available.
+Last, the regression test runs the steady forced Stokes and Navier-Stokes
+studies of the verification with the high-order residual, k = 3 on 20 and 40
+cells per side, and compares the L2 errors of U and p with reference values
+to within 1%. This covers the `taylorGreenVortexSource` fvOption,
+`highOrderCoeffs` and the central convective flux, and is skipped when
+`python3` is not available.
 
 ## Verification and Convergence Study
 
@@ -599,9 +600,10 @@ high-order residuals of `newtonIcoFluid` on the Stokes problems.**
 convection (`convection yes`). The steady body force, with `convection yes` in
 `taylorGreenVortexSource`, also balances the convection, and the unsteady
 vortex is an exact Navier-Stokes solution whose pressure decays as
-$$A(t)^2 p_0$$. Only the second-order residual includes convection so far,
-and it converges at second order in the velocity and the pressure. These
-studies are the reference for a high-order convection term.
+$$A(t)^2 p_0$$. The second-order residual converges at second order in the
+velocity and the pressure. The high-order residual includes convection with a
+central flux, and with k = 3 both studies converge at fourth order in both
+fields.
 
 ## References
 

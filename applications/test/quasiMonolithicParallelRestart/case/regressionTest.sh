@@ -36,13 +36,16 @@ fi
 # from RESTART_TIME:
 #   - on the same decomposition: the tip displacement must agree with the
 #     continuous run to SAME_REL_TOL (the solver tolerance), as the fields
-#     are written with full precision;
+#     are written with full precision, and the run references of the
+#     per-block Newton test read back from <time>/fluid/uniform, which is
+#     written in binary, must equal those the continuous run wrote;
 #   - decomposed again region by region (decomposePar -region), which does not
 #     copy <time>/uniform: solids4Foam must stop with an error rather than
 #     continue as a new run;
 #   - decomposed again for all regions in one call with -copyUniform: the
 #     result must agree to REDECOMP_REL_TOL (the decomposition changes the
-#     Krylov iterates, not the converged solution)
+#     Krylov iterates, not the converged solution), and the run references
+#     read back must again equal those written
 # The re-decompositions use the same number of processes with a different
 # method (simple instead of scotch): a 4-vCPU GitHub runner has two cores, and
 # Open MPI refuses to start more processes than cores without oversubscribe
@@ -140,6 +143,7 @@ prepare_case() {
             -e "s/^\(writeControl[[:space:]]*\).*/\1timeStep;/" \
             -e "s/^\(writeInterval[[:space:]]*\).*/\110;/" \
             -e "s/^\(writePrecision[[:space:]]*\).*/\116;/" \
+            -e "s/^\(writeFormat[[:space:]]*\).*/\1binary;/" \
             system/controlDict
         # Couple from the start, so that the plate and the fluid mesh move
         # before the restart time (the benchmark holds the plate fixed until
@@ -163,7 +167,9 @@ prepare_case() {
         done
         set_subdomains "${N_PROCS}" "${METHOD}"
         blockMesh -region solid > log.blockMesh.solid 2>&1
-        blockMesh -region fluid > log.blockMesh.fluid 2>&1
+        # The stored fluid mesh, which the tutorial's Allrun also copies
+        rm -rf constant/fluid/polyMesh
+        cp -r constant/fluid/polyMesh.orig constant/fluid/polyMesh
     ) > /dev/null
 }
 
@@ -171,6 +177,11 @@ failures=0
 
 check_rel() {
     local label="$1" value="$2" reference="$3" tolerance="$4"
+    if [[ -z "${value}" ]]; then
+        echo "FAIL: ${label}: the run did not reach the end time"
+        failures=$((failures + 1))
+        return 0
+    fi
     if awk -v v="${value}" -v r="${reference}" -v t="${tolerance}" \
         'BEGIN {d = v - r; if (d < 0) d = -d; a = (r < 0 ? -r : r);
          exit !(d <= t*a + 1e-30)}'
@@ -182,6 +193,36 @@ check_rel() {
             "${label}" "${value}" "${reference}"
         failures=$((failures + 1))
     fi
+}
+
+# The run references of the per-block Newton test that a restarted run
+# reports must equal those the continuous run wrote at the restart time, for
+# every block tested
+check_run_refs() {
+    local label="$1" caseDir="$2"
+    local dict="${CONT}/processor0/${RESTART_TIME}/fluid/uniform"
+    dict="${dict}/blockConvergenceReferences"
+    local block written loaded
+    for block in momentum continuity solid
+    do
+        written=$(awk -v b="${block}" \
+            '$1 == b {sub(";", "", $2); print $2}' "${dict}" 2>/dev/null) \
+            || true
+        loaded=$(awk -v b="${block}:" \
+            '$1 == b && /run reference/ {print $NF; exit}' \
+            "${caseDir}/log.solids4Foam" 2>/dev/null) || true
+        if [[ -n "${written}" && -n "${loaded}" ]] \
+        && awk -v w="${written}" -v r="${loaded}" \
+            'BEGIN {d = w - r; if (d < 0) d = -d;
+             exit !(w > 0 && d <= 1e-12*w)}'
+        then
+            echo "PASS: ${label} read the ${block} run reference ${loaded}"
+        else
+            echo "FAIL: ${label} read the ${block} run reference" \
+                 "'${loaded}', written '${written}' (see ${caseDir})"
+            failures=$((failures + 1))
+        fi
+    done
 }
 
 # Continuous run
@@ -209,11 +250,19 @@ cp -a "${CONT}" "${SAME}"
     remove_later_times
     "${SOLIDS4FOAM_SED}" -i \
         "s/^\(startFrom[[:space:]]*\).*/\1latestTime;/" system/controlDict
-    solids4Foam::runParallel -o solids4Foam > /dev/null
 )
+# Only the run is guarded, as set -e does not apply inside a command
+# followed by ||
+(cd "${SAME}" && solids4Foam::runParallel -o solids4Foam > /dev/null) || {
+    echo "FAIL: same-decomposition restart exited with an error" \
+         "(see ${SAME}/log.solids4Foam)"
+    failures=$((failures + 1))
+}
 check_rel "same decomposition" \
     "$(cd "${SAME}" && final_tip_disp "${RESTART_TIME}")" \
     "${ref_disp}" "${SAME_REL_TOL}"
+
+check_run_refs "same decomposition" "${SAME}"
 
 # Reconstruct the restart time, for the two re-decompositions
 reconstruct_restart_time() {
@@ -262,11 +311,18 @@ reconstruct_restart_time "${ALLREGIONS}"
     cd "${ALLREGIONS}"
     decomposePar -regions '(fluid solid)' -copyUniform \
         -time "${RESTART_TIME}" > log.decomposePar 2>&1
-    solids4Foam::runParallel -o solids4Foam > /dev/null
 )
+(
+    cd "${ALLREGIONS}" && solids4Foam::runParallel -o solids4Foam > /dev/null
+) || {
+    echo "FAIL: re-decomposed restart exited with an error" \
+         "(see ${ALLREGIONS}/log.solids4Foam)"
+    failures=$((failures + 1))
+}
 check_rel "re-decomposed with uniform" \
     "$(cd "${ALLREGIONS}" && final_tip_disp "${RESTART_TIME}")" \
     "${ref_disp}" "${REDECOMP_REL_TOL}"
+check_run_refs "re-decomposed with uniform" "${ALLREGIONS}"
 
 echo
 if (( failures == 0 )); then
