@@ -86,7 +86,7 @@ block:
 
 ```bash
 # Build the exact velocity boundary condition
-(cd src && ./Allwmake)
+(cd src && ./Allwmake) || exit 1
 
 # Copy 0.orig to 0
 restore0Dir
@@ -196,6 +196,9 @@ The default levels give the first four rows in about two minutes. The
 GMRES iterations per linear solve. With the default differencing parameter
 one of its linear solves stops at a limit of 3000 iterations, and the run
 takes 49 minutes, for the same errors.
+
+An observed order passes when it is at most 0.2 below the expected one, so
+the k = 3 orders must reach 3.3 and the second-order ones 1.8.
 
 Run one study with `--studies exactness` or `--studies order`, other
 residuals with `--configs secondOrder k2 k3` and other meshes with

@@ -12,8 +12,9 @@ solids4Foam::requirePetscOrExitSilently
 solids4Foam::caseDoesNotRunWithFoamExtend
 solids4Foam::caseDoesNotRunWithOpenFOAMOrg
 
-# Build the exact velocity boundary condition
-(cd src && ./Allwmake)
+# Build the exact velocity boundary condition, and stop if it fails, rather
+# than run with an older build of it
+(cd src && ./Allwmake) || exit 1
 
 # Copy 0.orig to 0
 restore0Dir
