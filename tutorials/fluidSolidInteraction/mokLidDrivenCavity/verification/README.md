@@ -216,9 +216,9 @@ benefit here and costs 1.5 times as much in this run (1.2 times in an earlier
 run on UCD Sonic). It is also more demanding of the
 mesh: on the 32 mesh, with two or four cells through the thickness its PETSc
 SNES solve stalls within the first second, whereas eight cells work, so the
-tutorial and the studies use eight. The high-order solid is the tutorial default
-because it was requested; `./Allrun standard` selects the cheaper standard solid
-with the same result.
+tutorial and the studies use eight. The high-order solid is the default of the
+partitioned case because it was requested; `./Allrun standard` selects the
+cheaper standard solid with the same result.
 
 ### FSI iterations
 

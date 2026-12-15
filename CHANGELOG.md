@@ -116,15 +116,16 @@ release. For complete commit-level details and contributor information, see the
   `womersleyTube` and `3dTube` regression tests check the monolithic results,
   and the new `quasiMonolithicParallelRestart` test checks that a restarted
   parallel run of the FSI3 variant continues as the uninterrupted run does.
-- Quasi-monolithic (`NewtonQuasiMonolithic`) variant of the
-  `mokLidDrivenCavity` tutorial, selected with `./Allrun monolithic` and
-  restored by `Allclean`. The membrane is the velocity-based total-Lagrangian
-  solid, and the fluid mesh is moved by a hyperelastic solid solved for the
-  total displacement, as the path-dependent `velocityLaplacian` motion of the
-  partitioned set-up squeezes the cells above the membrane in every lid
-  period and fails at about 50 s. The periodic peak, trough and mean agree
-  with the partitioned high-order run to within 1%, at about a sixth of its
-  run time, and the regression test checks the variant to t = 5 s.
+- Quasi-monolithic (`NewtonQuasiMonolithic`) coupling for the
+  `mokLidDrivenCavity` tutorial, now its default on OpenFOAM.com; the
+  partitioned case is run with `./Allrun iqnils` and remains the default on
+  OpenFOAM.org and foam-extend. The membrane is the velocity-based
+  total-Lagrangian solid, and the fluid mesh is moved by a hyperelastic solid
+  solved for the total displacement, as the path-dependent `velocityLaplacian`
+  motion of the partitioned set-up squeezes the cells above the membrane in
+  every lid period and fails at about 50 s. The periodic peak, trough and mean
+  agree with the partitioned high-order run to within 1%, at about a sixth of
+  its run time, and the regression test checks both couplings to t = 5 s.
 - Navier-Stokes order studies for the `decayingTaylorGreenVortex`
   verification, run with `verification/Allverify navierStokes`. The steady
   body force also balances the convection (`convection yes` in the

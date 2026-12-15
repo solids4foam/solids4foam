@@ -12,14 +12,15 @@ Prepared by Philip Cardiff
 
 ## Tutorial Aims
 
-- Demonstrates a strongly coupled, partitioned fluid-solid interaction
-  benchmark with a very thin, very flexible membrane: the lid-driven cavity
-  with a flexible bottom of Wall [1] and Mok [2].
+- Demonstrates a strongly coupled fluid-solid interaction benchmark with a very
+  thin, very flexible membrane: the lid-driven cavity with a flexible bottom of
+  Wall [1] and Mok [2].
+- Demonstrates the quasi-monolithic Newton coupling, the default on
+  OpenFOAM.com.
+- Demonstrates partitioned IQN-ILS Dirichlet-Neumann coupling with an interface
+  predictor on the same problem (`./Allrun iqnils`).
 - Demonstrates the high-order finite volume solid discretisation on a structure
-  with a thickness-to-length ratio of 1:500.
-- Demonstrates IQN-ILS Dirichlet-Neumann coupling with an interface predictor.
-- Demonstrates the quasi-monolithic Newton coupling on the same problem
-  (`./Allrun monolithic`).
+  with a thickness-to-length ratio of 1:500 (partitioned case).
 
 ---
 
@@ -74,16 +75,24 @@ second, fully specified definition. The
 evidence behind this choice.
 
 The membrane is modelled as a 2D plane-strain continuum with the
-`nonLinearGeometryTotalLagrangianTotalDisplacement` solid model and the
 `StVenantKirchhoffElastic` law. With $$\nu_s = 0$$ plane strain and plane
 stress coincide, as in the plane-stress continuum models of [3] and [4]. The
 membrane rises by about 0.27 m over a 1 m span, so geometric nonlinearity is
-essential. The default solid discretisation is the high-order finite volume
-method (a cubic least-squares reconstruction, `solidProperties.highOrder`);
-the standard second-order method is available as `solidProperties.standard`.
+essential. The fluid mesh has 32 x 32 cells, and the second-order backward
+scheme is used in time.
 
-The fluid is solved with `pimpleFluid` on a 32 x 32 mesh, with the second-order
-backward scheme in time. The fluid and solid are coupled by the IQN-ILS
+By default the fluid and the membrane are solved together with the
+quasi-monolithic Newton coupling; see
+[Quasi-monolithic coupling](#quasi-monolithic-coupling) below. It needs
+OpenFOAM.com, so on OpenFOAM.org and foam-extend the default is the partitioned
+case. The rest of this section describes the partitioned case.
+
+The partitioned case uses the
+`nonLinearGeometryTotalLagrangianTotalDisplacement` solid model. Its default
+solid discretisation is the high-order finite volume method (a cubic
+least-squares reconstruction, `solidProperties.highOrder`); the standard
+second-order method is available as `solidProperties.standard`. The fluid is
+solved with `pimpleFluid`. The fluid and solid are coupled by the IQN-ILS
 Dirichlet-Neumann algorithm with an interface predictor; Aitken relaxation is
 available as an alternative. Because the membrane rises by about a quarter of
 the cavity height, the fluid mesh motion uses a uniform diffusivity, which
@@ -114,13 +123,16 @@ The tutorial case is located at
 with the `Allrun` script:
 
 ```bash
-./Allrun                      # IQN-ILS coupling, high-order solid
-./Allrun standard             # standard second-order solid
-./Allrun aitken               # Aitken coupling
+./Allrun                      # quasi-monolithic (IQN-ILS on other forks)
+./Allrun iqnils               # partitioned IQN-ILS, high-order solid
+./Allrun standard             # partitioned IQN-ILS, standard solid
+./Allrun aitken               # partitioned Aitken, high-order solid
 ./Allrun parallel             # run in parallel
-./Allrun monolithic           # quasi-monolithic Newton coupling
-./Allrun monolithic parallel
+./Allrun iqnils parallel
 ```
+
+The `highOrder` and `standard` options only apply to the partitioned case, so
+giving one without a coupling selects IQN-ILS.
 
 The `Allrun` script links the selected `fsiProperties` and `solidProperties`,
 and the fluid `fvSolution` for the loaded fork, builds the
@@ -130,26 +142,25 @@ If `gnuplot` is installed, `deflection.pdf` shows the midpoint displacement
 history, which is written to
 `postProcessing/0/solidPointDisplacement_midpoint.dat`.
 
-The case requires solids4foam built with PETSc. It runs on all three forks,
-but the results differ between them. At t = 5 s, the end of the regression
-test, OpenFOAM.com gives a midpoint displacement of 0.1362 m and OpenFOAM-9
-0.1358 m in CI; with the earlier, unrelaxed PIMPLE settings OpenFOAM-9 gave
-0.1360-0.1373 m depending on the machine. foam-extend 4.1, which runs with the
-unrelaxed outer correctors until #795 is fixed, gives 0.1326 m, with a lower
-pressure next to the membrane and a vertical force about a tenth of that on
-the other forks; the cause has not been investigated. The verification study
-was run on OpenFOAM.com.
+The case requires solids4foam built with PETSc. The partitioned case runs on all
+three forks, but the results differ between them. At t = 5 s, the end of the
+regression test, OpenFOAM.com gives a midpoint displacement of 0.1362 m and
+OpenFOAM-9 0.1358 m in CI; with the earlier, unrelaxed PIMPLE settings
+OpenFOAM-9 gave 0.1360-0.1373 m depending on the machine. foam-extend 4.1, which
+runs with the unrelaxed outer correctors until #795 is fixed, gives 0.1326 m,
+with a lower pressure next to the membrane and a vertical force about a tenth of
+that on the other forks; the cause has not been investigated. The verification
+study was run on OpenFOAM.com.
 
-### Quasi-monolithic variant
+### Quasi-monolithic coupling
 
-`./Allrun monolithic` (optionally with `parallel`) runs the case with the
-quasi-monolithic Newton coupling (`fluidSolidInterface NewtonQuasiMonolithic`),
-which needs OpenFOAM.com and PETSc. The fluid velocity and pressure
+On OpenFOAM.com, `./Allrun` runs the case with the quasi-monolithic Newton
+coupling (`fluidSolidInterface NewtonQuasiMonolithic`); `./Allrun monolithic`
+selects it explicitly. The fluid velocity and pressure
 (`newtonIcoFluid`) and the membrane velocity are solved together with PETSc
 SNES in every time step, so there are no FSI sub-iterations. The files of this
 variant are stored beside the partitioned ones as `*.monolithic` files, which
-`Allrun` links in and `Allclean` removes again; the `highOrder` and
-`standard` options do not apply.
+`Allrun` links in and `Allclean` removes again.
 
 The membrane is the velocity-based `nonLinearGeometryTotalLagrangianVelocity`
 solid, with the same St Venant-Kirchhoff law, mesh and momentum stabilisation
@@ -166,7 +177,7 @@ lid period, and the Newton solve fails at about 50 s.
 
 Each time step needs three Newton iterations, with about 20 Krylov iterations
 each. The case takes about 1.5 minutes in serial, a sixth of the time of the
-partitioned IQN-ILS default on the same machine. Over $$t = 20$$-$$70$$ s the
+partitioned IQN-ILS run on the same machine. Over $$t = 20$$-$$70$$ s the
 midpoint peak, trough and mean are 0.2890 m, 0.2000 m and 0.2437 m, against
 0.2886 m, 0.1982 m and 0.2423 m for the partitioned run with the high-order
 solid, and the two histories differ by at most 1% of the peak. Against
@@ -178,12 +189,14 @@ solver and the fluid mesh motion.
 
 ## Expected Results
 
-After a start-up transient of about 20 s, in which the membrane is first
-pushed down slightly and then lifted by the developing cavity flow, the
-membrane oscillates with the 5 s period of the lid (Figure 2). On the tutorial
-mesh the midpoint oscillates between 0.198 m and 0.289 m, about a mean of
-0.242 m; on the finest mesh of the verification study (96 x 96) it oscillates
-between 0.204 m and 0.286 m.
+After a start-up transient of about 20 s, in which the membrane is first pushed
+down slightly and then lifted by the developing cavity flow, the membrane
+oscillates with the 5 s period of the lid (Figure 2). On the tutorial mesh the
+midpoint oscillates between 0.200 m and 0.289 m, about a mean of 0.244 m, with
+the quasi-monolithic coupling, and between 0.198 m and 0.289 m, about a mean of
+0.242 m, with the partitioned coupling. Figure 2 and the verification study use
+the partitioned coupling; on the finest mesh of the verification study (96 x 96)
+it oscillates between 0.204 m and 0.286 m.
 
 ![Figure 1: Geometry and boundary conditions](images/mokLidDrivenCavity-geometry.png)
 
@@ -197,8 +210,9 @@ published solutions**
 
 | Solution | Peak (m) | Trough (m) | Mean (m) |
 | :--- | ---: | ---: | ---: |
-| solids4foam, tutorial (32 x 32) | 0.289 | 0.198 | 0.242 |
-| solids4foam, 96 x 96 | 0.286 | 0.204 | 0.244 |
+| solids4foam, quasi-monolithic, tutorial (32 x 32) | 0.289 | 0.200 | 0.244 |
+| solids4foam, partitioned, tutorial (32 x 32) | 0.289 | 0.198 | 0.242 |
+| solids4foam, partitioned, 96 x 96 | 0.286 | 0.204 | 0.244 |
 | Kratos, openings fixed, 128 x 128 [6] | 0.283 | 0.206 | 0.244 |
 | Valdés [3] | 0.269 | 0.197 | 0.232 |
 | Kratos Multiphysics example [4] (moving openings) | 0.262 | 0.203 | 0.232 |
@@ -231,7 +245,7 @@ verification README.
 
 With IQN-ILS coupling a time step needs about 2.5 coupling iterations; Aitken
 relaxation (`./Allrun aitken`) gives the same result with about five. The
-tutorial takes about 6 minutes in serial with the high-order solid and 4
+partitioned case takes about 6 minutes in serial with the high-order solid and 4
 minutes with the standard solid.
 
 ---

@@ -7,21 +7,20 @@
 source solids4FoamScripts.sh
 
 # Example usage
-# ./Allrun                      # default: IQNILS coupling, high-order solid
-# ./Allrun standard             # standard second-order solid
-# ./Allrun aitken               # Aitken coupling
+# ./Allrun                      # default: quasi-monolithic Newton coupling on
+#                               # OpenFOAM.com, with its own velocity-based
+#                               # solid; IQNILS on the other forks
+# ./Allrun iqnils               # partitioned IQNILS, high-order solid
+# ./Allrun standard             # partitioned IQNILS, standard solid
+# ./Allrun aitken               # partitioned Aitken, high-order solid
 # ./Allrun parallel             # run in parallel
 # ./Allrun aitken standard parallel
-# ./Allrun monolithic           # quasi-monolithic Newton coupling (OpenFOAM.com
-#                               # only), with its own velocity-based solid (the
-#                               # highOrder and standard options do not apply)
-# ./Allrun monolithic parallel
 
 # PETSc is required for this case
 solids4Foam::requirePetscOrExitSilently
 
-coupling=iqnils
-solid=highOrder
+coupling=
+solid=
 runMode=serial
 
 for arg in "$@"
@@ -47,12 +46,23 @@ do
             ;;
         *)
             echo "Unknown option: $arg"
-            echo "Usage: ./Allrun [iqnils|aitken|monolithic]" \
+            echo "Usage: ./Allrun [monolithic|iqnils|aitken]" \
                  "[highOrder|standard] [parallel]"
             exit 1
             ;;
     esac
 done
+
+# The quasi-monolithic coupling is the default where it is available. Selecting
+# a solid discretisation selects the partitioned case, as they only apply there
+if [[ -z "${coupling}" ]]; then
+    if [[ -z "${solid}" && "$(solids4Foam::foamFlavour)" == "com" ]]; then
+        coupling=monolithic
+    else
+        coupling=iqnils
+    fi
+fi
+solid=${solid:-highOrder}
 
 if [[ "${coupling}" == "monolithic" ]]; then
     # The quasi-monolithic Newton approach is only implemented for

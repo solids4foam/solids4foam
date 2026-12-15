@@ -18,6 +18,9 @@ REG_END_TIME=5
 # Reference values at REG_END_TIME and tolerances for each fork. The force
 # reference is the total vertical force on the interface.
 #
+# These are for the partitioned IQN-ILS coupling with the high-order solid
+# (./Allrun iqnils).
+#
 # OpenFOAM.com: v2412 and v2512 give the same values to six digits; the
 # references are the v2512 values.
 REF_MID_UY=0.136209
@@ -82,7 +85,7 @@ run_case() {
     (
         cd "${CASE_DIR}"
         ./Allclean > /dev/null 2>&1 || true
-        ./Allrun > "${ALLRUN_LOGFILE}" 2>&1
+        ./Allrun iqnils > "${ALLRUN_LOGFILE}" 2>&1
     )
 }
 
@@ -241,9 +244,10 @@ fi
 # Quasi-monolithic coupling
 # ------------------------------------------------------------
 # The same horizon run with the quasi-monolithic coupling
-# (./Allrun monolithic): the midpoint displacement must match the reference,
-# recorded with OpenFOAM v2512, and the mean number of Krylov iterations per
-# Newton iteration of the coupled system must stay small (about 17)
+# (the default on OpenFOAM.com): the midpoint displacement must match the
+# reference, recorded with OpenFOAM v2512, and the mean number of Krylov
+# iterations per Newton iteration of the coupled system must stay small
+# (about 17)
 QM_CASE_DIR="${REGRESSION_ROOT}/monolithic"
 QM_REF_MID_UY=0.142541
 QM_DISP_TOL=1e-5
