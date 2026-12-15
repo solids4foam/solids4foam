@@ -22,6 +22,9 @@ source "${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
 # 4. upwind: first-order upwind convection without the backflow
 #    stabilisation (./Allrun upwind);
 # and checks for each:
+#   - that every time step up to END_TIME has a volume: Allrun keeps only the
+#     coupling rows with a "Converged: volume =" line, and a run with a single
+#     row would show no volume change;
 #   - that volume is conserved between the 3D and 0D models: the change in
 #     the mesh volume against the change in the circulation's volume;
 #   - the mitral and aortic patch pressures at t = 0.01 s against reference
@@ -224,6 +227,33 @@ for scheme in "${CASES[@]}"; do
 
     # Volume conservation over the run (written by Allrun)
     if [[ -s "${d}/${VOLUME_FILE}" ]]; then
+        # A volume for each time step k deltaT, k = 1 to END_TIME/deltaT:
+        # "<number missing>\t<number of steps>\t<time of the first missing>"
+        dt=$(foamDictionary -entry deltaT -value "${d}/system/controlDict")
+        samples=$(awk -v dt="${dt}" -v tend="${END_TIME}" '
+            !/^#/ && NF {
+                k = int($1/dt + 0.5)
+                d = $1 - k*dt
+                if ((d < 0 ? -d : d) < 1e-6*dt) seen[k] = 1
+            }
+            END {
+                n = int(tend/dt + 0.5)
+                for (k = 1; k <= n; k++) {
+                    if (!(k in seen)) { m++; if (first == "") first = k*dt }
+                }
+                printf "%d\t%d\t%s", m, n, first
+            }' "${d}/${VOLUME_FILE}")
+        read -r nMissing nSteps firstMissing <<< "${samples}"
+        if (( nMissing == 0 )); then
+            printf "PASS: %s: a volume for each of the %s time steps\n" \
+                "${scheme}" "${nSteps}"
+        else
+            printf "FAIL: %s: no volume for %s of the %s time steps, the" \
+                "${scheme}" "${nMissing}" "${nSteps}"
+            printf " first at t = %s\n" "${firstMissing}"
+            failures=$((failures + 1))
+        fi
+
         err=$(awk '!/^#/ { s = $4 < 0 ? -$4 : $4; if (s > m) m = s; n++ }
                    END { if (n > 0) printf "%.3g", m }' "${d}/${VOLUME_FILE}")
         if [[ -n "${err}" ]] && awk -v e="${err}" -v tol="${VOLUME_TOL}" \
