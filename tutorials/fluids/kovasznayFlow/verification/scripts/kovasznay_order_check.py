@@ -50,7 +50,9 @@ CONFIGS = {"secondOrder": 0, "k2": 2, "k3": 3}
 # Minimum orders of the order study: (velocity, pressure). With k = 3 the
 # pressure error is O(h^3) in the cells next to the left and right
 # boundaries, where the exact pressure has a non-zero normal gradient, and
-# fourth order elsewhere, so its L2 norm tends to order 3.5
+# fourth order elsewhere, so its L2 norm tends to order 3.5. This is a
+# limitation of the high-order boundary treatment (issue #868); raise the
+# pressure order to 4 when it is fixed
 EXPECTED = {"secondOrder": (2, 2), "k2": (2, 2), "k3": (4, 3.5)}
 
 DEFAULT_CONFIGS = {"exactness": ["k3"], "order": ["secondOrder", "k3"]}

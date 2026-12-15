@@ -99,8 +99,10 @@ csv="${CASE_DIR}/verification/postProcessing/kovasznay_errors.csv"
 exactness_log="${CASE_DIR}/log.exactness"
 order_log="${CASE_DIR}/log.order"
 
+skipped=""
 if ! command -v python3 > /dev/null 2>&1; then
     echo "SKIP: verification checks, python3 is not available"
+    skipped=" (verification checks skipped: python3 is not available)"
 else
     # The stagnation-point flow: k = 3, levels 1 to 3, below 1e-9
     if [ "$CHECK_ONLY" = false ]; then
@@ -178,7 +180,7 @@ fi
 echo
 if (( failures == 0 )); then
     echo "============================================================"
-    echo "Regression test PASSED"
+    echo "Regression test PASSED${skipped}"
     echo "============================================================"
     exit 0
 else

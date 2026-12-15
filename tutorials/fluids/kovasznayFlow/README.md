@@ -81,7 +81,8 @@ and GMRES stalls at its iteration limit.
 ## Running the Case
 
 The case is run with the included `Allrun` script, which needs OpenFOAM.com
-and PETSc:
+and PETSc built with hypre, for the BoomerAMG preconditioner of the pressure
+block:
 
 ```bash
 # Build the exact velocity boundary condition
@@ -170,7 +171,7 @@ and k = 3 residuals. The L2 errors are:
 | 48 $$\times$$ 64 | 2.7e-3 | 1.7e-3 | 5.8e-5 | 4.0e-5 |
 | 96 $$\times$$ 128 | 6.4e-4 | 3.4e-4 | 4.1e-6 | 3.2e-6 |
 | 192 $$\times$$ 256 | | | 2.6e-7 | 2.5e-7 |
-| Order, two finest | 2.07 | 2.31 | 3.96 | 3.68 |
+| Order, two finest | 2.07 | 2.30 | 3.96 | 3.68 |
 
 ![Kovasznay flow mesh convergence of the second-order and k = 3 residuals](images/kovasznayFlowConvergence.png)
 
@@ -183,7 +184,10 @@ in the cells on these boundaries, is third order. The L2 order of the whole
 pressure field therefore tends to 3.5, and the study expects at least 3.5
 for it. The same near-boundary error appears in the decayingTaylorGreenVortex
 problem when the domain is shifted, so that the exact pressure has a normal
-gradient on the walls.
+gradient on the walls. It is a limitation of the high-order boundary
+treatment, recorded in
+[issue #868](https://github.com/solids4foam/solids4foam/issues/868), and the
+expected pressure order is to be raised to 4 when it is fixed.
 
 The default levels give the first four rows in about two minutes. The
 192 $$\times$$ 256 row (`--levels 6`) takes 12 minutes, with at most 494
