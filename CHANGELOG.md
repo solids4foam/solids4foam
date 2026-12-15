@@ -1637,6 +1637,19 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `leastSquaresS4f`: the test that decides whether a cell's face stencil is
+  rank-deficient, and so takes the wider point-cell stencil, no longer uses
+  OpenFOAM's `eigenValues(symmTensor)` (#863). On cells smaller than about
+  1 cm it treated the stencil tensor as diagonal and missed almost every
+  rank-deficient stencil not aligned with the axes, which then kept the face
+  stencil. On larger cells a repeated eigenvalue gave a complex root, so
+  about half of the full-rank wall cells of a rotated hex mesh took the wider
+  stencil without need and filled the log with warnings. The test now uses
+  the closed-form trigonometric eigenvalues of a symmetric tensor, which are
+  scale-free and exact for repeated eigenvalues, and gives the same answer
+  on every OpenFOAM variant. The new `Test-leastSquaresS4fRankTest`
+  application, run by the `cooksMembrane` regression test, checks it for
+  cell sizes from 1e-6 to 1e3.
 - `kirchhoffPlate` solid model: the model stops with an error when the
   faces of the finite area mesh lie on more than one patch of the volume
   mesh. The check compared the patch of the first face with itself, so such

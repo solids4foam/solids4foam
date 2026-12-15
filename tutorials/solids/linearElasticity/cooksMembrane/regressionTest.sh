@@ -191,6 +191,16 @@ run_gradient_test() {
     )
 }
 
+run_rank_test() {
+    if ! command -v Test-leastSquaresS4fRankTest >/dev/null 2>&1; then
+        echo "FAIL: Test-leastSquaresS4fRankTest is not available"
+        return 1
+    fi
+
+    Test-leastSquaresS4fRankTest 2>&1 | grep -E "^(PASS|FAIL)"
+    return "${PIPESTATUS[0]}"
+}
+
 run_high_order_grad_test() {
     local least_squares_type="$1"
     local suffix="${least_squares_type}.serial"
@@ -326,6 +336,12 @@ if [ "$CHECK_ONLY" = false ]; then
             failures=$((failures + 1))
         fi
     else
+        failures=$((failures + 1))
+    fi
+
+    echo
+    echo "Testing leastSquaresS4f stencil rank test"
+    if ! run_rank_test; then
         failures=$((failures + 1))
     fi
 else
