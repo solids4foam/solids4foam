@@ -33,8 +33,8 @@ Description
     (wedge) mesh about the z axis the velocity is u_r = -r f'(z)/2,
     u_z = f(z) + r^2, with f = sin(2 z + 0.3).
 
-    The error of the face evaluation is printed, with that of the earlier
-    evaluation, the finite volume operators laplacian(mu, U)
+    The error of the face evaluation is printed, with that of the
+    cell-operator evaluation, the finite volume operators laplacian(mu, U)
     + div(mu*dev2(T(grad(U)))) in the cells next to the wall, and the
     errors of the wall pressure increment g/deltaCoeffs that each gives.
 
@@ -284,7 +284,8 @@ int main(int argc, char *argv[])
         wallNormalMomentum::faceViscousNormal(mesh.boundary()[patchI], U, mu)
     );
 
-    // Earlier evaluation: the finite volume operators in the wall cells
+    // Cell-operator evaluation: the finite volume operators in the wall
+    // cells
     const volTensorField muDevGradUT(mu*dev2(gradU.T()));
     const surfaceVectorField muDevGradUTf
     (

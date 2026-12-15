@@ -52,8 +52,8 @@ cells per side, and checks, on the two finest meshes of each series:
 3. on the corner meshes, that the largest error on the faces next to the
    corner (`cornerLinf`) converges at least at order 0.8.
 
-The errors of the finite volume operators in the wall cells, which the
-conditions used before, are printed for comparison: their normal component
+The errors of the finite volume operators in the wall cells (the `old`
+columns) are printed for comparison: their normal component
 does not converge (`oldRatio` is the fraction of the exact term they give),
 so the wall pressure they give is only first-order accurate.
 

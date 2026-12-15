@@ -48,9 +48,12 @@ namespace wallNormalMomentum
 
 // * * * * * * * * * * * * * * * Local Functions * * * * * * * * * * * * * //
 
+namespace
+{
+
 // Cosine of the largest angle between the normals of wall faces that are
 // fitted together (45 degrees, the criterion of the newtonIcoFluid wall fits)
-static const scalar sharpEdgeCos = 0.7;
+const scalar sharpEdgeCos = 0.7;
 
 
 // Synchronise the values of the patch points across processor and cyclic
@@ -912,6 +915,8 @@ tmp<tensorField> patchSurfaceGradient
 
     return tgrad;
 }
+
+} // End anonymous namespace
 
 
 // * * * * * * * * * * * * * * * * Functions * * * * * * * * * * * * * * * * //
