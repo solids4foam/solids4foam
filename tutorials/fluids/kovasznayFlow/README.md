@@ -128,6 +128,12 @@ pressure (up to a constant). The second-order residual
 (`highOrderResidual no`) gives $$1.3 \times 10^{-2}$$ and
 $$8.8 \times 10^{-3}$$.
 
+The figure shows the k = 3 velocity on the 96 $$\times$$ 128 mesh of the
+verification study. Next to `left` the flow reverses around $$y = 0$$ and
+$$y = 1$$, and downstream it recovers towards $$u = 1$$.
+
+![Kovasznay flow velocity magnitude and streamlines, k = 3 on 96 x 128 cells](images/kovasznayFlowVelocity.png)
+
 ---
 
 ## Verification and Convergence Study
@@ -165,6 +171,8 @@ and k = 3 residuals. The L2 errors are:
 | 96 $$\times$$ 128 | 6.4e-4 | 3.4e-4 | 4.1e-6 | 3.2e-6 |
 | 192 $$\times$$ 256 | | | 2.6e-7 | 2.5e-7 |
 | Order, two finest | 2.07 | 2.31 | 3.96 | 3.68 |
+
+![Kovasznay flow mesh convergence of the second-order and k = 3 residuals](images/kovasznayFlowConvergence.png)
 
 The second-order residual converges at second order. With k = 3 the velocity
 reaches fourth order. The pressure is fourth order in the interior and next
