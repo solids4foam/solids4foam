@@ -377,13 +377,13 @@ REF_HO_FINAL_FORCE=1.41024
 # Robin-Neumann: elasticWallPressure includes the viscous term of the
 # wall-normal momentum equation (viscousTerm, default yes, #721), which the
 # IQN-ILS runs' zero-gradient interface pressure omits. The term is evaluated
-# at the interface faces (wallNormalMomentum); on this coarse mesh the tip
-# displacement is 0.6% and the force 0.9% below the IQN-ILS values. From
-# OpenFOAM v2512 (GCC); with viscousTerm no the Robin runs match the IQN-ILS
-# values
-REF_ROBIN_MAX_DISP=8.30080e-5
-REF_ROBIN_FINAL_DISP=4.39164e-5
-REF_ROBIN_FINAL_FORCE=1.39747
+# at the interface faces (wallNormalMomentum), without fitting across the
+# sharp edges of the beam; on this coarse mesh the tip displacement is 0.9%
+# and the force 0.4% above the IQN-ILS values. From OpenFOAM v2512; with
+# viscousTerm no the Robin runs match the IQN-ILS values
+REF_ROBIN_MAX_DISP=8.33843e-5
+REF_ROBIN_FINAL_DISP=4.45838e-5
+REF_ROBIN_FINAL_FORCE=1.41576
 
 # diffusionElastic fluid mesh motion, to t = 0.5, from the same CI image (it
 # runs only on OpenFOAM.com): the tip displacement is still increasing, so its

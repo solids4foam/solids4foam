@@ -1703,12 +1703,12 @@ release. For complete commit-level details and contributor information, see the
   the pressure increment across the wall cell, `g/deltaCoeffs`, second
   order on smooth meshes, also on curved, non-orthogonal and axisymmetric
   walls and at convex sharp edges
-  (`applications/test/wallNormalViscousTerm`); the wall value on
-  non-orthogonal meshes also depends on `k & grad(p)`, which the conditions
-  omit. Results with these
+  (`applications/test/wallNormalViscousTerm`); on non-orthogonal meshes the
+  wall value also depends on `k & grad(p)`, with `k` the tangential offset
+  of the wall-cell centre, which the conditions omit. Results with these
   conditions change, and the regression references are updated: the
-  `beamInCrossFlow` Robin variant's tip displacement and force by -2.3%
-  (from 1.7% and 1.5% above the IQN-ILS values to 0.6% and 0.9% below
+  `beamInCrossFlow` Robin variant's tip displacement and force by -0.8% and
+  -1.0% (from 1.7% and 1.5% above the IQN-ILS values to 0.9% and 0.4% above
   them), and the `blobInTreacle` quasi-monolithic end displacement and force
   by -0.6% (from 0.11% and 0.75% to 0.46% and 1.4% from the partitioned
   values, whose zero-gradient interface pressure is first-order accurate).
