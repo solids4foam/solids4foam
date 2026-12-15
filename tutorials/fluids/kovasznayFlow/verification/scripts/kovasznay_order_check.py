@@ -238,7 +238,8 @@ def observed_orders(n_cells: list[int], values: list[float]) -> list[float]:
     orders = []
     for i in range(1, len(values)):
         # A zero or non-finite error gives no order, and so a failure
-        if not (values[i - 1] > 0 and values[i] > 0):
+        finite = math.isfinite(values[i - 1]) and math.isfinite(values[i])
+        if not (finite and values[i - 1] > 0 and values[i] > 0):
             orders.append(math.nan)
             continue
         orders.append(
@@ -255,7 +256,14 @@ def run_study(study: str, configs: list[str], levels: list[int]) -> list[dict]:
             case = WORK / study / f"{config}.{level}"
             print(f"Running {study} {config} level {level}", flush=True)
             prepare_case(case, study, config, level)
-            run(["solids4Foam"], case, case / "log.solids4Foam")
+            log = case / "log.solids4Foam"
+            run(["solids4Foam"], case, log)
+            # The solver stops on a failed Newton solve with the default
+            # stopOnPetscError, but check the log in case it does not
+            if "Nonlinear solve converged" not in log.read_text():
+                raise RuntimeError(
+                    f"the Newton solve did not converge in {case}; see {log}"
+                )
             u_error, p_error = errors(case, study, level)
             n = cells_per_half_metre(level)
             rows.append(
@@ -292,7 +300,10 @@ def report(study: str, configs: list[str], rows: list[dict]) -> bool:
             else:
                 expected = EXPECTED[config][0 if field == "U" else 1]
                 orders = observed_orders(n_cells, values)
-                ok = orders[-1] >= expected - ORDER_TOLERANCE
+                ok = (
+                    math.isfinite(orders[-1])
+                    and orders[-1] >= expected - ORDER_TOLERANCE
+                )
                 line += "  order " + " ".join(f"{o:5.2f}" for o in orders) \
                     + f"  [{'PASS' if ok else 'FAIL'}, expected at least " \
                     + f"{expected}]"

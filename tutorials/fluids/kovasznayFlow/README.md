@@ -217,10 +217,11 @@ limitation of the high-order boundary treatment, recorded in
 expected pressure order is to be raised to 4 when it is fixed.
 
 The default levels give the first four rows in about two minutes. The
-192 $$\times$$ 256 row (`--levels 6`) takes 12 minutes, with at most 494
-GMRES iterations per linear solve. With the default differencing parameter
-one of its linear solves stops at a limit of 3000 iterations, and the run
-takes 49 minutes, for the same errors.
+192 $$\times$$ 256 row and its order need the 96 $$\times$$ 128 mesh too
+(`--studies order --configs k3 --levels 5 6`). The 192 $$\times$$ 256 run
+takes 12 minutes, with at most 494 GMRES iterations per linear solve. With
+the default differencing parameter one of its linear solves stops at a limit
+of 3000 iterations, and the run takes 49 minutes, for the same errors.
 
 An observed order passes when it is at most 0.2 below the expected one, so
 the k = 3 orders must reach 3.3 and the second-order ones 1.8.
