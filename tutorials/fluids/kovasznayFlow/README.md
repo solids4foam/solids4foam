@@ -176,16 +176,18 @@ and k = 3 residuals. The L2 errors are:
 ![Kovasznay flow mesh convergence of the second-order and k = 3 residuals](images/kovasznayFlowConvergence.png)
 
 The second-order residual converges at second order. With k = 3 the velocity
-reaches fourth order. The pressure is fourth order in the interior and next
-to the `bottom` and `top` boundaries, where its exact normal gradient is
-zero. In the three cell layers next to `left` and `right`, where the exact
-pressure has a normal gradient, its L2 order is 3.6, and the largest error,
-in the cells on these boundaries, is third order. The L2 order of the whole
-pressure field therefore tends to 3.5, and the study expects at least 3.5
-for it. The same near-boundary error appears in the decayingTaylorGreenVortex
-problem when the domain is shifted, so that the exact pressure has a normal
-gradient on the walls. It is a limitation of the high-order boundary
-treatment, recorded in
+reaches fourth order. Its order is still rising on the default meshes, 3.83
+between the two finest, so the study expects at least 3.5 for it, which
+leaves room for other compilers and PETSc versions. The pressure is fourth
+order in the interior and next to the `bottom` and `top` boundaries, where
+its exact normal gradient is zero. In the three cell layers next to `left`
+and `right`, where the exact pressure has a normal gradient, its L2 order is
+3.6, and the largest error, in the cells on these boundaries, is third
+order. The L2 order of the whole pressure field therefore tends to 3.5, and
+the study expects at least 3.5 for it. The same near-boundary error appears
+in the decayingTaylorGreenVortex problem when the domain is shifted, so
+that the exact pressure has a normal gradient on the walls. It is a
+limitation of the high-order boundary treatment, recorded in
 [issue #868](https://github.com/solids4foam/solids4foam/issues/868), and the
 expected pressure order is to be raised to 4 when it is fixed.
 
