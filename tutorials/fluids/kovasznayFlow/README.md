@@ -67,7 +67,14 @@ in `system/fvSchemes`. The verification's second-order runs use
 at `pRefPoint`.
 
 The steady problem is solved in one step of the `steadyState` time scheme,
-starting from $$\mathbf{u} = (1, 0, 0)$$ and $$p = 0$$.
+starting from $$\mathbf{u} = (1, 0, 0)$$ and $$p = 0$$. In `system/fvSolution`
+PETSc's Newton method applies the high-order Jacobian matrix-free
+(`snes_mf_operator`), and LGMRES is preconditioned by the assembled
+second-order Jacobian, with a Schur `fieldsplit`, ILU(0) on the velocity
+block and BoomerAMG (hypre) on the pressure block. `mat_mffd_err 1e-6` sets a
+larger differencing parameter for the matrix-free product than the default,
+with which rounding stops the linear residual above `ksp_rtol` on fine meshes
+and GMRES stalls at its iteration limit.
 
 ---
 
@@ -104,14 +111,14 @@ Evolving fluid model: newtonIcoFluid
 Solving the fluid for U and p
 Reading the PETSc options from "fvSolution" for Up
   0 SNES Function norm 1.991524673611e-01
-    Linear solve converged due to CONVERGED_RTOL iterations 53
-  1 SNES Function norm 5.359664553987e-02
-    Linear solve converged due to CONVERGED_RTOL iterations 68
-  2 SNES Function norm 2.126639431428e-04
-    Linear solve converged due to CONVERGED_RTOL iterations 67
-  3 SNES Function norm 5.453533587593e-08
-    Linear solve converged due to CONVERGED_RTOL iterations 66
-  4 SNES Function norm 5.855838293411e-14
+    Linear solve converged due to CONVERGED_RTOL iterations 52
+  1 SNES Function norm 5.359664539451e-02
+    Linear solve converged due to CONVERGED_RTOL iterations 56
+  2 SNES Function norm 2.126741673988e-04
+    Linear solve converged due to CONVERGED_RTOL iterations 59
+  3 SNES Function norm 5.456597487247e-08
+    Linear solve converged due to CONVERGED_RTOL iterations 60
+  4 SNES Function norm 5.398583303005e-14
   Nonlinear solve converged due to CONVERGED_FNORM_ABS iterations 4
 ```
 
@@ -170,12 +177,11 @@ for it. The same near-boundary error appears in the decayingTaylorGreenVortex
 problem when the domain is shifted, so that the exact pressure has a normal
 gradient on the walls.
 
-The default levels give the first four rows in about four minutes. The
-192 $$\times$$ 256 row was run separately, from the exact cell averages and
-with `ksp_rtol 1e-3`, because the linear solves on that mesh need more than
-1000 GMRES iterations. The looser linear tolerance does not change the
-result, which is set by the Newton tolerances, and on 96 $$\times$$ 128 cells
-it gives the same errors.
+The default levels give the first four rows in about two minutes. The
+192 $$\times$$ 256 row (`--levels 6`) takes 12 minutes, with at most 494
+GMRES iterations per linear solve. With the default differencing parameter
+one of its linear solves stops at a limit of 3000 iterations, and the run
+takes 49 minutes, for the same errors.
 
 Run one study with `--studies exactness` or `--studies order`, other
 residuals with `--configs secondOrder k2 k3` and other meshes with

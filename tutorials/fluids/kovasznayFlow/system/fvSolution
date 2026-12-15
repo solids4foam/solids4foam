@@ -43,6 +43,11 @@ solvers
             ksp_rtol "1e-6";
             ksp_pc_side right;
 
+            // Differencing parameter of the matrix-free product. With the
+            // default, rounding stops the linear residual above ksp_rtol on
+            // fine meshes, and GMRES stalls at its iteration limit
+            mat_mffd_err "1e-6";
+
             pc_type fieldsplit;
             pc_fieldsplit_block_size "3";
             // Velocity in 2-D
@@ -61,9 +66,8 @@ solvers
 
             // Pressure equation
             fieldsplit_1_ksp_type preonly;
-            fieldsplit_1_pc_type asm;
-            fieldsplit_1_sub_pc_type ilu;
-            fieldsplit_1_sub_pc_factor_levels "3";
+            fieldsplit_1_pc_type hypre;
+            fieldsplit_1_pc_hypre_type boomeramg;
         }
     }
 }
