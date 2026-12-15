@@ -20,6 +20,8 @@ dimensions      [0 1 -1 0 0 0 0];
 
 internalField   uniform (0 0 0);
 
+// The tractions on interface and bottom are applied through the solidTraction
+// conditions on D. Here zeroGradient only extrapolates the velocity to the faces
 boundaryField
 {
     interface

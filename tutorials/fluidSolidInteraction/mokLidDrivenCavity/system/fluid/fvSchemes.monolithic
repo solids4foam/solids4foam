@@ -30,6 +30,7 @@ ddtSchemes
     ddt(p)             backward;
     // Used only by the mesh-motion predictor (the motion is quasi-static)
     ddt(D)             backward;
+    // Also needed here: looked up in ddtSchemes by the mesh-motion solid
     d2dt2(D)           steadyState;
 }
 
