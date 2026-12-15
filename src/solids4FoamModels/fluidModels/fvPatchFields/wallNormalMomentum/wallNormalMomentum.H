@@ -78,12 +78,25 @@ Description
     sharp-edge points, the quadratic fits and the values on each side of a
     sharp edge use the faces of the whole patch, gathered on every processor
     (globalPolyPatch, as the newtonIcoFluid wall fits), so that the term
-    does not depend on the decomposition, apart from round-off. This
-    gathers the patch on every processor at each evaluation; the points of
-    the processors are merged by their coordinates, which must therefore
-    agree exactly. On any decomposition, the quadratic-fit stencils and the
-    values on each side of a sharp edge do not cross cyclic boundaries; the
-    means at the edge points are synchronised across them.
+    does not depend on the decomposition, apart from round-off. The global
+    patch is gathered when the topology of the patch changes, with the points
+    of the processors merged by their coordinates, which must therefore agree
+    exactly.
+
+    The geometry of the fits (edge and sharp-edge points, linear-fit
+    matrices, the quadratic fits of the faces that each processor uses and
+    the global patch) is stored on the mesh and recalculated only when the
+    points of the patch move or its topology changes on any processor, so
+    that repeated evaluations on a fixed mesh (e.g. the pressure correctors,
+    or the residual evaluations of newtonIcoFluid) only apply the fits to the
+    new values. When the points move, the points of the processors are
+    merged again: if the number of global points or their addressing
+    changes, the patch is gathered again, and otherwise only its points are
+    updated.
+
+    On any decomposition, the quadratic-fit stencils and the values on each
+    side of a sharp edge do not cross cyclic boundaries; the means at the
+    edge points are synchronised across them.
 
     On smooth meshes, also with curved and non-orthogonal walls, and at
     convex sharp edges, the prescribed gradient is then first-order accurate

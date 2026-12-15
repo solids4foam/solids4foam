@@ -1699,10 +1699,11 @@ release. For complete commit-level details and contributor information, see the
   that a point on a sharp edge of the wall (e.g. a corner of the Turek-Hron
   flag) has one value per side. In parallel, the fits at the edges of the
   patch use the faces of the whole patch, so that the term does not depend
-  on the decomposition. The prescribed gradient is first-order accurate and
-  the pressure increment across the wall cell, `g/deltaCoeffs`, second
-  order on smooth meshes, also on curved, non-orthogonal and axisymmetric
-  walls and at convex sharp edges
+  on the decomposition. The geometry of the fits is stored and recalculated
+  only when the wall moves or its topology changes. The prescribed gradient
+  is first-order accurate and the pressure increment across the wall cell,
+  `g/deltaCoeffs`, second order on smooth meshes, also on curved,
+  non-orthogonal and axisymmetric walls and at convex sharp edges
   (`applications/test/wallNormalViscousTerm`); on non-orthogonal meshes the
   wall value also depends on `k & grad(p)`, with `k` the tangential offset
   of the wall-cell centre, which the conditions omit. Results with these
