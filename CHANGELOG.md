@@ -8,6 +8,41 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- `kirchhoffPlate` solid model: free plate edges. The finite area conditions
+  `freeEdgeDisplacement` (for `w`, rewritten, see Changed) and the new
+  `freeEdgeMoment` (for `M`) impose the vanishing bending moment and
+  Kirchhoff shear force on straight and curved edges, including the corners
+  with clamped, supported and other free edges. They run in serial only and
+  stop with an error in parallel. A smooth free edge has to be one patch: the
+  conditions stop with an error where two free edge patches join without a
+  corner of the plate. The model also stops with an error if a patch has only
+  one of the two conditions, or fewer than two edges between two corners, and
+  if a free edge ends on an edge whose condition for `w` is neither
+  fixed-value, free nor `zeroGradient`.
+- `kirchhoffPlate` solid model: `coupled yes;` solves the `M` and `w`
+  equations with their edge conditions as one block-coupled linear system
+  with PETSc (a direct solve by default) instead of the segregated corrector
+  loop, which takes seconds where the segregated loop takes thousands of
+  correctors. It needs OpenFOAM.com and solids4foam compiled with PETSc, runs
+  in serial, and supports the `Euler` and `steadyState` schemes for `ddt(w)`.
+  Its matrix always uses the least-squares gradient of `w` and the
+  non-orthogonal correction of the Laplacians, and the model warns when
+  `faSchemes` selects other schemes for them. The coupled solver imposes the
+  vanishing bending moment on a free edge through the edge value of `M`
+  (`strongFreeEdgeMoment`, on by default with `coupled yes;`), which raises
+  the accuracy of free edges from first to second order on uniform meshes
+  and lets skewed and triangular meshes converge. It requires `w` to vanish
+  where a free edge meets a fixed-value edge. `strongFreeEdgeMoment no;`
+  selects the extrapolated edge displacement of the segregated solver
+  instead, and `strongFreeEdgeMoment yes;` stops with an error without
+  `coupled yes;`. The model warns when the extrapolated edge displacement is
+  used on a free edge whose cell centres are offset along the edge, where it
+  does not converge.
+- Kirchhoff plate tutorials in `tutorials/solids/beamsPlatesShells`:
+  `cantileverPlate`, `doublyClampedPlate`, `annularPlate` (curved free
+  edges, closed-form solutions) and `manufacturedSolutionPlate` (method of
+  manufactured solutions on uniform, skewed and triangular meshes). Each has
+  a regression test and an opt-in `verification/` mesh-convergence study.
 - Cell-averaged inertia and damping terms in the high-order residual of the
   solid models (`linearGeometryTotalDisplacement`,
   `nonLinearGeometryTotalLagrangianTotalDisplacement`,
@@ -51,6 +86,23 @@ release. For complete commit-level details and contributor information, see the
   `Allrun` also accepts the `BDF2`, `BDF3` and `BDF4` time schemes, and the
   README has the spatial convergence of the dynamic mode (BDF4, 160 time
   steps) with the settings that reproduce it.
+- The high-order `newtonIcoFluid` residual includes the convection term, so
+  it no longer needs `convection no`. The convective flux is central, selected
+  with `div(phi,U) Gauss linear` in `fvSchemes`, and any other `div(phi,U)`
+  scheme stops the run at start-up. At each face quadrature point it uses the
+  average of the two cells' reconstructions, the same face velocity as the
+  volume flux. The steady and unsteady Navier-Stokes studies of the
+  `decayingTaylorGreenVortex` verification check k = 3, which converges at
+  fourth order in the velocity and the pressure. The flux has no upwind
+  dissipation, and the steady k = 3 study keeps its order down to ν = 0.001,
+  a cell Reynolds number of 25. The tutorial's `regressionTest.sh` checks the
+  steady Navier-Stokes k = 3 errors on 20 and 40 cells per side. The
+  verification's linear solves now set the differencing parameter of the
+  matrix-free product (`mat_mffd_err 1e-6`), use `ksp_rtol 1e-6` and
+  BoomerAMG on the pressure block. With PETSc's default parameter,
+  rounding left a floor in the true linear residual above the tighter
+  tolerance, and the k = 3 solves on 80 cells per side stalled at 10,000
+  GMRES iterations.
 - Quasi-monolithic (`NewtonQuasiMonolithic`) variants of the
   `collapsibleChannel`, `TurekHron2006` (FSI3), `womersleyTube` and `3dTube`
   tutorials, selected with `./Allrun monolithic` and restored by `Allclean`.
@@ -112,10 +164,11 @@ release. For complete commit-level details and contributor information, see the
   preconditioner. Its regression test gains a `petscSnes` arm, the first
   regression coverage of a plastic law on the PETSc SNES path. The arm
   requires the segregated answer and caps the Newton and Krylov iterations.
-- `TurekHron2006` verification: `./Allverify --mesh-family gmsh` runs the
-  FSI3 study of the solids4foam verification paper on its unstructured,
+- `TurekHron2006` verification: `./Allverify` runs the FSI3 study of the
+  solids4foam verification paper on its unstructured,
   quadrilateral-dominant Gmsh fluid mesh family (levels 1-3, 96 712 to
-  387 219 cells) with IQN-ILS or Robin-Neumann coupling. The Gmsh generator,
+  387 219 cells) with IQN-ILS, Robin-Neumann or quasi-monolithic
+  (`--coupling monolithic`) coupling. The Gmsh generator,
   the case, the analysis (five-period benchmark quantities, window
   sensitivity, observed orders) and the recorded results of the paper are
   included. It needs Gmsh 4.11.1, `numpy` and the PETSc SNES solution of
@@ -170,6 +223,29 @@ release. For complete commit-level details and contributor information, see the
   `ringAddedMass/verification/Allverify --study monolithic` and
   `--study nonconformal` verify the coupling against the exact added-mass
   solution.
+- The Newton solve of the quasi-monolithic coupling converges by a per-block
+  test by default: the unscaled fluid momentum, fluid continuity and solid
+  residuals must each meet `||r_b|| <= max(atol_b, rtol_b*S_b, floor_b*R_b)`,
+  where `S_b` is the block's norm at the start of the step (the larger of the
+  first two Newton iterations) and `R_b` the largest `S_b` of the run, which
+  is written to `uniform/blockConvergenceReferences` for restarts. The
+  defaults are `rtol_b` = `snes_rtol`, `atol_b` = 0 and `floor_b` = 1e-7,
+  so that the floor, an absolute tolerance scaled by each block's own
+  magnitude, lets steady problems converge instead of chasing round-off.
+  The PETSc test on the norm of the scaled coupled residual, with which the
+  row scaling could end a step before the solid residual had
+  converged (#824), is selected with `s4f_block_convergence "false"` in the
+  PETSc options; the per-block tolerances and the other options are
+  described in the coupling's README. The monolithic variants of the
+  `ringAddedMass`, `cavityFlexibleBottom`, `blobInTreacle`,
+  `collapsibleChannel`, `TurekHron2006`, `womersleyTube` and `3dTube`
+  tutorials and `applications/test/quasiMonolithicBodyForce` use
+  `systemScaling forceBalanced`, the recommended row scaling, instead of
+  `fluidSystemScaleFactor 1e+08`; under the per-block test a constant factor
+  of a block cancels, so the scaling does not change their results. All
+  agree with their recorded references. The per-block test needs about the
+  same number of Newton iterations per step in the first three, and 2.3 to
+  3 instead of 2 in the last four, whose solid residual it now converges.
 - Added the `pointLeastSquares` high-order reconstruction scheme: the stored
   cell values are point values at the cell centres, one polynomial per cell
   is fitted to them and evaluated at the face quadrature points. It is
@@ -562,6 +638,13 @@ release. For complete commit-level details and contributor information, see the
   catch a regression introduced on a branch; this closes that gap. Run by the
   `preCICE coupling test` workflow for pull requests targeting `master`, for
   any pull request labelled `test-precice`, and on request.
+- Added `applications/scripts/solids4FoamCheckCaseFileHeaders.sh` and the
+  `checkCaseFileHeaders.yml` workflow, which check that every case file with
+  the solids4foam banner gives the version set in
+  `solids4FoamUpdateCaseFileHeader.sh`. With `-f`, the script rewrites the
+  Version lines, and nothing else, which sets a new version at a release. The
+  `twistingHemisphere` and `flatEndedRigidIndenter` case files, which still
+  gave v2.0, now give v2.4.
 - Added six hyperelastic tutorials ported from the `solid-benchmarks`
   repository, each with a README comparing it with its published reference and
   a `regressionTest.sh`: `cantileverVibration`, `cooksMembrane`,
@@ -776,6 +859,50 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- `TurekHron2006` uses a coarse level-0 member of the Gmsh fluid mesh family
+  of the verification study (27 610 cells, stored gzipped in
+  `constant/fluid/polyMesh.orig` and copied by `Allrun`, so Gmsh is not
+  needed to run the tutorial) in place of its block-structured fluid meshes,
+  which are removed, and the two-block solid plate of the study. On
+  OpenFOAM.com with PETSc the fluid mesh follows the plate with the
+  pseudo-solid `meshMotionTotalDisplacement` motion; elsewhere it keeps
+  `velocityLaplacian`, which supports only the short regression run, not
+  full FSI2 or FSI3 runs. The tutorial no longer runs on foam-extend, whose
+  results differ from those of OpenFOAM.com and OpenFOAM.org by more than
+  the regression tolerances (#871); its foam-extend-only regression
+  references are removed. The regression test now couples from `t = 0`
+  with the inflow ramped up over its 100 steps, and its OpenFOAM.com
+  references change (tip `u_y` `-1.43503e-4 m`, force on the plate and
+  cylinder `Fx 7.55377 N` and `Fy -0.0479641 N`). The verification driver
+  drops the block-structured FSI1, FSI2, FSI3 and coupling studies and the
+  `--mesh-family` option; their recorded results are kept in the
+  verification README for reference.
+- The finite area condition `freeEdgeDisplacement` of the `kirchhoffPlate`
+  solid model is rewritten. It was unfinished and no tutorial used it: it
+  incremented the edge slope from the edge value of `M`. It now sets the
+  slope from the rotation of the adjacent cell and the normal curvature
+  `nu/(1 - nu) M/D` of that cell, with a non-orthogonal correction and a
+  corner treatment, and it must be paired with `freeEdgeMoment` for `M`.
+  It stops with an error in parallel runs, where it used to run. Cases that
+  use it give different results.
+- `clampedMoment` and `freeEdgeDisplacement` take the solid model from the
+  mesh that the finite area mesh is built on, instead of looking for a mesh
+  named `solid` or `region0`, so they also work for other region names.
+- The moment sum `MVf` written by the `kirchhoffPlate` solid model for
+  visualisation has the dimensions of a moment per unit length,
+  `[1 1 -2 0 0 0 0]`; it was written with `[1 -3 -2 0 0 0 0]`.
+- The inertia term of the `kirchhoffPlate` solid model takes the old velocity
+  over the previous time step, also in the first time step after a restart.
+  It used the current time step, which gave a wrong acceleration after the
+  time step changed. Runs with a constant time step, and with the
+  `steadyState` scheme, are unchanged. The segregated solver stops with an
+  error if the `ddt(w)` and `ddt(w_0)` schemes differ.
+- `kirchhoffPlate` checks the convergence of `M` and `w` with the same `rTol`,
+  `aTol` and `sTol` criteria as the total displacement solid models, each
+  field on its own, in the segregated loop and in the coupled solver (#606).
+  `solutionTolerance` and `alternativeTolerance` are no longer read by this
+  model, and a case that still sets them stops with an error naming the new
+  entries. Its tutorials use `rTol`.
 - `newtonIcoFluid` no longer re-evaluates its cached viscous fields (`grad(U)`,
   the transpose stress and its divergence, the viscous Laplacian and
   `ddt(U)`) every time a residual unpacks the solution. The cache decides
@@ -844,8 +971,9 @@ release. For complete commit-level details and contributor information, see the
   with the same `rTol`, `aTol` and `sTol` criteria as the total displacement
   solid models (#606). `solutionTolerance` and `alternativeTolerance` are no
   longer read by this model, and a case that still sets them stops with an
-  error naming the new entries. A case that sets neither now runs with the
-  defaults `rTol 1e-06`, `aTol 1e-50` and `sTol 1e-10`, rather than
+  error naming the new entries, or the PETSc options with `PETScSNES`. A case
+  that sets neither now runs with the defaults `rTol 1e-06`, `aTol 1e-50`
+  and `sTol 1e-10`, rather than
   `solutionTolerance 1e-06` and `alternativeTolerance 1e-07`. Its tutorials
   set `aTol` and `sTol` to their former `solutionTolerance` and
   `alternativeTolerance`; the eight that run on OpenFOAM.com need 0.80 to
@@ -867,6 +995,27 @@ release. For complete commit-level details and contributor information, see the
   `pipeCrush`, `shallowIroning`, `twistingHemisphere` and `upsetBillet` set
   `stopOnError no`, because some of their steps reach `nCorrectors`. With
   this model, `residualFile` no longer writes anything to `residual.dat`.
+- `coupledPressureDisplacementSolid` reads its convergence tolerance from
+  `sTol` instead of `solutionTolerance` (#606). How it is used is unchanged:
+  the corrector loop stops when the largest change in `DD`, relative to the
+  largest `DD`, falls below `sTol` times the largest value it has had in the
+  time step, or below `sTol` when that value is less than one. The default is
+  still 1e-06. This model does not use `rTol`, `aTol`, `divTol` or
+  `stopOnError` (#521). `solutionTolerance` and `alternativeTolerance` (which
+  the model never used) are no longer read, and a case that still sets them
+  stops with an error naming `sTol`. Its tutorials set `sTol` to their former
+  `solutionTolerance`, so their results are unchanged.
+- `linGeomTotalDispSolid` and `nonLinGeomTotalLagTotalDispSolid` stop with an
+  error when a case sets `solutionTolerance` or `alternativeTolerance`, with
+  every `solutionAlgorithm` (#606). The error asks for them to be removed and
+  says what controls convergence instead: `rTol`, `aTol` and `sTol` with
+  `implicitSegregated`, and the PETSc options with `PETScSNES`; `explicit`
+  has no tolerances. Their segregated loop checks convergence with `rTol`,
+  `aTol` and `sTol` and did not read the older entries, so a case that set
+  only those ran with the defaults. The tutorials that still set them no
+  longer do, which changes no results. The segregated total Lagrangian
+  `rigidRotation` cases, which matched the old and new names with a regular
+  expression, set `sTol` and `rTol` directly, with the same values.
 - `tutorials/Alltest-regression -j` now runs one case per core, as intended:
   it counted the cores with `nproc`, which honours `OMP_NUM_THREADS=1`, so
   the CI ran the cases one at a time. The known slow cases now start first,
@@ -877,6 +1026,18 @@ release. For complete commit-level details and contributor information, see the
   the CI builds OpenFOAM-v2412 and v2312 only for pull requests labelled
   `test-openfoamv2412` or `test-openfoamv2312`, for pull requests into
   master, and when run manually.
+- The new top-level `Alltest` is the single test driver. By default, it runs
+  the regression tests and the one-time-step smoke test of the other
+  tutorials, skipping, as `-skip-regression-cases` does, the cases whose
+  regression test runs their `Allrun`, so each `Allrun` runs once;
+  `--smoke-tests` and `--regression-only` run one kind, and `-j`, `-list` and
+  `-help` work as before. The smoke tests now run concurrently too, through
+  the same scheduler as the regression tests, on all cores by default; cases
+  that share files in a common parent directory, such as the
+  `ArosticaEtAl2025` benchmarks, run one after another.
+  `tutorials/Alltest` and `tutorials/Alltest-regression` call it with
+  `--smoke-tests` and `--regression-only`, and hold no list of their own. The
+  CI regression jobs run `./Alltest` in one step.
 - `pimpleFluid` (OpenFOAM.com) `fluxConsistentPatches` also accepts
   fixed-pressure patches with a `fixedGradient` velocity condition, or one
   derived from it, such as `uniformFixedGradient`. There the boundary flux
@@ -1457,9 +1618,29 @@ release. For complete commit-level details and contributor information, see the
   upstream foam-extend `meshPhi` does not conserve the cell volumes when the
   time-step changes. With foam-extend, the fluid models now stop with an error
   if the mesh is moving, the ddt scheme is backward and the time-step changes.
+- `solidModel::converged()` and the `solutionTol()` and `alternativeTol()`
+  accessors are removed (#606). No solid model uses them any more, and
+  `solidModel` no longer reads `solutionTolerance` and `alternativeTolerance`.
+  Solid models outside solids4foam that call `converged()` should use
+  `checkConvergence` (`checkConvergence.H`) instead.
+- The summary at the end of a solid model run ("The momentum equation
+  converged in all time-steps", or "The maximum momentum correctors were
+  reached in N time-steps") is removed, together with
+  `solidModel::maxIterReached()` (#606). No solid model counted these steps
+  any more, so the summary always said that every step converged. The models
+  that use `checkConvergence` stop the run when a step does not converge, or,
+  with `stopOnError no`, print a warning in that step. The `plateHole` and
+  `contactPatchTest` verification scripts now check for that warning.
+- The `residualFile` option of the solid models is removed (#606). Only
+  `solidModel::converged()` wrote `residual.dat`, so no solid model wrote it
+  any more. A case that still sets it runs as before, without the file.
 
 ### Fixed
 
+- `kirchhoffPlate` solid model: the model stops with an error when the
+  faces of the finite area mesh lie on more than one patch of the volume
+  mesh. The check compared the patch of the first face with itself, so such
+  a mesh was accepted.
 - FSI interface mappings (`AMI`, `GGI`, `RBF`, `directMap`) print the
   "Interpolating face values using ..." and "Interpolating point values
   using ..." messages, and the `directMap` "Mapping face values" message,

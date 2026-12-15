@@ -30,6 +30,7 @@ License
 #include "gaussGrad.H"
 #include "hofvc.H"
 #include "emptyFvPatchFields.H"
+#include "OStringStream.H"
 #include <cstring>
 
 
@@ -292,7 +293,10 @@ void newtonIcoFluid::highOrderFaceFluxes
     // Kinematic viscosity at the faces
     const surfaceScalarField nuEfff(fvc::interpolate(turbulence_->nuEff()));
 
-    // Kinematic stress at the face quadrature points
+    // Kinematic momentum flux tensor at the face quadrature points, which is
+    // the stress less the convective flux U*U when convection is on. The
+    // convective flux uses the face velocity of the volume flux, which on
+    // internal faces is the average of the two sides (central)
     CompactListList<symmTensor> sigmaQuad(faceQuadPoints.sizes());
 
     const labelUList& own = mesh.owner();
@@ -330,6 +334,11 @@ void newtonIcoFluid::highOrderFaceFluxes
             sigmaQuad[faceI][qI] =
                 nuEfff[faceI]*twoSymm(gradUQuad[faceI][qI])
               - pq*symmTensor::I;
+
+            if (convection_)
+            {
+                sigmaQuad[faceI][qI] -= sqr(Uq);
+            }
 
             flux[faceI] += faceQuadWeights[faceI][qI]*(Uq & n);
         }
@@ -388,6 +397,11 @@ void newtonIcoFluid::highOrderFaceFluxes
                     nuEfff.boundaryField()[patchI][i]
                    *twoSymm(gradUQuad[faceI][qI])
                   - pq*symmTensor::I;
+
+                if (convection_)
+                {
+                    sigmaQuad[faceI][qI] -= sqr(Uq);
+                }
 
                 patchFlux[i] += faceQuadWeights[faceI][qI]*(Uq & n);
             }
@@ -1254,14 +1268,6 @@ newtonIcoFluid::newtonIcoFluid
 
     if (highOrderResidual_)
     {
-        if (convection_)
-        {
-            FatalErrorInFunction
-                << "The high-order residual does not include the convection "
-                << "term yet. Set 'convection no' to solve the Stokes "
-                << "equations" << exit(FatalError);
-        }
-
         if (Pstream::parRun())
         {
             FatalErrorInFunction
@@ -1331,6 +1337,46 @@ newtonIcoFluid::newtonIcoFluid
         }
 
         Info<< "    Using the high-order residual" << endl;
+
+        // The convective flux follows the div(phi,U) scheme, of which only
+        // Gauss linear, the central flux, is implemented
+        if (convection_)
+        {
+            const ITstream& divPhiU =
+#ifdef OPENFOAM_NOT_EXTEND
+                mesh().divScheme("div(phi,U)");
+#else
+                mesh().schemesDict().divScheme("div(phi,U)");
+#endif
+
+            if
+            (
+                divPhiU.size() != 2
+             || !divPhiU[0].isWord()
+             || divPhiU[0].wordToken() != "Gauss"
+             || !divPhiU[1].isWord()
+             || divPhiU[1].wordToken() != "linear"
+            )
+            {
+                OStringStream scheme;
+                forAll(divPhiU, tokenI)
+                {
+                    if (tokenI)
+                    {
+                        scheme<< ' ';
+                    }
+                    scheme<< divPhiU[tokenI];
+                }
+
+                FatalErrorInFunction
+                    << "The high-order residual supports only the Gauss "
+                    << "linear scheme for div(phi,U), but fvSchemes gives "
+                    << scheme.str() << exit(FatalError);
+            }
+
+            Info<< "    The high-order convective flux is div(phi,U) Gauss "
+                << "linear" << endl;
+        }
     }
 
 #ifdef OPENFOAM_NOT_EXTEND
@@ -2872,12 +2918,23 @@ label newtonIcoFluid::formResidual
                 << "meshes" << exit(FatalError);
         }
 
+        // The high-order convective flux takes the convecting velocity from
+        // the current reconstruction of U, so it cannot follow a request for
+        // the extrapolated flux
+        if (extrapolatedFlux)
+        {
+            FatalErrorInFunction
+                << "The high-order residual does not support the extrapolated "
+                << "flux" << exit(FatalError);
+        }
+
         // Replace the gradients by the least-squares gradients
         gradp() = pressureLeastSquares().grad(p);
         gradU() = velocityLeastSquares().grad(U);
 
-        // Face traction from the stress at the face quadrature points. The
-        // stress includes the transpose part of the viscous stress
+        // Face traction from the momentum flux tensor at the face quadrature
+        // points. It includes the transpose part of the viscous stress and,
+        // with convection, the convective flux
         surfaceVectorField traction
         (
             IOobject

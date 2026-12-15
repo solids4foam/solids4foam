@@ -22,7 +22,7 @@ meshMotionTotalDisplacementCoeffs
 {
     restart             yes;
 
-    // PETSc SNES solution of the mesh motion (#798), with the options of the
+    // PETSc SNES solution of the mesh motion, with the options of the
     // D entry in system/fluid/fvSolution
     solutionAlgorithm   PETScSNES;
 }

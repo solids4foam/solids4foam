@@ -66,26 +66,28 @@ There is a single block-coupled path. This model does not read
 | `stdDispGrad` | `true` | Deprecated; `false` is rejected |
 | `debug` | `false` | Extra per-iteration solver output |
 | `writeConvergenceData` | `false` | Write `convergData.dat` in the case |
-| `solutionTolerance` | inherited | Used here as a _relative_ tolerance |
+| `sTol` | `1e-06` | Convergence tolerance, see below |
 
 `K` has dimensions `[0 0 -1 0 0 0 0]`. `consistentRhieChow` allocates extra
 interpolated face fields when enabled.
 
-```warning
-`solutionTolerance` is used as a relative tolerance in this model, not an
-absolute one.
-```
-
 `K` is unusual in that it is re-read from the dictionary inside
 `updateTotalFields()`, so it can be changed while a case is running — useful
 for ramping damping down as a quasi-static solution settles.
+
+In this model `sTol` is compared with the largest change in `DD` over a
+corrector, relative to the largest `DD`. Both are taken after `DD` is relaxed,
+and `p` is not included. The corrector loop stops when this change falls below
+`sTol` times the largest value it has had in the time step, or below `sTol`
+when that value is less than one. `rTol`, `aTol`, `divTol` and `stopOnError`
+are not used. The older `solutionTolerance` and `alternativeTolerance` entries
+are not read; a case that sets them stops with an error.
 
 The relevant inherited `solidModel` entries are:
 
 | Entry | Default | Relevance |
 | --- | --- | --- |
 | `nCorrectors` | `10000` | Maximum number of outer correctors |
-| `alternativeTolerance` | `1e-07` | Secondary convergence tolerance |
 | `infoFrequency` | `100` | Frequency for solver progress output |
 | `restart` | `false` | Writes extra fields needed for a consistent restart |
 | `stabilisation` | auto-created | Both sub-dictionaries are used |
@@ -151,8 +153,7 @@ solidModel coupledPressureDisplacementSolid;
 coupledPressureDisplacementSolidCoeffs
 {
     nCorrectors             2000;
-    solutionTolerance       1e-7;
-    alternativeTolerance    1e-06;
+    sTol                    1e-7;
     infoFrequency           1;
 
     stabilisation
