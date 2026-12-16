@@ -39,6 +39,15 @@ solvers
             sub_pc_type lu;
             snes_lag_preconditioner_persists true;
             snes_lag_preconditioner "-2";
+
+            // Build the preconditioning matrix (the compact Jacobian, or with
+            // "jacobian colouredFiniteDifference" the finite-difference one)
+            // once per time step, like the preconditioner. Otherwise it is
+            // rebuilt at every Newton iteration and not used. The Newton
+            // Jacobian is the matrix-free one (snes_mf_operator), so Newton
+            // still converges quadratically
+            snes_lag_jacobian_persists true;
+            snes_lag_jacobian "-2";
         }
     }
 }

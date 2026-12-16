@@ -8,9 +8,11 @@
 # ./Allrun newtonIcoFluid
 # ./Allrun pimpleFluid
 # ./Allrun shortOutlet newtonIcoFluid
+# ./Allrun shortOutlet backflowPressure
 
 fluidModel=pimpleFluid
 shortOutlet=false
+backflowPressure=false
 
 print_usage()
 {
@@ -21,6 +23,9 @@ Usage:
   ./Allrun newtonIcoFluid     # run with newtonIcoFluid
   ./Allrun shortOutlet [...]  # cut the channel 4 D behind the cylinder, with
                               # a backflow-stabilised outlet
+  ./Allrun shortOutlet backflowPressure
+                              # the same, with the backflow stabilised by
+                              # the outlet pressure instead of the velocity
 EOF
 }
 
@@ -32,6 +37,9 @@ do
             ;;
         shortOutlet)
             shortOutlet=true
+            ;;
+        backflowPressure)
+            backflowPressure=true
             ;;
         help|-h|--help)
             print_usage
@@ -56,18 +64,29 @@ then
     solids4Foam::requirePetscOrExitSilently
 fi
 
-# Use the short-outlet initial velocity, keeping the default as 0/U.default,
-# or restore the default
-if [[ "${shortOutlet}" == "true" ]]
-then
-    if [[ ! -f 0/U.default ]]
+# Restore the default initial fields, then select the outlet conditions,
+# keeping the defaults as 0/U.default and 0/p.default: the backflow-stabilised
+# outlet pressure (0/U.backflowPressure, 0/p.backflowPressure) or velocity
+# (0/U.shortOutlet)
+for field in U p
+do
+    if [[ -f 0/${field}.default ]]
     then
-        \cp 0/U 0/U.default
+        \mv 0/${field}.default 0/${field}
     fi
-    \cp 0/U.shortOutlet 0/U
-elif [[ -f 0/U.default ]]
+done
+
+if [[ "${backflowPressure}" == "true" ]]
 then
-    \mv 0/U.default 0/U
+    for field in U p
+    do
+        \cp 0/${field} 0/${field}.default
+        \cp 0/${field}.backflowPressure 0/${field}
+    done
+elif [[ "${shortOutlet}" == "true" ]]
+then
+    \cp 0/U 0/U.default
+    \cp 0/U.shortOutlet 0/U
 fi
 
 # Check case version is correct

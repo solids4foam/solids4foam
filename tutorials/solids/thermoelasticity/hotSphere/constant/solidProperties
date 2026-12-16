@@ -25,11 +25,8 @@ solidModel     thermalLinearGeometry;
     // Maximum number of correctors
     nCorrectors     10000;
 
-    // Solution tolerance
-    solutionTolerance 1e-6;
-
-    // Alternative solution toleranc
-    alternativeTolerance 1e-7;
+    // Relative residual tolerance
+    rTol            1e-6;
 
     // Write frequency for the residuals
     infoFrequency  100;

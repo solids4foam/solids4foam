@@ -2346,9 +2346,17 @@ cellLeastSquares::faceGradCoeffs() const
 
 void cellLeastSquares::clear() const
 {
-    clearFaceCentreValueCoeffs();
+    clearValueCoeffs();
     stencilPtr_.clear();
-    quadraturePtr_.clear();
+
+    // Keep the quadrature object, which holds the face triangulation, so that
+    // the face quadrature points keep their positions relative to the face
+    // vertices when the mesh moves. A topology change deletes this scheme
+    if (quadraturePtr_.valid())
+    {
+        quadraturePtr_->clear();
+    }
+
     weightFuncPtr_.clear();
     cellGradCoeffsPtr_.clear();
     cellSecondGradCoeffsPtr_.clear();

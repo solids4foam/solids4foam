@@ -1,0 +1,52 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      fsiProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Dirichlet-Neumann IQN-ILS coupling of the FSI3 Gmsh verification study
+fluidSolidInterface    IQNILS;
+
+IQNILSCoeffs
+{
+    solidPatch           plate;
+    fluidPatch           plate;
+
+    // Relaxation of the second iteration of each time step; the first moves
+    // the fluid interface with the solid predictor (predictor yes)
+    relaxationFactor     0.05;
+    predictor            yes;
+
+    outerCorrTolerance   1e-06;
+    nOuterCorr           50;
+
+    // Re-use the secant information of the last five time steps
+    couplingReuse        5;
+
+    // Rigid flag to t = 2 s, coupled afterwards
+    coupled              no;
+    couplingStartTime    2;
+
+    writeResidualsToFile yes;
+
+    // Strict convergence test (issue #552): both residual measures
+    requireAllResidualMeasures yes;
+
+    // A step that reaches nOuterCorr is accepted, and is counted by the
+    // verification driver; none did in the recorded runs
+    allowUnconvergedCoupling yes;
+}
+
+// ************************************************************************* //

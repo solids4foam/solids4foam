@@ -69,21 +69,45 @@ The following `solidModel` options are particularly relevant here:
 | `predictor` | `false` | Linear predictor for `D` at new time steps |
 | `optionsFile` | `petscOptions` | PETSc options file |
 | `stopOnPetscError` | `true` | Stop if PETSc reports an error |
+| `jacobian` | `compact` | SNES Jacobian (see the note below) |
+| `jacobianCheck` | `false` | Check every finite-difference build |
+| `jacobianCheckTolerance` | `1e-4` | Finite-difference check tolerance |
 | `relaxationMethod` | `fixed` | Under-relaxation method |
-| `nCorrectors` | `10000` | Maximum number of outer correctors |
-| `solutionTolerance` | `1e-06` | Primary convergence tolerance |
-| `alternativeTolerance` | `1e-07` | Secondary convergence tolerance |
-| `infoFrequency` | `100` | Frequency for solver progress output |
 | `restart` | `false` | Writes extra fields needed for a consistent restart |
 | `writeResidualField` | `false` | Writes a residual field during output |
-| `residualFile` | `false` | Writes `residual.dat` in the case directory |
 | `stabilisation` | auto-created if absent | Has `momentum` and `pressure` |
 | `cellDisplacements` | optional | Internal-cell displacement constraints |
 | `solvePressure` | `false` | Pressure unknown, only with `PETScSNES` |
+| `tractionPatchSurfaceGradient` | `false` | Traction-face area, see below |
+
+`jacobian colouredFiniteDifference` replaces the compact approximate Jacobian
+of the PETSc SNES path by a coloured finite-difference Jacobian of the
+residual; see
+`numerics/foamPetscSnesHelper/colouredFiniteDifferenceJacobian/README.md`.
 
 For `stabilisation`, the code creates a default dictionary if none is
 provided. The default sub-model is `diffStencilLaplacian` with
 `scaleFactor 0.1` for both momentum and pressure.
+
+### Convergence of the segregated loop
+
+The `implicitSegregated` loop stops when any of `rTol`, `aTol` and `sTol` is
+met:
+
+| Entry | Default | Description |
+| --- | --- | --- |
+| `rTol` | `1e-06` | Residual relative to that of the first corrector |
+| `aTol` | `1e-50` | Absolute residual |
+| `sTol` | `1e-10` | Change in `D` relative to `D`, as L2 norms |
+| `divTol` | `1e6` | Stop if the residual grows by this factor |
+| `nCorrectors` | `10000` | Maximum number of outer correctors |
+| `stopOnError` | `yes` | Stop on divergence or at `nCorrectors` |
+| `infoFrequency` | `100` | Frequency for solver progress output |
+
+The residual is the initial residual of the `D` linear solver. The older
+`solutionTolerance` and `alternativeTolerance` entries are not read; a case
+that sets them stops with an error. The `PETScSNES` path is controlled by the
+PETSc options instead.
 
 ### Pressure coupling special case
 
@@ -161,12 +185,10 @@ nonLinearGeometryTotalLagrangianTotalDisplacementCoeffs
     relaxationMethod     fixed;
 
     nCorrectors          10000;
-    solutionTolerance    1e-06;
-    alternativeTolerance 1e-07;
+    rTol                 1e-06;
     infoFrequency        100;
 
     restart              false;
-    residualFile         false;
     writeResidualField   false;
 
     solvePressure        false;
@@ -348,6 +370,17 @@ conditions into face forces on the deformed surface. It:
 - uses the current deformed normals and area magnitudes;
 - honours `solidTraction` pressure and traction components;
 - projects tangential force away for zero-shear, symmetry, and slip patches.
+
+The deformed area and normal of a traction face follow from Nanson's relation
+with the boundary value of `gradD`. By default this is the value of the
+adjacent cell, half a cell from the face, so the applied force is only
+first-order accurate; with large deformations this limits the displacement to
+first order. With `tractionPatchSurfaceGradient yes;` the tangential rows of
+the boundary gradient, which alone determine the deformed area and normal, are
+taken from the surface gradient of the displacement over the face
+(`solidModel::correctTractionPatchGradient()`), which restores second order.
+The high-order residual does not use this option: it evaluates the gradient at
+the face quadrature points instead.
 
 This is one of the key places where the total-Lagrangian formulation differs
 from the linear-geometry model.

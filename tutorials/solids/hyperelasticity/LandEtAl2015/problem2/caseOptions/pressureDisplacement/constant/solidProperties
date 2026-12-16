@@ -24,11 +24,8 @@ coupledPressureDisplacementSolidCoeffs
     // Maximum number of momentum correctors
     nCorrectors             10000;
 
-    // Solution tolerance for displacement
-    solutionTolerance       1e-07;
-
-    // Alternative solution tolerance for displacement
-    alternativeTolerance    1e-06;
+    // Largest change in DD over a corrector, relative to the largest DD
+    sTol                    1e-07;
 
     // Write frequency for the residuals
     infoFrequency           1;

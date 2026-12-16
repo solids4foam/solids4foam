@@ -224,15 +224,15 @@ Description
     FSI. Parts of the fluid models and FSI boundary conditions choose their
     form by the name of the ddt scheme, "Euler" or "backward": the Robin
     interface updates of pimpleFluid, fluidModel and interFluid,
-    elasticWallVelocity, elasticSlipWallVelocity, newMovingWallVelocity and
-    the Robin coefficient of elasticWallPressure. With BDF they would take
-    their Euler form or skip the update, so they stop with a fatal error
-    instead (bdfFsiCheck.H) and BDF cannot yet be used for the fluid of an
-    FSI case. They can take the weights of the scheme from fieldWeights,
-    which would make BDF usable there. Fluid-only cases, on static or moving
-    meshes, do not reach them unless they use newMovingWallVelocity;
-    OpenFOAM's movingWallVelocity, whose normal wall velocity comes from
-    meshPhi, can be used with BDF.
+    elasticWallVelocity, elasticSlipWallVelocity and the Robin coefficient of
+    elasticWallPressure. With BDF they would take their Euler form or skip
+    the update, so they stop with a fatal error instead (bdfFsiCheck.H) and
+    BDF cannot yet be used for the fluid of an FSI case. They can take the
+    weights of the scheme from fieldWeights, which would make BDF usable
+    there. Fluid-only cases, on static or moving meshes, do not reach them.
+    newMovingWallVelocity takes its wall velocity and acceleration from the
+    weights of fieldWeights, so it can be used with BDF, as can OpenFOAM's
+    movingWallVelocity, whose normal wall velocity comes from meshPhi.
 
     Solid models on a moving mesh (the updated-Lagrangian models) can use
     BDF for their ddt terms, which then take the same moving-mesh form as
@@ -431,6 +431,13 @@ public:
         const fvMesh& mesh() const
         {
             return fv::ddtScheme<Type>::mesh();
+        }
+
+        //- Order selected in the scheme entry, used once enough old time
+        //  levels are available
+        label maxOrder() const
+        {
+            return order_;
         }
 
         //- The difference weights a_0..a_q that fvm::ddt(vf) and

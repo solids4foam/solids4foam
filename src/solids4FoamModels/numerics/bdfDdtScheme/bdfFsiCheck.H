@@ -22,9 +22,9 @@ Description
     Stops with a fatal error if the fluid ddt scheme is BDF.
 
     The Robin interface updates of pimpleFluid, fluidModel and interFluid,
-    elasticWallVelocity, elasticSlipWallVelocity, newMovingWallVelocity and
-    the Robin coefficient of elasticWallPressure choose their form by the
-    name of the ddt scheme, Euler or backward. With BDF they would take their
+    elasticWallVelocity, elasticSlipWallVelocity and the Robin coefficient of
+    elasticWallPressure choose their form by the name of the ddt scheme,
+    Euler or backward. With BDF they would take their
     Euler form or skip the update without saying so, and the FSI coupling
     would not be consistent with the fluid ddt. These sites call this check
     until they take their weights from bdfDdtScheme::fieldWeights instead.
@@ -36,9 +36,10 @@ Description
     given and the other key's fallback to default does not apply; the
     default scheme is checked only if neither key is given.
 
-    Fluid-only cases, on static or moving meshes, do not reach these sites
-    unless they use newMovingWallVelocity; OpenFOAM's movingWallVelocity,
-    whose normal wall velocity comes from meshPhi, can be used with BDF.
+    Fluid-only cases, on static or moving meshes, do not reach these sites.
+    newMovingWallVelocity takes its weights from bdfDdtScheme::fieldWeights,
+    so it can be used with BDF, as can OpenFOAM's movingWallVelocity, whose
+    normal wall velocity comes from meshPhi.
 
 Author
     David Kelly, UCD.

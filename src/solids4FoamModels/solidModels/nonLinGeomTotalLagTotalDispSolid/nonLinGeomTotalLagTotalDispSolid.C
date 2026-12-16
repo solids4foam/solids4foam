@@ -139,6 +139,11 @@ void nonLinGeomTotalLagTotalDispSolid::predict()
     // Update gradient of displacement
     gradD() = fvc::grad(D());
 
+    if (tractionPatchSurfaceGradient_)
+    {
+        correctTractionPatchGradient(D(), gradD());
+    }
+
     // Total deformation gradient
     F_ = I + gradD().T();
 
@@ -534,6 +539,11 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
         // Update gradient of displacement
         gradD() = fvc::grad(D());
 
+        if (tractionPatchSurfaceGradient_)
+        {
+            correctTractionPatchGradient(D(), gradD());
+        }
+
         // Update gradient of displacement increment
         gradDD() = gradD() - gradD().oldTime();
 
@@ -605,33 +615,34 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveSnes()
 
         // Use the segregated solver as a predictor
         //evolveImplicitSegregated();
+    }
 
-        // Map the D field to the SNES solution vector
-        foamPetscSnesHelper::InsertFieldComponents<vector>
+    // Seed the SNES solution vector from the current fields on every time
+    // step, as linGeomTotalDispSolid does, so that initial conditions,
+    // restarts and externally set fields (e.g. FSI mesh motion) are not
+    // overwritten by a stale solution vector. On a restart the vector is
+    // otherwise zero, and the first residual is that of a zero displacement
+    foamPetscSnesHelper::InsertFieldComponents<vector>
+    (
+        primitiveFieldRef(D()),
+        foamPetscSnesHelper::solution(),
+        0, // Location of first component
+        solidModel::twoD()
+      ? makeList<label>({0,1})
+      : makeList<label>({0,1,2})
+    );
+
+    if (solvePressure())
+    {
+        // Map the p field to the SNES solution vector, as the scaled unknown
+        // pHat = p/mixedPressureScale
+        const scalarField pHat(Foam::primitiveField(p())/mixedPressureScale());
+        foamPetscSnesHelper::InsertFieldComponents<scalar>
         (
-            primitiveFieldRef(D()),
+            pHat,
             foamPetscSnesHelper::solution(),
-            0, // Location of first component
-            solidModel::twoD()
-          ? makeList<label>({0,1})
-          : makeList<label>({0,1,2})
+            blockSize_ - 1 // Location of first component
         );
-
-        if (solvePressure())
-        {
-            // Map the p field to the SNES solution vector, as the scaled
-            // unknown pHat = p/mixedPressureScale
-            const scalarField pHat
-            (
-                Foam::primitiveField(p())/mixedPressureScale()
-            );
-            foamPetscSnesHelper::InsertFieldComponents<scalar>
-            (
-                pHat,
-                foamPetscSnesHelper::solution(),
-                blockSize_ -1 // Location of first component
-            );
-        }
     }
 
     // Solve the nonlinear system and check the convergence
@@ -828,6 +839,101 @@ Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::fvOptionsSource() const
 #endif
 
 
+template<class GeoField>
+bool Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::restartFieldFound
+(
+    const word& name
+) const
+{
+    if (!restart() || mesh().time().startTimeIndex() == 0)
+    {
+        return false;
+    }
+
+    IOobject io
+    (
+        name,
+        mesh().time().timeName(),
+        mesh(),
+        IOobject::MUST_READ,
+        IOobject::NO_WRITE
+    );
+
+#ifdef OPENFOAM_NOT_EXTEND
+    return io.typeHeaderOk<GeoField>(true);
+#else
+    return io.headerOk();
+#endif
+}
+
+
+template<class GeoField>
+Foam::tmp<GeoField>
+Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::readRestartField
+(
+    const word& name
+) const
+{
+    if (!restartFieldFound<GeoField>(name))
+    {
+        return tmp<GeoField>();
+    }
+
+    IOobject io
+    (
+        name,
+        mesh().time().timeName(),
+        mesh(),
+        IOobject::MUST_READ,
+        IOobject::NO_WRITE
+    );
+
+    Info<< "Reading " << name << " of the start time" << endl;
+
+    return tmp<GeoField>(new GeoField(io, mesh()));
+}
+
+
+Foam::tmp<Foam::surfaceScalarField>
+Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::makeImpKf() const
+{
+    // The implicit stiffness and its interpolation are frozen at the start
+    // of the run. On a restart of a solid that moves a fluid mesh, the mesh
+    // read is the deformed mesh of the start time, and the interpolation
+    // weights differ from those of the original run: the values of the
+    // original run are read instead, if they were written
+    // The name is that given by fvc::interpolate, which the scheme names of
+    // the terms with impKf are formed from
+    tmp<surfaceScalarField> tImpKf
+    (
+        readRestartField<surfaceScalarField>("interpolate(impK)")
+    );
+
+    if (tImpKf.valid())
+    {
+        // decomposePar of OpenFOAM.org and foam-extend takes every
+        // surfaceScalarField for a flux and negates it on the processor faces
+        // whose orientation it flips (OpenFOAM.com flips only oriented
+        // fields). The implicit stiffness is positive, so its magnitude
+        // restores the values of the original run after a change of
+        // decomposition, on every fork
+        surfaceScalarField& impKf = tmpRef(tImpKf);
+
+        primitiveFieldRef(impKf) = mag(primitiveField(impKf));
+
+        forAll(impKf.boundaryField(), patchI)
+        {
+            scalarField& pImpKf = boundaryFieldRef(impKf)[patchI];
+            pImpKf = mag(pImpKf);
+        }
+
+        return tImpKf;
+    }
+
+    return fvc::interpolate(impK_);
+}
+
+
 Foam::tmp<Foam::volScalarField>
 Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::makeImpK() const
 {
@@ -889,6 +995,22 @@ Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::makeImpK() const
         req
     );
 
+    // On a restart, the frozen implicit stiffness of the original run (see
+    // makeImpKf). The tangent query above is made on a restart as well: it
+    // creates the old times of F, Finv and J and the constitutive state of
+    // the law at the start time, which the segregated algorithm, which does
+    // not evaluate the stress here, would otherwise first create in the first
+    // time-step, from the first F of that step and at the new time.
+    // The field computed holds the name impK in the registry, so it is
+    // cleared before the field read takes the name: on foam-extend, the
+    // read field would otherwise be unregistered, and so would impK_
+    if (restartFieldFound<volScalarField>("impK"))
+    {
+        tImpK.clear();
+
+        return readRestartField<volScalarField>("impK");
+    }
+
     return tImpK;
 }
 
@@ -915,7 +1037,8 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
         mesh(),
         solutionLocation::CELLS,
         solidModelDict().lookupOrDefault<Switch>("stopOnPetscError", true),
-        bool(solutionAlg() == solutionAlgorithm::PETSC_SNES)
+        bool(solutionAlg() == solutionAlgorithm::PETSC_SNES),
+        solidModelDict()
     ),
     F_
     (
@@ -967,11 +1090,19 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
         fvc::d2dt2(D())
     ),
     impK_(makeImpK()),
-    impKf_(fvc::interpolate(impK_)),
+    impKf_(makeImpKf()),
     rImpK_(1.0/impK_),
     rKappaPtr_(),
     dpdtPtr_(),
     predictor_(solidModelDict().lookupOrDefault<Switch>("predictor", false)),
+    tractionPatchSurfaceGradient_
+    (
+        solidModelDict().lookupOrDefault<Switch>
+        (
+            "tractionPatchSurfaceGradient",
+            false
+        )
+    ),
     blockSize_
     (
         solvePressure()
@@ -996,6 +1127,35 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
 
     // A multi-material run needs a material-aware gradient
     checkFrameworkGradScheme(D().name());
+
+    // Stop rather than silently run with the default tolerances
+    if
+    (
+        solidModelDict().found("solutionTolerance")
+     || solidModelDict().found("alternativeTolerance")
+    )
+    {
+        // What controls convergence depends on the solution algorithm
+        const char* advice =
+            "Set the convergence tolerances with rTol, aTol and sTol, "
+            "for example:\n\n"
+            "    rTol    1e-06;\n"
+            "    aTol    1e-50;\n"
+            "    sTol    1e-10;\n";
+
+        if (solutionAlg() == solutionAlgorithm::PETSC_SNES)
+        {
+            advice =
+                "With PETScSNES, convergence is controlled by the PETSc "
+                "options, for example -snes_rtol and -snes_atol.\n";
+        }
+
+        FatalIOErrorInFunction(solidModelDict())
+            << "solutionTolerance and alternativeTolerance are no longer used "
+            << "by " << typeName << ". Remove them." << nl
+            << advice
+            << exit(FatalIOError);
+    }
 
     // Force all required old-time fields to be created
     fvm::d2dt2(D());
@@ -1091,6 +1251,10 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
     {
         DD() = D() - D().oldTime();
         gradD() = fvc::grad(D());
+        if (tractionPatchSurfaceGradient_)
+        {
+            correctTractionPatchGradient(D(), gradD());
+        }
         gradDD() = gradD() - gradD().oldTime();
         F_ = I + gradD().T();
         Finv_ = inv(F_);
@@ -1101,6 +1265,12 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
         // The predictor uses the acceleration of the last step: write it, so
         // that a restart predicts the same first step as the original run
         A_.writeOpt() = IOobject::AUTO_WRITE;
+
+        // The implicit stiffness is frozen at the start of the run: write it,
+        // so that a restart uses that of the original run (see makeImpKf)
+        const_cast<volScalarField&>(impK_).writeOpt() = IOobject::AUTO_WRITE;
+        const_cast<surfaceScalarField&>(impKf_).writeOpt() =
+            IOobject::AUTO_WRITE;
 
         // The framework restores its own constitutive state through the
         // registered state fields, so there is nothing to tell it here
@@ -1325,6 +1495,11 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
     {
         // Update gradient of displacement
         gradD() = fvc::grad(D);
+
+        if (tractionPatchSurfaceGradient_)
+        {
+            correctTractionPatchGradient(D, gradD());
+        }
     }
 
     // Increment of displacement
@@ -1484,19 +1659,29 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
     (
         // fvc::div(magSfCurrent*traction)
         fvc::div(force)
-      + rho()
-       *(
-            g() - dampingCoeff()*fvc::ddt(D)
-        )
     );
 
     if (highOrderResidual())
     {
-        residual -= rho()*hofvc::d2dt2(D);
+        // Inertia and damping: the cell averages of the reconstructed
+        // acceleration and velocity (unchanged for cell-average unknowns).
+        // The damping term is evaluated only if there is damping
+        residual += rho()*(g() - hofvc::d2dt2(D));
+
+        if (dampingCoeff().value() > SMALL)
+        {
+            residual -= dampingCoeff()*rho()*hofvc::ddt(D);
+        }
     }
     else
     {
-        residual -= rho()*fvcD2dt2Compat(D);
+        residual +=
+            rho()
+           *(
+                g()
+              - fvcD2dt2Compat(D)
+              - dampingCoeff()*fvc::ddt(D)
+            );
     }
 
     // Make residual extensive as fvc operators are intensive (per unit volume)
@@ -1627,7 +1812,6 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
                 blockSize_ - 1,            // row offset
                 0,                         // column offset
                 solidModel::twoD() ? 2 : 3, // number of scalar components of D
-                false,                      // flipSign
                 mixedPressureScale()        // scale of the pressure rows
             );
 
@@ -1640,8 +1824,7 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
                 0,                         // row offset
                 blockSize_ - 1,            // column offset
                 solidModel::twoD() ? 2 : 3, // scalar equations to insert
-                true,                       // flipSign
-                mixedPressureScale()        // d/dpHat of the pressure columns
+                -mixedPressureScale()       // -grad(p), with p = scale*pHat
             );
         }
     }
