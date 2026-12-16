@@ -6,8 +6,8 @@
 # Source solids4Foam scripts
 source solids4FoamScripts.sh
 
-# This case requires PETSc to be installed
-solids4Foam::requirePetscOrExitSilently
+# This case requires PETSc, built with hypre for the pressure preconditioner
+solids4Foam::requirePetscWithHypreOrExitSilently
 
 solids4Foam::caseDoesNotRunWithFoamExtend
 solids4Foam::caseDoesNotRunWithOpenFOAMOrg

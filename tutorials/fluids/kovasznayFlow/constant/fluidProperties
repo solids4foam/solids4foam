@@ -1,0 +1,74 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      fluidProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+fluidModel newtonIcoFluid;
+
+newtonIcoFluidCoeffs
+{
+    predictor no;
+
+    convection yes;
+
+    // Pressure stabilisation
+    stabilisation
+    {
+        pressure
+        {
+            type    alpha;
+            scaleFactor 1.0;
+        }
+    }
+
+    // Set the pressure to zero in the cell containing this point, which lies
+    // inside a cell, away from its faces, on every mesh of the verification
+    pRefPoint (0.26 0.51 0.05);
+    pRefValue 0.0;
+
+    // High-order (k-exact) residual with cubic reconstructions, k = 3
+    highOrderCoeffs
+    {
+        highOrderResidual yes;
+
+        velocity
+        {
+            type                    kExactLeastSquares;
+            polynomialOrder         3;
+            faceStencilExtraCells   20;
+            weightFunctionCoeffs
+            {
+                type    radiallySymmetricExponential;
+                k       6;
+            }
+        }
+
+        pressure
+        {
+            type                    kExactLeastSquares;
+            polynomialOrder         3;
+            faceStencilExtraCells   20;
+            weightFunctionCoeffs
+            {
+                type    radiallySymmetricExponential;
+                k       6;
+            }
+        }
+    }
+}
+
+// ************************************************************************* //

@@ -8,6 +8,22 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- The `kovasznayFlow` tutorial verifies the high-order `newtonIcoFluid`
+  residual with convection on the steady Kovasznay flow at Re = 40, which has
+  inflow and outflow boundaries and a convection term that is not a gradient.
+  Its `verification/Allverify` first checks that the k = 3 residual
+  reproduces a plane stagnation-point flow to round-off, and then runs a mesh
+  refinement study. There k = 3 converges at fourth order in the velocity and
+  at order 3.5 in the pressure, whose error is third order in the cells next
+  to the inflow and outflow boundaries. The tutorial's
+  `kovasznayFlowVelocity` condition gives the exact velocity, also at the face
+  quadrature points, and its `regressionTest.sh` checks the convergence, the
+  stagnation-point flow and the k = 3 errors on two meshes.
+- `solids4Foam::requirePetscWithHypreOrExitSilently` in
+  `solids4FoamScripts.sh` skips a case, as `requirePetscOrExitSilently` does
+  without PETSc, when PETSc is built without hypre. The `kovasznayFlow`,
+  `decayingTaylorGreenVortex` and `membraneRoof` tutorials, whose default
+  settings use the hypre BoomerAMG preconditioner, call it.
 - `kirchhoffPlate` solid model: free plate edges. The finite area conditions
   `freeEdgeDisplacement` (for `w`, rewritten, see Changed) and the new
   `freeEdgeMoment` (for `M`) impose the vanishing bending moment and
@@ -858,6 +874,11 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- `decayingTaylorGreenVortex` tutorial: the Newton solver sets the
+  differencing parameter of the matrix-free product with `mat_mffd_err 1e-6`
+  and preconditions the pressure block with hypre BoomerAMG instead of
+  ASM/ILU(3), the settings its high-order verification already used. The
+  case now needs PETSc built with hypre, and skips without it.
 - `TurekHron2006` uses a coarse level-0 member of the Gmsh fluid mesh family
   of the verification study (27 610 cells, stored gzipped in
   `constant/fluid/polyMesh.orig` and copied by `Allrun`, so Gmsh is not
