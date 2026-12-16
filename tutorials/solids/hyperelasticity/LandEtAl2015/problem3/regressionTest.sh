@@ -566,7 +566,7 @@ run_published_mixed() {
     fi
     echo "PASS: analytic fibre field (max |f . n| = ${fn})"
 
-    if ! grep -q "Mixed system scaling: pressure unknown scale" \
+    if ! grep -q "Mixed system pressure scale (volume average of impK)" \
         "${d}/${SOLVER_LOGFILE}"
     then
         echo "FAIL: the published mixed arm did not scale the mixed system"
