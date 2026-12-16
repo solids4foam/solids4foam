@@ -1541,7 +1541,9 @@ release. For complete commit-level details and contributor information, see the
   of `movingLeastSquares`, which read coefficients out of range. The answer
   was unchanged, as the Jacobian only preconditions the matrix-free solve,
   but on `plateHole` the solve took 62 Krylov iterations instead of 5. The
-  `plateHole` regression test gets `highOrderJacobian` arms for both schemes.
+  serial `kExactLeastSquares` and `pointLeastSquares` arms of the `plateHole`
+  regression test use the high-order Jacobian and check the Krylov
+  iterations.
   Found by Li Chen in #807.
 - `kirchhoffPlate` solid model: the model stops with an error when the
   faces of the finite area mesh lie on more than one patch of the volume

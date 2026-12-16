@@ -55,8 +55,6 @@ APPROACHES=(
     highOrder-movingLeastSquares-parallel
     highOrder-kExactLeastSquares-parallel
     highOrder-pointLeastSquares-parallel
-    highOrderJacobian-kExactLeastSquares
-    highOrderJacobian-pointLeastSquares
     highOrderFourthOrder
 )
 
@@ -107,11 +105,14 @@ declare -A REF_PD=(
 )
 REF_PD_REL_TOL=1e-5
 
-# highOrderJacobian with kExactLeastSquares and pointLeastSquares: the
-# high-order Jacobian preconditions the matrix-free solve, so it changes the
-# Krylov iterations, not the answer. Here it takes 5 in all, against 62 when
-# its symmetry-face rows were assembled with the coefficient layout of
-# movingLeastSquares (OpenFOAM v2512, PETSc 3.22)
+# The serial kExactLeastSquares and pointLeastSquares arms use the high-order
+# Jacobian (highOrderJacobian true), whose symmetry-face rows have the
+# coefficient layout of these cell reconstructions. It preconditions the
+# matrix-free solve, so it changes the Krylov iterations, not the answer: a
+# correct Jacobian takes about 5 in all, while a wrong symmetry-face layout
+# takes about 60, as the compact Jacobian does (OpenFOAM v2512, PETSc 3.22).
+# The parallel arms keep the compact Jacobian, as the high-order Jacobian is
+# serial-only
 HIGH_ORDER_JACOBIAN_KSP_MAX=20
 
 echo "============================================================"
@@ -167,10 +168,19 @@ run_case() {
     prepare_case "${case_dir}"
 
     case "${requested}" in
-        highOrder-movingLeastSquares|highOrder-kExactLeastSquares|highOrder-pointLeastSquares)
+        highOrder-movingLeastSquares)
+            sed -E -i.bak \
+                "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type movingLeastSquares;/" \
+                "${case_dir}/constant/solidProperties.highOrder"
+            rm -f "${case_dir}/constant/solidProperties.highOrder.bak"
+            set -- highOrder "${@:2}"
+            ;;
+        highOrder-kExactLeastSquares|highOrder-pointLeastSquares)
+            # The high-order Jacobian with a cell reconstruction
             local least_squares_type="${requested#highOrder-}"
             sed -E -i.bak \
-                "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type ${least_squares_type};/" \
+                -e "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type ${least_squares_type};/" \
+                -e "s/^([[:space:]]*)highOrderJacobian[[:space:]]+(true|false);/\\1highOrderJacobian true;/" \
                 "${case_dir}/constant/solidProperties.highOrder"
             rm -f "${case_dir}/constant/solidProperties.highOrder.bak"
             set -- highOrder "${@:2}"
@@ -184,17 +194,6 @@ run_case() {
                 "${case_dir}/constant/solidProperties.highOrder"
             rm -f "${case_dir}/constant/solidProperties.highOrder.bak"
             set -- highOrder parallel
-            ;;
-        highOrderJacobian-kExactLeastSquares|highOrderJacobian-pointLeastSquares)
-            # The high-order Jacobian with a cell reconstruction, whose
-            # symmetry-face coefficients have their own layout
-            local least_squares_type="${requested#highOrderJacobian-}"
-            sed -E -i.bak \
-                -e "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type ${least_squares_type};/" \
-                -e "s/^([[:space:]]*)highOrderJacobian[[:space:]]+(true|false);/\\1highOrderJacobian true;/" \
-                "${case_dir}/constant/solidProperties.highOrder"
-            rm -f "${case_dir}/constant/solidProperties.highOrder.bak"
-            set -- highOrder "${@:2}"
             ;;
     esac
 
@@ -320,8 +319,8 @@ for approach in "${APPROACHES[@]}"; do
 done
 
 for approach in \
-    highOrderJacobian-kExactLeastSquares \
-    highOrderJacobian-pointLeastSquares
+    highOrder-kExactLeastSquares \
+    highOrder-pointLeastSquares
 do
     case_dir="${REGRESSION_ROOT}/${approach}"
 
