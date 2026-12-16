@@ -162,17 +162,18 @@ residuals; `--configs` selects others.
 
 The studies tighten the Newton tolerances of the tutorial (`snes_rtol 1e-10`,
 `snes_atol 1e-13`), so that the errors are those of the converged discrete
-solution. The linear solves use the tutorial's LGMRES(100) with
-`ksp_rtol 1e-6` and its Schur `fieldsplit` preconditioner, with ILU(0) on the
+solution, and its `ksp_rtol` to `1e-6`. The linear solves use the tutorial's
+LGMRES(100) and its Schur `fieldsplit` preconditioner, with ILU(0) on the
 velocity block and BoomerAMG (hypre) on the pressure block.
 
 The high-order residual is solved with `snes_mf_operator`, so the
 Jacobian-vector products are finite differences of the residual. Their
-differencing parameter is set with `mat_mffd_err 1e-6`. With PETSc's default,
-rounding stops the true linear residual (`-ksp_monitor_true_residual`) at
-$$2 \times 10^{-7}$$ to $$3 \times 10^{-5}$$ of its initial value on 80 cells
-per side, while the GMRES estimate goes on falling. A `ksp_rtol` below that
-floor, such as $$10^{-10}$$, then runs to the 10,000 iteration limit. With
+differencing parameter is set in the tutorial with `mat_mffd_err 1e-6`. With
+PETSc's default, rounding stops the true linear residual
+(`-ksp_monitor_true_residual`) at $$2 \times 10^{-7}$$ to
+$$3 \times 10^{-5}$$ of its initial value on 80 cells per side, while the
+GMRES estimate goes on falling. A `ksp_rtol` below that floor, such as
+$$10^{-10}$$, then runs to the 10,000 iteration limit. With
 `mat_mffd_err 1e-6` the floor is 60 to 400 times lower. The GMRES iterations
 per Newton step of the steady k = 3 Navier-Stokes problem are below, with
 PETSc's default parameter, LGMRES(100), ASM/ILU(3) on the pressure block and
