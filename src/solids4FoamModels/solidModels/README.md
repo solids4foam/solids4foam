@@ -353,10 +353,6 @@ finite volume discretisation unless stated otherwise.
     based on
     [https://doi.org/10.1002/nag.2361](https://doi.org/10.1002/nag.2361).
 
-  - `coupledUnsLinGeomLinearElasticSolid`: a block-coupled linear elastic solid
-    model using the _uns_ discretisation, based on
-    [https://doi.org/10.1016/j.compstruc.2016.07.004](https://doi.org/10.1016/j.compstruc.2016.07.004);
-    _currently only available with foam-extend_.
   - `vertexCentredLinGeomSolid`: a block-coupled vertex-centred finite volume
     approach which solves for the total displacement at the mesh vertices/points
     (`pointD`), described in

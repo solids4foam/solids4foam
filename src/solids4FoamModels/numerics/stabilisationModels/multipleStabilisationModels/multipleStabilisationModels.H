@@ -47,7 +47,7 @@ Description
 
         stab2
         {
-            type        gradDiv;
+            type        diffStencilLaplacian;
             scaleFactor 0.05;
         }
     }

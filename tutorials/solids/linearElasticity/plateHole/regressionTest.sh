@@ -105,6 +105,16 @@ declare -A REF_PD=(
 )
 REF_PD_REL_TOL=1e-5
 
+# The serial kExactLeastSquares and pointLeastSquares arms use the high-order
+# Jacobian (highOrderJacobian true), whose symmetry-face rows have the
+# coefficient layout of these cell reconstructions. It preconditions the
+# matrix-free solve, so it changes the Krylov iterations, not the answer: a
+# correct Jacobian takes about 5 in all, while a wrong symmetry-face layout
+# takes about 60, as the compact Jacobian does (OpenFOAM v2512, PETSc 3.22).
+# The parallel arms keep the compact Jacobian, as the high-order Jacobian is
+# serial-only
+HIGH_ORDER_JACOBIAN_KSP_MAX=20
+
 echo "============================================================"
 echo "Plate-with-hole regression tests"
 echo "DDifference LInf        < ${DISP_TOL}"
@@ -158,10 +168,19 @@ run_case() {
     prepare_case "${case_dir}"
 
     case "${requested}" in
-        highOrder-movingLeastSquares|highOrder-kExactLeastSquares|highOrder-pointLeastSquares)
+        highOrder-movingLeastSquares)
+            sed -E -i.bak \
+                "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type movingLeastSquares;/" \
+                "${case_dir}/constant/solidProperties.highOrder"
+            rm -f "${case_dir}/constant/solidProperties.highOrder.bak"
+            set -- highOrder "${@:2}"
+            ;;
+        highOrder-kExactLeastSquares|highOrder-pointLeastSquares)
+            # The high-order Jacobian with a cell reconstruction
             local least_squares_type="${requested#highOrder-}"
             sed -E -i.bak \
-                "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type ${least_squares_type};/" \
+                -e "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type ${least_squares_type};/" \
+                -e "s/^([[:space:]]*)highOrderJacobian[[:space:]]+(true|false);/\\1highOrderJacobian true;/" \
                 "${case_dir}/constant/solidProperties.highOrder"
             rm -f "${case_dir}/constant/solidProperties.highOrder.bak"
             set -- highOrder "${@:2}"
@@ -297,6 +316,26 @@ for approach in "${APPROACHES[@]}"; do
         "${approach}" "stress component-0 LInf" \
         "$(extract_stress_linf_comp0 "${case_dir}")" \
         "${STRESS_TOL}"
+done
+
+for approach in \
+    highOrder-kExactLeastSquares \
+    highOrder-pointLeastSquares
+do
+    case_dir="${REGRESSION_ROOT}/${approach}"
+
+    if solids4Foam::regressionCaseSkipped "${case_dir}/${ALLRUN_LOGFILE}"; then
+        continue
+    fi
+
+    ksp_its=$(
+        grep -o "Linear solve converged due to [A-Z_]* iterations [0-9]*" \
+            "${case_dir}/${SOLVER_LOGFILE}" 2>/dev/null \
+            | awk '{n += $NF; found = 1} END {if (found) print n}'
+    )
+    check_less_than \
+        "${approach}" "Krylov iterations" "${ksp_its}" \
+        "$((HIGH_ORDER_JACOBIAN_KSP_MAX + 1))"
 done
 
 # ------------------------------------------------------------

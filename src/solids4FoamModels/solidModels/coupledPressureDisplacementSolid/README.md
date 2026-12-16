@@ -45,10 +45,12 @@ at all in OpenFOAM.com and OpenFOAM.org builds. Its tutorials call
 - supports both first-order Euler and backward temporal schemes, and a
   steady-state mode.
 
-The pressure unknown is what distinguishes this from the other coupled model,
-[coupledUnsLinGeomLinearElasticSolid](https://www.solids4foam.com/documentation/solid-models/coupledUnsLinGeomLinearElasticSolid.html):
-that one is displacement-only and linear-elastic, this one is a general
-finite-strain mixed formulation.
+On every OpenFOAM variant, and in parallel, a coupled displacement-pressure
+solution is also available from
+[linGeomTotalDispSolid](../linGeomTotalDispSolid/README.md)
+(`linearGeometryTotalDisplacement`) with `solutionAlgorithm PETScSNES;` and
+`solvePressure true;`. That model is small-strain; this one is a finite-strain
+updated-Lagrangian formulation.
 
 ### Supported solution algorithms
 
