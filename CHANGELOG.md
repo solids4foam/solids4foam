@@ -20,7 +20,10 @@ release. For complete commit-level details and contributor information, see the
     solves of the `manufacturedSolution` mixed case fail on refined meshes.
 - `manufacturedSolution` tutorial: a mixed displacement-pressure approach
   (`petscSnesPressure`) with pressure-error norms, a regression arm and a
-  verification variant with measured convergence orders.
+  verification variant with measured convergence orders. The regression arm
+  also checks the SNES seeding of a second time step, serial against
+  2-processor results, and the sign and processor coefficients of the
+  assembled Jacobian blocks.
 - The `kovasznayFlow` tutorial verifies the high-order `newtonIcoFluid`
   residual with convection on the steady Kovasznay flow at Re = 40, which has
   inflow and outflow boundaries and a convection term that is not a gradient.

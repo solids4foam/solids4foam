@@ -144,12 +144,17 @@ stress L2 tolerances. The mixed check also requires nonlinear convergence and a
 pressure error below its tolerance; a missing pressure error fails the test.
 Whenever `petscSnesPressure` and the hex mesh are selected, as by default, the
 test also checks that the mixed formulation refuses the high-order Jacobian,
-and runs two 2-processor checks on the hex mesh with perturbed points
-(unequal cell volumes): that the errors reproduce the serial ones, and that
-two Newton steps with the assembled Jacobian, a full Schur factorisation and
-accurate linear solves reproduce the serial residual norms, so that the
-processor coefficients of every Jacobian block, including the gradient block
-that the default lower factorisation does not use, match the serial ones.
+and that a second time step starts from the converged first one: its first
+SNES residual norm must equal the last norm of the first step, which fails if
+the solution vector is seeded with the unscaled pressure. It then runs two
+2-processor checks on the hex mesh with perturbed points (unequal cell
+volumes): that the errors reproduce the serial ones, and that two Newton steps
+with the assembled Jacobian, a full Schur factorisation and accurate linear
+solves reproduce the serial residual norms, so that the processor coefficients
+of every Jacobian block, including the gradient block that the default lower
+factorisation does not use, match the serial ones. Both of these Newton steps
+must also reduce the serial residual, which they do not if the gradient block
+has the wrong sign: serial and parallel runs would share that error.
 Approach names and `--mesh` select a subset:
 
 ```bash

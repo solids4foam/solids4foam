@@ -106,6 +106,15 @@ check_tolerance()
     fi
 }
 
+# Pass if two numbers agree to a relative tolerance
+agree()
+{
+    [[ -n "$1" && -n "$2" ]] \
+    && awk "BEGIN {d = ($1) - ($2); if (d < 0) d = -d;
+                   m = ($2); if (m < 0) m = -m;
+                   exit !(d <= $3*m)}"
+}
+
 failures=0
 for mesh in "${MESHES[@]}"; do
     if [[ "$mesh" == "tet" ]] && ! command -v gmsh >/dev/null 2>&1; then
@@ -283,6 +292,47 @@ if [[ "$run_guard" == true ]]; then
     fi
 fi
 
+# Two time steps. The SNES solution vector is seeded from D and p at the start
+# of every time step and holds the scaled pressure. The problem is steady, so
+# the second step starts from the converged first step and its first residual
+# norm must be the last one of the first step. Seeding the unscaled pressure
+# multiplies it by the scale, about 1e11 here
+if [[ "$run_guard" == true ]]; then
+    CASE_DIR="$SCRIPT_DIR/regressionTests/petscSnesPressure-hex-twoSteps"
+    SOLVER_LOG="$CASE_DIR/log.solids4Foam"
+    if [[ "$CHECK_ONLY" == false ]]; then
+        copy_mixed_hex_case "$CASE_DIR"
+        (
+            cd "$CASE_DIR"
+            sed 's/^endTime .*/endTime         2;/' system/controlDict \
+                > system/controlDict.twoSteps
+            mv system/controlDict.twoSteps system/controlDict
+            solids4Foam::runApplication solids4Foam
+        ) > "$CASE_DIR/log.Allrun" 2>&1 || true
+    fi
+    echo
+    echo "Checking the SNES seeding of the second time step (petscSnesPressure)"
+    # First and last SNES residual norm of each time step, one line per step
+    step_norms=$(
+        awk '/^Time = / {if (n) print first, last; n = 0}
+             /SNES Function norm/ {if (!n) first = $NF; last = $NF; n++}
+             END {if (n) print first, last}' "$SOLVER_LOG" 2>/dev/null || true
+    )
+    step1_last=$(echo "$step_norms" | awk 'NR == 1 {print $2}')
+    step2_first=$(echo "$step_norms" | awk 'NR == 2 {print $1}')
+    if ! grep -q '^End' "$SOLVER_LOG" 2>/dev/null; then
+        echo "FAIL: the two-step petscSnesPressure run did not complete"
+        failures=$((failures + 1))
+    elif agree "$step2_first" "$step1_last" 1e-3; then
+        echo "PASS: first SNES residual norm of step 2 $step2_first," \
+            "last of step 1 $step1_last"
+    else
+        echo "FAIL: first SNES residual norm of step 2 '$step2_first'," \
+            "last of step 1 '$step1_last'"
+        failures=$((failures + 1))
+    fi
+fi
+
 # Parallel tests, on two processors (CI runners have two MPI slots), on the
 # hex mesh with its points perturbed as for distHex in Allrun. The unequal cell
 # volumes and least-squares vectors make processor-patch coefficients that
@@ -348,20 +398,11 @@ run_parallel_copy()
     ) > "$dest/log.Allrun" 2>&1 || true
 }
 
-# The nth (from 1) nonlinear residual norm of a SNES log
+# The nonlinear residual norm of SNES iteration n (from 0) in a log
 snes_norm()
 {
     grep -E "^ *$2 SNES Function norm" "$1" 2>/dev/null | head -1 \
         | awk '{print $NF}'
-}
-
-# Pass if two numbers agree to a relative tolerance
-agree()
-{
-    [[ -n "$1" && -n "$2" ]] \
-    && awk "BEGIN {d = ($1) - ($2); if (d < 0) d = -d;
-                   m = ($2); if (m < 0) m = -m;
-                   exit !(d <= $3*m)}"
 }
 
 if [[ "$run_parallel" == true && "$CHECK_ONLY" == false ]]; then
@@ -442,6 +483,24 @@ if [[ "$run_parallel" == true ]]; then
             echo "FAIL: SNES residual norm $it: parallel '$parallel', serial '$serial'"
             failures=$((failures + 1))
         fi
+    done
+
+    # Serial and parallel would share a wrong sign of an off-diagonal block.
+    # With the full factorisation each Newton step of the assembled Jacobian
+    # reduces the residual; with -grad(p) inserted as +grad(p) it grows
+    echo
+    echo "Checking the Newton steps of the assembled Jacobian (distHex, serial)"
+    previous=$(snes_norm "$NEWTON_DIR/log.solids4Foam" 0)
+    for it in 1 2; do
+        current=$(snes_norm "$NEWTON_DIR/log.solids4Foam" "$it")
+        if [[ -n "$previous" && -n "$current" ]] \
+        && awk "BEGIN {exit !($current < $previous)}"; then
+            echo "PASS: SNES residual norm $it $current below $previous"
+        else
+            echo "FAIL: SNES residual norm $it '$current' not below '$previous'"
+            failures=$((failures + 1))
+        fi
+        previous="$current"
     done
 fi
 
