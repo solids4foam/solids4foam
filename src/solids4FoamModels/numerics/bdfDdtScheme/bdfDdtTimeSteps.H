@@ -36,12 +36,14 @@ Description
 
     where deltaT[k] is the size of the step with time index index - k.
 
-    The size of the previous step is checked against Time's deltaT0 at the
-    start of each step and replaced by it if they differ, e.g. if the step
-    was changed after the last use of the scheme on it. On the first step
-    after a restart Time's deltaT0 is the deltaT of controlDict, so the
-    check then uses the deltaT stored in <startTime>/uniform/time, as the
-    BDF 2 weights do.
+    In a run, the size of the previous step is checked against Time's
+    deltaT0 at the start of each step and replaced by it if they differ,
+    e.g. if the step was changed after the last use of the scheme on it. The
+    history read back on a restart is kept as it was written, as it has full
+    precision. Without it, the previous step on the first step after a
+    restart is the deltaT stored in <startTime>/uniform/time, as for the
+    BDF 2 weights, since Time's deltaT0 may then be the deltaT of
+    controlDict.
 
     Steps older than the history are taken equal to the oldest step known.
     This is the case on the first steps of a run started from supplied

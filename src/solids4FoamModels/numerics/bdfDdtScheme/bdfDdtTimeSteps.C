@@ -149,10 +149,12 @@ void bdfDdtTimeSteps::update()
 
     if (index == timeIndex_ + 1 && deltaT_.size())
     {
-        // The recorded size of the previous step is kept if it agrees with
-        // deltaT0: it is then exact, also when it was read back on a restart,
-        // where deltaT0 may have only writePrecision digits
-        if (mag(deltaT_[0] - deltaT0) > deltaTTol*deltaT0)
+        // In a run, the recorded size of the previous step is replaced by
+        // deltaT0 if they differ. The history read back on a restart is
+        // kept: it has full precision, while deltaT0 then comes from
+        // controlDict or from uniform/time, which has only writePrecision
+        // digits.
+        if (updated_ && mag(deltaT_[0] - deltaT0) > deltaTTol*deltaT0)
         {
             deltaT_[0] = deltaT0;
         }

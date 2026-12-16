@@ -506,7 +506,8 @@ release. For complete commit-level details and contributor information, see the
   scheme keeps the sizes of the last six itself and writes them, in ASCII
   and with full precision whatever the `writeFormat` and `writePrecision`,
   to `<time>/uniform/bdfDdtTimeSteps`, so that a restart continues at full
-  order with the exact steps; steps older than this record, e.g.
+  order with the exact steps, which `uniform/time` rounds to
+  `writePrecision` digits; steps older than this record, e.g.
   after a restart from a time written without it, are taken equal to the
   oldest one known. On a moving mesh the mesh flux weights each old mesh flux
   by its own step, so the geometric conservation law also holds with a
@@ -517,8 +518,9 @@ release. For complete commit-level details and contributor information, see the
   and of the solids4foam fluid models lets the step grow by up to 1.2 per
   step, beyond the limits of `BDF 5` and `BDF 6`. `Test-fvcDdt` also checks
   the start-up, exactness and the observed order with a variable step, and
-  a `BDF 6` restart with a variable step in a new `Time` and mesh, with an
-  ASCII and a binary `writeFormat`;
+  a `BDF 6` restart with a variable step and a changed `deltaT` in a new
+  `Time` and mesh, with an ASCII and a binary `writeFormat` and at
+  `writePrecision 3`;
   `Test-bdfDdtMovingMesh -variableStep` checks the observed order,
   exactness, the implicit form and the conservation law with a variable step
   on a moving mesh.
