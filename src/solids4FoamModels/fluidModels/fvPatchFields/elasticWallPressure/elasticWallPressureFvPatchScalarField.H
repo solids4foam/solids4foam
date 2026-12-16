@@ -84,7 +84,7 @@ Description
 
     Viscous term (viscousTerm, default yes): the wall-normal momentum
     equation is dp/dn = rho_f*(V - a_n), where V is the normal component of
-    the viscous term of the momentum equation in the wall cells, plus the
+    the viscous term of the momentum equation at the wall faces, plus the
     fvOptions momentum source on OpenFOAM.com (see wallNormalMomentum), as
     in movingWallPressure. The Robin condition
     then uses a_s - V in place of the solid normal acceleration a_s, and
@@ -248,9 +248,9 @@ class elasticWallPressureFvPatchScalarField
         //- Include the viscous term of the wall-normal momentum equation
         Switch viscousTerm_;
 
-        //- Normal viscous term of the momentum equation in the cells next
-        //  to the patch (kinematic, acceleration units), from the last
-        //  update; zero with viscousTerm no
+        //- Normal viscous term of the momentum equation at the patch faces
+        //  (kinematic, acceleration units), from the last update; zero with
+        //  viscousTerm no
         scalarField viscousNormal_;
 
         //- Local solid wall thickness on the solid patch
@@ -502,8 +502,8 @@ public:
                 return viscousTerm_;
             }
 
-            //- Return the normal viscous term of the momentum equation in
-            //  the cells next to the patch (kinematic), from the last update
+            //- Return the normal viscous term of the momentum equation at
+            //  the patch faces (kinematic), from the last update
             const scalarField& viscousNormal() const
             {
                 return viscousNormal_;

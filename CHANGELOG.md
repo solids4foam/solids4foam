@@ -1728,6 +1728,35 @@ release. For complete commit-level details and contributor information, see the
   parallel results, could vary; e.g. the fluid of `blobInTreacle` was
   decomposed 7 different ways in 8 runs. `solids4FoamScripts.sh` now sets
   `SCOTCH_PTHREAD_NUMBER=1` unless it is already set.
+- The viscous term of the wall pressure conditions `movingWallPressure` and
+  `elasticWallPressure` (`viscousTerm yes`, the default) and of the
+  `newtonIcoFluid` wall pressure gradient (`momentumBalanceWallPressure`,
+  used by the quasi-monolithic coupling) is evaluated at the wall faces by
+  `wallNormalMomentum`. It was the normal component of the finite volume
+  viscous operators in the wall cells, which does not converge to the exact
+  value: it has an O(1) truncation error on orthogonal meshes and an O(1/h)
+  one on non-orthogonal moving walls, so the wall pressure was at best
+  first-order accurate. The face evaluation uses `-nu n & curl(curl(U))`,
+  with the normal curl from the circulation of the wall vorticity round each
+  face, and needs only wall values and the wall-cell velocity. Wall faces
+  whose normals are more than 45 degrees apart are not fitted together, so
+  that a point on a sharp edge of the wall (e.g. a corner of the Turek-Hron
+  flag) has one value per side. In parallel, the fits at the edges of the
+  patch use the faces of the whole patch, so that the term does not depend
+  on the decomposition. The geometry of the fits is stored and recalculated
+  only when the wall moves or its topology changes. The prescribed gradient
+  is first-order accurate and the pressure increment across the wall cell,
+  `g/deltaCoeffs`, second order on smooth meshes, also on curved,
+  non-orthogonal and axisymmetric walls and at convex sharp edges
+  (`applications/test/wallNormalViscousTerm`); on non-orthogonal meshes the
+  wall value also depends on `k & grad(p)`, with `k` the tangential offset
+  of the wall-cell centre, which the conditions omit. Results with these
+  conditions change, and the regression references are updated: the
+  `beamInCrossFlow` Robin variant's tip displacement and force by -0.8% and
+  -1.0% (from 1.7% and 1.5% above the IQN-ILS values to 0.9% and 0.4% above
+  them), and the `blobInTreacle` quasi-monolithic end displacement and force
+  by -0.6% (from 0.11% and 0.75% to 0.46% and 1.4% from the partitioned
+  values, whose zero-gradient interface pressure is first-order accurate).
 - `nonLinearGeometryUpdatedLagrangian` with `highOrderResidual` applies the
   pressure of a `solidTraction` boundary along the deformed face normal. It
   applied it along the normal at the start of the time step, so the load
