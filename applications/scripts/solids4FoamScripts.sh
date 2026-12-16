@@ -40,6 +40,12 @@ esac
 SOLIDS4FOAM_SED="${SOLIDS4FOAM_SED:-}"
 export SOLIDS4FOAM_SED
 
+# Scotch 7 maps the graph with one thread per core by default, which does not
+# give a repeatable decomposition: the processor of each cell, and hence the
+# parallel results, can change from run to run. Use one thread unless
+# SCOTCH_PTHREAD_NUMBER is already set.
+export SCOTCH_PTHREAD_NUMBER="${SCOTCH_PTHREAD_NUMBER:-1}"
+
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # Case format
 #
@@ -763,6 +769,192 @@ function solids4Foam::useForceDat()
     done
 }
 
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# selectCaseVariant
+#     Selects a variant of a case, e.g. a monolithic FSI setup stored alongside
+#     the default partitioned setup. Every file named <file>.<VARIANT> in the
+#     initial field, constant and system directories is linked to <file>. A
+#     <file> or link that is replaced is kept as <file>.default, and the links
+#     made are recorded so that restoreCaseVariant can undo them.
+# Arguments:
+#     1: CASE_DIR
+#     2: VARIANT
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::selectCaseVariant()
+{
+    # Check number of input parameters is correct
+    if [[ $# -ne 2 ]]
+    then
+        solids4Foam::err "selectCaseVariant: incorrect number of parameters"
+    fi
+
+    local CASE_DIR="$1"
+    local VARIANT="$2"
+    local RECORD="${CASE_DIR}/.solids4FoamCaseVariant"
+    local FILE
+    local BASE
+    local DIR
+    local KEPT
+
+    # Start from the stored case
+    solids4Foam::restoreCaseVariant "${CASE_DIR}"
+
+    while IFS= read -r DIR
+    do
+        while IFS= read -r -d '' FILE
+        do
+            BASE="${FILE%."${VARIANT}"}"
+
+            # A <file>.default left by an interrupted selection holds the
+            # original file, so it is never overwritten: <file> may then only
+            # be missing, or a link to the variant or to <file>.default
+            if [[ -e ${BASE}.default || -L ${BASE}.default ]]
+            then
+                if [[ -e ${BASE} || -L ${BASE} ]] \
+                && [[ "$(readlink "${BASE}")" != "${FILE##*/}" ]] \
+                && [[ "$(readlink "${BASE}")" != "${BASE##*/}.default" ]]
+                then
+                    solids4Foam::err "$(printf '%s ' \
+                        "selectCaseVariant: both ${BASE} and" \
+                        "${BASE}.default exist: keep the original as" \
+                        "${BASE} and remove the other")"
+                fi
+            fi
+
+            # Record the path relative to the case, so that the case can be
+            # restored from any directory, or after it has been copied, the
+            # link target, and whether an original is kept as
+            # <file>.default. It is recorded before the case is changed, so
+            # that restoreCaseVariant can undo an interrupted selection
+            KEPT=0
+            if [[ -e ${BASE}.default || -L ${BASE}.default \
+               || -e ${BASE} || -L ${BASE} ]]
+            then
+                KEPT=1
+            fi
+            printf '%s\t%s\t%s\n' \
+                "${BASE#"${CASE_DIR}"/}" "${FILE##*/}" "${KEPT}" \
+                >> "${RECORD}"
+
+            # Keep the file or link being replaced
+            if [[ -e ${BASE}.default || -L ${BASE}.default ]]
+            then
+                rm -f "${BASE}"
+            elif [[ -e ${BASE} || -L ${BASE} ]]
+            then
+                \mv "${BASE}" "${BASE}.default"
+            fi
+
+            echo "Using ${FILE##*/} for ${BASE#"${CASE_DIR}"/}"
+            ln -nsf "${FILE##*/}" "${BASE}"
+        done < <(find "${DIR}" -name "*.${VARIANT}" -print0)
+    done < <(
+        solids4Foam::fieldDirs "${CASE_DIR}"
+        echo "${CASE_DIR}/constant"
+        echo "${CASE_DIR}/system"
+    )
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# restoreCaseVariant
+#     Undoes selectCaseVariant: removes the links it made and restores the
+#     files it replaced. The operation is idempotent.
+# Arguments:
+#     1: CASE_DIR
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::restoreCaseVariant()
+{
+    # Check number of input parameters is correct
+    if [[ $# -ne 1 ]]
+    then
+        solids4Foam::err "restoreCaseVariant: incorrect number of parameters"
+    fi
+
+    local CASE_DIR="$1"
+    local RECORD="${CASE_DIR}/.solids4FoamCaseVariant"
+    local BASE
+    local TARGET
+    local KEPT
+    local LINK
+
+    if [[ ! -f ${RECORD} ]]
+    then
+        return 0
+    fi
+
+    while IFS=$'\t' read -r BASE TARGET KEPT
+    do
+        BASE="${CASE_DIR}/${BASE}"
+
+        # An original that is not kept as <file>.default is in place: the
+        # selection was interrupted before it was moved, or an interrupted
+        # restoration has already put it back
+        if [[ ${KEPT} == 1 && ! -e ${BASE}.default && ! -L ${BASE}.default ]]
+        then
+            continue
+        fi
+
+        # Remove the link made by selectCaseVariant, or a link to the kept
+        # original
+        if [[ -L ${BASE} ]]
+        then
+            LINK="$(readlink "${BASE}")"
+
+            if [[ -z ${TARGET} || ${LINK} == "${TARGET}" \
+               || ${LINK} == "${BASE##*/}.default" ]]
+            then
+                rm -f "${BASE}"
+            fi
+        fi
+
+        # Never overwrite a file: it is not a link made by selectCaseVariant
+        if [[ -e "${BASE}.default" || -L "${BASE}.default" ]]
+        then
+            if [[ -e ${BASE} || -L ${BASE} ]]
+            then
+                solids4Foam::err "$(printf '%s ' \
+                    "restoreCaseVariant: both ${BASE} and" \
+                    "${BASE}.default exist: keep the original as" \
+                    "${BASE} and remove the other")"
+            fi
+
+            \mv "${BASE}.default" "${BASE}"
+        fi
+    done < "${RECORD}"
+
+    rm -f "${RECORD}"
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# restoreCaseVariantInCopy
+#     Restores the stored case in a copy of a case in which a variant may be
+#     selected. A copy made with "<case>"/* misses the hidden record of the
+#     variant, so the copy would hold the variant links and the kept
+#     <file>.default originals with nothing to undo them. The record is copied,
+#     if there is one, and the variant is undone in the copy, before a script
+#     edits the copy's dictionaries: editing a variant link in place would
+#     replace it with a regular file that restoreCaseVariant refuses to
+#     overwrite.
+# Arguments:
+#     1: SOURCE_CASE_DIR
+#     2: TARGET_CASE_DIR
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::restoreCaseVariantInCopy()
+{
+    # Check number of input parameters is correct
+    if [[ $# -ne 2 ]]
+    then
+        solids4Foam::err \
+            "restoreCaseVariantInCopy: incorrect number of parameters"
+    fi
+
+    if [[ -f "$1/.solids4FoamCaseVariant" ]]
+    then
+        \cp -a "$1/.solids4FoamCaseVariant" "$2/"
+        solids4Foam::restoreCaseVariant "$2"
+    fi
+}
+
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # Print error message to stderr
 # Arguments:
@@ -870,6 +1062,51 @@ function solids4Foam::requirePetscOrExitSilently()
 
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# requirePetscWithHypreOrExitSilently
+#     Exit cleanly (exit 0) if PETSc is not available, as
+#     requirePetscOrExitSilently does, or if it was built without hypre, which
+#     cases using the hypre (BoomerAMG) preconditioner need. hypre is detected
+#     from PETSC_HAVE_HYPRE in petscconf.h, under $PETSC_DIR/$PETSC_ARCH (an
+#     in-place build) or $PETSC_DIR (an installed build). If petscconf.h is
+#     not found, the case runs, and PETSc reports a missing hypre itself
+# Arguments:
+#     None
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::requirePetscWithHypreOrExitSilently()
+{
+    solids4Foam::requirePetscOrExitSilently
+
+    local conf=""
+    local dir
+    for dir in "${PETSC_DIR}/${PETSC_ARCH:-}" "${PETSC_DIR}"
+    do
+        if [[ -f "${dir}/include/petscconf.h" ]]
+        then
+            conf="${dir}/include/petscconf.h"
+            break
+        fi
+    done
+
+    if [[ -z "${conf}" ]]
+    then
+        echo "Warning: petscconf.h not found under PETSC_DIR, so hypre is"
+        echo "assumed to be available"
+        return 0
+    fi
+
+    if ! grep -Eq "^#define PETSC_HAVE_HYPRE 1" "${conf}"
+    then
+        echo
+        echo "Skipping this case as PETSc is not built with hypre"
+        echo "If you would like to run this case, rebuild PETSc with hypre"
+        echo "(e.g. configure it with --download-hypre)"
+        echo
+        exit 0
+    fi
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # downloadFile
 #     Download a file once, e.g. a tutorial's mesh archive from the solids4foam
 #     website, and check its SHA-256 sum. A file already present with the right
@@ -952,7 +1189,7 @@ function solids4Foam::regressionCaseSkipped()
         return 1
     fi
 
-    if grep -Eq "This case currently only runs in foam-extend|This case currently does not run with foam-extend|This case currently does not run with OpenFOAM.org|Skipping this case as it does not currently (working|run) with OpenFOAM.org|OpenFOAM-v[0-9]+ or a newer version is required|Skipping this case as PETSc is not installed|command not found, which is required for this case" "${LOG_FILE}"
+    if grep -Eq "This case currently only runs in foam-extend|This case currently does not run with foam-extend|This case currently does not run with OpenFOAM.org|Skipping this case as it does not currently (working|run) with OpenFOAM.org|OpenFOAM-v[0-9]+ or a newer version is required|Skipping this case as PETSc is not installed|Skipping this case as PETSc is not built with hypre|command not found, which is required for this case" "${LOG_FILE}"
     then
         return 0
     fi
@@ -1808,8 +2045,7 @@ function solids4Foam::runSolidModel()
 
     # Other checks - to-do
     # 1. solidModel may use D, DD, pointD or other
-    # 2. Specify forms of boundary condition, e.g. solidTraction vs
-    #    blockSolidTraction
+    # 2. Specify forms of boundary condition, e.g. solidTraction
 
     # Run the case
     if [ ! -f "${CASE_DIR}/Allrun" ]; then

@@ -125,14 +125,6 @@ solver (`> ./solids4Foam`), and then runs the `> ./sample` utility. Optionally,
 if `gnuplot` is installed, the stress distribution is plotted in the
 `sigmaAtTheta45deg.png` file.
 
-```warning
-The coupled version of this case, which uses the
-`coupledUnsLinearGeometryLinearElastic`, can currently only be run using
-solids4foam built on foam-extend. To modify the case to run with the segregated
-`linearGeometryTotalDisplacement` solid model, follow the instructions in
-`tutorials/solids/linearElasticity/narrowTmember/README.md` file.
-```
-
 ## Verification and Convergence Study
 
 The opt-in [`verification/`](verification/) directory adds the mesh-convergence

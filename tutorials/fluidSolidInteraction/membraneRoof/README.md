@@ -126,8 +126,10 @@ which uses 6 processes, or `./Allrun` for a serial run. The case needs
 a supported OpenFOAM.com version, for the expression inlet, and a solids4foam
 build with PETSc, for the solid solver; with other OpenFOAM variants, or without
 PETSc, `Allrun` exits without running. The hypre BoomerAMG preconditioner
-needs PETSc built with hypre; without it, use the LU preconditioner commented
-in `system/solid/fvSolution`, which is fine in serial or on a few processes.
+needs PETSc built with hypre, and without it `Allrun` also exits. To run the
+case then, use the LU preconditioner commented in `system/solid/fvSolution`,
+which is fine in serial or on a few processes, and remove the hypre check
+from `Allrun`.
 `Allrun` also writes `deflection.pdf` with gnuplot, comparing the roof-centre
 displacement with the reference.
 

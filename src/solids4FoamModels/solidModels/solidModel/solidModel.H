@@ -38,7 +38,6 @@ Author
 
 SourceFiles
     solidModel.C
-    solidModelTemplates.C
 
 \*---------------------------------------------------------------------------*/
 
@@ -251,24 +250,11 @@ private:
         //  analogous to rAUf in pressure-velocity coupling
         mutable autoPtr<surfaceScalarField> rAUfPtr_;
 
-        //- Solution standard tolerance
-        const scalar solutionTol_;
-
-        //- Solution tighter tolerance
-        const scalar alternativeTol_;
-
         //- Write frequency for residuals information
         const int infoFrequency_;
 
         //- Maximum number of momentum correctors
         const int nCorr_;
-
-        //- Number of times the maximum number of correctors was reached in the
-        //  momentum equation
-        int maxIterReached_;
-
-        //- Residual file
-        autoPtr<OFstream> residualFilePtr_;
 
         //- Switch to write the residual field
         const Switch writeResidualField_;
@@ -681,29 +667,6 @@ protected:
         //- Apply fixed or Aitken's adaptive under-relaxation to the field
         void relaxField(volVectorField& D, int iCorr);
 
-        //- Check if the equation has converged
-        template<class Type>
-        bool converged
-        (
-            const int iCorr,
-            const scalar solverPerfInitRes,
-            const int solverPerfNIters,
-            const GeometricField<Type, fvPatchField, volMesh>& vf,
-            const bool writeResiduals = true
-        );
-
-        //- Return solution standard tolerance
-        scalar solutionTol() const
-        {
-            return solutionTol_;
-        }
-
-        //- Return solution tighter tolerance
-        scalar alternativeTol() const
-        {
-            return alternativeTol_;
-        }
-
         //- Return write frequency for residuals information
         int infoFrequency() const
         {
@@ -714,12 +677,6 @@ protected:
         int nCorr() const
         {
             return nCorr_;
-        }
-
-        //- Return maxIterReached
-        int& maxIterReached()
-        {
-            return maxIterReached_;
         }
 
         //- Return const reference to momentum stabilisation
@@ -768,7 +725,7 @@ protected:
         //- Return non-const access to rhoD2dt2D
         volVectorField& rhoD2dt2D() const;
 
-        //- Return maxIterReached
+        //- Return whether the pressure equation is solved
         const Switch& solvePressure() const
         {
             return solvePressure_;
@@ -849,9 +806,8 @@ public:
 
             //- Is the mesh shared with, and owned by, another model? e.g.
             //  the moving fluid mesh, for the solids4foamSolidModel mesh
-            //  motion solver, with the meshMotionTotalDisplacement solid
-            //  model, which never updates the mesh. The solid model then does
-            //  not change the mesh's moving flag or clear the owner's solver
+            //  motion solver. The solid model then does not update the mesh,
+            //  change the mesh's moving flag or clear the owner's solver
             //  performance records, and its fields whose names the owner may
             //  also use, and g, are private (see sharedMeshIOobject)
             bool sharedMesh() const
@@ -1424,10 +1380,6 @@ public:
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 } // End namespace Foam
-
-#ifdef NoRepository
-#   include "solidModelTemplates.C"
-#endif
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 

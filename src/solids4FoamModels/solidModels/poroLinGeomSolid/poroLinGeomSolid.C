@@ -22,6 +22,7 @@ License
 #include "fvc.H"
 #include "fvMatrices.H"
 #include "addToRunTimeSelectionTable.H"
+#include "IOmanip.H"
 
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -38,145 +39,6 @@ namespace solidModels
 
 defineTypeNameAndDebug(poroLinGeomSolid, 0);
 addToRunTimeSelectionTable(solidModel, poroLinGeomSolid, dictionary);
-
-
-// * * * * * * * * * * *  Private Member Functions * * * * * * * * * * * * * //
-
-bool poroLinGeomSolid::converged
-(
-    const int iCorr,
-#ifdef OPENFOAM_NOT_EXTEND
-    const SolverPerformance<vector>& solverPerfD,
-    const SolverPerformance<scalar>& solverPerfp,
-#else
-    const lduSolverPerformance& solverPerfD,
-    const lduSolverPerformance& solverPerfp,
-#endif
-    const volVectorField& D,
-    const volScalarField& p
-)
-{
-    // We will check a number of different residuals for convergence
-    bool converged = false;
-
-    // Calculate displacement residual
-    const scalar residualD =
-        gMax
-        (
-#ifdef OPENFOAM_NOT_EXTEND
-            DimensionedField<double, volMesh>
-#endif
-            (
-                mag(D.internalField() - D.prevIter().internalField())
-               /max
-                (
-                    gMax
-                    (
-#ifdef OPENFOAM_NOT_EXTEND
-                        DimensionedField<double, volMesh>
-#endif
-                        (
-                            mag(D.internalField() - D.oldTime().internalField())
-                        )
-                    ),
-                    SMALL
-                )
-            )
-        );
-
-    // Calculate pressure residual
-    const scalar residualp =
-        gMax
-        (
-#ifdef OPENFOAM_NOT_EXTEND
-            DimensionedField<double, volMesh>
-#endif
-            (
-                mag(p.internalField() - p.prevIter().internalField())
-               /max
-                (
-                    gMax
-                    (
-#ifdef OPENFOAM_NOT_EXTEND
-                        DimensionedField<double, volMesh>
-#endif
-                        (
-                            mag(p.internalField() - p.oldTime().internalField())
-                        )
-                    ),
-                    SMALL
-                )
-            )
-        );
-
-    // If one of the residuals has converged to an order of magnitude
-    // less than the tolerance then consider the solution converged
-    // force at least 1 outer iteration
-    if (iCorr > 1)
-    {
-        if
-        (
-            mag(solverPerfD.initialResidual()) < solutionTol()
-         && solverPerfp.initialResidual() < solutionTol()
-         && residualD < solutionTol()
-         && residualp < solutionTol()
-        )
-        {
-            Info<< "    All residuals have converged" << endl;
-            converged = true;
-        }
-        else if
-        (
-            residualD < alternativeTol()
-         && residualp < alternativeTol()
-        )
-        {
-            Info<< "    The relative residuals have converged" << endl;
-            converged = true;
-        }
-        else if
-        (
-            mag(solverPerfD.initialResidual()) < alternativeTol()
-         && solverPerfp.initialResidual() < alternativeTol()
-        )
-        {
-            Info<< "    The solver residuals have converged" << endl;
-            converged = true;
-        }
-        else
-        {
-            converged = false;
-        }
-    }
-
-    // Print residual information
-    if (iCorr == 0)
-    {
-        Info<< "    Corr, resD, resP, relResD, relResP, iters" << endl;
-    }
-    else if (iCorr % infoFrequency() == 0 || converged)
-    {
-        Info<< "    " << iCorr
-            << ", " << mag(solverPerfD.initialResidual())
-            << ", " << solverPerfp.initialResidual()
-            << ", " << residualD
-            << ", " << residualp
-            << ", " << solverPerfD.nIterations() << endl;
-
-        if (converged)
-        {
-            Info<< endl;
-        }
-    }
-    else if (iCorr == nCorr() - 1)
-    {
-        maxIterReached()++;
-        Warning
-            << "Max iterations reached within momentum-pressure loop" << endl;
-    }
-
-    return converged;
-}
 
 
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
@@ -237,6 +99,24 @@ poroLinGeomSolid::poroLinGeomSolid
 
     // A multi-material run needs a material-aware gradient
     checkFrameworkGradScheme(D().name());
+
+    // Stop rather than silently run with the default tolerances
+    if
+    (
+        solidModelDict().found("solutionTolerance")
+     || solidModelDict().found("alternativeTolerance")
+    )
+    {
+        FatalIOErrorInFunction(solidModelDict())
+            << "solutionTolerance and alternativeTolerance are no longer used "
+            << "by " << typeName << "." << nl
+            << "Set the convergence tolerances with rTol, aTol and sTol "
+            << "instead, for example:" << nl << nl
+            << "    rTol    1e-06;" << nl
+            << "    aTol    1e-50;" << nl
+            << "    sTol    1e-10;" << nl
+            << exit(FatalIOError);
+    }
 }
 
 
@@ -282,14 +162,27 @@ bool poroLinGeomSolid::evolve()
     D().correctBoundaryConditions();
 
     int iCorr = 0;
+    bool stop = false;
+    scalar residualNormp = 0;
+    scalar maxResidualNormp = 0;
+    scalar deltaXNormp = 0;
+    scalar xNormp = 0;
+    scalar residualNormD = 0;
+    scalar maxResidualNormD = 0;
+    scalar deltaXNormD = 0;
+    scalar xNormD = 0;
+    const convergenceParameters convParam =
+        readConvergenceParameters(solidModelDict());
+
+    // p and D are checked separately and silently; the residuals of both are
+    // written together below
+    convergenceParameters fieldConvParam = convParam;
+    fieldConvParam.writeResidualFrequency_ = 0;
+    fieldConvParam.writeConvergedReason_ = false;
 #ifdef OPENFOAM_NOT_EXTEND
-    SolverPerformance<vector> solverPerfD;
-    SolverPerformance<scalar> solverPerfp;
     SolverPerformance<scalar>::debug = 0;
     SolverPerformance<vector>::debug = 0;
 #else
-    lduSolverPerformance solverPerfD;
-    lduSolverPerformance solverPerfp;
     blockLduMatrix::debug = 0;
 #endif
 
@@ -315,8 +208,30 @@ bool poroLinGeomSolid::evolve()
         // Under-relaxation the linear system
         pEqn.relax();
 
-        // Solve the linear system
-        solverPerfp = pEqn.solve();
+        // Solve the linear system and store the residual
+        residualNormp = mag(pEqn.solve().initialResidual());
+
+        // Norms of the p correction and of p
+        deltaXNormp =
+            sqrt
+            (
+                gSum
+                (
+                    magSqr
+                    (
+#ifdef OPENFOAM_NOT_EXTEND
+                        p_.primitiveField() - p_.prevIter().primitiveField()
+#else
+                        p_.internalField() - p_.prevIter().internalField()
+#endif
+                    )
+                )
+            );
+#ifdef OPENFOAM_NOT_EXTEND
+        xNormp = sqrt(gSum(magSqr(p_.primitiveField())));
+#else
+        xNormp = sqrt(gSum(magSqr(p_.internalField())));
+#endif
 
         // Under-relax the field
         p_.relax();
@@ -366,8 +281,53 @@ bool poroLinGeomSolid::evolve()
         // Enforce any cell displacements
         solidModel::setCellDisps(DEqn);
 
-        // Solve the linear system
-        solverPerfD = DEqn.solve();
+        // Solve the linear system and store the residual
+        residualNormD = mag(DEqn.solve().initialResidual());
+
+        // Norms of the D correction and of D
+        deltaXNormD =
+            sqrt
+            (
+                gSum
+                (
+                    magSqr
+                    (
+#ifdef OPENFOAM_NOT_EXTEND
+                        D().primitiveField() - D().prevIter().primitiveField()
+#else
+                        D().internalField() - D().prevIter().internalField()
+#endif
+                    )
+                )
+            );
+#ifdef OPENFOAM_NOT_EXTEND
+        xNormD = sqrt(gSum(magSqr(D().primitiveField())));
+#else
+        xNormD = sqrt(gSum(magSqr(D().internalField())));
+#endif
+
+        // The residuals are measured against the largest of the earlier
+        // iterations in this time step, not only the first. Each equation sees
+        // the other field's update one iteration late, so a field can have no
+        // residual in the first iteration: p in the first time step, where U
+        // is still zero, or D when its load comes only from p through the
+        // stress. Until a field has a residual, the current one is its
+        // reference. The current residual is not part of the maximum, so that
+        // divTol can detect a residual that grows
+        const scalar refResidualNormp =
+            (maxResidualNormp > 0) ? maxResidualNormp : residualNormp;
+        const scalar refResidualNormD =
+            (maxResidualNormD > 0) ? maxResidualNormD : residualNormD;
+        maxResidualNormp = max(maxResidualNormp, residualNormp);
+        maxResidualNormD = max(maxResidualNormD, residualNormD);
+
+        if (iCorr == 0)
+        {
+            Info<< "Initial Residual Norm (p, D) = " << residualNormp
+                << ", " << residualNormD << nl
+                << "Initial Solution Norm (p, D) = " << xNormp
+                << ", " << xNormD << endl;
+        }
 
         // Under-relax the field
         relaxField(D(), iCorr);
@@ -394,12 +354,66 @@ bool poroLinGeomSolid::evolve()
         {
             impKf_ = makeImpKf();
         }
+
+        ++iCorr;
+
+        if (convParam.writeResidualFrequency_ > 0)
+        {
+            if (iCorr == 1)
+            {
+                Info<< setw(10) << "Iteration"
+                    << setw(20) << "Residual Norm (p)"
+                    << setw(20) << "Step Norm (p)"
+                    << setw(20) << "Residual Norm (D)"
+                    << setw(20) << "Step Norm (D)" << endl;
+            }
+
+            if (iCorr % convParam.writeResidualFrequency_ == 0)
+            {
+                Info<< setw(10) << iCorr
+                    << setw(20) << residualNormp
+                    << setw(20) << deltaXNormp
+                    << setw(20) << residualNormD
+                    << setw(20) << deltaXNormD << endl;
+            }
+        }
+
+        // Evaluate both checks, so that either field can stop the run on
+        // divergence or at nCorrectors
+        const bool stopp =
+            checkConvergence
+            (
+                residualNormp,
+                refResidualNormp,
+                deltaXNormp,
+                xNormp,
+                iCorr,
+                fieldConvParam
+            );
+        const bool stopD =
+            checkConvergence
+            (
+                residualNormD,
+                refResidualNormD,
+                deltaXNormD,
+                xNormD,
+                iCorr,
+                fieldConvParam
+            );
+        stop = stopp && stopD;
+
+        if
+        (
+            stop
+         && convParam.writeConvergedReason_
+         && iCorr < convParam.maxIterations_
+        )
+        {
+            Info<< setw(10) << iCorr
+                << ": Converged - p and D tolerances met." << endl;
+        }
     }
-    while
-    (
-        !converged(iCorr, solverPerfD, solverPerfp, D(), p_)
-     && ++iCorr < nCorr()
-    );
+    while (!stop);
 
     // Interpolate cell displacements to vertices
     interpolatePointDisplacement(D(), gradD(), pointD());

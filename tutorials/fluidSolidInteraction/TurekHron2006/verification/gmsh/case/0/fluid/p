@@ -25,8 +25,8 @@ boundaryField
     plate
     {
         type            movingWallPressure;
-        // Acceleration term only, as in the recorded runs: viscousTerm is
-        // read once #777 is merged, whose default is yes
+        // Acceleration term only, as in the recorded runs (the default of
+        // viscousTerm is yes)
         viscousTerm     no;
         gradient        uniform 0;
         value           uniform 0;

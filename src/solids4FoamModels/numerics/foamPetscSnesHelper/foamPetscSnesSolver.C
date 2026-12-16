@@ -21,6 +21,7 @@ License
 
 #include "foamPetscSnesSolver.H"
 #include "IFstream.H"
+#include "IOdictionary.H"
 #include "petscUtils.H"
 #include "petscErrorHandling.H"
 #include <petsc/private/pcimpl.h>
@@ -152,6 +153,10 @@ PetscErrorCode convergenceCheckFoamPetscSnesSolver
     (
         SNESConvergedDefault(snes, it, xnorm, gnorm, fnorm, reason, NULL)
     );
+
+    // System-specific check, e.g. a per-block test of a coupled system
+    user->system_.checkSnesConvergence(snes, it, xnorm, gnorm, *reason);
+
     if (*reason)
     {
         return 0;
@@ -390,7 +395,8 @@ void foamPetscSnesSolver::initialisePetsc()
 
 bool foamPetscSnesSolver::populateOptionsFromDict
 (
-    const dictionary& solutionDict
+    const dictionary& solutionDict,
+    const fileName& solutionDictPath
 )
 {
     if (!solutionDict.found("solvers"))
@@ -417,8 +423,8 @@ bool foamPetscSnesSolver::populateOptionsFromDict
         return false;
     }
 
-    Info<< "Reading the PETSc options from fvSolution for " << fieldName_
-        << endl;
+    Info<< "Reading the PETSc options from " << solutionDictPath << " for "
+        << fieldName_ << endl;
 
     const dictionary& optionsDict = solverDict.subDict("options");
 
@@ -456,7 +462,36 @@ void foamPetscSnesSolver::loadOptions()
         AssertPETSc(PetscOptionsCreate(&options_));
     }
 
-    const bool useDict = populateOptionsFromDict(mesh_.solutionDict());
+    const fileName fvSolutionPath =
+        fvSolutionLocation_.empty()
+      ? fileName("fvSolution")
+      : fvSolutionLocation_/"fvSolution";
+
+    bool useDict = false;
+
+    if (fvSolutionLocation_.empty())
+    {
+        useDict = populateOptionsFromDict(mesh_.solutionDict(), fvSolutionPath);
+    }
+    else
+    {
+        // Read the given fvSolution, if present; it is not registered, so
+        // that it cannot clash with a region's fvSolution
+        const IOdictionary solutionDict
+        (
+            IOobject
+            (
+                "fvSolution",
+                fvSolutionLocation_,
+                mesh_.time(),
+                IOobject::READ_IF_PRESENT,
+                IOobject::NO_WRITE,
+                false
+            )
+        );
+
+        useDict = populateOptionsFromDict(solutionDict, fvSolutionPath);
+    }
 
     if (!useDict)
     {
@@ -475,7 +510,8 @@ void foamPetscSnesSolver::loadOptions()
             FatalErrorInFunction
                 << "Cannot find the PETSc options file: " << optionsFile
                 << ". Either provide an option file or add 'solver petsc;' "
-                << "to fvSolution/solvers/" << fieldName_ << " dictionary"
+                << "to the " << fvSolutionPath << " solvers/" << fieldName_
+                << " dictionary"
                 << exit(FatalError);
         }
 
@@ -597,13 +633,15 @@ foamPetscSnesSolver::foamPetscSnesSolver
     const word& fieldName,
     const fileName& optionsFile,
     const fvMesh& mesh,
-    const Switch stopOnPetscError
+    const Switch stopOnPetscError,
+    const fileName& fvSolutionLocation
 )
 :
     system_(system),
     fieldName_(fieldName),
     optionsFile_(optionsFile),
     mesh_(mesh),
+    fvSolutionLocation_(fvSolutionLocation),
     options_(nullptr),
     optionsLoaded_(false),
     stopOnPetscError_(stopOnPetscError),

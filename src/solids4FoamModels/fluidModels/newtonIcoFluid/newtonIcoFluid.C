@@ -28,6 +28,11 @@ License
 #include "compatibilityFunctions.H"
 #include "wedgePolyPatch.H"
 #include "gaussGrad.H"
+#include "hofvc.H"
+#include "emptyFvPatchFields.H"
+#include "OStringStream.H"
+#include "wallNormalMomentum.H"
+#include <cstring>
 
 
 namespace
@@ -75,8 +80,9 @@ const Foam::dictionary& solverControls
 }
 
 
-// True if the two lists have the same size and identical values. (Field's
-// operator== is a forced assignment, not a comparison)
+// True if the two lists have the same size and bitwise identical values. The
+// operator!= of the vector types compares with a tolerance, and Field's
+// operator== is a forced assignment, not a comparison
 template<class Type>
 bool sameValues(const Foam::UList<Type>& a, const Foam::UList<Type>& b)
 {
@@ -85,15 +91,9 @@ bool sameValues(const Foam::UList<Type>& a, const Foam::UList<Type>& b)
         return false;
     }
 
-    forAll(a, i)
-    {
-        if (a[i] != b[i])
-        {
-            return false;
-        }
-    }
-
-    return true;
+    return
+        a.size() == 0
+     || std::memcmp(&a[0], &b[0], a.size()*sizeof(Type)) == 0;
 }
 
 
@@ -213,6 +213,186 @@ surfaceScalarField& newtonIcoFluid::rAUf()
 }
 
 
+template<class Type>
+boolList newtonIcoFluid::fixedValuePatchMask
+(
+    const GeometricField<Type, fvPatchField, volMesh>& field
+)
+{
+    // As in solidModel, the patches that fix the value are in the stencils
+    boolList includePatchInStencils(field.boundaryField().size(), false);
+
+    forAll(includePatchInStencils, patchI)
+    {
+        includePatchInStencils[patchI] =
+            field.boundaryField()[patchI].fixesValue();
+    }
+
+    return includePatchInStencils;
+}
+
+
+const dictionary& newtonIcoFluid::highOrderCoeffs(const word& fieldRole) const
+{
+    if
+    (
+        !fluidProperties().found("highOrderCoeffs")
+     || !fluidProperties().subDict("highOrderCoeffs").found(fieldRole)
+    )
+    {
+        FatalErrorInFunction
+            << "Expected 'highOrderCoeffs." << fieldRole << "' to be defined."
+            << abort(FatalError);
+    }
+
+    return fluidProperties().subDict("highOrderCoeffs").subDict(fieldRole);
+}
+
+
+void newtonIcoFluid::highOrderFaceFluxes
+(
+    const volVectorField& U,
+    const volScalarField& p,
+    surfaceVectorField& traction,
+    surfaceScalarField& flux
+) const
+{
+    const fvMesh& mesh = U.mesh();
+    const leastSquaresScheme& ULs = velocityLeastSquares();
+    const leastSquaresScheme& pLs = pressureLeastSquares();
+
+    // Quadrature points and weights are indexed by global face labels
+    auto& faceQuadPoints =
+        compactListListCRef(ULs.quadrature().faceQuadPoints());
+    auto& faceQuadWeights =
+        compactListListCRef(ULs.quadrature().faceQuadWeights());
+
+    // Velocity gradient at the face quadrature points
+    CompactListList<tensor> gradUQuad(faceQuadPoints.sizes());
+    hofvc::fGrad(ULs, U, gradUQuad);
+
+    // Kinematic viscosity at the faces
+    const surfaceScalarField nuEfff(fvc::interpolate(turbulence_->nuEff()));
+
+    // Kinematic momentum flux tensor at the face quadrature points, which is
+    // the stress less the convective flux U*U when convection is on. The
+    // convective flux uses the face velocity of the volume flux, which on
+    // internal faces is the average of the two sides (central)
+    CompactListList<symmTensor> sigmaQuad(faceQuadPoints.sizes());
+
+    const labelUList& own = mesh.owner();
+    const labelUList& nei = mesh.neighbour();
+
+    // Face area vectors of all faces, internal and boundary
+    const vectorField& faceAreas = mesh.faceAreas();
+
+    flux = dimensionedScalar("0", flux.dimensions(), 0.0);
+
+    // Internal faces: the value is the average of the reconstructions from
+    // the two sides of the face
+    for (label faceI = 0; faceI < mesh.nInternalFaces(); ++faceI)
+    {
+        const vector n(faceAreas[faceI]/mag(faceAreas[faceI]));
+
+        forAll(faceQuadPoints[faceI], qI)
+        {
+            const point& x = faceQuadPoints[faceI][qI];
+
+            const scalar pq =
+                0.5
+               *(
+                    pLs.valueAtPoint(p, own[faceI], x)
+                  + pLs.valueAtPoint(p, nei[faceI], x)
+                );
+
+            const vector Uq =
+                0.5
+               *(
+                    ULs.valueAtPoint(U, own[faceI], x)
+                  + ULs.valueAtPoint(U, nei[faceI], x)
+                );
+
+            sigmaQuad[faceI][qI] =
+                nuEfff[faceI]*twoSymm(gradUQuad[faceI][qI])
+              - pq*symmTensor::I;
+
+            if (convection_)
+            {
+                sigmaQuad[faceI][qI] -= sqr(Uq);
+            }
+
+            flux[faceI] += faceQuadWeights[faceI][qI]*(Uq & n);
+        }
+    }
+
+    // Boundary faces: the velocity and the pressure are the boundary
+    // condition values on patches that fix them, and the owner reconstruction
+    // elsewhere
+    forAll(mesh.boundary(), patchI)
+    {
+        const fvPatch& patch = mesh.boundary()[patchI];
+
+        if (patch.coupled())
+        {
+            FatalErrorInFunction
+                << "Coupled patch " << patch.name() << " is not supported by "
+                << "the high-order residual" << exit(FatalError);
+        }
+
+        autoPtr<CompactListList<vector>> patchUQuad;
+        autoPtr<CompactListList<scalar>> patchPQuad;
+
+        if (U.boundaryField()[patchI].fixesValue())
+        {
+            patchUQuad = ULs.patchFaceQuadValues(U, patchI);
+        }
+
+        if (p.boundaryField()[patchI].fixesValue())
+        {
+            patchPQuad = pLs.patchFaceQuadValues(p, patchI);
+        }
+
+        const labelUList& faceCells = patch.faceCells();
+        scalarField& patchFlux = boundaryFieldRef(flux)[patchI];
+
+        forAll(faceCells, i)
+        {
+            const label faceI = patch.patch().start() + i;
+            const vector n(faceAreas[faceI]/mag(faceAreas[faceI]));
+
+            forAll(faceQuadPoints[faceI], qI)
+            {
+                const point& x = faceQuadPoints[faceI][qI];
+
+                const scalar pq =
+                    patchPQuad.valid()
+                  ? patchPQuad()[i][qI]
+                  : pLs.valueAtPoint(p, faceCells[i], x);
+
+                const vector Uq =
+                    patchUQuad.valid()
+                  ? patchUQuad()[i][qI]
+                  : ULs.valueAtPoint(U, faceCells[i], x);
+
+                sigmaQuad[faceI][qI] =
+                    nuEfff.boundaryField()[patchI][i]
+                   *twoSymm(gradUQuad[faceI][qI])
+                  - pq*symmTensor::I;
+
+                if (convection_)
+                {
+                    sigmaQuad[faceI][qI] -= sqr(Uq);
+                }
+
+                patchFlux[i] += faceQuadWeights[faceI][qI]*(Uq & n);
+            }
+        }
+    }
+
+    traction = hofvc::surfaceIntegrate(ULs, sigmaQuad, mesh, p.dimensions());
+}
+
+
 void newtonIcoFluid::restoreOldTimeState
 (
     const pointField& oldPoints,
@@ -249,6 +429,48 @@ void newtonIcoFluid::restoreOldTimeState
 bool newtonIcoFluid::fitGeometryCurrent() const
 {
     return wallFits_.size() && sameValues(fitPoints_, mesh().points());
+}
+
+
+bool newtonIcoFluid::unkeyedInputsCurrent() const
+{
+    const volVectorField& U = this->U();
+    const surfaceScalarField& phi = this->phi();
+
+    if
+    (
+        cachedUSnGrad_.size() != U.boundaryField().size()
+     || cachedPhiBoundary_.size() != phi.boundaryField().size()
+    )
+    {
+        return false;
+    }
+
+    bool current = sameValues(cachedPhiInternal_, Foam::primitiveField(phi));
+
+    forAll(phi.boundaryField(), patchI)
+    {
+        current =
+            sameValues(cachedPhiBoundary_[patchI], phi.boundaryField()[patchI])
+         && current;
+    }
+
+    // Every condition is evaluated on every processor, whatever the result
+    forAll(U.boundaryField(), patchI)
+    {
+        if (!U.boundaryField()[patchI].coupled())
+        {
+            current =
+                sameValues
+                (
+                    cachedUSnGrad_[patchI],
+                    U.boundaryField()[patchI].snGrad()()
+                )
+             && current;
+        }
+    }
+
+    return current;
 }
 
 
@@ -637,6 +859,24 @@ void newtonIcoFluid::updateViscousCache() const
     // velocity changes only on the processors that hold the interface
     reduce(valid, minOp<label>());
 
+    // For the first use after unpackSolution, the cached fields must also be
+    // those an evaluation would give now, so the inputs that the key does
+    // not hold are compared too. The gradient schemes set the boundary normal
+    // gradient from the snGrad of the velocity conditions, which a condition
+    // may evaluate with the registered gradU() (a non-orthogonal or
+    // continuity correction) that the last evaluation replaced, and a scheme
+    // may interpolate with the flux, which the residual sets after the
+    // evaluation. Later uses for the same state share the fields of that
+    // evaluation. Checked on all processors together, after the decision
+    // above, in case a condition communicates in its snGrad
+    if (valid && viscousCacheUnpacked_)
+    {
+        valid = unkeyedInputsCurrent();
+        reduce(valid, minOp<label>());
+    }
+
+    viscousCacheUnpacked_ = false;
+
     if (valid)
     {
         return;
@@ -651,6 +891,29 @@ void newtonIcoFluid::updateViscousCache() const
     // returns it; it is then not assigned to itself
     volTensorField& gradU = const_cast<newtonIcoFluid&>(*this).gradU();
     {
+        // The inputs outside the key: the flux, and the boundary snGrad the
+        // gradient scheme takes, with the gradU() of before this evaluation
+        const surfaceScalarField& phi = this->phi();
+        cachedPhiInternal_ = Foam::primitiveField(phi);
+        cachedPhiBoundary_.setSize(phi.boundaryField().size());
+        forAll(phi.boundaryField(), patchI)
+        {
+            cachedPhiBoundary_[patchI] = phi.boundaryField()[patchI];
+        }
+
+        cachedUSnGrad_.setSize(U.boundaryField().size());
+        forAll(U.boundaryField(), patchI)
+        {
+            if (U.boundaryField()[patchI].coupled())
+            {
+                cachedUSnGrad_[patchI].clear();
+            }
+            else
+            {
+                cachedUSnGrad_[patchI] = U.boundaryField()[patchI].snGrad();
+            }
+        }
+
         const tmp<volTensorField> tgradU(fvc::grad(U));
 
         if (&tgradU() != &gradU)
@@ -822,6 +1085,8 @@ newtonIcoFluid::newtonIcoFluid
     pressureUnknownScale_(1.0),
     pressureEqnScale_(pressureScaleFactor_),
     blockSize_(fluidModel::twoD() ? 3 : 4),
+    convection_(fluidProperties().lookupOrDefault<Switch>("convection", true)),
+    highOrderResidual_(false),
     tsLogPtr_(),
     wallFits_(),
     wallGlobalPatches_(),
@@ -835,7 +1100,12 @@ newtonIcoFluid::newtonIcoFluid
     cachedUBoundary_(),
     cachedTimeIndex_(-1),
     cachedDeltaT_(0),
-    viscousCacheValid_(false)
+    cachedUSnGrad_(),
+    cachedPhiInternal_(),
+    cachedPhiBoundary_(),
+    viscousCacheValid_(false),
+    viscousCacheUnpacked_(false),
+    viscousCacheGradUReplaced_(false)
 {
     // The transpose part of the viscous stress is always included; the
     // former switch is ignored
@@ -846,6 +1116,21 @@ newtonIcoFluid::newtonIcoFluid
             << "ignored: the transpose part of the viscous stress is always "
             << "included in the momentum residual, the wall pressure "
             << "gradient and the interface traction" << endl;
+    }
+
+    // The convecting flux is always that of the current velocity; the former
+    // flux options are ignored
+    if
+    (
+        fluidProperties().found("forceImplicitFlux")
+     || fluidProperties().found("fluidFluxExtrapolationAlgorithm1")
+    )
+    {
+        WarningInFunction
+            << "forceImplicitFlux and fluidFluxExtrapolationAlgorithm1 are no "
+            << "longer used and are ignored: the convecting flux of the "
+            << "residual and the Jacobian is always the flux of the current "
+            << "velocity" << endl;
     }
 
     setRefCell(p(), fluidProperties(), pRefCell_, pRefValue_);
@@ -962,6 +1247,134 @@ newtonIcoFluid::newtonIcoFluid
             p().dimensions()/dimLength
         );
 
+    if (fluidProperties().found("highOrderCoeffs"))
+    {
+        highOrderResidual_ =
+            fluidProperties().subDict("highOrderCoeffs").lookupOrDefault<Switch>
+            (
+                "highOrderResidual", false
+            );
+    }
+
+    if (!convection_)
+    {
+        Info<< "    The convection term is not included: solving the "
+            << "unsteady Stokes equations" << endl;
+    }
+
+    if (highOrderResidual_)
+    {
+        if (Pstream::parRun())
+        {
+            FatalErrorInFunction
+                << "The high-order residual is only implemented in serial"
+                << exit(FatalError);
+        }
+
+        if (!pressureStabilisation().supportsHighOrderResidual())
+        {
+            FatalErrorInFunction
+                << "The high-order residual needs a pressure stabilisation "
+                << "that supports it, e.g. alpha, but "
+                << pressureStabilisation().type() << " was selected"
+                << exit(FatalError);
+        }
+
+        // The momentum residual is the high-order one only
+        if
+        (
+            momentumStabilisation().scaleFactor() != 0
+         || fluidProperties().lookupOrDefault<Switch>
+            (
+                "addDivPhiUDamping", false
+            )
+        )
+        {
+            FatalErrorInFunction
+                << "The high-order residual does not include the momentum "
+                << "stabilisation or addDivPhiUDamping: set the momentum "
+                << "stabilisation scaleFactor to 0 and addDivPhiUDamping to no"
+                << exit(FatalError);
+        }
+
+        leastSquaresScheme::checkMeshSupported(mesh());
+
+        // Construct the schemes now, so that their settings are checked
+        // before the first time step
+        const leastSquaresScheme& ULs = velocityLeastSquares();
+        const leastSquaresScheme& pLs = pressureLeastSquares();
+
+        // The boundary fluxes take the pressure quadrature values at the
+        // velocity quadrature points
+        if (ULs.quadrature().faceOrder() != pLs.quadrature().faceOrder())
+        {
+            FatalErrorInFunction
+                << "The velocity and pressure schemes must use the same face "
+                << "quadrature, i.e. the same polynomialOrder, but have "
+                << "polynomialOrder " << ULs.polynomialOrder() << " and "
+                << pLs.polynomialOrder() << exit(FatalError);
+        }
+
+        // Where the velocity is not fixed, the boundary fluxes take the
+        // velocity and its gradient from the owner reconstruction, so the
+        // condition, e.g. a zero gradient or the normal constraint of a
+        // symmetry, wedge or slip condition, would not be applied
+        forAll(U().boundaryField(), patchI)
+        {
+            const fvPatchVectorField& pU = U().boundaryField()[patchI];
+
+            if (!pU.fixesValue() && !isA<emptyFvPatchVectorField>(pU))
+            {
+                FatalErrorInFunction
+                    << "The high-order residual needs a velocity condition "
+                    << "that fixes the value, but patch " << pU.patch().name()
+                    << " has " << pU.type() << exit(FatalError);
+            }
+        }
+
+        Info<< "    Using the high-order residual" << endl;
+
+        // The convective flux follows the div(phi,U) scheme, of which only
+        // Gauss linear, the central flux, is implemented
+        if (convection_)
+        {
+            const ITstream& divPhiU =
+#ifdef OPENFOAM_NOT_EXTEND
+                mesh().divScheme("div(phi,U)");
+#else
+                mesh().schemesDict().divScheme("div(phi,U)");
+#endif
+
+            if
+            (
+                divPhiU.size() != 2
+             || !divPhiU[0].isWord()
+             || divPhiU[0].wordToken() != "Gauss"
+             || !divPhiU[1].isWord()
+             || divPhiU[1].wordToken() != "linear"
+            )
+            {
+                OStringStream scheme;
+                forAll(divPhiU, tokenI)
+                {
+                    if (tokenI)
+                    {
+                        scheme<< ' ';
+                    }
+                    scheme<< divPhiU[tokenI];
+                }
+
+                FatalErrorInFunction
+                    << "The high-order residual supports only the Gauss "
+                    << "linear scheme for div(phi,U), but fvSchemes gives "
+                    << scheme.str() << exit(FatalError);
+            }
+
+            Info<< "    The high-order convective flux is div(phi,U) Gauss "
+                << "linear" << endl;
+        }
+    }
+
 #ifdef OPENFOAM_NOT_EXTEND
     turbulence_->validate();
 #endif
@@ -1048,9 +1461,10 @@ newtonIcoFluid::newtonIcoFluid
         {
             Info<< "Patch " << mesh().boundary()[patchI].name()
                 << ": the fixedGradient pressure gradient is set from the "
-                << "wall-normal momentum equation, dp/dn = n.(nu*lap(U) - "
-                << "ddt(U)); use uniformFixedGradient for a prescribed "
-                << "gradient" << endl;
+                << "wall-normal momentum equation at the wall faces, "
+                << "dp/dn = n.(div(nuEff*(grad(U) + T(grad(U)))) - ddt(U)); "
+                << "use uniformFixedGradient for a prescribed gradient"
+                << endl;
         }
     }
 
@@ -1176,6 +1590,28 @@ newtonIcoFluid::newtonIcoFluid
 }
 
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //
+
+const leastSquaresScheme& newtonIcoFluid::velocityLeastSquares() const
+{
+    return leastSquaresReconstruction::New(mesh()).scheme
+    (
+        "velocity",
+        fixedValuePatchMask(U()),
+        highOrderCoeffs("velocity")
+    );
+}
+
+
+const leastSquaresScheme& newtonIcoFluid::pressureLeastSquares() const
+{
+    return leastSquaresReconstruction::New(mesh()).scheme
+    (
+        "pressure",
+        fixedValuePatchMask(p()),
+        highOrderCoeffs("pressure")
+    );
+}
+
 
 tmp<vectorField> newtonIcoFluid::patchViscousForce(const label patchID) const
 {
@@ -1612,7 +2048,7 @@ bool newtonIcoFluid::evolve()
     // Store the converged Rhie-Chow correction of this time-step
     if (rhieChowTimeHistory())
     {
-        storeRhieChowHistory(false);
+        storeRhieChowHistory();
     }
 
     // Correct Uf if the mesh is moving
@@ -1668,50 +2104,13 @@ bool newtonIcoFluid::rhieChowTimeHistory() const
 
 #ifdef USE_PETSC
 
-tmp<surfaceScalarField> newtonIcoFluid::setResidualFlux
-(
-    const bool extrapolatedFlux
-)
+tmp<surfaceScalarField> newtonIcoFluid::setResidualFlux()
 {
     const fvMesh& mesh = this->mesh();
     const volVectorField& U = this->U();
     surfaceScalarField& phi = this->phi();
 
-    // Lookup the forceImplicitFlux flag
-    const Switch forceImplicitFlux =
-        fluidProperties().lookupOrDefault<Switch>("forceImplicitFlux", false);
-
-    if (forceImplicitFlux || !extrapolatedFlux)
-    {
-        phi = fvc::interpolate(U) & mesh.Sf();
-    }
-    else
-    {
-        if
-        (
-            Switch
-            (
-                fluidProperties().lookup("fluidFluxExtrapolationAlgorithm1")
-            )
-        )
-        {
-            // Equation 6.10
-            phi = fvc::interpolate
-                  (
-                      2.0*U.oldTime() - U.oldTime().oldTime()
-                  ) & mesh.Sf();
-        }
-        else
-        {
-            // Equation 6.30
-            phi = fvc::interpolate
-                  (
-                      2.25*U.oldTime()
-                    - 1.5*U.oldTime().oldTime()
-                    + 0.25*U.oldTime().oldTime().oldTime()
-                  ) & mesh.Sf();
-        }
-    }
+    phi = fvc::interpolate(U) & mesh.Sf();
 
     // Absolute flux
     tmp<surfaceScalarField> tphiAbs(new surfaceScalarField("phiAbs", phi));
@@ -1919,11 +2318,12 @@ tmp<surfaceScalarField> newtonIcoFluid::rhieChowGamma
 
     // Spatial diagonal per unit volume, positive: a_P = -A of the viscous
     // and upwind convection terms
-    const fvVectorMatrix spatialEqn
-    (
-        fvm::laplacian(turbulence_->nuEff(), U)
-      - fvm::div(phiStab, U, "jacobian-div(phi,U)")
-    );
+    fvVectorMatrix spatialEqn(fvm::laplacian(turbulence_->nuEff(), U));
+
+    if (convection_)
+    {
+        spatialEqn -= fvm::div(phiStab, U, "jacobian-div(phi,U)");
+    }
     const volScalarField aP("aP", -spatialEqn.A());
 
     // The spatial diagonal is positive with an upwind jacobian-div(phi,U)
@@ -2015,7 +2415,7 @@ tmp<surfaceScalarField> newtonIcoFluid::rhieChowHistoryFlux
 }
 
 
-void newtonIcoFluid::storeRhieChowHistory(const bool extrapolatedFlux)
+void newtonIcoFluid::storeRhieChowHistory()
 {
     const fvMesh& mesh = this->mesh();
     const volScalarField& p = this->p();
@@ -2023,7 +2423,7 @@ void newtonIcoFluid::storeRhieChowHistory(const bool extrapolatedFlux)
     // The state of the residual at the accepted solution: its flux, the
     // wall pressure gradients and the pressure gradient, set as in the
     // residual (including the leastSquaresS4f boundary normal correction)
-    setResidualFlux(extrapolatedFlux);
+    setResidualFlux();
     updatePressureGradientBoundaries();
     updatePressureGradient();
 
@@ -2087,7 +2487,7 @@ tmp<surfaceScalarField> newtonIcoFluid::rhieChowHistoryFlux
 }
 
 
-void newtonIcoFluid::storeRhieChowHistory(const bool extrapolatedFlux)
+void newtonIcoFluid::storeRhieChowHistory()
 {
     makeRhieChowHistory();
 }
@@ -2127,8 +2527,21 @@ void newtonIcoFluid::unpackSolution(const Vec x)
     );
     U.correctBoundaryConditions();
 
-    // The velocity changed (the cache would also see this itself)
-    invalidateViscousCache();
+    // The viscous cache is not invalidated here: its key (the velocity's
+    // internal and boundary values, compared exactly, the mesh points, the
+    // time index and the time step, and at the next use the boundary snGrad
+    // of the velocity and the flux) detects a changed state itself, and
+    // keeping it lets the evaluation that the quasi-monolithic coupling
+    // triggers for the same state just before this residual (the interface
+    // pressure gradient) be reused instead of repeated
+    viscousCacheUnpacked_ = true;
+
+    // The high-order residual replaced gradU() after the last evaluation
+    if (viscousCacheGradUReplaced_)
+    {
+        invalidateViscousCache();
+        viscousCacheGradUReplaced_ = false;
+    }
 
     // Copy the scaled pressure unknown pHat from x into the physical
     // p field via p = pressureUnknownScale_ * pHat. When the scale is
@@ -2281,21 +2694,17 @@ void newtonIcoFluid::updatePressureGradientBoundary
         cachedDdtU().boundaryField()[patchI]
     );
 
-    // Viscous term in the cells next to the boundary, as in the momentum
-    // residual: the Laplacian and the transpose part of the viscous stress.
-    // Without the transpose part the wall pressure gradient is inconsistent
-    // with the momentum equation wherever the discrete velocity gradient is
-    // not trace-free, which gives a first-order error in the wall pressure
-    // and traction (blobInTreacle). The fields are those of the cache, which
-    // evaluates them for the current velocity (this function runs before
-    // formResidual updates the stored gradU) and shares them between the
-    // patches, the residual and the traction
-    const volVectorField& laplacianU = cachedLaplacianU();
-    const volVectorField& divTranspose = cachedDivViscousStressTranspose();
-    const vectorField viscousTerm
+    // Normal viscous term at the boundary faces (see wallNormalMomentum),
+    // from the current wall and wall-cell velocities: the viscous Laplacian
+    // of a wall cell has an O(1) truncation error in its normal component,
+    // which would make the wall pressure and the interface traction only
+    // first-order accurate
+    const scalarField viscousNormal
     (
-        laplacianU.boundaryField()[patchI].patchInternalField()
-      + divTranspose.boundaryField()[patchI].patchInternalField()
+        wallNormalMomentum::faceViscousNormal
+        (
+            mesh().boundary()[patchI], U, turbulence_->nuEff()()
+        )
     );
 
     // Unit normals pointing out of the fluid
@@ -2315,8 +2724,10 @@ void newtonIcoFluid::updatePressureGradientBoundary
     }
 #endif
 
+    const vectorField sourceAcceleration(bodyForce - acceleration);
+
     refCast<fixedGradientFvPatchScalarField>(pPatch).gradient() =
-        n & (viscousTerm - acceleration + bodyForce);
+        viscousNormal + (n & sourceAcceleration);
 
     // The value of fixedGradientCorrected reads the registered grad(p): set
     // it from the current pressure first, so that the boundary value, and the
@@ -2388,8 +2799,7 @@ void newtonIcoFluid::updatePressureGradientBoundaries()
 label newtonIcoFluid::formResidual
 (
     Vec f,         // Residual
-    const Vec x,   // Solution
-    const bool extrapolatedFlux
+    const Vec x    // Solution
 )
 {
     if (debug)
@@ -2400,6 +2810,15 @@ label newtonIcoFluid::formResidual
 
     // Take references
     dynamicFvMesh& mesh = this->mesh();
+
+    // phi is relative to the mesh motion, so dropping div(phi, U) on a moving
+    // mesh would also drop the mesh motion flux
+    if (!convection_ && mesh.moving())
+    {
+        FatalErrorInFunction
+            << "'convection no' is only implemented for static meshes"
+            << exit(FatalError);
+    }
 
     // Copy x into the U and p fields (pHat -> p when scale != 1).
     // unpackSolution also corrects the boundary conditions on both
@@ -2421,42 +2840,127 @@ label newtonIcoFluid::formResidual
 
     // The flux of the residual (also used by storeRhieChowHistory), and the
     // absolute flux
-    const surfaceScalarField phiAbs(setResidualFlux(extrapolatedFlux));
+    const surfaceScalarField phiAbs(setResidualFlux());
 
     // Pressure has already been unpacked from x (and BCs corrected)
     // by unpackSolution() above
     updatePressureGradient();
 
-    // Interpolated effective viscosity for momentum stabilisation
-    const surfaceScalarField nuEfff(fvc::interpolate(turbulence_->nuEff()));
+    // The residual vector
+    vectorField residual(mesh.nCells(), vector::zero);
 
-    // Update momentum stabilisation
-    momentumStabilisation().updateVector(U, &gradU());
-
-    // The residual vector. The viscous Laplacian and the time derivative are
-    // the cached fields, evaluated once for this velocity
-    vectorField residual
+    // Face volume flux of the continuity equation of the high-order residual
+    surfaceScalarField continuityFlux
     (
-        cachedLaplacianU()
-      - gradp()
-      - cachedDdtU()
-      - fvc::div(phi, U)
-      + momentumStabilisation().cellVector(&nuEfff, true)
+        IOobject
+        (
+            "continuityFlux",
+            mesh.time().timeName(),
+            mesh,
+            IOobject::NO_READ,
+            IOobject::NO_WRITE
+        ),
+        mesh,
+        dimensionedScalar("0", phi.dimensions(), 0.0)
     );
 
-    if
-    (
-        fluidProperties().lookupOrDefault<Switch>("addDivPhiUDamping", false)
-    )
+    if (highOrderResidual_)
     {
-        residual -= 0.5*fvc::div(phiAbs)*U;
-    }
+        if (mesh.moving())
+        {
+            FatalErrorInFunction
+                << "The high-order residual is only implemented for static "
+                << "meshes" << exit(FatalError);
+        }
 
-    // Transpose part of the viscous stress, explicit as in pimpleFluid's
-    // divDevReff. It is zero in the interior of an incompressible flow but
-    // its wall flux is part of the traction on a deforming wall
-    // (patchViscousForce). The Jacobian omits it
-    residual += Foam::primitiveField(cachedDivViscousStressTranspose());
+        // Replace the gradients by the least-squares gradients
+        gradp() = pressureLeastSquares().grad(p);
+        gradU() = velocityLeastSquares().grad(U);
+
+        // Face traction from the momentum flux tensor at the face quadrature
+        // points. It includes the transpose part of the viscous stress and,
+        // with convection, the convective flux
+        surfaceVectorField traction
+        (
+            IOobject
+            (
+                "traction",
+                mesh.time().timeName(),
+                mesh,
+                IOobject::NO_READ,
+                IOobject::NO_WRITE
+            ),
+            mesh,
+            dimensionedVector("0", p.dimensions(), vector::zero)
+        );
+
+        highOrderFaceFluxes(U, p, traction, continuityFlux);
+
+        residual =
+            Foam::primitiveField
+            (
+                (fvc::div(mesh.magSf()*traction) - cachedDdtU())()
+            );
+
+        // gradU() now holds the least-squares gradient, not the gradient the
+        // cached fields were evaluated with, which the cache otherwise leaves
+        // in gradU() for the boundary conditions. Users of the cache before
+        // the next unpackSolution keep this gradU(); unpackSolution then
+        // invalidates the cache, so the next residual re-evaluates it
+        viscousCacheGradUReplaced_ = true;
+    }
+    else
+    {
+        // Interpolated effective viscosity for momentum stabilisation
+        const surfaceScalarField nuEfff
+        (
+            fvc::interpolate(turbulence_->nuEff())
+        );
+
+        // Update momentum stabilisation
+        momentumStabilisation().updateVector(U, &gradU());
+
+        // The viscous Laplacian and the time derivative are the cached
+        // fields, evaluated once for this velocity
+        if (convection_)
+        {
+            residual = vectorField
+            (
+                cachedLaplacianU()
+              - gradp()
+              - cachedDdtU()
+              - fvc::div(phi, U)
+              + momentumStabilisation().cellVector(&nuEfff, true)
+            );
+        }
+        else
+        {
+            residual = vectorField
+            (
+                cachedLaplacianU()
+              - gradp()
+              - cachedDdtU()
+              + momentumStabilisation().cellVector(&nuEfff, true)
+            );
+        }
+
+        if
+        (
+            fluidProperties().lookupOrDefault<Switch>
+            (
+                "addDivPhiUDamping", false
+            )
+        )
+        {
+            residual -= 0.5*fvc::div(phiAbs)*U;
+        }
+
+        // Transpose part of the viscous stress, explicit as in pimpleFluid's
+        // divDevReff. It is zero in the interior of an incompressible flow
+        // but its wall flux is part of the traction on a deforming wall
+        // (patchViscousForce). The Jacobian omits it
+        residual += Foam::primitiveField(cachedDivViscousStressTranspose());
+    }
 
 #ifdef OPENFOAM_COM
     // Optional fvOptions momentum source, e.g. a body force or a
@@ -2488,11 +2992,22 @@ label newtonIcoFluid::formResidual
     // interpolates with its own div(U) scheme, makes the convecting flux
     // non-solenoidal whenever the two schemes differ (e.g. skewCorrected
     // linear for interpolate(U)), and that inconsistency damps transient
-    // flows such as vortex shedding
-    scalarField pressureResidual
-    (
-        -Foam::primitiveField(fvc::div(fvc::interpolate(U) & mesh.Sf())())
-    );
+    // flows such as vortex shedding. The high-order residual takes the
+    // high-order volume flux
+    scalarField pressureResidual(mesh.nCells(), 0.0);
+
+    if (highOrderResidual_)
+    {
+        pressureResidual = -Foam::primitiveField(fvc::div(continuityFlux)());
+    }
+    else
+    {
+        pressureResidual =
+            -Foam::primitiveField
+            (
+                fvc::div(fvc::interpolate(U) & mesh.Sf())()
+            );
+    }
 
     // Approximate momentum operator used only to derive the rAUf
     // coefficient field. Use the same first-order upwind named scheme
@@ -2518,14 +3033,29 @@ label newtonIcoFluid::formResidual
         (
             fvm::laplacian(turbulence_->nuEff(), U)
           - fvm::ddt(U)
-          - fvm::div(phi, U, "jacobian-div(phi,U)")
         );
+
+        if (convection_)
+        {
+            pressureStabUEqn -= fvm::div(phi, U, "jacobian-div(phi,U)");
+        }
 
         rAUf() = -fvc::interpolate(1.0/pressureStabUEqn.A());
     }
     const surfaceScalarField& pStabGamma = rAUf();
 
-    pressureStabilisation().updateScalar(p, &gradp());
+    if (highOrderResidual_)
+    {
+        pressureStabilisation().updateScalarHighOrder
+        (
+            p, pressureLeastSquares()
+        );
+    }
+    else
+    {
+        pressureStabilisation().updateScalar(p, &gradp());
+    }
+
     pressureResidual += pressureStabilisation().cellScalar(&pStabGamma, true);
 
     // Time history of the Rhie-Chow correction (opt-in): the face flux is
@@ -2565,11 +3095,36 @@ label newtonIcoFluid::formResidual
 }
 
 
+void newtonIcoFluid::customiseSolver(SNES snes)
+{
+    foamPetscSnesHelper::customiseSolver(snes);
+
+    if (!highOrderResidual_)
+    {
+        return;
+    }
+
+    // The assembled Jacobian is the second-order one, so with the
+    // high-order residual it is only consistent as the preconditioner of a
+    // matrix-free operator
+    PetscBool mfOperator = PETSC_FALSE;
+    PetscBool mf = PETSC_FALSE;
+    SNESGetUseMatrixFree(snes, &mfOperator, &mf);
+
+    if (!mfOperator && !mf)
+    {
+        FatalErrorInFunction
+            << "The high-order residual needs snes_mf_operator (or snes_mf) "
+            << "in the PETSc options, because the assembled Jacobian is "
+            << "second order" << exit(FatalError);
+    }
+}
+
+
 label newtonIcoFluid::formJacobian
 (
     Mat jac,
-    const Vec x,
-    const bool extrapolatedFlux
+    const Vec x
 )
 {
     if (debug)
@@ -2587,53 +3142,9 @@ label newtonIcoFluid::formJacobian
 
     volVectorField& U = const_cast<volVectorField&>(this->U());
 
-    surfaceScalarField& phi = this->phi();
-    const Switch forceImplicitFlux =
-        fluidProperties().lookupOrDefault<Switch>("forceImplicitFlux", false);
-
-    if (forceImplicitFlux || !extrapolatedFlux)
-    {
-        phi = fvc::interpolate(U) & mesh.Sf();
-    }
-    else if
-    (
-        Switch
-        (
-            fluidProperties().lookup("fluidFluxExtrapolationAlgorithm1")
-        )
-    )
-    {
-        phi =
-            fvc::interpolate
-            (
-                2.0*U.oldTime() - U.oldTime().oldTime()
-            ) & mesh.Sf();
-    }
-    else
-    {
-        phi =
-            fvc::interpolate
-            (
-                2.25*U.oldTime()
-              - 1.5*U.oldTime().oldTime()
-              + 0.25*U.oldTime().oldTime().oldTime()
-            ) & mesh.Sf();
-    }
-
-    const surfaceScalarField phiAbs("phiAbs", phi);
-
-    if (mesh.changing())
-    {
-        fvc::makeRelative(phi, U);
-
-        forAll(U.boundaryField(), patchI)
-        {
-            if (mesh.boundaryMesh()[patchI].type() == "wall")
-            {
-                boundaryFieldRef(phi)[patchI] = 0.0;
-            }
-        }
-    }
+    // The flux of the residual, and the absolute flux
+    const surfaceScalarField phiAbs(setResidualFlux());
+    const surfaceScalarField& phi = this->phi();
 
     // Pressure has already been unpacked from x (and BCs corrected)
     // by unpackSolution() above
@@ -2648,7 +3159,10 @@ label newtonIcoFluid::formJacobian
       - fvm::ddt(U)
     );
 
-    UEqn -= fvm::div(phi, U, "jacobian-div(phi,U)");
+    if (convection_)
+    {
+        UEqn -= fvm::div(phi, U, "jacobian-div(phi,U)");
+    }
 
     // Record the reciprocal of the central coefficient before adding
     // diagonal damping terms that are not part of the upwind pressure
@@ -2673,14 +3187,13 @@ label newtonIcoFluid::formJacobian
     }
 
     // The Newton tensor terms are the derivative of div(phi,U) with respect
-    // to the flux, so they are only added when the flux is that of the
-    // current velocity; an extrapolated flux does not depend on it
+    // to the flux, so they are only added with the convection term
     const Switch addNewtonDivPhiU
     (
         fluidProperties().lookupOrDefault<Switch>("addNewtonDivPhiU", false)
     );
 
-    if (addNewtonDivPhiU && (forceImplicitFlux || !extrapolatedFlux))
+    if (convection_ && addNewtonDivPhiU)
     {
         // Add the tensor part of the Newton linearisation of div(phi,U).
         // The segregated fvm::div(phi,U) contribution is already in UEqn
@@ -2905,7 +3418,7 @@ label newtonIcoFluid::precondition
     );
 
     // Use the same approximate momentum block as the assembled Jacobian's
-    // segregated part.  The extra forceImplicitFlux tensor terms are left to
+    // segregated part.  The extra Newton tensor terms are left to
     // the assembled PETSc matrix path; this preconditioner stays deliberately
     // cheap and local.
     fvVectorMatrix UEqn

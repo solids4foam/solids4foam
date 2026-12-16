@@ -632,12 +632,23 @@ def main() -> int:
     for study in studies:
         study_reference = reference[study]
         variant_names = select_variants(args, study_reference)
+        # A variant may set its own levels ("levels" or "time_steps"), e.g.
+        # to reach its asymptotic range; --levels overrides them
         if study == "spatial":
-            levels = select_levels(args, study_reference["default_levels"])
+            levels_key, default_key = "levels", "default_levels"
             runner = run_spatial_level
         else:
-            levels = select_levels(args, study_reference["default_time_steps"])
+            levels_key, default_key = "time_steps", "default_time_steps"
             runner = run_temporal_level
+        variant_levels = {
+            name: select_levels(
+                args,
+                study_reference["variants"][name].get(
+                    levels_key, study_reference[default_key]
+                ),
+            )
+            for name in variant_names
+        }
         meshes = {study_reference["variants"][name]["mesh"] for name in variant_names}
         extra = []
         if "distHex" in meshes:
@@ -650,7 +661,7 @@ def main() -> int:
 
         results: list[dict] = []
         for name in variant_names:
-            for level in levels:
+            for level in variant_levels[name]:
                 try:
                     results.append(
                         runner(name, study_reference["variants"][name], level, study_reference, args.reuse)

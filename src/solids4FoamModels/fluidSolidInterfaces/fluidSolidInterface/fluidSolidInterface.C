@@ -935,8 +935,9 @@ Foam::fluidSolidInterface::fluidSolidInterface
     if (fsiProperties_.found("rbfInterpolation"))
     {
         FatalErrorIn("fluidSolidInterface::fluidSolidInterface(...)")
-            << "The 'rbfInterpolation' is deprecated: instead please use the "
-            << "'transferMethod' to specify the approach" << abort(FatalError);
+            << "The 'rbfInterpolation' entry is no longer supported: instead "
+            << "select the method with 'interfaceTransferMethod', e.g. "
+            << "'interfaceTransferMethod RBF;'" << abort(FatalError);
     }
 
     // Force creation of interface-to-interface objects as they may need to read
@@ -1015,7 +1016,11 @@ Foam::autoPtr<Foam::fluidSolidInterface> Foam::fluidSolidInterface::New
 
     // Check once here, rather than in each coupling, that the fluid sees the
     // interface motion
-    if (fsiPtr->movesFluidInterface())
+    if
+    (
+        fsiPtr->movesFluidInterface()
+     && !fsiPtr->imposesFluidInterfaceVelocity()
+    )
     {
         fsiPtr->checkFluidInterfaceVelocity();
 
