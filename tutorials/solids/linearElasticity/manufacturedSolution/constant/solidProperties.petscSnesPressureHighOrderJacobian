@@ -60,8 +60,7 @@ linearGeometryTotalDisplacementCoeffs
 
         pressure
         {
-            type                generalisedEvenOrderLaplacian;
-            laplacianPower      1;
+            type                JamesonSchmidtTurkel;
             scaleFactor         0.125;
             scaleFactorJacobian 1.0;
         }

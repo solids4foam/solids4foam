@@ -28,9 +28,9 @@ linearGeometryTotalDisplacementCoeffs
     solvePressure     yes;
 
     // One representative stabilisation configuration. The pressure term is
-    // the generalised even-order Laplacian with m = laplacianPower = 1 (the
-    // bi-Laplacian), unnormalised. These coefficients verify the current
-    // development implementation; they do not reproduce published results
+    // the JamesonSchmidtTurkel model (the bi-Laplacian). These coefficients
+    // verify the current development implementation; they do not reproduce
+    // published results
     stabilisation
     {
         momentum
@@ -41,8 +41,7 @@ linearGeometryTotalDisplacementCoeffs
 
         pressure
         {
-            type                generalisedEvenOrderLaplacian;
-            laplacianPower      1;
+            type                JamesonSchmidtTurkel;
             scaleFactor         0.125;
             scaleFactorJacobian 1.0;
         }

@@ -100,8 +100,8 @@ $$
 
 evaluated at the cell centres. The case uses one stabilisation configuration:
 momentum `diffStencilLaplacian` with scale factor 0.1, and pressure
-`generalisedEvenOrderLaplacian` with `laplacianPower` 1 (the bi-Laplacian),
-scale factor 0.125 and Jacobian scale factor 1.0, unnormalised. The PETSc
+`JamesonSchmidtTurkel` (the bi-Laplacian), scale factor 0.125 and Jacobian
+scale factor 1.0. The PETSc
 options use a Schur-complement field split with BoomerAMG on both blocks.
 These settings verify the current implementation; they are not intended to
 reproduce published results.
