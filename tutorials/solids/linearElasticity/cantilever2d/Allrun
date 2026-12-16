@@ -5,7 +5,7 @@ IFS=$'\n\t'
 # -------------------------------------------------------------------------
 # solids4Foam Allrun script
 # Allows selection of solution approach:
-#   petscSnes (default), vertexCentred, segregated, unsCoupled
+#   petscSnes (default), vertexCentred, segregated
 # -------------------------------------------------------------------------
 
 usage() {
@@ -17,7 +17,6 @@ Where [approach] is one of:
   petscSnes       (default)
   vertexCentred
   segregated
-  unsCoupled
   highOrder
   highOrderJacobian
 
@@ -25,7 +24,6 @@ Examples:
   ./Allrun
   ./Allrun vertexCentred
   ./Allrun segregated
-  ./Allrun unsCoupled
   ./Allrun highOrder
   ./Allrun highOrderJacobian
 EOF
@@ -54,7 +52,7 @@ APPROACH="${1:-petscSnes}"
 
 # Validate approach name
 case "$APPROACH" in
-    petscSnes|vertexCentred|segregated|unsCoupled|highOrder|highOrderJacobian) ;;
+    petscSnes|vertexCentred|segregated|highOrder|highOrderJacobian) ;;
     *)
         echo "Error: Unknown approach '$APPROACH'"
         usage
@@ -98,11 +96,6 @@ select_approach() {
         segregated)
             echo "Using the segregated approach"
             link_files_for_suffix "segregated"
-            ;;
-        unsCoupled)
-            echo "Using the unsCoupled approach"
-            solids4Foam::caseOnlyRunsWithFoamExtend
-            link_files_for_suffix "unsCoupled"
             ;;
         petscSnes)
             echo "Using the petscSnes approach"

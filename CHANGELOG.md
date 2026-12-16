@@ -629,8 +629,7 @@ release. For complete commit-level details and contributor information, see the
   each held to the answer of the removed legacy model. `curvedBeams` and
   `3dTube` are the first coverage of the `impK` registry lookup that the
   contact penalty models, the cohesive zone models and `elasticWallPressure`
-  all depend on, and `cantilever2d`'s `unsCoupled` case is the first
-  regression coverage of `coupledUnsLinearGeometryLinearElastic`.
+  all depend on.
 - The `isotropicFungElastic` mechanical constitutive law: an isotropic
   Fung-type exponential hyperelastic law for soft tissue,
   `W = 0.5*c*(exp(a*tr(Ebar & Ebar)) - 1)` on the isochoric strain plus a
@@ -1423,12 +1422,11 @@ release. For complete commit-level details and contributor information, see the
   `fixedDofScale` and the explicit time step. More than one material is now
   supported; the removed legacy path stopped with "SubMesh not found when
   looking for a field in the base mesh".
-- `kirchhoffPlate`, `coupledUnsLinearGeometryLinearElastic` and `thermalSolid`
-  take their material from the `mechanicalConstitutiveLaw` framework. The
-  first two read material constants from a single isotropic linear elastic law
-  rather than asking it for a stress - a plate has one bending stiffness, and
-  the block-coupled solver assembles one set of Lame constants - so both keep
-  that restriction.
+- `kirchhoffPlate` and `thermalSolid` take their material from the
+  `mechanicalConstitutiveLaw` framework. `kirchhoffPlate` reads its material
+  constants from a single isotropic linear elastic law rather than asking it
+  for a stress - a plate has one bending stiffness - so it keeps that
+  restriction.
 - On foam-extend, a run with more than one material now runs, in `linearGeometryTotalDisplacement`,
   `nonLinearGeometryTotalLagrangianTotalDisplacement`,
   `nonLinearGeometryUpdatedLagrangian`, `poroLinearGeometry` and
@@ -1541,6 +1539,24 @@ release. For complete commit-level details and contributor information, see the
   `unsNonLinearGeometryUpdatedLagrangian`, `weakThermalLinearGeometry` and
   `vertexCentredNonLinTotalLagGeometry` solid models, which depended on the
   legacy model, are deleted.
+- **Breaking:** the foam-extend-only `coupledUnsLinearGeometryLinearElastic`
+  solid model (`coupledUnsLinGeomLinearElasticSolid`) and the
+  `blockCoupledSolids4FoamTools` library are removed, together with the
+  library's `block*` boundary conditions (`blockSolidTraction`,
+  `blockFixedDisplacement`, `blockFixedDisplacementZeroShear`, ...), its
+  `EigenSparseLU` and `myCholesky` block solvers and its
+  `pointGaussLeastSquares*` block schemes. The JFNK solid models, e.g.
+  `linearGeometryTotalDisplacement` with `solutionAlgorithm PETScSNES;`, give
+  the same coupled solution on every OpenFOAM variant and in parallel. The
+  `unsCoupled` variants of the `cantilever2d`, `ellipticPlate` and
+  `narrowTmember` tutorials are removed. The `enhancedVolPointInterpolation`
+  and `newLeastSquaresVolPointInterpolation` classes, which every solid model
+  uses, move to `solids4FoamModels`, so `libblockCoupledSolids4FoamTools` no
+  longer exists to link against: remove `-lblockCoupledSolids4FoamTools` and
+  its `lnInclude` path from the `Make/options` of any application or library
+  built against solids4foam, and any `libs` entry that names it from a case's
+  `system/controlDict`. A copy left in `$FOAM_USER_LIBBIN` from an earlier
+  build would define the moved classes a second time, so delete it.
 - The material residual is removed from every solid model, with the `matRes`
   column of the residual output and of `residual.dat`, which now hold one
   column fewer. The legacy laws under-relaxed their plastic strain increment,
@@ -1912,10 +1928,10 @@ release. For complete commit-level details and contributor information, see the
   `clampedMoment`, the edge centre minus the adjacent face centre), which is
   what `delta()` returns on foam-extend, so foam-extend results are
   unchanged. The foam-extend-only conditions that used the same pattern
-  (`tractionPressureDisplacement`, `solidCohesive` and the block-coupled
-  conditions) were changed in the same way for consistency. Cases with
-  non-orthogonal faces on these patches change slightly: the `hotSphere` and
-  `perforatedPlate` references were re-recorded. `interFluid` now also
+  (`tractionPressureDisplacement` and `solidCohesive`) were changed in the
+  same way for consistency. Cases with non-orthogonal faces on these patches
+  change slightly: the `hotSphere` and `perforatedPlate` references were
+  re-recorded. `interFluid` now also
   updates the registered velocity gradient after the pressure correction on
   OpenFOAM.com and OpenFOAM.org, as it already did on foam-extend and as
   `pimpleFluid` does, because the corrected velocity conditions read it

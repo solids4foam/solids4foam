@@ -5,7 +5,6 @@ solidModels/solidModel/lookupSolidModel.C
 solidModels/solidModel/checkConvergence.C
 solidModels/solidModel/setCellDisplacements/setCellDisplacements.C
 
-solidModels/coupledUnsLinGeomLinearElasticSolid/coupledUnsLinGeomLinearElasticSolid.C
 solidModels/kirchhoffPlateSolid/kirchhoffPlateSolid.C
 solidModels/kirchhoffPlateSolid/clampedMoment/clampedMomentFaPatchScalarField.C
 solidModels/kirchhoffPlateSolid/freeEdgeDisplacement/freeEdgeDisplacementFaPatchScalarField.C
@@ -222,6 +221,7 @@ numerics/NewmarkBetaD2dt2Scheme/NewmarkBetaD2dt2Schemes.C
 numerics/boolIOList/boolIOList.C
 numerics/cellPointLeastSquaresVectors/cellPointLeastSquaresVectors.C
 numerics/deltaVectors/deltaVectors.C
+numerics/enhancedVolPointInterpolation/enhancedVolPointInterpolation.C
 numerics/foamPetscSnesHelper/foamPetscMeshAssembly.C
 numerics/foamPetscSnesHelper/foamPetscSnesSolver.C
 numerics/foamPetscSnesHelper/foamPetscSnesHelper.C
@@ -248,6 +248,7 @@ numerics/meshDual/dualMeshToMeshMap.C
 numerics/meshDual/meshDualiser.C
 numerics/minEdgeLength/minEdgeLength.C
 numerics/multiplyCoeff/multiplyCoeff.C
+numerics/newLeastSquaresVolPointInterpolation/newLeastSquaresVolPointInterpolation.C
 
 numerics/newAMIInterpolation/newAMIInterpolationName.C
 numerics/newFvMeshSubset/newFvMeshSubset.C

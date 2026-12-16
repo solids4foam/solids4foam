@@ -2045,8 +2045,7 @@ function solids4Foam::runSolidModel()
 
     # Other checks - to-do
     # 1. solidModel may use D, DD, pointD or other
-    # 2. Specify forms of boundary condition, e.g. solidTraction vs
-    #    blockSolidTraction
+    # 2. Specify forms of boundary condition, e.g. solidTraction
 
     # Run the case
     if [ ! -f "${CASE_DIR}/Allrun" ]; then

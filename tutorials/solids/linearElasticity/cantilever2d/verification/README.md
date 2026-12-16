@@ -39,8 +39,7 @@ The variants are the tutorial's own solution approaches: `petscSnes` (the
 default), `vertexCentred`, `highOrder` and `segregated`. The default is the
 Jacobian-free Newton-Krylov approach, because the tutorial README records that
 the segregated approach needs about 123 s on 5 120 cells where the coupled
-approaches need about 1 s; `segregated` is therefore left opt-in. The
-`unsCoupled` approach is not offered, since it only runs with foam-extend.
+approaches need about 1 s; `segregated` is therefore left opt-in.
 
 Each level is a complete copy of the tutorial under the ignored
 `verification/work/` directory, so the tutorial itself and its regression test
