@@ -21,6 +21,7 @@ License
 
 #ifdef OPENFOAM_COM
 
+#include <limits>
 #include "newtonQuasiMonolithicCouplingInterface.H"
 #include "addToRunTimeSelectionTable.H"
 #include "interfaceToInterfaceMapping.H"
@@ -29,6 +30,7 @@ License
 #include "fixedDisplacementFvPatchVectorField.H"
 #include "solidTractionFvPatchVectorField.H"
 #include "newtonIcoFluid.H"
+#include "OStringStream.H"
 #include "linGeomVelocitySolid.H"
 #include "nonLinGeomTotalLagVelocitySolid.H"
 #include "dynamicMotionSolverFvMesh.H"
@@ -175,6 +177,34 @@ const char* const blockConvergenceNames[] =
 
 // Default floor tolerance of a block, relative to its run reference
 const scalar blockConvergenceDefaultFloor = 1e-7;
+
+
+// Dictionary written at full double precision whatever the writePrecision,
+// so that the run references of the per-block convergence test read back
+// exactly on a restart
+class fullPrecisionIOdictionary
+:
+    public IOdictionary
+{
+public:
+
+    fullPrecisionIOdictionary(const IOobject& io)
+    :
+        IOdictionary(io)
+    {}
+
+    virtual bool writeData(Ostream& os) const
+    {
+        const int oldPrecision =
+            os.precision(std::numeric_limits<scalar>::max_digits10);
+
+        const bool ok = IOdictionary::writeData(os);
+
+        os.precision(oldPrecision);
+
+        return ok;
+    }
+};
 
 
 }
@@ -742,9 +772,8 @@ void newtonQuasiMonolithicCouplingInterface::checkFixedTimeStep() const
     if (runTime.controlDict().getOrDefault("adjustTimeStep", false))
     {
         FatalIOErrorInFunction(runTime.controlDict())
-            << "The " << typeName << " coupling needs a fixed time step: "
-            << "its extrapolation of the convecting flux assumes a constant "
-            << "deltaT. Set adjustTimeStep no" << exit(FatalIOError);
+            << "The " << typeName << " coupling needs a fixed time step. "
+            << "Set adjustTimeStep no" << exit(FatalIOError);
     }
 
     if
@@ -757,8 +786,7 @@ void newtonQuasiMonolithicCouplingInterface::checkFixedTimeStep() const
             << "The " << typeName << " coupling needs a fixed time step, "
             << "but deltaT is " << runTime.deltaTValue() << " and the "
             << "previous time step " << runTime.deltaT0Value() << " at time "
-            << runTime.timeName() << ": its extrapolation of the convecting "
-            << "flux assumes a constant deltaT" << exit(FatalError);
+            << runTime.timeName() << exit(FatalError);
     }
 }
 
@@ -2922,9 +2950,9 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
     //    (c) Update the fluid mesh motion based on the result from (b),
     //        i.e. fluidMesh.update()
     //
-    //    (d) Evaluate the predicted fluid flux (phi) and fluid mesh flux
-    //        (phiMotion): these are used for the linearised fluid convection
-    //        term
+    //    (d) Evaluate the fluid flux (phi) of the current fluid velocity and
+    //        the fluid mesh flux (phiMotion); the convecting flux of the
+    //        fluid residual and Jacobian is that of the Newton iterate
     //
     //    (e) Compute the element-level stabilisation parameters : this step is
     //        not required in our finite volume implementation. Instead, we will
@@ -3050,38 +3078,10 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
     }
 
 
-    //    (d) Evaluate the predicted fluid flux (phi) and fluid mesh flux
-    //        (phiMotion): these are used for the linearised fluid
-    //        convection term
-
-    // Extrapolate the fluid velocity
-    if
-    (
-        Switch
-        (
-            fluid().fluidProperties().lookup
-            (
-                "fluidFluxExtrapolationAlgorithm1"
-            )
-        )
-    )
-    {
-        // Equation 6.10
-        phi = fvc::interpolate
-              (
-                  2.0*UFluid.oldTime() - UFluid.oldTime().oldTime()
-              ) & fluidMesh().Sf();
-    }
-    else
-    {
-        // Equation 6.30
-        phi = fvc::interpolate
-              (
-                  2.25*UFluid.oldTime()
-                - 1.5*UFluid.oldTime().oldTime()
-                + 0.25*UFluid.oldTime().oldTime().oldTime()
-              ) & fluidMesh().Sf();
-    }
+    //    (d) Evaluate the fluid flux (phi) of the current fluid velocity on
+    //        the moved mesh; the fluid residual and Jacobian recompute it
+    //        from each Newton iterate
+    phi = fvc::interpolate(UFluid) & fluidMesh().Sf();
 
     // Print the Courant number
     {
@@ -3141,8 +3141,8 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
     // We will call PETSc SNES to form and solve the coupled monolithic
     // system. Note that this will call formResidual, formJacobian,
     // initialiseResidual, initialiseJacobian as defined above.
-    // Only the fluid mesh and the convecting flux are frozen during the
-    // solve; the system stays nonlinear with a finite-strain solid
+    // Only the fluid mesh is frozen during the solve; the system stays
+    // nonlinear through the convecting flux, and with a finite-strain solid
     // (nonLinearGeometryTotalLagrangianVelocity) or a nonlinear
     // mechanical law, so the SNES options must allow several Newton
     // iterations
@@ -3188,7 +3188,7 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
             refCast<fluidModels::newtonIcoFluid>(fluid());
         if (newtonFluid.rhieChowTimeHistory())
         {
-            newtonFluid.storeRhieChowHistory(true);
+            newtonFluid.storeRhieChowHistory();
         }
     }
 
@@ -3532,7 +3532,7 @@ void newtonQuasiMonolithicCouplingInterface::setBlockConvergence(SNES snes)
 
         blockConvergenceRefDictPtr_.reset
         (
-            new IOdictionary
+            new fullPrecisionIOdictionary
             (
                 IOobject
                 (
@@ -3590,15 +3590,63 @@ void newtonQuasiMonolithicCouplingInterface::setBlockConvergence(SNES snes)
             }
         }
 
+        // A run continued from a written time (its time index read from
+        // uniform/time) without the stored references restarts them from
+        // this step, so the floor of each block can differ from that of the
+        // continuous run. A new run has no references to read
+        const bool missingRefs =
+            !blockConvergenceRefDictPtr_().found("runReference");
+        if
+        (
+            runTime.startTimeIndex() > 0
+         && returnReduce(missingRefs, orOp<bool>())
+        )
+        {
+            WarningInFunction
+                << "The run continues from time "
+                << runTime.timeName(runTime.startTime().value())
+                << ", but its "
+                << fileName
+                   (
+                       runTime.timeName(runTime.startTime().value())
+                      /fluidMesh().dbDir()/"uniform"
+                      /"blockConvergenceReferences"
+                   ).c_str()
+                << " is missing"
+                << (
+                       Pstream::parRun()
+                     ? " in at least one processor directory"
+                     : ""
+                   )
+                << "." << nl
+                << "    The run reference of each block of the per-block "
+                << "Newton convergence test restarts from this step, so the "
+                << "convergence decisions, and so the results, may differ "
+                << "slightly from those of a continuous run." << endl;
+        }
+
+        // The same references on every process, so that every process
+        // reaches the same convergence decision
+        for (label b = 0; b < N_CONVERGENCE_BLOCKS; ++b)
+        {
+            reduce(blockConvergenceRunRef_[b], maxOp<scalar>());
+        }
+
+        // The run references are reported at full precision, as stored, so
+        // that the values read on a restart can be compared with the file
         Info<< "Per-block Newton convergence test of the unscaled residual "
             << "blocks:";
         for (const label b : blockConvergenceTested())
         {
+            OStringStream runRefStr;
+            runRefStr.precision(std::numeric_limits<scalar>::max_digits10);
+            runRefStr << blockConvergenceRunRef_[b];
+
             Info<< nl << "    " << blockConvergenceNames[b]
                 << ": rtol " << blockConvergenceRtol_[b]
                 << ", atol " << blockConvergenceAtol_[b]
                 << ", floor " << blockConvergenceFloor_[b]
-                << ", run reference " << blockConvergenceRunRef_[b];
+                << ", run reference " << runRefStr.str().c_str();
         }
         Info<< endl;
 
@@ -4001,7 +4049,7 @@ label newtonQuasiMonolithicCouplingInterface::formResidual
         VecSetBlockSize(fFluid, fluidBlockSize);
         refCast<fluidModels::newtonIcoFluid>(fluid()).formResidual
         (
-            fFluid, xFluid, true // extrapolated flux
+            fFluid, xFluid
         );
         VecRestoreSubVector(x, isFluid(), &xFluid);
         VecRestoreSubVector(f, isFluid(), &fFluid);
@@ -4280,7 +4328,7 @@ label newtonQuasiMonolithicCouplingInterface::formJacobian
         VecSetBlockSize(xFluid, fluidBlockSize);
         refCast<fluidModels::newtonIcoFluid>(fluid()).formJacobian
         (
-            subMats[0][0], xFluid, true // allow explicit flux
+            subMats[0][0], xFluid
         );
         VecRestoreSubVector(x, isFluid(), &xFluid);
     }

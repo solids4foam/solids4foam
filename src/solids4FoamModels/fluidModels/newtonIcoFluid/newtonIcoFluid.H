@@ -601,14 +601,11 @@ public:
             //  after an accepted solve; repeated calls in one time-step (e.g.
             //  partitioned coupling iterations) overwrite it, and it enters
             //  the history at the start of the next time-step
-            void storeRhieChowHistory(const bool extrapolatedFlux);
+            void storeRhieChowHistory();
 
             //- Set phi to the (relative) flux the residual uses, and return
             //  the absolute flux (formResidual)
-            tmp<surfaceScalarField> setResidualFlux
-            (
-                const bool extrapolatedFlux
-            );
+            tmp<surfaceScalarField> setResidualFlux();
 
             //- Mark the cached viscous fields as out of date. The cache also
             //  checks the velocity, the mesh points, the time index and the
@@ -629,10 +626,12 @@ public:
             //  velocity, at which the fluid moves with the boundary (a
             //  no-slip wall or a fluid-solid interface), from the normal
             //  momentum equation:
-            //      dp/dn = n & (laplacian(nuEff, U)
-            //                 + div(nuEff*dev2(T(grad(U)))) - dU/dt + f)
-            //  where dU/dt is the acceleration of the boundary faces and f
-            //  the fvOptions body force per unit mass, if any. The
+            //      dp/dn = n & (div(nuEff*(grad(U) + T(grad(U))))
+            //                 - dU/dt + f)
+            //  with the viscous term evaluated at the boundary faces (see
+            //  wallNormalMomentum), where dU/dt is the acceleration of the
+            //  boundary faces and f the fvOptions body force per unit mass
+            //  in the adjacent cells, if any. The
             //  convective term, which vanishes at a no-slip wall that moves
             //  with the mesh, is neglected. A zeroGradient pressure at such a
             //  boundary gives first-order errors in the boundary pressure and
@@ -682,38 +681,14 @@ public:
             (
                 Vec f,         // Residual
                 const Vec x    // Solution
-            ) override
-            {
-                return formResidual(f, x, false);
-            }
-
-            //- Calculate the residual (PETSc array) given the solution (PETSc
-            //  array) vector, with optional flux extrapolation
-            virtual label formResidual
-            (
-                Vec f,         // Residual
-                const Vec x,   // Solution
-                const bool extrapolatedFlux
-            );
+            ) override;
 
             //- Form the Jacobian of the governing equation
             virtual label formJacobian
             (
                 Mat jac,       // Jacobian
                 const Vec x    // Solution
-            ) override
-            {
-                return formJacobian(jac, x, false);
-            }
-
-            //- Form the Jacobian of the governing equation, with optional
-            //  flux extrapolation
-            virtual label formJacobian
-            (
-                Mat jac,                    // Jacobian
-                const Vec x,                // Solution
-                const bool extrapolatedFlux
-            );
+            ) override;
 
             //- Apply a SIMPLE-type segregated preconditioner
             //  Approximately solves y = M^{-1} x using one SIMPLE iteration

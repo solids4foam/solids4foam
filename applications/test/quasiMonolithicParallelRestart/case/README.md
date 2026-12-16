@@ -13,6 +13,11 @@ start with a gently ramped inflow, and runs it on two MPI processes.
   the run references of the per-block Newton convergence test read back from
   `<time>/fluid/uniform/blockConvergenceReferences` (the case is written in
   binary) must equal, block by block, those the uninterrupted run wrote;
+- restarted with `writePrecision 6`, the run references must still be written
+  at full precision: a one-step restart must report them digit for digit as
+  stored;
+- restarted with the stored run references deleted, the run must reach the end
+  time and warn that they are missing (a new run must not warn);
 - decomposed again region by region (`decomposePar -region`), which does not
   copy `<time>/uniform`, `solids4Foam` must stop with an error rather than
   continue as a new run;

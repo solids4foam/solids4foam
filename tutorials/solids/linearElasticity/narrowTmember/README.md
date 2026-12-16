@@ -12,15 +12,10 @@ Prepared by Philip Cardiff
 
 - Demonstrate how to perform a linear-static stress analysis of a 3-D
   engineering component in solids4foam;
-- Compare the performance of three variants of the same tutorial case:
+- Compare the performance of two variants of the same tutorial case:
   `petscSnes`, which uses the `linearGeometryTotalDisplacement` solid model
-  with a PETSc SNES solution algorithm; `segregated`, which uses the same
-  solid model with an implicit segregated solution algorithm; and
-  `unsCoupled`, which uses the original
-  `coupledUnsLinearGeometryLinearElastic` solid model.
-- Show how to modify a case, which originally used the
-  `coupledUnsLinearGeometryLinearElastic` solid model, to instead use the
-  `linearGeometryTotalDisplacement` solid model with PETSc SNES.
+  with a PETSc SNES solution algorithm; and `segregated`, which uses the same
+  solid model with an implicit segregated solution algorithm.
 
 ## Case Overview
 
@@ -56,19 +51,13 @@ run using the included `Allrun` script. Two variants are available:
 ```bash
 ./Allrun                # Defaults to the petscSnes variant
 ./Allrun segregated     # Segregated variant
-./Allrun unsCoupled     # Original foam-extend-only variant
 ```
 
 In both cases, the `Allrun` script simply creates the mesh using `blockMesh`
 and then runs the solids4foam solver.
 
 The default `petscSnes` variant uses the `linearGeometryTotalDisplacement`
-solid model with PETSc SNES. The original `unsCoupled` variant is also
-provided through the `.unsCoupled` file suffixes, and uses the
-`coupledUnsLinearGeometryLinearElastic` solid model together with the original
-`block*` boundary conditions and coupled discretisation settings. The
-`unsCoupled` variant can currently only be run using solids4foam built on
-foam-extend.
+solid model with PETSc SNES.
 
 The `segregated` variant uses the same `linearGeometryTotalDisplacement`
 solid model as `petscSnes`, but with `solutionAlgorithm implicitSegregated;`
@@ -94,11 +83,14 @@ Struct.](https://www.sciencedirect.com/science/article/pii/S0045794916306046)
 (right) compared with results from Demirdzic et al. (left).**
 
 The wall-clock times and memory requirements for each run are given in Table 1,
-where the results for the `unsCoupled` and `segregated` variants are compared.
-The `unsCoupled` solver used a bi-conjugate gradient stabilised linear solver
+where the results of a block-coupled solver and the `segregated` variant are
+compared. The block-coupled results were obtained with the
+`coupledUnsLinearGeometryLinearElastic` solid model, which was available on
+foam-extend only and was removed in solids4foam v3.0. The block-coupled solver
+used a bi-conjugate gradient stabilised linear solver
 with ILU(0) preconditioner, while the `segregated` variant used an implicit
 segregated solve with the same convergence tolerance of
-$$1 \times 10^{-6}$$. In this case, the `unsCoupled` variant is approximately
+$$1 \times 10^{-6}$$. In this case, the block-coupled solver is approximately
 four times faster than the `segregated` variant but requires about four times
 more memory.
 
@@ -110,24 +102,18 @@ machine.
 
 **Table 1: Wall-clock time (in s) and maximum memory usage (in MB).**
 
-| Mesh    | unsCoupled |            | segregated |            |
-| ------- | ---------- | ---------- | ---------- | ---------- |
-|         | **Time**   | **Memory** | **Time**   | **Memory** |
-| 624     | 0.2        | 15         | 0.7        | 8          |
-| 4 992   | 2          | 58         | 6          | 24         |
-| 39 936  | 29         | 340        | 98         | 88         |
-| 319 488 | 421        | 2 400      | 2 220      | 560        |
+| Mesh    | block-coupled |            | segregated |            |
+| ------- | ------------- | ---------- | ---------- | ---------- |
+|         | **Time**      | **Memory** | **Time**   | **Memory** |
+| 624     | 0.2           | 15         | 0.7        | 8          |
+| 4 992   | 2             | 58         | 6          | 24         |
+| 39 936  | 29            | 340        | 98         | 88         |
+| 319 488 | 421           | 2 400      | 2 220      | 560        |
 
 ```note
 PETSc timing and memory data for the `petscSnes` variant have not yet been
 added. Based on the current setup, the PETSc results are expected to be close
-to, or better than, the `unsCoupled` variant.
-```
-
-```warning
-The `coupledUnsLinearGeometryLinearElastic` solid model currently does not run
-in parallel. For a coupled solid model that *does* run in parallel, use the
-`vertexCentredLinGeomSolid` solid model.
+to, or better than, the block-coupled solver.
 ```
 
 ---
