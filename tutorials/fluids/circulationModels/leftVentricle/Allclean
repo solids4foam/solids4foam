@@ -1,0 +1,27 @@
+#!/bin/bash
+# Remove everything Allrun made
+cd "$(dirname "$0")" || exit 1
+: "${WM_PROJECT_DIR:?OpenFOAM environment not sourced}"
+
+# Source tutorial clean functions
+. "$WM_PROJECT_DIR"/bin/tools/CleanFunctions
+
+cleanCase
+
+# The mesh made by cartesianMesh
+rm -rf constant/polyMesh
+
+# The default convection scheme and backflow stabilisation (./Allrun upwind
+# changes them)
+sed -i.bak -e "s/^\( *div(phi,U) *\).*;/\1bounded Gauss linearUpwind grad(U);/" \
+    system/fvSchemes && rm -f system/fvSchemes.bak
+sed -i.bak -e "s/^\( *inflowTotalPressure *\).*;/\1yes;/" 0/p && rm -f 0/p.bak
+
+# The volume record and the plots
+rm -f volumeConservation.dat interface.png volumeConservation.png
+
+# Remove the regression test cases too with ./Allclean all
+if [ "${1:-}" = "all" ]
+then
+    rm -rf regressionTests
+fi

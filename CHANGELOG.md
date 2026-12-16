@@ -8,6 +8,25 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- The `leftVentricle` tutorial, `tutorials/fluids/circulationModels`: a 3D
+  left ventricle with a prescribed moving wall whose mitral and aortic valve
+  planes are coupled to the closed-loop healthy-human circulation (a
+  `coupledDomain`), with implicit coupling of order 4 and the `BDF 4` ddt
+  scheme on a moving mesh, solved by `solids4Foam` (`pimpleFluid`) or, with
+  `./Allrun pimpleFoam`, stock `pimpleFoam`. Convection is second order, with
+  the valve planes stabilised against backflow by the `inflowTotalPressure`
+  option of `circulationPressure`; `./Allrun upwind` runs first-order upwind
+  convection without it. It plots the interface waveforms and the volume
+  exchanged between the 3D and 0D models (gnuplot). It comes with:
+  - the `circulationMeshMotion` library and its `movingVentricle` mesh motion
+    solver, which moves a wall so that the cavity volume follows the integral
+    of a prescribed wall flux (optionally a cubic spline, `smoothFlow`);
+  - the `pressureInletOutletDdtCorrVelocity` velocity condition
+    (`libcirculationCoupling`), a `pressureInletOutletVelocity` that keeps
+    the `ddtCorr` flux correction on a coupled valve plane;
+  - an optional `reverseDPmax` in the `valve` dictionary of a `coupledDomain`
+    port, which bounds the adverse pressure of a shut, leaking valve. Without
+    it the valve law is unchanged.
 - The `kovasznayFlow` tutorial verifies the high-order `newtonIcoFluid`
   residual with convection on the steady Kovasznay flow at Re = 40, which has
   inflow and outflow boundaries and a convection term that is not a gradient.
@@ -874,6 +893,11 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- The explicit circulation coupling takes the port flows from the previous
+  step's converged flux, `phi.oldTime()`, instead of `phi`. On a moving mesh
+  `phi` already holds the current step's mesh motion when the boundary is
+  first evaluated; on a static mesh the two are equal there, so static cases
+  are unchanged.
 - `decayingTaylorGreenVortex` tutorial: the Newton solver sets the
   differencing parameter of the matrix-free product with `mat_mffd_err 1e-6`
   and preconditions the pressure block with hypre BoomerAMG instead of
