@@ -459,7 +459,7 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& dict)
     };
 
     // Cells
-    const vectorField& C = mesh.C().primitiveField();
+    const vectorField& C = Foam::primitiveField(mesh.C());
     boolList axisCell(mesh.nCells(), false);
 
     forAll(C, cellI)
@@ -520,7 +520,7 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& dict)
     }
 
     // Internal faces
-    const vectorField& Cf = mesh.Cf().primitiveField();
+    const vectorField& Cf = Foam::primitiveField(mesh.Cf());
     const labelUList& own = mesh.owner();
     const labelUList& nei = mesh.neighbour();
 
