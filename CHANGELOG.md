@@ -8,18 +8,6 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
-- Mixed displacement-pressure solids (`solvePressure` with
-  `linearGeometryTotalDisplacement` and
-  `nonLinearGeometryTotalLagrangianTotalDisplacement`):
-  - the mixed PETSc system is always scaled: the pressure unknown is stored
-    as p/s and the pressure rows are multiplied by s, the volume average of
-    the implicit stiffness `impK` (the laws' deviatoric scalar tangent), based
-    on the scaling of Philip Cardiff and Chanikya Valeti (#627). The converged
-    solution is unchanged, but the SNES residual norm, and so the meaning of
-    `snes_atol`, changes for existing mixed cases. Without it the linear
-    solves of the `manufacturedSolution` mixed case fail on refined meshes.
-    One scale serves the whole mesh, and a warning is printed when `impK`
-    varies by more than a factor of two, e.g. between materials.
 - `manufacturedSolution` tutorial: a mixed displacement-pressure approach
   (`petscSnesPressure`) with pressure-error norms, a regression arm and a
   verification variant with measured convergence orders. The regression arm
@@ -892,6 +880,19 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- Mixed displacement-pressure solids (`solvePressure` with
+  `linearGeometryTotalDisplacement` and
+  `nonLinearGeometryTotalLagrangianTotalDisplacement`): the mixed PETSc
+  system is now always scaled. The pressure unknown is stored as p/s and the
+  pressure rows are multiplied by s, the volume average of the implicit
+  stiffness `impK` (the laws' deviatoric scalar tangent), based on the
+  scaling of Philip Cardiff and Chanikya Valeti (#627). The converged
+  solution is unchanged, but the SNES residual norm changes for existing
+  mixed cases, so `snes_atol`, and `snes_rtol` where the initial pressure
+  residual dominates, may need retuning. Without the scaling the linear
+  solves of the `manufacturedSolution` mixed case fail on refined meshes.
+  One scale serves the whole mesh, and a warning is printed when `impK`
+  varies by more than a factor of two, e.g. between materials.
 - `decayingTaylorGreenVortex` tutorial: the Newton solver sets the
   differencing parameter of the matrix-free product with `mat_mffd_err 1e-6`
   and preconditions the pressure block with hypre BoomerAMG instead of
