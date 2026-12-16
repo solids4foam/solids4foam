@@ -1683,6 +1683,14 @@ release. For complete commit-level details and contributor information, see the
   overrode it with the root found from the case (by searching upwards, or a
   relative path), so a copy of a case outside the solids4foam tree could not
   build them.
+- `mokLidDrivenCavity`: the fluid mesh no longer drifts from one lid period to
+  the next. The tutorial moves the mesh with `displacementLaplacian` instead of
+  `velocityLaplacian`, which adds up the motion of each time step. On the
+  coarsest mesh of the verification study (16 x 16, time step 0.2 s) the drift
+  halved the smallest fluid cell by t = 70 s, the fluid solves stopped
+  converging, and runs could stop with an error in the solid solver (#891).
+  The midpoint peak, trough and mean of the tutorial change by at most 0.12%.
+  `regressionTest.sh` checks the drift. foam-extend keeps `velocityLaplacian`.
 - `collapsibleChannel`: the `Allrun` stops with an error if `setPoiseuilleFlow`
   does not build or does not run. It carried on, and the solver started from
   a fluid at rest instead of the Poiseuille flow.

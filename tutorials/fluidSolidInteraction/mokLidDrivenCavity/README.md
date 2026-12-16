@@ -87,6 +87,17 @@ available as an alternative. Because the membrane rises by about a quarter of
 the cavity height, the fluid mesh motion uses a uniform diffusivity, which
 spreads the compression over the whole cavity.
 
+The mesh motion is displacement-based (`displacementLaplacian`), so the mesh
+returns to the same position in every lid period. The velocity-based
+`velocityLaplacian` solver adds up the motion of each time step, and its mesh
+drifts from period to period: on a 16 x 16 mesh with $$\Delta t = 0.2$$ s by
+about 3 mm per period, which halves the smallest cell volume by
+$$t = 70$$ s. The fluid solves then need more and more outer correctors until
+they no longer converge, and runs of this mesh stopped between
+$$t = 69$$ and 120 s (#891). The drift falls roughly in proportion to the
+time step. On foam-extend, where displacement-based mesh motion is not
+supported in FSI, `Allrun` selects `velocityLaplacian`.
+
 In each coupling iteration the non-final PIMPLE outer correctors are
 under-relaxed (pressure 0.3, velocity 0.7) and repeated, up to 30 times, until
 the pressure and velocity residuals fall below $$10^{-4}$$ and $$10^{-6}$$; the
@@ -143,7 +154,7 @@ was run on OpenFOAM.com.
 After a start-up transient of about 20 s, in which the membrane is first
 pushed down slightly and then lifted by the developing cavity flow, the
 membrane oscillates with the 5 s period of the lid (Figure 2). On the tutorial
-mesh the midpoint oscillates between 0.198 m and 0.289 m, about a mean of
+mesh the midpoint oscillates between 0.198 m and 0.288 m, about a mean of
 0.242 m; on the finest mesh of the verification study (96 x 96) it oscillates
 between 0.204 m and 0.286 m.
 
@@ -159,7 +170,7 @@ published solutions**
 
 | Solution | Peak (m) | Trough (m) | Mean (m) |
 | :--- | ---: | ---: | ---: |
-| solids4foam, tutorial (32 x 32) | 0.289 | 0.198 | 0.242 |
+| solids4foam, tutorial (32 x 32) | 0.288 | 0.198 | 0.242 |
 | solids4foam, 96 x 96 | 0.286 | 0.204 | 0.244 |
 | Kratos, openings fixed, 128 x 128 [6] | 0.283 | 0.206 | 0.244 |
 | Valdés [3] | 0.269 | 0.197 | 0.232 |
