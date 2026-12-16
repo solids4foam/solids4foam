@@ -48,8 +48,8 @@ the operators on a single mode; each mode must be an eigenmode of each model.
 The nine `system/reject*` dictionaries are invalid configurations, each of
 which must be refused with its message: `referenceNyquistDirections` zero,
 missing, or larger than the number of geometric mesh directions (2 here);
-normalisation of models that do not support it (`alpha`, `gradDiv`,
-`volStrainRate`, `multiple`); and a negative `laplacianPower`. The output of
+normalisation of models that do not support it (`alpha`,
+`multiple`); and a negative `laplacianPower`. The output of
 each refused run is kept in `expectedError.<dictionary>`.
 `system/stabilisationFourierCheckDict.bitwisePair` must fail: a renamed,
 reversed `laplacian` and m = 0 pair whose `scaleFactor` values are 0.37 and

@@ -108,10 +108,10 @@ else
     failures=$((failures + 1))
 fi
 nRejected=$(grep -c '^PASS rejection' "$CASE_DIR/log.Allrun" || true)
-if [[ "$nRejected" -eq 9 ]] && ! grep -q '^FAIL rejection' "$CASE_DIR/log.Allrun"; then
-    echo "PASS: 9 invalid configurations rejected with their messages"
+if [[ "$nRejected" -eq 7 ]] && ! grep -q '^FAIL rejection' "$CASE_DIR/log.Allrun"; then
+    echo "PASS: 7 invalid configurations rejected with their messages"
 else
-    echo "FAIL: parameter validation ($nRejected of 9 rejected as expected)"
+    echo "FAIL: parameter validation ($nRejected of 7 rejected as expected)"
     failures=$((failures + 1))
 fi
 # A renamed, reversed pair differing in the last bit fails as it must

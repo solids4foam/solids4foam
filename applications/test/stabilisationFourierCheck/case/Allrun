@@ -81,10 +81,6 @@ checkRejected rejectRStarMissing \
     "referenceNyquistDirections is required when spectralNormalisation is true"
 checkRejected rejectAlpha \
     "Spectral normalisation is not supported by stabilisation model alpha"
-checkRejected rejectGradDiv \
-    "Spectral normalisation is not supported by stabilisation model gradDiv"
-checkRejected rejectVolStrainRate \
-    "Spectral normalisation is not supported by stabilisation model volStrainRate"
 checkRejected rejectMultiple \
     "Spectral normalisation is not supported by stabilisation model multiple"
 checkRejected rejectNegativePower \

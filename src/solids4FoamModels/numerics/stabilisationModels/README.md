@@ -51,15 +51,11 @@ The currently available model types in this directory are:
 - `alpha`
 - `diffStencilLaplacian`
 - `generalisedEvenOrderLaplacian`
-- `gradDiv`
 - `JamesonSchmidtTurkel`
 - `laplacian`
 - `multiple` — composite model combining two or more models (see below)
-- `volStrainRate` — temporal stabilisation based on the rate of change of
-  volumetric strain (see below)
-
-`RhieChow` is implemented as a helper under
-[`diffStencilLaplacianStab/RhieChowStab`](https://github.com/solids4foam/solids4foam/blob/development/src/solids4FoamModels/numerics/stabilisationModels/diffStencilLaplacianStab/RhieChowStab).
+- `RhieChow` — Rhie-Chow-type stabilisation, implemented in
+  [`diffStencilLaplacianStab/RhieChowStab`](https://github.com/solids4foam/solids4foam/blob/development/src/solids4FoamModels/numerics/stabilisationModels/diffStencilLaplacianStab/RhieChowStab)
 
 ## Spectral Normalisation
 
@@ -350,7 +346,7 @@ stabilisation
 
         stab2
         {
-            type        gradDiv;
+            type        diffStencilLaplacian;
             scaleFactor 0.05;
         }
     }
@@ -365,72 +361,6 @@ The `highOrderResidual` option is allowed with `multiple` only if every
 sub-model returns `true` from `supportsHighOrderResidual()`. Currently only the
 `alpha` model satisfies this requirement. The high-order updates of `multiple` call
 the high-order updates of every sub-model.
-
-## Volumetric Strain Rate Stabilisation
-
-The `volStrainRate` type targets temporal oscillations in the volumetric
-strain `tr(gradD)` rather than spatial oscillations.  The face stabilisation
-vector is:
-
-```text
-faceVector_f =
-    scaleFactor * C(mode)
-  * [tr(gradD_f_future) - tr(gradD_f_old)] * n_f
-```
-
-Five modes are available, selected via the `mode` entry:
-
-| mode | C(mode) | Vanishes as |
-| --- | --- | --- |
-| `physicalDamping` | `tau/deltaT` | never — permanent physical damping |
-| `firstOrderTemporal` | `1` | O(deltaT) |
-| `secondOrderTemporal` | `deltaT` | O(deltaT^2) |
-| `spatioTemporal` | `h^2/m^2` | O(h^2 * deltaT) |
-| `h2PhysicalDamping` | `h^2/(m^2*deltaT)` | O(h^2) as h→0; O(1) as deltaT→0 |
-
-The gradient pointer (`gradPtr`) passed to `updateVector` must be non-null
-and must carry an old-time level (i.e. `gradPtr->oldTime()` must be valid).
-In `nonLinGeomTotalLagVelocitySolid` this is satisfied by passing `&gradD()`.
-
-```text
-stabilisation
-{
-    momentum
-    {
-        type            volStrainRate;
-        scaleFactor     0.1;
-        mode            firstOrderTemporal;
-    }
-}
-```
-
-For `physicalDamping` mode, an additional `tau` entry (in seconds) sets the
-damping time scale:
-
-```text
-        type            volStrainRate;
-        scaleFactor     0.1;
-        mode            physicalDamping;
-        tau             1e-4;
-```
-
-The `h2PhysicalDamping` mode combines the O(h²) spatial scaling of
-`spatioTemporal` with the Δt-persistence of `physicalDamping`.  It is the
-recommended mode when the instability is a *temporal* pressure pulsation
-(whole-domain oscillation) that worsens as Δt decreases, and when spatial
-consistency under mesh refinement is also required.  No `tau` parameter is
-needed; the time scale is folded into `scaleFactor`.
-
-```text
-        type            volStrainRate;
-        scaleFactor     0.1;
-        mode            h2PhysicalDamping;
-```
-
-An approximate Laplacian Jacobian is provided via `vectorJacobian`.  For
-modes whose coefficient depends on `deltaT` (`physicalDamping`,
-`secondOrderTemporal`, and `h2PhysicalDamping`), the Jacobian should be
-rebuilt each time step by calling `vectorJacobian(field, gammaPtr, true)`.
 
 ## Notes For Extension
 

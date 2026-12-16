@@ -224,7 +224,6 @@ numerics/NewmarkBetaD2dt2Scheme/NewmarkBetaD2dt2Schemes.C
 numerics/boolIOList/boolIOList.C
 numerics/cellPointLeastSquaresVectors/cellPointLeastSquaresVectors.C
 numerics/deltaVectors/deltaVectors.C
-numerics/dynamicFvMesh/newDynamicBodyFvMesh/newDynamicBodyFvMesh.C
 numerics/dynamicFvMesh/newSubsetMotionSolverFvMesh/newSubsetMotionSolverFvMesh.C
 numerics/foamPetscSnesHelper/foamPetscMeshAssembly.C
 numerics/foamPetscSnesHelper/foamPetscSnesSolver.C
@@ -243,14 +242,9 @@ numerics/leastSquaresS4fGrad/leastSquaresS4fGrads.C
 numerics/leastSquaresS4fGrad/leastSquaresS4fVectors.C
 numerics/leastSquaresS4fGrad/cellZoneInterface.C
 numerics/logExpVolFields/eig3/eig3.C
-numerics/logExpVolFields/eig3Field.C
-numerics/logExpVolFields/expVolFields.C
-numerics/logExpVolFields/logVolFields.C
-numerics/mechanicalEnergies/mechanicalEnergies.C
 numerics/meshDual/meshDual.C
 numerics/meshDual/dualMeshToMeshMap.C
 numerics/meshDual/meshDualiser.C
-numerics/minEdgeLength/minEdgeLength.C
 numerics/multiplyCoeff/multiplyCoeff.C
 numerics/newLeastSquaresVolPointInterpolation/newLeastSquaresVolPointInterpolation.C
 numerics/newGGIInterpolation/newGGIInterpolationName.C
@@ -258,7 +252,6 @@ numerics/newAMIInterpolation/newAMIInterpolationName.C
 numerics/newFvMeshSubset/newFvMeshSubset.C
 numerics/orientedBoundBox/orientedBoundBox.C
 numerics/patchCorrectionVectors/patchCorrectionVectors.C
-numerics/pointFieldFunctions/pointFieldFunctions.C
 numerics/pointGaussLeastSquaresGrad/pointGaussLeastSquaresGrads.C
 numerics/pointPointLeastSquaresVectors/pointPointLeastSquaresVectors.C
 numerics/stabilisationModels/stabilisationModel/stabilisationModel.C
@@ -266,13 +259,9 @@ numerics/stabilisationModels/alphaStab/alphaStab.C
 numerics/stabilisationModels/diffStencilLaplacianStab/diffStencilLaplacianStab.C
 numerics/stabilisationModels/diffStencilLaplacianStab/RhieChowStab/RhieChowStab.C
 numerics/stabilisationModels/generalisedEvenOrderLaplacianStab/generalisedEvenOrderLaplacianStab.C
-numerics/stabilisationModels/gradDivStab/gradDivStab.C
 numerics/stabilisationModels/JamesonSchmidtTurkelStab/JamesonSchmidtTurkelStab.C
 numerics/stabilisationModels/laplacianStab/laplacianStab.C
-/*numerics/realEigenValues/realEigenValues.C
-numerics/rotation/RodriguesRotation.C
-numerics/SymmTensor4thOrder/labelSymmTensor4thOrder/labelSymmTensor4thOrder.C
-numerics/SymmTensor4thOrder/symmTensor4thOrder/symmTensor4thOrder.C*/
+/*numerics/rotation/RodriguesRotation.C*/
 numerics/vfvCellPoint/vfvcCellPoint.C
 numerics/vfvCellPoint/vfvmCellPoint.C
 numerics/stabLeastSquaresGrad/stabLeastSquaresVectors.C
@@ -314,12 +303,6 @@ $(crackPathLimiters)/crackPathLimiter/crackPathLimiter.C
 $(crackPathLimiters)/crackPathLimiter/newCrackPathLimiter.C
 $(crackPathLimiters)/boundingBoxLimiter/boundingBoxLimiter.C
 
-dynamicFvMesh/cellRemovalFvMesh/cellRemovalFvMesh.C
-
-cellRemovalLaws = dynamicFvMesh/cellRemovalFvMesh/cellRemovalLaws
-$(cellRemovalLaws)/cellRemovalLaw/cellRemovalLaw.C
-$(cellRemovalLaws)/cellRemovalLaw/newCellRemovalLaw.C
-$(cellRemovalLaws)/epsilonPEqCellRemovalLaw/epsilonPEqCellRemovalLaw.C
 
 higherOrderHelpers/leastSquaresStencil/leastSquaresStencil.C
 higherOrderHelpers/quadrature/quadrature.C
