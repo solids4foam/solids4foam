@@ -22,7 +22,8 @@ models = "laplacian gen1 gen2 diffStencil"
 cut(m) = sprintf("< awk -F, '$1 == \"%s\" && $2 == 0 {print $3\",\"$4}' %s/symbols_16x16x1.csv", m, dir)
 ref(m) = sprintf("awk -F, '$1 == \"%s\" && $2 == 0 {v = $4} END {print v}' %s/symbols_16x16x1.csv", m, dir)
 # Measured raw eigenvalues on the same cut from results_*.csv
-# (columns: normalise, model, thetaX/pi, thetaY/pi, thetaZ/pi, lambda_num)
+# (columns: 1 spectralNormalisation, 3 model, 20 to 22 thetaX_over_pi,
+# thetaY_over_pi and thetaZ_over_pi, 24 lambda_num)
 pts(m) = sprintf("< awk -F, '$1 == 0 && $3 == \"%s\" && $21 == 0 && $22 == 0 {print $20\",\"$24}' %s/results_16x16x1.csv", m, dir)
 
 plot for [i=1:words(models)] cut(word(models, i)) \

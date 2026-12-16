@@ -54,7 +54,12 @@ struct cartesianMeshInfo
         const boundBox bounds(mesh.points(), false);
         const vector span(bounds.span());
         const Vector<label> active(mesh.geometricD());
-        bool periodic[3] = {false, false, false};
+        bool periodic[3] =
+        {
+            false,
+            false,
+            false
+        };
 
         // Return the axis a face is normal to, checking that the face is
         // axis-aligned and the spacing uniform along that axis
