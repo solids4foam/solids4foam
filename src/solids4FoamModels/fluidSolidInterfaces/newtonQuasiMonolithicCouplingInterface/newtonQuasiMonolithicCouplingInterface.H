@@ -432,8 +432,7 @@ class newtonQuasiMonolithicCouplingInterface
         tmp<scalarField> solidInterfaceMagSf() const;
 
         //- Stop unless the time step is fixed: adjustTimeStep is off and
-        //  deltaT equals the previous time step, as the extrapolation of the
-        //  convecting flux uses constant time-step coefficients
+        //  deltaT equals the previous time step
         void checkFixedTimeStep() const;
 
         //- Destroy the submatrices and free the array of their handles
