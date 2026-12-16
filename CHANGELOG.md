@@ -14,8 +14,7 @@ release. For complete commit-level details and contributor information, see the
   m = `laplacianPower`, counted from zero; with normalisation the m = 0
   branch uses the ideal `scaleFactor/(4*rStar)*snGrad(p)` form.
   `referenceNyquistDirections` is limited by the geometric mesh directions,
-  so a one-cell empty or wedge direction is excluded. A negative
-  `laplacianPower` is now a fatal error.
+  so a one-cell empty or wedge direction is excluded.
 - `Test-stabilisationFourierCheck`, which verifies the stabilisation operators
   against their analytical Fourier symbols, by Aaron Mullen-Hales (#702), with
   its regression case in `applications/test/stabilisationFourierCheck`: the
@@ -887,6 +886,8 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- `generalisedEvenOrderLaplacian` stabilisation: a negative `laplacianPower`
+  is now a fatal error (#702).
 - `decayingTaylorGreenVortex` tutorial: the Newton solver sets the
   differencing parameter of the matrix-free product with `mat_mffd_err 1e-6`
   and preconditions the pressure block with hypre BoomerAMG instead of

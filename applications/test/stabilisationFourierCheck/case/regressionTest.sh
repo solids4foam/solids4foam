@@ -42,12 +42,18 @@ failures=0
 SOLVER_LOG="$CASE_DIR/log.Test-stabilisationFourierCheck.N16"
 # The application compares every measured eigenvalue with its analytical symbol,
 # in both the raw and the spectrally normalised campaigns, and the equivalent
-# operator pairs with each other, and counts the failures
+# operator pairs with each other, and counts the failures. The number of
+# checks is that of the models, modes and pairs in the dictionary, so that
+# a shortened list does not pass unnoticed
+N_CHECKS=160
+N_CHECKS_3D=180
+nPassed=$(grep -c ' PASS$' "$SOLVER_LOG" 2>/dev/null || true)
 if [[ -f "$SOLVER_LOG" ]] && grep -q '^Failures: 0$' "$SOLVER_LOG" \
-&& grep -q '^End' "$SOLVER_LOG"; then
-    echo "PASS: $(grep -c ' PASS$' "$SOLVER_LOG") eigenvalue and pair checks, 0 failures"
+&& grep -q '^End' "$SOLVER_LOG" && [[ "$nPassed" == "$N_CHECKS" ]]; then
+    echo "PASS: $nPassed eigenvalue and pair checks, 0 failures"
 else
-    echo "FAIL: Test-stabilisationFourierCheck did not complete with 0 failures"
+    echo "FAIL: Test-stabilisationFourierCheck did not complete $N_CHECKS" \
+        "checks with 0 failures (${nPassed:-0} passed)"
     failures=$((failures + 1))
 fi
 for campaign in RAW NORMALISED; do
@@ -91,11 +97,14 @@ else
 fi
 # The 3-D level: three active directions, referenceNyquistDirections 3
 LOG_3D="$CASE_DIR/level3D/log.Test-stabilisationFourierCheck.3D"
+nPassed=$(grep -c ' PASS$' "$LOG_3D" 2>/dev/null || true)
 if [[ -f "$LOG_3D" ]] && grep -q '^Failures: 0$' "$LOG_3D" \
-&& grep -q '^End' "$LOG_3D" && grep -q '^NORMALISED Fourier check' "$LOG_3D"; then
-    echo "PASS: 3-D level: $(grep -c ' PASS$' "$LOG_3D") eigenvalue and pair checks, 0 failures"
+&& grep -q '^End' "$LOG_3D" && grep -q '^NORMALISED Fourier check' "$LOG_3D" \
+&& [[ "$nPassed" == "$N_CHECKS_3D" ]]; then
+    echo "PASS: 3-D level: $nPassed eigenvalue and pair checks, 0 failures"
 else
-    echo "FAIL: the 3-D level did not complete with 0 failures"
+    echo "FAIL: the 3-D level did not complete $N_CHECKS_3D checks with 0" \
+        "failures (${nPassed:-0} passed)"
     failures=$((failures + 1))
 fi
 nRejected=$(grep -c '^PASS rejection' "$CASE_DIR/log.Allrun" || true)
