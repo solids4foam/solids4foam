@@ -219,23 +219,10 @@ def prepare_case(
     replace_once(fv_solution, 'snes_rtol "1e-3";',
                  'snes_rtol "1e-10";\n            snes_atol "1e-13";')
     replace_once(fv_solution, 'snes_stol "1e-3";', 'snes_stol "1e-14";')
-    # The matrix-free product is a finite difference of the residual. With
-    # the default differencing parameter, rounding stops the true linear
-    # residual at 2e-7 to 3e-5 of its initial value on 80 cells per side,
-    # while the GMRES estimate goes on falling, so a tighter ksp_rtol can
-    # stall at the iteration limit. A larger parameter lowers that floor, and
-    # ksp_rtol stays above it. BoomerAMG on the pressure block reduces the
-    # iterations further
-    replace_once(fv_solution, 'ksp_rtol "1e-2";',
-                 'ksp_rtol "1e-6";\n            mat_mffd_err "1e-6";')
-    replace_once(
-        fv_solution,
-        "fieldsplit_1_pc_type asm;\n"
-        "            fieldsplit_1_sub_pc_type ilu;\n"
-        '            fieldsplit_1_sub_pc_factor_levels "3";',
-        "fieldsplit_1_pc_type hypre;\n"
-        "            fieldsplit_1_pc_hypre_type boomeramg;",
-    )
+    # The tutorial's mat_mffd_err keeps the rounding floor of the
+    # matrix-free product, 2e-7 to 3e-5 of the initial linear residual on 80
+    # cells per side with PETSc's default, below this ksp_rtol
+    replace_once(fv_solution, 'ksp_rtol "1e-2";', 'ksp_rtol "1e-6";')
 
     # The high-order convective flux is the Gauss linear scheme of
     # div(phi,U), the only one the high-order residual implements. The

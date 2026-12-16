@@ -875,6 +875,11 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- `decayingTaylorGreenVortex` tutorial: the Newton solver sets the
+  differencing parameter of the matrix-free product with `mat_mffd_err 1e-6`
+  and preconditions the pressure block with hypre BoomerAMG instead of
+  ASM/ILU(3), the settings its high-order verification already used. The
+  case now needs PETSc built with hypre, and skips without it.
 - `TurekHron2006` uses a coarse level-0 member of the Gmsh fluid mesh family
   of the verification study (27 610 cells, stored gzipped in
   `constant/fluid/polyMesh.orig` and copied by `Allrun`, so Gmsh is not
