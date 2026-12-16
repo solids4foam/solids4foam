@@ -237,11 +237,11 @@ failures=0
 
 run_and_check partitioned ""
 
-# The quasi-monolithic coupling needs OpenFOAM.com and PETSc
-if [[ "${WM_PROJECT_VERSION:-}" == v* && -n "${PETSC_DIR:-}" ]]; then
+# The quasi-monolithic coupling needs OpenFOAM.com and PETSc with hypre
+if [[ "${WM_PROJECT_VERSION:-}" == v* ]] && solids4Foam::petscHasHypre; then
     run_and_check monolithic monolithic
 else
-    echo "Skipping the monolithic arm: it needs OpenFOAM.com and PETSc"
+    echo "Skipping the monolithic arm: it needs OpenFOAM.com, PETSc, hypre"
 fi
 
 echo

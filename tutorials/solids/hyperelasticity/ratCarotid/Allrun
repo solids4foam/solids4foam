@@ -34,8 +34,9 @@ if [[ "${APPROACH}" == "pressureDisplacement" ]]
 then
     solids4Foam::caseOnlyRunsWithFoamExtend
 else
-    # The total Lagrangian formulation solves with PETSc SNES
-    solids4Foam::requirePetscOrExitSilently
+    # The total Lagrangian formulation solves with PETSc SNES and uses the
+    # hypre preconditioner
+    solids4Foam::requirePetscWithHypreOrExitSilently
 fi
 
 # A previous run may have left the active dictionaries as symlinks. Restore the
