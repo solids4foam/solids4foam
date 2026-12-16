@@ -107,7 +107,7 @@ and GMRES stalls at its iteration limit.
 
 The case is run with the included `Allrun` script, which needs OpenFOAM.com
 and PETSc built with hypre, for the BoomerAMG preconditioner of the pressure
-block:
+block; otherwise it exits without running:
 
 ```bash
 # Build the exact velocity boundary condition
