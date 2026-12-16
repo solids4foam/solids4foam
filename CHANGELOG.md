@@ -27,6 +27,22 @@ release. For complete commit-level details and contributor information, see the
   - an optional `reverseDPmax` in the `valve` dictionary of a `coupledDomain`
     port, which bounds the adverse pressure of a shut, leaking valve. Without
     it the valve law is unchanged.
+- The `kovasznayFlow` tutorial verifies the high-order `newtonIcoFluid`
+  residual with convection on the steady Kovasznay flow at Re = 40, which has
+  inflow and outflow boundaries and a convection term that is not a gradient.
+  Its `verification/Allverify` first checks that the k = 3 residual
+  reproduces a plane stagnation-point flow to round-off, and then runs a mesh
+  refinement study. There k = 3 converges at fourth order in the velocity and
+  at order 3.5 in the pressure, whose error is third order in the cells next
+  to the inflow and outflow boundaries. The tutorial's
+  `kovasznayFlowVelocity` condition gives the exact velocity, also at the face
+  quadrature points, and its `regressionTest.sh` checks the convergence, the
+  stagnation-point flow and the k = 3 errors on two meshes.
+- `solids4Foam::requirePetscWithHypreOrExitSilently` in
+  `solids4FoamScripts.sh` skips a case, as `requirePetscOrExitSilently` does
+  without PETSc, when PETSc is built without hypre. The `kovasznayFlow`,
+  `decayingTaylorGreenVortex` and `membraneRoof` tutorials, whose default
+  settings use the hypre BoomerAMG preconditioner, call it.
 - `kirchhoffPlate` solid model: free plate edges. The finite area conditions
   `freeEdgeDisplacement` (for `w`, rewritten, see Changed) and the new
   `freeEdgeMoment` (for `M`) impose the vanishing bending moment and
@@ -214,8 +230,7 @@ release. For complete commit-level details and contributor information, see the
   that the decomposition, and hence the parallel results, are repeatable;
   patches that do not match one-to-one stop it unless their interface is
   declared `nonConformal yes`. It
-  needs a fixed time step, as the extrapolation of the convecting flux
-  assumes a constant `deltaT`: `adjustTimeStep yes` or a change of `deltaT`
+  needs a fixed time step: `adjustTimeStep yes` or a change of `deltaT`
   stops the run, and a time step whose Newton solve fails is not retried
   with a smaller one. The solid block of the Jacobian can be the coloured
   finite-difference Jacobian (`solidJacobian`). The fluid mesh is moved by a
@@ -883,6 +898,11 @@ release. For complete commit-level details and contributor information, see the
   `phi` already holds the current step's mesh motion when the boundary is
   first evaluated; on a static mesh the two are equal there, so static cases
   are unchanged.
+- `decayingTaylorGreenVortex` tutorial: the Newton solver sets the
+  differencing parameter of the matrix-free product with `mat_mffd_err 1e-6`
+  and preconditions the pressure block with hypre BoomerAMG instead of
+  ASM/ILU(3), the settings its high-order verification already used. The
+  case now needs PETSc built with hypre, and skips without it.
 - `TurekHron2006` uses a coarse level-0 member of the Gmsh fluid mesh family
   of the verification study (27 610 cells, stored gzipped in
   `constant/fluid/polyMesh.orig` and copied by `Allrun`, so Gmsh is not
@@ -1125,7 +1145,7 @@ release. For complete commit-level details and contributor information, see the
     `scaleFactor` is 0, so cases that do not set it are unchanged);
   - the Jacobian contains the segregated upwind `fvm::div(phi,U)`, inserted
     by the model; the Newton tensor terms of `div(phi,U)` are added with the
-    new `addNewtonDivPhiU`, unless the flux is extrapolated. The Rhie–Chow
+    new `addNewtonDivPhiU`. The Rhie–Chow
     part of the pressure block has no contribution from non-coupled
     boundary faces, where the residual's face flux is zero. With
     `-snes_mf_operator` the Jacobian changes alter iteration counts, not the
@@ -1658,9 +1678,33 @@ release. For complete commit-level details and contributor information, see the
 - The `residualFile` option of the solid models is removed (#606). Only
   `solidModel::converged()` wrote `residual.dat`, so no solid model wrote it
   any more. A case that still sets it runs as before, without the file.
+- The extrapolated (explicit old-time) convecting flux of `newtonIcoFluid` is
+  removed, with the `forceImplicitFlux` and `fluidFluxExtrapolationAlgorithm1`
+  entries that controlled it (#878). The convecting flux of the residual and
+  the Jacobian is always the flux of the current velocity, in standalone runs
+  and in the quasi-monolithic coupling (`NewtonQuasiMonolithic`). A case that
+  still sets either entry runs, with a warning that the entry is no longer
+  used. The tutorials and tests all set `forceImplicitFlux yes`, so their
+  results do not change; a quasi-monolithic case that did not set
+  `forceImplicitFlux` used the extrapolated flux and now uses the implicit
+  one, so its results change. The fluid Courant number that the coupling
+  prints before each solve is now that of the velocity at the start of the
+  time step, instead of the extrapolated velocity.
 
 ### Fixed
 
+- The high-order Jacobian (`highOrderJacobian true`) with
+  `kExactLeastSquares` or `pointLeastSquares` assembles symmetry-plane faces
+  with the coefficient layout of these schemes: the physical neighbours, the
+  reflected owner cell and the reflected neighbours, all acting on
+  differences from the owner value. The faces were assembled with the layout
+  of `movingLeastSquares`, which read coefficients out of range. The answer
+  was unchanged, as the Jacobian only preconditions the matrix-free solve,
+  but on `plateHole` the solve took 62 Krylov iterations instead of 5. The
+  serial `kExactLeastSquares` and `pointLeastSquares` arms of the `plateHole`
+  regression test use the high-order Jacobian and check the Krylov
+  iterations.
+  Found by Li Chen in #807.
 - `kirchhoffPlate` solid model: the model stops with an error when the
   faces of the finite area mesh lie on more than one patch of the volume
   mesh. The check compared the patch of the first face with itself, so such

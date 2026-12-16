@@ -742,9 +742,8 @@ void newtonQuasiMonolithicCouplingInterface::checkFixedTimeStep() const
     if (runTime.controlDict().getOrDefault("adjustTimeStep", false))
     {
         FatalIOErrorInFunction(runTime.controlDict())
-            << "The " << typeName << " coupling needs a fixed time step: "
-            << "its extrapolation of the convecting flux assumes a constant "
-            << "deltaT. Set adjustTimeStep no" << exit(FatalIOError);
+            << "The " << typeName << " coupling needs a fixed time step. "
+            << "Set adjustTimeStep no" << exit(FatalIOError);
     }
 
     if
@@ -757,8 +756,7 @@ void newtonQuasiMonolithicCouplingInterface::checkFixedTimeStep() const
             << "The " << typeName << " coupling needs a fixed time step, "
             << "but deltaT is " << runTime.deltaTValue() << " and the "
             << "previous time step " << runTime.deltaT0Value() << " at time "
-            << runTime.timeName() << ": its extrapolation of the convecting "
-            << "flux assumes a constant deltaT" << exit(FatalError);
+            << runTime.timeName() << exit(FatalError);
     }
 }
 
@@ -2922,9 +2920,9 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
     //    (c) Update the fluid mesh motion based on the result from (b),
     //        i.e. fluidMesh.update()
     //
-    //    (d) Evaluate the predicted fluid flux (phi) and fluid mesh flux
-    //        (phiMotion): these are used for the linearised fluid convection
-    //        term
+    //    (d) Evaluate the fluid flux (phi) of the current fluid velocity and
+    //        the fluid mesh flux (phiMotion); the convecting flux of the
+    //        fluid residual and Jacobian is that of the Newton iterate
     //
     //    (e) Compute the element-level stabilisation parameters : this step is
     //        not required in our finite volume implementation. Instead, we will
@@ -3050,38 +3048,10 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
     }
 
 
-    //    (d) Evaluate the predicted fluid flux (phi) and fluid mesh flux
-    //        (phiMotion): these are used for the linearised fluid
-    //        convection term
-
-    // Extrapolate the fluid velocity
-    if
-    (
-        Switch
-        (
-            fluid().fluidProperties().lookup
-            (
-                "fluidFluxExtrapolationAlgorithm1"
-            )
-        )
-    )
-    {
-        // Equation 6.10
-        phi = fvc::interpolate
-              (
-                  2.0*UFluid.oldTime() - UFluid.oldTime().oldTime()
-              ) & fluidMesh().Sf();
-    }
-    else
-    {
-        // Equation 6.30
-        phi = fvc::interpolate
-              (
-                  2.25*UFluid.oldTime()
-                - 1.5*UFluid.oldTime().oldTime()
-                + 0.25*UFluid.oldTime().oldTime().oldTime()
-              ) & fluidMesh().Sf();
-    }
+    //    (d) Evaluate the fluid flux (phi) of the current fluid velocity on
+    //        the moved mesh; the fluid residual and Jacobian recompute it
+    //        from each Newton iterate
+    phi = fvc::interpolate(UFluid) & fluidMesh().Sf();
 
     // Print the Courant number
     {
@@ -3141,8 +3111,8 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
     // We will call PETSc SNES to form and solve the coupled monolithic
     // system. Note that this will call formResidual, formJacobian,
     // initialiseResidual, initialiseJacobian as defined above.
-    // Only the fluid mesh and the convecting flux are frozen during the
-    // solve; the system stays nonlinear with a finite-strain solid
+    // Only the fluid mesh is frozen during the solve; the system stays
+    // nonlinear through the convecting flux, and with a finite-strain solid
     // (nonLinearGeometryTotalLagrangianVelocity) or a nonlinear
     // mechanical law, so the SNES options must allow several Newton
     // iterations
@@ -3188,7 +3158,7 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
             refCast<fluidModels::newtonIcoFluid>(fluid());
         if (newtonFluid.rhieChowTimeHistory())
         {
-            newtonFluid.storeRhieChowHistory(true);
+            newtonFluid.storeRhieChowHistory();
         }
     }
 
@@ -4001,7 +3971,7 @@ label newtonQuasiMonolithicCouplingInterface::formResidual
         VecSetBlockSize(fFluid, fluidBlockSize);
         refCast<fluidModels::newtonIcoFluid>(fluid()).formResidual
         (
-            fFluid, xFluid, true // extrapolated flux
+            fFluid, xFluid
         );
         VecRestoreSubVector(x, isFluid(), &xFluid);
         VecRestoreSubVector(f, isFluid(), &fFluid);
@@ -4280,7 +4250,7 @@ label newtonQuasiMonolithicCouplingInterface::formJacobian
         VecSetBlockSize(xFluid, fluidBlockSize);
         refCast<fluidModels::newtonIcoFluid>(fluid()).formJacobian
         (
-            subMats[0][0], xFluid, true // allow explicit flux
+            subMats[0][0], xFluid
         );
         VecRestoreSubVector(x, isFluid(), &xFluid);
     }
