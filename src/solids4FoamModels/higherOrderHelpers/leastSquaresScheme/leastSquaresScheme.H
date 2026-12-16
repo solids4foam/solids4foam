@@ -72,8 +72,8 @@ protected:
             UList<scalar>& coeffs
         ) const = 0;
 
-        //- Clear cached face-centre value coefficients
-        void clearFaceCentreValueCoeffs() const;
+        //- Clear cached value coefficients (face-centre and cell-average)
+        void clearValueCoeffs() const;
 
 
 private:
@@ -88,10 +88,18 @@ private:
         mutable autoPtr<CompactListList<scalar>>
             neighbourFaceCentreValueCoeffsPtr_;
 
+        //- Cell-average value coefficients: the cell average of the
+        //  polynomial reconstructed from each cell, as weights of the cell
+        //  values (stencil cells followed by the owner)
+        mutable autoPtr<CompactListList<scalar>> cellAverageValueCoeffsPtr_;
+
     // Private Member Functions
 
         //- Calculate and cache face-centre value coefficients
         void makeFaceCentreValueCoeffs() const;
+
+        //- Calculate and cache cell-average value coefficients
+        void makeCellAverageValueCoeffs() const;
 
         //- For global index return a local or remote field value
         template<class Type, class GlobalCells>
@@ -132,6 +140,14 @@ private:
             const GeometricField<Type, fvPatchField, volMesh>& vf,
             GeometricField<Type, fvsPatchField, surfaceMesh>& ownerValues,
             GeometricField<Type, fvsPatchField, surfaceMesh>& neighbourValues
+        ) const;
+
+        //- Evaluate the cell averages of the reconstructed field
+        template<class Type>
+        tmp<GeometricField<Type, fvPatchField, volMesh>>
+        evaluateCellAverageValues
+        (
+            const GeometricField<Type, fvPatchField, volMesh>& vf
         ) const;
 
         //- Disallow default bitwise copy construct
@@ -237,6 +253,9 @@ public:
         //- Return neighbour-side face-centre value coefficients
         const CompactListList<scalar>& neighbourFaceCentreValueCoeffs() const;
 
+        //- Return cell-average value coefficients
+        const CompactListList<scalar>& cellAverageValueCoeffs() const;
+
         //- Clear owned geometry-dependent data and coefficients
         virtual void clear() const = 0;
 
@@ -274,6 +293,16 @@ public:
             surfaceVectorField& ownerValues,
             surfaceVectorField& neighbourValues
         ) const;
+
+        //- Cell averages of a scalar field reconstructed from each cell.
+        //  With point values at the cell centres, the average of the cell
+        //  polynomial over the cell quadrature is a fixed weighted sum of the
+        //  stencil values (the weights are cached once). With cell-average
+        //  unknowns, the field is returned unchanged
+        tmp<volScalarField> cellAverageValues(const volScalarField& vf) const;
+
+        //- Cell averages of a vector field reconstructed from each cell
+        tmp<volVectorField> cellAverageValues(const volVectorField& vf) const;
 
         //- Gradient of a scalar field at face quadrature points
         virtual void fGrad

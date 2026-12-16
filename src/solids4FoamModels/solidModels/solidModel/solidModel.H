@@ -38,7 +38,6 @@ Author
 
 SourceFiles
     solidModel.C
-    solidModelTemplates.C
 
 \*---------------------------------------------------------------------------*/
 
@@ -60,7 +59,7 @@ SourceFiles
 #include "fvMatricesFwd.H"
 #include "PackedBoolList.H"
 #include "meshDual.H"
-#include "twoDPointCorrector.H"
+#include "twoDPointCorrectorS4f.H"
 #include "checkConvergence.H"
 #include "boolIOList.H"
 #include "compatibilityFunctions.H"
@@ -263,24 +262,11 @@ private:
         //  analogous to rAUf in pressure-velocity coupling
         mutable autoPtr<surfaceScalarField> rAUfPtr_;
 
-        //- Solution standard tolerance
-        const scalar solutionTol_;
-
-        //- Solution tighter tolerance
-        const scalar alternativeTol_;
-
         //- Write frequency for residuals information
         const int infoFrequency_;
 
         //- Maximum number of momentum correctors
         const int nCorr_;
-
-        //- Number of times the maximum number of correctors was reached in the
-        //  momentum equation
-        int maxIterReached_;
-
-        //- Residual file
-        autoPtr<OFstream> residualFilePtr_;
 
         //- Switch to write the residual field
         const Switch writeResidualField_;
@@ -341,7 +327,7 @@ private:
         mutable autoPtr<volVectorField> rhoD2dt2DPtr_;
 
         //- TwoD point corrector object
-        twoDPointCorrector twoDCorrector_;
+        twoDPointCorrectorS4f twoDCorrector_;
 
         //- Flag indicating if the case is 2-D or 3-D
         const bool twoD_;
@@ -437,6 +423,9 @@ private:
         //- Return high-order coefficients for pressure
         const dictionary& pressureHighOrderCoeffs() const;
 
+        //- Return stabilisation dictionary, creating default entries if needed
+        dictionary& stabilisationDict();
+
         //- For calculating the position of the patch/face zone in the deformed
         //  configuration, we need to move the mesh by the point displacement
         //  field. For moving mesh approach (updated Lagrangian) we need the
@@ -485,14 +474,6 @@ protected:
         //  interpolation has to finish it the same way. It also applies the
         //  two-dimensional correction
         void correctPointDisplacement(pointVectorField& pointD) const;
-
-        //- Interpolate displacement to points on the primary mesh
-        void interpolatePointDisplacement
-        (
-            const volVectorField& D,
-            const volTensorField& gradD,
-            pointVectorField& pointD
-        );
 
         //- Enforce small-strain traction boundary conditions on the complete
         //  mechanical face traction
@@ -718,7 +699,8 @@ protected:
         tmp<volScalarField> lawImpK
         (
             mechanicalConstitutiveLawManager& manager,
-            const tangentRequest req
+            const tangentRequest req,
+            const word& fieldName = "impK"
         ) const;
 
         //- Deformation gradient at the quadrature points, F = I + gradD.T(),
@@ -740,8 +722,39 @@ protected:
             autoPtr<CompactListList<scalar>>& JPtr
         );
 
+        //- Set the tangential rows of the displacement gradient on the
+        //  solidTraction patches (the patch types are those of D()) to the
+        //  surface gradient of the displacement over each face, keeping the
+        //  normal row of the adjacent cell. The boundary gradient is
+        //  otherwise the adjacent cell value, half a cell from the face, so
+        //  the deformed face area and normal with which the traction is
+        //  applied are only first-order accurate; they depend on the
+        //  tangential rows alone. The displacement at the patch points is
+        //  extrapolated with the cell gradients from the adjacent fixed-value
+        //  faces where there are any, else from the cells next to the
+        //  adjacent traction faces. On wedge meshes the hoop row keeps the
+        //  cell value
+        void correctTractionPatchGradient
+        (
+            const volVectorField& D,
+            volTensorField& gradD
+        ) const;
+
 
     // Protected member functions
+
+        //- Create a stabilisation model from the given stabilisation sub-dict
+        autoPtr<stabilisationModel> createStabilisation
+        (
+            const word& name,
+            const dimensionSet& dims
+        );
+
+        //- Reset the momentum stabilisation model with the given dimensions
+        void resetMomentumStabilisation(const dimensionSet& dims);
+
+        //- Reset the pressure stabilisation model with the given dimensions
+        void resetPressureStabilisation(const dimensionSet& dims);
 
         //- Make the dual mesh from the mesh
         void makeDualMesh() const;
@@ -774,29 +787,6 @@ protected:
         //- Apply fixed or Aitken's adaptive under-relaxation to the field
         void relaxField(volVectorField& D, int iCorr);
 
-        //- Check if the equation has converged
-        template<class Type>
-        bool converged
-        (
-            const int iCorr,
-            const scalar solverPerfInitRes,
-            const int solverPerfNIters,
-            const GeometricField<Type, fvPatchField, volMesh>& vf,
-            const bool writeResiduals = true
-        );
-
-        //- Return solution standard tolerance
-        scalar solutionTol() const
-        {
-            return solutionTol_;
-        }
-
-        //- Return solution tighter tolerance
-        scalar alternativeTol() const
-        {
-            return alternativeTol_;
-        }
-
         //- Return write frequency for residuals information
         int infoFrequency() const
         {
@@ -807,12 +797,6 @@ protected:
         int nCorr() const
         {
             return nCorr_;
-        }
-
-        //- Return maxIterReached
-        int& maxIterReached()
-        {
-            return maxIterReached_;
         }
 
         //- Return const reference to momentum stabilisation
@@ -861,7 +845,7 @@ protected:
         //- Return non-const access to rhoD2dt2D
         volVectorField& rhoD2dt2D() const;
 
-        //- Return maxIterReached
+        //- Return whether the pressure equation is solved
         const Switch& solvePressure() const
         {
             return solvePressure_;
@@ -942,9 +926,8 @@ public:
 
             //- Is the mesh shared with, and owned by, another model? e.g.
             //  the moving fluid mesh, for the solids4foamSolidModel mesh
-            //  motion solver, with the meshMotionTotalDisplacement solid
-            //  model, which never updates the mesh. The solid model then does
-            //  not change the mesh's moving flag or clear the owner's solver
+            //  motion solver. The solid model then does not update the mesh,
+            //  change the mesh's moving flag or clear the owner's solver
             //  performance records, and its fields whose names the owner may
             //  also use, and g, are private (see sharedMeshIOobject)
             bool sharedMesh() const
@@ -1217,13 +1200,14 @@ public:
             virtual volVectorField& solutionD() = 0;
 
             //- Const-reference to the twoD point corrector object
-            const twoDPointCorrector& twoDCorrector() const
+            const twoDPointCorrectorS4f& twoDCorrector() const
             {
                 return twoDCorrector_;
             }
 
-            //- Apply the 2-D point correction to the given points, unless
-            //  this processor holds no points of this region
+            //- Apply the 2-D point correction to the given points; collective,
+            //  so it must be called on every processor, including those
+            //  holding no points of this region
             void twoDCorrectPoints(vectorField& points) const;
 
             //- Is the model two-dimensional
@@ -1365,6 +1349,22 @@ public:
 
         // Edit
 
+            //- Return the initial shear modulus from the
+            //  mechanicalConstitutiveLaw framework, i.e. 3/4 of the
+            //  deviatoric scalar tangent at zero strain
+            tmp<volScalarField> shearModulus() const;
+
+            //- Interpolate displacement to points on the primary mesh
+            //  Public so that coupling algorithms which update the solid
+            //  displacement directly, e.g. monolithic FSI, can keep the
+            //  point displacement consistent
+            void interpolatePointDisplacement
+            (
+                const volVectorField& D,
+                const volTensorField& gradD,
+                pointVectorField& pointD
+            );
+
             //- Set traction at specified patch
             virtual void setTraction
             (
@@ -1500,10 +1500,6 @@ public:
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 } // End namespace Foam
-
-#ifdef NoRepository
-#   include "solidModelTemplates.C"
-#endif
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
