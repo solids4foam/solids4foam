@@ -28,12 +28,20 @@ esac
 
 . "$WM_PROJECT_DIR/bin/tools/RunFunctions"
 source solids4FoamScripts.sh
-solids4Foam::caseDoesNotRunWithFoamExtend
-solids4Foam::convertCaseFormat .
+
+# foam-extend has one cyclic patch for both halves, so its mesh dictionaries
+# are stored beside the OpenFOAM ones. Every mesh dictionary is passed to
+# blockMesh with -dict, so that its location does not depend on the flavour
+meshDict=system/blockMeshDict
+meshDict3D=system/blockMeshDict.3D
+if [ "$(solids4Foam::foamFlavour)" = "foamextend" ]; then
+    meshDict=system/blockMeshDict.foamextend
+    meshDict3D=system/blockMeshDict.3D.foamextend
+fi
 
 for N in $levels; do
     # One blockMesh dictionary per level; system/blockMeshDict stays at 16
-    sed "s/^nCells .*/nCells          $N;/" system/blockMeshDict \
+    sed "s/^nCells .*/nCells          $N;/" "$meshDict" \
         > "system/blockMeshDict.N$N"
     solids4Foam::runApplication -s "N$N" blockMesh -dict "system/blockMeshDict.N$N"
     solids4Foam::runApplication -s "N$N" Test-stabilisationFourierCheck \
@@ -104,7 +112,7 @@ mkdir level3D
 cp -r system level3D/
 (
     cd level3D
-    solids4Foam::runApplication -s 3D blockMesh -dict system/blockMeshDict.3D
+    solids4Foam::runApplication -s 3D blockMesh -dict "$meshDict3D"
     solids4Foam::runApplication -s 3D Test-stabilisationFourierCheck \
         -dict stabilisationFourierCheckDict.3D
 )

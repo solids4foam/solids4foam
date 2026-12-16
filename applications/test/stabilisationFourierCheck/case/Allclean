@@ -3,7 +3,6 @@ cd "${0%/*}" || exit 1
 
 . "$WM_PROJECT_DIR/bin/tools/CleanFunctions"
 source solids4FoamScripts.sh
-solids4Foam::caseDoesNotRunWithFoamExtend
 
 cleanCase
 rm -rf 0 bitwisePair level3D constant/polyMesh postProcessing regressionTests \

@@ -33,11 +33,6 @@ if [[ "$CHECK_ONLY" == false ]]; then
     (cd "$CASE_DIR" && ./Allrun > log.Allrun 2>&1) || true
 fi
 
-if solids4Foam::regressionCaseSkipped "$CASE_DIR/log.Allrun"; then
-    echo "SKIP: Test-stabilisationFourierCheck is not supported in this OpenFOAM flavour"
-    exit 0
-fi
-
 failures=0
 SOLVER_LOG="$CASE_DIR/log.Test-stabilisationFourierCheck.N16"
 # The application compares every measured eigenvalue with its analytical

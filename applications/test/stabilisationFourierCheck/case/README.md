@@ -114,5 +114,7 @@ as it must. `regressionTest.sh` checks all of these, and is run by `Alltest`.
 
 ## Notes
 
-The case is skipped on foam-extend. The application needs a uniform,
-axis-aligned mesh with cyclic and empty patches only.
+The application needs a uniform, axis-aligned mesh with cyclic and empty
+patches only. foam-extend has one cyclic patch for both halves, so on
+foam-extend `Allrun` builds the meshes from `system/blockMeshDict.foamextend`
+and `system/blockMeshDict.3D.foamextend`.
