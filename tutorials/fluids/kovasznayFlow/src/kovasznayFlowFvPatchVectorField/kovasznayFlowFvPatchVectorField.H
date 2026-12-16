@@ -176,7 +176,7 @@ public:
         virtual autoPtr<CompactListList<vector>> quadratureValues
         (
             const fvMeshQuadrature& quad
-        ) const;
+        ) const override;
 
         //- Write
         virtual void write(Ostream&) const;

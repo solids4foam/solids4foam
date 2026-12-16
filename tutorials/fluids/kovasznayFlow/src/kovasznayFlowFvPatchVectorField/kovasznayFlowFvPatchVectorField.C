@@ -213,16 +213,28 @@ kovasznayFlowFvPatchVectorField::quadratureValues
     );
     CompactListList<vector>& quadPointsValue = autoPtrRef(tQuadPointsValue);
 
+    // Evaluate the exact velocity at all the quadrature points of the patch
+    // in one call, so that the Reynolds number is looked up once
+    vectorField points(sum(nQpPerFace));
+    label i = 0;
     forAll(nQpPerFace, faceI)
     {
-        const vectorField velocity
-        (
-            exactVelocity(vectorField(faceQuadPoints[faceI + start]))
-        );
+        const UList<vector>& facePoints = faceQuadPoints[faceI + start];
 
-        forAll(velocity, pointI)
+        forAll(facePoints, pointI)
         {
-            quadPointsValue[faceI][pointI] = velocity[pointI];
+            points[i++] = facePoints[pointI];
+        }
+    }
+
+    const vectorField velocity(exactVelocity(points));
+
+    i = 0;
+    forAll(nQpPerFace, faceI)
+    {
+        for (label pointI = 0; pointI < nQpPerFace[faceI]; ++pointI)
+        {
+            quadPointsValue[faceI][pointI] = velocity[i++];
         }
     }
 
