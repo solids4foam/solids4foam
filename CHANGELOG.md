@@ -14,6 +14,13 @@ release. For complete commit-level details and contributor information, see the
   also checks the SNES seeding of a second time step, serial against
   2-processor results, and the sign and processor coefficients of the
   assembled Jacobian blocks.
+- `Test-stabilisationFourierCheck`, which verifies the stabilisation operators
+  against their analytical Fourier symbols, by Aaron Mullen-Hales (#702), with
+  its regression case in `applications/test/stabilisationFourierCheck`: the
+  eigenvalue checks, a parameter-validation check and an example of its
+  field output. It covers `laplacian`, `JamesonSchmidtTurkel`,
+  `diffStencilLaplacian`, `RhieChow` and `generalisedEvenOrderLaplacian` with
+  `laplacianPower` 0, 1 and 2; the last model is therefore kept.
 - The `kovasznayFlow` tutorial verifies the high-order `newtonIcoFluid`
   residual with convection on the steady Kovasznay flow at Re = 40, which has
   inflow and outflow boundaries and a convection term that is not a gradient.
@@ -893,6 +900,8 @@ release. For complete commit-level details and contributor information, see the
   solves of the `manufacturedSolution` mixed case fail on refined meshes.
   One scale serves the whole mesh, and a warning is printed when `impK`
   varies by more than a factor of two, e.g. between materials.
+- `generalisedEvenOrderLaplacian` stabilisation: a negative `laplacianPower`
+  is now a fatal error (#702).
 - `decayingTaylorGreenVortex` tutorial: the Newton solver sets the
   differencing parameter of the matrix-free product with `mat_mffd_err 1e-6`
   and preconditions the pressure block with hypre BoomerAMG instead of
@@ -1544,14 +1553,14 @@ release. For complete commit-level details and contributor information, see the
   them, and the build workflows cover v2312 and newer only. The code paths
   that were kept for them are removed.
 
-- **Breaking:** the `gradDiv`, `generalisedEvenOrderLaplacian` and
-  `volStrainRate` stabilisation models, which no tutorial or test used, are
-  removed; use `alpha`, `laplacian`, `diffStencilLaplacian`, `RhieChow` or
-  `JamesonSchmidtTurkel`. The `physicalDamping` mode of `volStrainRate` has
-  no direct replacement; the removed models can be restored from the git
-  history if needed. The foam-extend-only `cellRemovalFvMesh` dynamic
-  mesh and its `epsilonPEq` cell removal law, and the foam-extend-only
-  `newDynamicBodyFvMesh`, are removed too.
+- **Breaking:** the `gradDiv` and `volStrainRate` stabilisation models,
+  which no tutorial or test used, are removed; use `alpha`, `laplacian`,
+  `diffStencilLaplacian`, `RhieChow` or `JamesonSchmidtTurkel`. The
+  `physicalDamping` mode of `volStrainRate` has no direct replacement; the
+  removed models can be restored from the git history if needed. The
+  foam-extend-only `cellRemovalFvMesh` dynamic mesh and its `epsilonPEq` cell
+  removal law, and the foam-extend-only `newDynamicBodyFvMesh`, are removed
+  too.
 - Unused sources are removed from `solids4FoamModels`: `SymmTensor4thOrder`,
   `mechanicalEnergies`, `pointFieldFunctions`,
   `minEdgeLength`, `realEigenValues` and the log/exp field functions in
