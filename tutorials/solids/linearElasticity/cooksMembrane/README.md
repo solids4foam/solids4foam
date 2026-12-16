@@ -119,8 +119,10 @@ vertical displacement converges to the 7.73 mm of Bijelonja et al. [4]. The
 case uses one representative stabilisation configuration: momentum
 `diffStencilLaplacian` (scale factor 0.1), and pressure
 `generalisedEvenOrderLaplacian` with m = `laplacianPower` = 2 (counted from
-zero), spectrally normalised with two reference Nyquist directions (scale
-factor 10, Jacobian scale factor 1). It also selects
+zero), scale factor 0.01953125 and Jacobian scale factor 1. The scale factor
+is 10/512: on a uniform mesh of spacing h the response of this operator to
+the mode that alternates from cell to cell in both directions is
+512 = (4*2)^3 times `scaleFactor`/h^2. It also selects
 `mixedImplicitStiffness twoMu` and `scaleMixedPETScFields yes`. The PETSc
 options are those of the published configuration: a Schur-complement field
 split with BoomerAMG blocks and a relative linear tolerance of 1e-3. For this

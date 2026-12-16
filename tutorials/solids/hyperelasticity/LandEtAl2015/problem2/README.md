@@ -78,7 +78,7 @@ from the `petsc` case. It uses one representative stabilisation
 configuration: momentum
 `diffStencilLaplacian` (scale factor 20) and pressure
 `generalisedEvenOrderLaplacian` with m = `laplacianPower` = 2 (counted from
-zero), unnormalised (scale factor 0.1, Jacobian scale factor 1), with
+zero; scale factor 0.1, Jacobian scale factor 1), with
 `mixedImplicitStiffness twoMu` and `scaleMixedPETScFields yes`, and the
 published PETSc settings (`petscOptions.split`: a Schur-complement field
 split with BoomerAMG blocks and a relative linear tolerance of 1e-3). The

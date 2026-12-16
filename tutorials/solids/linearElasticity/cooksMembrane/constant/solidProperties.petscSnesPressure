@@ -32,8 +32,10 @@ linearGeometryTotalDisplacementCoeffs
     scaleMixedPETScFields yes;
 
     // One representative stabilisation configuration: the pressure term is
-    // the generalised even-order Laplacian with m = laplacianPower = 2,
-    // spectrally normalised with two reference Nyquist directions
+    // the generalised even-order Laplacian with m = laplacianPower = 2. Its
+    // scale factor is 10/512: the response of this operator to the mode that
+    // alternates from cell to cell in both directions is 512 = (4*2)^3 times
+    // scaleFactor/h^2
     stabilisation
     {
         momentum
@@ -44,12 +46,10 @@ linearGeometryTotalDisplacementCoeffs
 
         pressure
         {
-            type                       generalisedEvenOrderLaplacian;
-            laplacianPower             2;
-            spectralNormalisation      true;
-            referenceNyquistDirections 2;
-            scaleFactor                10;
-            scaleFactorJacobian        1;
+            type                generalisedEvenOrderLaplacian;
+            laplacianPower      2;
+            scaleFactor         0.01953125;
+            scaleFactorJacobian 1;
         }
     }
 }

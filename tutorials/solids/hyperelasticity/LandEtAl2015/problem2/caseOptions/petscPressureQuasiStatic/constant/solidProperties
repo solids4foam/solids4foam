@@ -40,8 +40,7 @@ solidModel     nonLinearGeometryTotalLagrangianTotalDisplacement;
     scaleMixedPETScFields yes;
 
     // One representative stabilisation configuration: the pressure term is
-    // the generalised even-order Laplacian with m = laplacianPower = 2,
-    // unnormalised
+    // the generalised even-order Laplacian with m = laplacianPower = 2
     stabilisation
     {
         momentum

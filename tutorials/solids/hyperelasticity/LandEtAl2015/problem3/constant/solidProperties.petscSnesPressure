@@ -36,7 +36,7 @@ solidModel     nonLinearGeometryTotalLagrangianTotalDisplacement;
 
     // The published stabilisation: momentum diffStencilLaplacian (scale
     // factor 20) and the pressure term the generalised even-order Laplacian
-    // with m = laplacianPower = 2 (m counted from zero), unnormalised
+    // with m = laplacianPower = 2 (m counted from zero)
     stabilisation
     {
         momentum

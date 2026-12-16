@@ -91,7 +91,7 @@ displacement-pressure formulation of the total-Lagrangian solid model
 (`solvePressure yes`), with one representative stabilisation configuration:
 momentum `diffStencilLaplacian` (scale factor 0.1) and pressure
 `generalisedEvenOrderLaplacian` with m = `laplacianPower` = 2 (counted from
-zero), unnormalised, with scale factor and Jacobian scale factor 0.125. It
+zero), with scale factor and Jacobian scale factor 0.125. It
 selects `mixedImplicitStiffness twoMu` and `scaleMixedPETScFields yes`, and
 the published PETSc settings: a Schur-complement field split with BoomerAMG
 blocks and a relative linear tolerance of 1e-3. On the default mesh it gives

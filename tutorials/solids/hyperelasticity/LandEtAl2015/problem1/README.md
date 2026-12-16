@@ -130,7 +130,7 @@ beam and a bulk modulus of 16 MPa (`mechanicalProperties.petscSnesPressure`).
 The case uses one representative stabilisation configuration: momentum
 `diffStencilLaplacian` (scale factor 0.1) and pressure
 `generalisedEvenOrderLaplacian` with m = `laplacianPower` = 2 (counted from
-zero), unnormalised (scale factor 0.1, Jacobian scale factor 1), with
+zero; scale factor 0.1, Jacobian scale factor 1), with
 `mixedImplicitStiffness twoMu` and `scaleMixedPETScFields yes`. The PETSc
 options are the published Schur-complement field split with BoomerAMG blocks
 and a relative linear tolerance of 1e-3. The files of the approach have the

@@ -90,8 +90,8 @@ four ways (the `displacement` and `pressure` arms first, then
 The active tension and endocardial pressure ramp together over 100 load
 steps. The solid model uses `mixedImplicitStiffness twoMu` and
 `scaleMixedPETScFields yes`, with momentum `diffStencilLaplacian` (scale
-factor 20) and pressure scale factors 0.1 (residual) and 1 (Jacobian),
-unnormalised. The preconditioner and Krylov settings are the published ones (a
+factor 20) and pressure scale factors 0.1 (residual) and 1 (Jacobian). The
+preconditioner and Krylov settings are the published ones (a
 lower Schur-complement field split with a BoomerAMG V-cycle per block and a
 relative linear tolerance of 1e-3). The published allowance for failed linear
 solves, its raised iteration and function-evaluation limits and its looser
