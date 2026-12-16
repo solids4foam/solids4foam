@@ -110,6 +110,7 @@ REGRESSION_TESTS=(
     "solids/hyperelasticity/cylinderCrush"
     "solids/hyperelasticity/blockPunch"
     "solids/hyperelasticity/longWall"
+    "solids/hyperelasticity/LandEtAl2015/problem1"
     "solids/hyperelasticity/LandEtAl2015/problem2"
     "solids/hyperelasticity/LandEtAl2015/problem3"
     "solids/hyperelasticity/ArosticaEtAl2025/benchmark1"
@@ -197,6 +198,7 @@ REGRESSION_TESTS=(
     "../applications/test/quasiMonolithicBodyForce/case"
     "../applications/test/quasiMonolithicParallelRestart/case"
     "../applications/test/wallNormalViscousTerm/case"
+    "../applications/test/stabilisationFourierCheck/case"
 )
 
 # The known slow regression cases, which start first, so that with -j the

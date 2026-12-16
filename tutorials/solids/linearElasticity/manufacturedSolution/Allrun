@@ -9,6 +9,7 @@ Usage: ./Allrun [approach] [mesh]
 
 approach: segregated (default),
           petscSnes,
+          petscSnesPressure (mixed displacement-pressure),
           highOrder-movingLeastSquares,
           highOrder-kExactLeastSquares,
           highOrder-pointLeastSquares
@@ -25,7 +26,7 @@ APPROACH="${1:-segregated}"
 MESH="${2:-hex}"
 
 case "$APPROACH" in
-    segregated|petscSnes|highOrder-movingLeastSquares|highOrder-kExactLeastSquares|highOrder-pointLeastSquares) ;;
+    segregated|petscSnes|petscSnesPressure|highOrder-movingLeastSquares|highOrder-kExactLeastSquares|highOrder-pointLeastSquares) ;;
     *)
         echo "Error: unknown approach '$APPROACH'"
         usage

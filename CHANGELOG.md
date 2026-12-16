@@ -8,6 +8,19 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- `manufacturedSolution` tutorial: a mixed displacement-pressure approach
+  (`petscSnesPressure`) with pressure-error norms, a regression arm and a
+  verification variant with measured convergence orders. The regression arm
+  also checks the SNES seeding of a second time step, serial against
+  2-processor results, and the sign and processor coefficients of the
+  assembled Jacobian blocks.
+- `Test-stabilisationFourierCheck`, which verifies the stabilisation operators
+  against their analytical Fourier symbols, by Aaron Mullen-Hales (#702), with
+  its regression case in `applications/test/stabilisationFourierCheck`: the
+  eigenvalue checks, a parameter-validation check and an example of its
+  field output. It covers `laplacian`, `JamesonSchmidtTurkel`,
+  `diffStencilLaplacian`, `RhieChow` and `generalisedEvenOrderLaplacian` with
+  `laplacianPower` 0, 1 and 2; the last model is therefore kept.
 - The `kovasznayFlow` tutorial verifies the high-order `newtonIcoFluid`
   residual with convection on the steady Kovasznay flow at Re = 40, which has
   inflow and outflow boundaries and a convection term that is not a gradient.
@@ -413,6 +426,30 @@ release. For complete commit-level details and contributor information, see the
   `tractionPatchSurfaceGradient` (#756) and the outlet
   `fluxConsistentPatches` entry (#776). The coarse case is part of
   `tutorials/Alltest-regression`.
+- Mixed displacement-pressure arms, each with one representative
+  stabilisation configuration, `mixedImplicitStiffness twoMu` and the scaled
+  PETSc system, in the tutorials:
+  - `linearElasticity/cooksMembrane` (`petscSnesPressure`): the nearly
+    incompressible membrane (nu = 0.4999), with a verification approach
+    against Bijelonja et al. (2006);
+  - `hyperelasticity/cooksMembrane` (`petscSnesPressure`), with an optional
+    refinement (`CELLS_PER_SIDE`) and a plot against the Abaqus and deal.II
+    references;
+  - `LandEtAl2015/problem1` (`petscSnesPressure`), which previously ran on
+    foam-extend only, with a plot against the solutions of Land et al.
+    (2015) and a regression test;
+  - `LandEtAl2015/problem2` (`petscPressure`), quasi-static as published, with
+    a verification variant;
+  - `LandEtAl2015/problem3` (`petscSnesPressure`): the published
+    configuration, with the analytic fibre definition of the benchmark, a bulk
+    modulus of 160 MPa and quasi-static load steps, extracting the deformed
+    apices and mid-wall line, with a plot and a regression arm. The existing
+    `displacement` and `pressure` arms are unchanged.
+- An `analyticLand2015` method for the `setFibreField` utility, selected in
+  `system/setFibreFieldDict`: `t` and the fibre field of problem 3 of Land et
+  al. (2015), evaluated from the ellipsoid parametrisation of the problem
+  definition, by Aaron Mullen-Hales. The default method, `rossiLassila`, is
+  unchanged.
 - Cook's membrane verification studies now store the per-mesh tip
   displacements of the published references migrated from solid-benchmarks
   (Simo and Armero, César de Sá et al., Areias and Abaqus for the
@@ -874,6 +911,21 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- Mixed displacement-pressure solids (`solvePressure` with
+  `linearGeometryTotalDisplacement` and
+  `nonLinearGeometryTotalLagrangianTotalDisplacement`): the mixed PETSc
+  system is now always scaled. The pressure unknown is stored as p/s and the
+  pressure rows are multiplied by s, the volume average of the implicit
+  stiffness `impK` (the laws' deviatoric scalar tangent), based on the
+  scaling of Philip Cardiff and Chanikya Valeti (#627). The converged
+  solution is unchanged, but the SNES residual norm changes for existing
+  mixed cases, so `snes_atol`, and `snes_rtol` where the initial pressure
+  residual dominates, may need retuning. Without the scaling the linear
+  solves of the `manufacturedSolution` mixed case fail on refined meshes.
+  One scale serves the whole mesh, and a warning is printed when `impK`
+  varies by more than a factor of two, e.g. between materials.
+- `generalisedEvenOrderLaplacian` stabilisation: a negative `laplacianPower`
+  is now a fatal error (#702).
 - `decayingTaylorGreenVortex` tutorial: the Newton solver sets the
   differencing parameter of the matrix-free product with `mat_mffd_err 1e-6`
   and preconditions the pressure block with hypre BoomerAMG instead of
@@ -1525,14 +1577,14 @@ release. For complete commit-level details and contributor information, see the
   them, and the build workflows cover v2312 and newer only. The code paths
   that were kept for them are removed.
 
-- **Breaking:** the `gradDiv`, `generalisedEvenOrderLaplacian` and
-  `volStrainRate` stabilisation models, which no tutorial or test used, are
-  removed; use `alpha`, `laplacian`, `diffStencilLaplacian`, `RhieChow` or
-  `JamesonSchmidtTurkel`. The `physicalDamping` mode of `volStrainRate` has
-  no direct replacement; the removed models can be restored from the git
-  history if needed. The foam-extend-only `cellRemovalFvMesh` dynamic
-  mesh and its `epsilonPEq` cell removal law, and the foam-extend-only
-  `newDynamicBodyFvMesh`, are removed too.
+- **Breaking:** the `gradDiv` and `volStrainRate` stabilisation models,
+  which no tutorial or test used, are removed; use `alpha`, `laplacian`,
+  `diffStencilLaplacian`, `RhieChow` or `JamesonSchmidtTurkel`. The
+  `physicalDamping` mode of `volStrainRate` has no direct replacement; the
+  removed models can be restored from the git history if needed. The
+  foam-extend-only `cellRemovalFvMesh` dynamic mesh and its `epsilonPEq` cell
+  removal law, and the foam-extend-only `newDynamicBodyFvMesh`, are removed
+  too.
 - Unused sources are removed from `solids4FoamModels`: `SymmTensor4thOrder`,
   `mechanicalEnergies`, `pointFieldFunctions`,
   `minEdgeLength`, `realEigenValues` and the log/exp field functions in
@@ -1704,6 +1756,10 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `linearGeometryTotalDisplacement` now refuses `solvePressure` with the
+  high-order Jacobian, as the total-Lagrangian solver does: that Jacobian
+  reconstructs the shear modulus from the implicit stiffness assuming
+  impK = (4/3)μ + K, which is negative for the mixed formulation.
 - The high-order Jacobian (`highOrderJacobian true`) with
   `kExactLeastSquares` or `pointLeastSquares` assembles symmetry-plane faces
   with the coefficient layout of these schemes: the physical neighbours, the

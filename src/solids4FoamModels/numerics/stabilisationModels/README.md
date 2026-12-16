@@ -50,11 +50,51 @@ The currently available model types in this directory are:
 
 - `alpha`
 - `diffStencilLaplacian`
+- `generalisedEvenOrderLaplacian`
 - `JamesonSchmidtTurkel`
 - `laplacian`
 - `multiple` — composite model combining two or more models (see below)
 - `RhieChow` — Rhie-Chow-type stabilisation, implemented in
   [`diffStencilLaplacianStab/RhieChowStab`](https://github.com/solids4foam/solids4foam/blob/development/src/solids4FoamModels/numerics/stabilisationModels/diffStencilLaplacianStab/RhieChowStab)
+
+## Fourier Symbols
+
+On a uniform, orthogonal, periodic Cartesian mesh of spacing h, the Fourier
+modes are eigenmodes of the Laplacian-family operators. With
+`a_q = 4*sin^2(theta_q/2)` for the mode angle `theta_q` in direction q and
+`A = sum_q a_q`, the eigenvalue of each operator applied to a pressure mode,
+before the face weight `rAUf`, is:
+
+<!-- markdownlint-disable MD013 -->
+
+| Model | m | Eigenvalue | At the mode that is Nyquist in r directions |
+| --- | ---: | --- | --- |
+| `laplacian` | 0 | `-scaleFactor*A` | `-4*r*scaleFactor` |
+| `generalisedEvenOrderLaplacian`, m >= 1 | `laplacianPower` | `-scaleFactor*A^(m+1)/h^2` | `-(4*r)^(m+1)*scaleFactor/h^2` |
+| `JamesonSchmidtTurkel` | 1 | `-scaleFactor*A^2/h^2` | `-(4*r)^2*scaleFactor/h^2` |
+| `diffStencilLaplacian`, `RhieChow` | — | `-scaleFactor*sum_q a_q^2/(4*h^2)` | `-4*r*scaleFactor/h^2` |
+
+<!-- markdownlint-enable MD013 -->
+
+The order is m = `laplacianPower`, counted from zero: m = 0 is the Laplacian,
+m = 1 the bi-Laplacian and m = 2 the sixth-order operator, with m + 1
+repeated Laplacian factors. `generalisedEvenOrderLaplacian` with m = 0 is the
+`laplacian` model and with m = 1 the `JamesonSchmidtTurkel` model. The
+`diffStencilLaplacian`/`RhieChow` symbol holds with a centred cell gradient
+and linear interpolation; its shape is that of a directionally split
+bi-Laplacian. `Test-stabilisationFourierCheck` and its case in
+`applications/test/stabilisationFourierCheck` verify these symbols against
+the implemented operators.
+
+The table gives the operator, not the magnitude of the complete
+stabilisation term in a solver residual, which is further weighted by
+`rAUf`. In the mixed solid models `|rAUf|` is about `h^2/(2*nD*impK)` on a
+uniform mesh in nD dimensions with implicit stiffness `impK` and no inertia.
+The damping of the grid-scale modes is then independent of h for every model
+except m = 0, for which it is `O(h^2)` and vanishes under refinement. The
+last column shows how the same `scaleFactor` gives different strengths in
+different models: 4r for `diffStencilLaplacian`, 16r^2 for m = 1 and 64r^3
+for m = 2, in units of `scaleFactor/h^2`.
 
 ## Usage Pattern
 

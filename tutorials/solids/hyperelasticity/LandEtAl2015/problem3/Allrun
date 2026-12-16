@@ -9,6 +9,12 @@
 # e.g. > ./Allrun pressure
 # The "pressure" and "parallel" arguments can be combined in any order.
 
+# The argument "petscSnesPressure" selects the configuration of the published
+# mixed-formulation results instead: the analytic fibre definition of the
+# benchmark, a bulk modulus of 160 MPa, quasi-static load steps, and the
+# generalised even-order Laplacian pressure stabilisation with m = 2. It
+# writes the deformed apex positions and mid-wall line, and plots the line
+
 # You can set the mesh number with the MESH_NUMBER variable, which defaults to
 # 1, e.g. > MESH_NUMBER=2 ./Allrun parallel
 
@@ -39,14 +45,69 @@ do
     if [[ "$arg" == "pressure" ]]
     then
         APPROACH="pressure"
+    elif [[ "$arg" == "petscSnesPressure" ]]
+    then
+        APPROACH="petscSnesPressure"
     fi
 done
 echo "Using the $APPROACH formulation"
+
+# runApplication does not rerun an application whose log file exists, so a
+# second ./Allrun in a case that has already been run would keep the previous
+# mesh, fibre field and solution. Run ./Allclean first, in particular before
+# changing the configuration
+for log in log.blockMesh log.extrudeMesh log.createPatch log.setFibreField \
+    log.decomposePar log.solids4Foam log.reconstructPar log.postProcess
+do
+    if [[ -e "$log" ]]
+    then
+        echo "This case has already been run ($log exists): run ./Allclean" \
+            "before ./Allrun, e.g. to change the configuration" >&2
+        exit 1
+    fi
+done
+
+# The files the displacement and pressure formulations share are kept as
+# "*.default" and linked into place, unless a regular file has replaced the
+# link. The petscSnesPressure files, linked below, override them
+for file in $(find ./system ./constant -name "*.default")
+do
+    if [[ -L "${file%.*}" || ! -e "${file%.*}" ]]
+    then
+        ln -vnsf "${file##*/}" "${file%.*}"
+    fi
+done
+if [[ -L system/setFibreFieldDict ]]
+then
+    rm -f system/setFibreFieldDict
+fi
 
 for file in $(find ./system ./constant -name "*.$APPROACH")
 do
     ln -vnsf "${file##*/}" "${file%.*}"
 done
+
+# With petscSnesPressure, stop at the first required step that fails, before
+# any step that depends on it. runApplication and runParallel return the exit
+# status of the command they run (mpirun for runParallel); they run it here,
+# since a case that has already been run is refused above. A completed OpenFOAM
+# application also writes "End" to its log, which is checked as well. This is
+# not a check of numerical convergence, which the solver log reports. The
+# displacement and pressure arms continue as before
+stopIfFailed()
+{
+    local status="$1"
+    local log="$2"
+
+    [[ "$APPROACH" == "petscSnesPressure" ]] || return 0
+
+    if [[ "$status" -ne 0 ]] || ! grep -q "^End" "$log" 2> /dev/null
+    then
+        echo "${log#log.} failed (exit status $status, see $log):" \
+            "the dependent steps are not run" >&2
+        exit 1
+    fi
+}
 
 # Restore 0 directory frm 0.orig
 restore0Dir
@@ -57,25 +118,97 @@ restore0Dir
 #     3. Remove empty patches
 runApplication blockMesh \
     -dict verification/mesh/blockMeshDict.$MESH_NUMBER
+stopIfFailed $? log.blockMesh
 runApplication extrudeMesh \
     -dict verification/mesh/extrudeMeshDict.$MESH_NUMBER
+stopIfFailed $? log.extrudeMesh
 runApplication createPatch -overwrite
+stopIfFailed $? log.createPatch
 
 # Set the fibre field
 runApplication setFibreField
+stopIfFailed $? log.setFibreField
 
 # Run the solver
 if [[ " $* " == *" parallel "* ]]
 then
     # Decompose the mesh
     runApplication decomposePar
+    stopIfFailed $? log.decomposePar
 
     # Run the solver in parallel
     runParallel solids4Foam
+    stopIfFailed $? log.solids4Foam
 
     # Reconstruct the results
     runApplication reconstructPar
+    stopIfFailed $? log.reconstructPar
 else
     # Run the solver in serial
     runApplication solids4Foam
+    stopIfFailed $? log.solids4Foam
+fi
+
+if [[ "$APPROACH" == "petscSnesPressure" ]]
+then
+    # Sample D along the undeformed mid-wall line of Land et al. (2015),
+    # x = r_s sin(u), y = 0, z = r_l cos(u) with r_s = 8.5 mm, r_l = 18.5 mm
+    # and u from -pi (apex) to -acos(5/18.5) (base), at 100 points
+    awk 'BEGIN {
+        pi = atan2(0, -1); rs = 0.0085; rl = 0.0185; n = 100
+        u1 = -atan2(sqrt(1 - (5/18.5)^2), 5/18.5)
+        print "type            sets;"
+        print "libs            (sampling);"
+        print "interpolationScheme cellPoint;"
+        print "setFormat       raw;"
+        print "fields          (D);"
+        print "sets"
+        print "{"
+        print "    midLine"
+        print "    {"
+        print "        type    cloud;"
+        print "        axis    xyz;"
+        print "        points"
+        print "        ("
+        for (i = 0; i < n; i++) {
+            u = -pi + i*(u1 + pi)/(n - 1)
+            printf "            (%.12g 0 %.12g)\n", rs*sin(u), rl*cos(u)
+        }
+        print "        );"
+        print "    }"
+        print "}"
+    }' > system/sampleMidLine
+    runApplication postProcess -func sampleMidLine -latestTime
+    stopIfFailed $? log.postProcess
+
+    # Deformed apex z coordinate (mm), from the final displacement of a
+    # solidPointDisplacement file. A missing file, a malformed or nonnumeric
+    # data line, or a file without data is an error (probeZ.awk)
+    apexZ()
+    {
+        if [[ ! -r "$2" ]]
+        then
+            echo "$2: missing" >&2
+            return 1
+        fi
+        awk -v z0="$1" -f probeZ.awk "$2"
+    }
+    probe=postProcessing/0/solidPointDisplacement
+    if ! endoZ=$(apexZ -17 "${probe}_endoApex.dat") \
+    || ! epiZ=$(apexZ -20 "${probe}_epiApex.dat")
+    then
+        echo "Cannot read the apex displacements in postProcessing/0" >&2
+        exit 1
+    fi
+    echo "Deformed endocardial apex z = $endoZ mm, epicardial apex z = $epiZ mm"
+    echo "(the converged incompressible solution of one participant of Land et"
+    echo "al. (2015), Simula-FEniCS, is -12.35 mm and -15.45 mm)"
+
+    if command -v gnuplot &> /dev/null
+    then
+        echo "Generating midLine.png using gnuplot"
+        gnuplot -e "endoZ = $endoZ; epiZ = $epiZ" plotMidLine.gnuplot \
+            &> /dev/null \
+            || echo "gnuplot failed; the results above are unaffected"
+    fi
 fi

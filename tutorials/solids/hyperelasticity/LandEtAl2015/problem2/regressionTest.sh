@@ -70,6 +70,15 @@ SIGMA_MAX=2.5e2
 SIGMA_PD_MIN=6.8e2
 SIGMA_PD_MAX=7.6e2
 
+# The petscPressureQuasiStatic arm (mixed displacement-pressure) is
+# quasi-static, as the published problem is, where the petsc and petscPressure
+# arms are dynamic, so at the shortened end time its peak von Mises stress is
+# that of the static solution at 2% of the pressure ramp, 298.298
+# (OpenFOAM.com v2312, PETSc 3.22, macOS), not the 155 of the petsc arm. The
+# band is +-5 %
+SIGMA_MIXED_MIN=2.83e2
+SIGMA_MIXED_MAX=3.13e2
+
 # The petsc arm's Max sigmaEq on the removed legacy mechanicalModel, from the
 # last commit that had it (mcl-stage8-coverage, c3a92b3d), on OpenFOAM.com
 # v2512, the one fork the petsc arm runs on. The framework is not expected to
@@ -88,11 +97,24 @@ REF_PETSC_REL_TOL=0.01
 # figures the log prints
 REF_ISOTROPIC_FUNG_REL_TOL=1e-5
 
+# The petscPressure arm is the petsc case solved with the mixed
+# displacement-pressure formulation, with the stabilisation of problem3. It is
+# a different discretisation, so it is held to a reference of its own, as
+# problem3's mixed arm is: 191.817 on OpenFOAM.com v2412 (PETSc 3.22), 24 %
+# above the displacement arm at this early time (problem3's mixed arm differs
+# from its displacement arm by a similar amount). It runs with the predictor,
+# so it covers the total-Lagrangian mixed predictor, which inserts the scaled
+# pressure into the PETSc solution vector
+REF_PRESSURE_SIGMA=191.817
+REF_PRESSURE_REL_TOL=2e-3
+
 SOLVER_LOGFILE="log.solids4Foam"
 ALLRUN_LOGFILE="log.Allrun"
 
 APPROACHES=(
     "petsc"
+    "petscPressure"
+    "petscPressureQuasiStatic"
     "pressureDisplacement"
     "isotropicFung"
 )
@@ -160,7 +182,11 @@ prepare_case() {
     # The isotropicFung arm is not an Allrun option: it is the petsc case
     # with the material replaced, as the tutorial README describes
     local options="${approach}"
-    if [[ "${approach}" == "isotropicFung" ]]; then
+    if [[ "${approach}" == petscPressure* ]]; then
+        # The petsc case with a mixed formulation laid over it, which
+        # keeps the petsc controlDict
+        options="petsc"
+    elif [[ "${approach}" == "isotropicFung" ]]; then
         options="petsc"
         cp -a \
             "${case_dir}/caseOptions/isotropicFung/constant/mechanicalProperties" \
@@ -277,6 +303,16 @@ for approach in "${APPROACHES[@]}"; do
         continue
     fi
 
+    # The mixed arm must have solved the mixed system, scaled as it always is
+    if [[ "${approach}" == petscPressure* ]] \
+        && ! grep -q "Mixed system pressure scale" \
+            "${case_dir}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: ${approach}: did not solve the mixed displacement-pressure system"
+        failures=$((failures + 1))
+        continue
+    fi
+
     # Otherwise an arm whose material was not replaced would run the petsc
     # arm's GuccioneElastic and agree with it trivially
     if [[ "${approach}" == "isotropicFung" ]] \
@@ -301,6 +337,9 @@ for approach in "${APPROACHES[@]}"; do
     if [[ "${approach}" == "pressureDisplacement" ]]; then
         sigma_min="${SIGMA_PD_MIN}"
         sigma_max="${SIGMA_PD_MAX}"
+    elif [[ "${approach}" == "petscPressureQuasiStatic" ]]; then
+        sigma_min="${SIGMA_MIXED_MIN}"
+        sigma_max="${SIGMA_MIXED_MAX}"
     fi
 
     if awk "BEGIN {exit !(${sigma} >= ${sigma_min} && ${sigma} <= ${sigma_max})}"
@@ -314,6 +353,8 @@ for approach in "${APPROACHES[@]}"; do
 
     if [[ "${approach}" == "petsc" ]]; then
         petsc_sigma="${sigma}"
+    elif [[ "${approach}" == "petscPressure" ]]; then
+        pressure_sigma="${sigma}"
     elif [[ "${approach}" == "isotropicFung" ]]; then
         fung_sigma="${sigma}"
     fi
@@ -329,6 +370,20 @@ if [[ -n "${petsc_sigma:-}" ]]; then
     else
         printf "FAIL: differs from the reference by more than the reformulation explains (%.6g vs %.6g)\n" \
             "${petsc_sigma}" "${REF_PETSC_SIGMA}"
+        failures=$((failures + 1))
+    fi
+fi
+
+# The petscPressure arm against its own reference
+if [[ -n "${pressure_sigma:-}" ]]; then
+    if awk "BEGIN {exit !((${pressure_sigma} - ${REF_PRESSURE_SIGMA})^2 \
+        <= (${REF_PRESSURE_REL_TOL}*${REF_PRESSURE_SIGMA})^2)}"
+    then
+        printf "PASS: petscPressure matches its reference (%.6g vs %.6g)\n" \
+            "${pressure_sigma}" "${REF_PRESSURE_SIGMA}"
+    else
+        printf "FAIL: petscPressure moved from its reference (%.6g vs %.6g)\n" \
+            "${pressure_sigma}" "${REF_PRESSURE_SIGMA}"
         failures=$((failures + 1))
     fi
 fi

@@ -6,6 +6,10 @@ IFS=$'\n\t'
 # solids4Foam Allrun script
 # Allows selection of solution approach:
 #   petsc                 (default; PETSc SNES)
+#   petscPressure         (PETSc SNES, mixed displacement-pressure)
+#   petscPressureQuasiStatic
+#                         (PETSc SNES, mixed displacement-pressure,
+#                         quasi-static)
 #   pressureDisplacement  (foam-extend; coupled pressure-displacement)
 # -------------------------------------------------------------------------
 
@@ -16,6 +20,8 @@ Usage:
 
 Where [approach] is one of:
   petsc                                (default)
+  petscPressure                        (mixed displacement-pressure)
+  petscPressureQuasiStatic             (mixed, quasi-static)
   pressureDisplacement
   parallel                             (shorthand for: petsc parallel)
 
@@ -23,6 +29,8 @@ Examples:
   ./Allrun
   ./Allrun petsc
   ./Allrun petsc parallel
+  ./Allrun petscPressure
+  ./Allrun petscPressureQuasiStatic
   ./Allrun pressureDisplacement
   ./Allrun parallel
 EOF
@@ -58,7 +66,7 @@ elif [[ "${2:-}" == "parallel" ]]; then
 fi
 
 case "${APPROACH}" in
-    petsc)
+    petsc|petscPressure|petscPressureQuasiStatic)
         solids4Foam::caseDoesNotRunWithFoamExtend
         solids4Foam::caseDoesNotRunWithOpenFOAMOrg
         solids4Foam::requirePetscOrExitSilently
@@ -121,6 +129,23 @@ select_petsc_case() {
     cp -a "caseOptions/${variant}"/petscOptions.* .
 }
 
+# The petsc case with the files of a mixed displacement-pressure option laid
+# over it: its solid model and solver settings and, if it has any, its PETSc
+# options
+select_petsc_pressure_case() {
+    local options="${1:-petscPressure}"
+
+    select_petsc_case petsc
+
+    echo "Using the mixed displacement-pressure formulation (${options})"
+    copy_contents "caseOptions/${options}/constant" constant
+    copy_contents "caseOptions/${options}/system" system
+
+    if compgen -G "caseOptions/${options}/petscOptions.*" > /dev/null; then
+        cp -a "caseOptions/${options}"/petscOptions.* .
+    fi
+}
+
 select_pressure_displacement_case() {
     echo "Using pressureDisplacement approach"
 
@@ -144,6 +169,12 @@ select_pressure_displacement_case() {
 case "${APPROACH}" in
     petsc)
         select_petsc_case petsc
+        ;;
+    petscPressure)
+        select_petsc_pressure_case petscPressure
+        ;;
+    petscPressureQuasiStatic)
+        select_petsc_pressure_case petscPressureQuasiStatic
         ;;
     pressureDisplacement)
         select_pressure_displacement_case
