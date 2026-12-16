@@ -264,6 +264,107 @@ check_rel "same decomposition" \
 
 check_run_refs "same decomposition" "${SAME}"
 
+# Run references reported by a run (full precision) against those stored in
+# processor0/TIME/fluid/uniform/blockConvergenceReferences, for each block in
+# the report; prints the blocks that differ, nothing when all agree
+compare_run_refs() {
+    local caseDir="$1" time="$2"
+    local file="${caseDir}/processor0/${time}/fluid/uniform"
+    file="${file}/blockConvergenceReferences"
+    awk '
+        FNR == NR {
+            if ($2 ~ /;$/) {v = $2; sub(/;$/, "", v); stored[$1] = v}
+            next
+        }
+        /run reference/ && $1 ~ /:$/ {
+            b = $1; sub(/:$/, "", b); n++
+            if (!(b in stored) || stored[b] != $NF)
+                print b " (reported " $NF ", stored " stored[b] ")"
+        }
+        END {if (n == 0) print "no run references reported"}
+    ' "${file}" "${caseDir}/log.solids4Foam"
+}
+
+# Low writePrecision: the references are written at full precision and read
+# back exactly. The restart from RESTART_TIME writes END_TIME at
+# writePrecision 6, and a one-step restart from END_TIME must report the
+# stored values digit for digit
+LOWPREC="${TEST_ROOT}/lowWritePrecision"
+rm -rf "${LOWPREC}"
+cp -a "${CONT}" "${LOWPREC}"
+(
+    cd "${LOWPREC}"
+    rm -rf postProcessing
+    remove_later_times
+    "${SOLIDS4FOAM_SED}" -i \
+        -e "s/^\(startFrom[[:space:]]*\).*/\1latestTime;/" \
+        -e "s/^\(writePrecision[[:space:]]*\).*/\16;/" \
+        system/controlDict
+)
+lowprec_ok=true
+(cd "${LOWPREC}" && solids4Foam::runParallel -o solids4Foam > /dev/null) \
+    || lowprec_ok=false
+if [[ "${lowprec_ok}" == true ]]; then
+    "${SOLIDS4FOAM_SED}" -i \
+        "s/^\(endTime[[:space:]]*\).*/\1$(awk "BEGIN {print ${END_TIME} + 0.001}");/" \
+        "${LOWPREC}/system/controlDict"
+    (cd "${LOWPREC}" && solids4Foam::runParallel -o solids4Foam > /dev/null) \
+        || lowprec_ok=false
+fi
+if [[ "${lowprec_ok}" != true ]]; then
+    echo "FAIL: low-writePrecision restart exited with an error" \
+         "(see ${LOWPREC}/log.solids4Foam)"
+    failures=$((failures + 1))
+else
+    differ=$(compare_run_refs "${LOWPREC}" "${END_TIME}")
+    if [[ -z "${differ}" ]]; then
+        echo "PASS: run references written at writePrecision 6 read back"
+        echo "      exactly"
+    else
+        echo "FAIL: run references not read back exactly at writePrecision"
+        echo "      6: ${differ}"
+        failures=$((failures + 1))
+    fi
+fi
+
+# Missing references: a restart without the stored references runs to the
+# end and warns; a new run does not warn
+MISSING="${TEST_ROOT}/missingReferences"
+rm -rf "${MISSING}"
+cp -a "${CONT}" "${MISSING}"
+(
+    cd "${MISSING}"
+    rm -rf postProcessing
+    remove_later_times
+    rm -f processor*/"${RESTART_TIME}"/fluid/uniform/blockConvergenceReferences
+    "${SOLIDS4FOAM_SED}" -i \
+        "s/^\(startFrom[[:space:]]*\).*/\1latestTime;/" system/controlDict
+)
+(cd "${MISSING}" && solids4Foam::runParallel -o solids4Foam > /dev/null) || {
+    echo "FAIL: restart without the stored references exited with an error" \
+         "(see ${MISSING}/log.solids4Foam)"
+    failures=$((failures + 1))
+}
+if [[ -n "$(cd "${MISSING}" && final_tip_disp "${RESTART_TIME}")" ]] \
+&& grep -q "blockConvergenceReferences is missing" \
+    "${MISSING}/log.solids4Foam"
+then
+    echo "PASS: restart without the stored references runs to the end and"
+    echo "      warns"
+else
+    echo "FAIL: restart without the stored references did not run to the"
+    echo "      end with a warning (see ${MISSING}/log.solids4Foam)"
+    failures=$((failures + 1))
+fi
+if grep -q "blockConvergenceReferences is missing" "${CONT}/log.solids4Foam"
+then
+    echo "FAIL: the new run warns about missing stored references" \
+         "(see ${CONT}/log.solids4Foam)"
+    failures=$((failures + 1))
+else
+    echo "PASS: the new run does not warn about stored references"
+fi
+
 # Reconstruct the restart time, for the two re-decompositions
 reconstruct_restart_time() {
     local caseDir="$1"
