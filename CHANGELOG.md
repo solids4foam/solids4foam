@@ -195,8 +195,7 @@ release. For complete commit-level details and contributor information, see the
   that the decomposition, and hence the parallel results, are repeatable;
   patches that do not match one-to-one stop it unless their interface is
   declared `nonConformal yes`. It
-  needs a fixed time step, as the extrapolation of the convecting flux
-  assumes a constant `deltaT`: `adjustTimeStep yes` or a change of `deltaT`
+  needs a fixed time step: `adjustTimeStep yes` or a change of `deltaT`
   stops the run, and a time step whose Newton solve fails is not retried
   with a smaller one. The solid block of the Jacobian can be the coloured
   finite-difference Jacobian (`solidJacobian`). The fluid mesh is moved by a
@@ -1101,7 +1100,7 @@ release. For complete commit-level details and contributor information, see the
     `scaleFactor` is 0, so cases that do not set it are unchanged);
   - the Jacobian contains the segregated upwind `fvm::div(phi,U)`, inserted
     by the model; the Newton tensor terms of `div(phi,U)` are added with the
-    new `addNewtonDivPhiU`, unless the flux is extrapolated. The Rhie–Chow
+    new `addNewtonDivPhiU`. The Rhie–Chow
     part of the pressure block has no contribution from non-coupled
     boundary faces, where the residual's face flux is zero. With
     `-snes_mf_operator` the Jacobian changes alter iteration counts, not the
@@ -1634,6 +1633,18 @@ release. For complete commit-level details and contributor information, see the
 - The `residualFile` option of the solid models is removed (#606). Only
   `solidModel::converged()` wrote `residual.dat`, so no solid model wrote it
   any more. A case that still sets it runs as before, without the file.
+- The extrapolated (explicit old-time) convecting flux of `newtonIcoFluid` is
+  removed, with the `forceImplicitFlux` and `fluidFluxExtrapolationAlgorithm1`
+  entries that controlled it (#878). The convecting flux of the residual and
+  the Jacobian is always the flux of the current velocity, in standalone runs
+  and in the quasi-monolithic coupling (`NewtonQuasiMonolithic`). A case that
+  still sets either entry runs, with a warning that the entry is no longer
+  used. The tutorials and tests all set `forceImplicitFlux yes`, so their
+  results do not change; a quasi-monolithic case that did not set
+  `forceImplicitFlux` used the extrapolated flux and now uses the implicit
+  one, so its results change. The fluid Courant number that the coupling
+  prints before each solve is now that of the velocity at the start of the
+  time step, instead of the extrapolated velocity.
 
 ### Fixed
 

@@ -24,8 +24,6 @@ newtonIcoFluidCoeffs
     // wall-normal momentum equation (needed by the quasi-monolithic coupling)
     momentumBalanceWallPressure yes;
 
-    forceImplicitFlux yes;
-    fluidFluxExtrapolationAlgorithm1 yes;
     addDivPhiUDamping no;
     pressureScaleFactor 1.0;
     stabilisation

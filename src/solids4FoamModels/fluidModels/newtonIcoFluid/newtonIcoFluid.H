@@ -601,14 +601,11 @@ public:
             //  after an accepted solve; repeated calls in one time-step (e.g.
             //  partitioned coupling iterations) overwrite it, and it enters
             //  the history at the start of the next time-step
-            void storeRhieChowHistory(const bool extrapolatedFlux);
+            void storeRhieChowHistory();
 
             //- Set phi to the (relative) flux the residual uses, and return
             //  the absolute flux (formResidual)
-            tmp<surfaceScalarField> setResidualFlux
-            (
-                const bool extrapolatedFlux
-            );
+            tmp<surfaceScalarField> setResidualFlux();
 
             //- Mark the cached viscous fields as out of date. The cache also
             //  checks the velocity, the mesh points, the time index and the
@@ -682,38 +679,14 @@ public:
             (
                 Vec f,         // Residual
                 const Vec x    // Solution
-            ) override
-            {
-                return formResidual(f, x, false);
-            }
-
-            //- Calculate the residual (PETSc array) given the solution (PETSc
-            //  array) vector, with optional flux extrapolation
-            virtual label formResidual
-            (
-                Vec f,         // Residual
-                const Vec x,   // Solution
-                const bool extrapolatedFlux
-            );
+            ) override;
 
             //- Form the Jacobian of the governing equation
             virtual label formJacobian
             (
                 Mat jac,       // Jacobian
                 const Vec x    // Solution
-            ) override
-            {
-                return formJacobian(jac, x, false);
-            }
-
-            //- Form the Jacobian of the governing equation, with optional
-            //  flux extrapolation
-            virtual label formJacobian
-            (
-                Mat jac,                    // Jacobian
-                const Vec x,                // Solution
-                const bool extrapolatedFlux
-            );
+            ) override;
 
             //- Apply a SIMPLE-type segregated preconditioner
             //  Approximately solves y = M^{-1} x using one SIMPLE iteration

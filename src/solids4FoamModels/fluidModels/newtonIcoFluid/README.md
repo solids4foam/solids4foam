@@ -14,9 +14,6 @@ newtonIcoFluidCoeffs
 {
     predictor no;
 
-    forceImplicitFlux yes;
-    fluidFluxExtrapolationAlgorithm1 yes;
-
     addDivPhiUDamping no;
     pressureScaleFactor 1.0;
 
@@ -235,18 +232,9 @@ The following entries are read from `newtonIcoFluidCoeffs`:
 
 - `predictor`: if enabled, extrapolates the velocity from old time levels before
   the PETSc solve.
-- `forceImplicitFlux`: if enabled, the residual and Jacobian use the flux of
-  the current velocity even when the caller (the quasi-monolithic coupling)
-  asks for the extrapolated flux. Standalone runs always use the current
-  flux, so the option has no effect there.
-- `fluidFluxExtrapolationAlgorithm1`: selects one of the explicit old-time flux
-  extrapolation formulae used for an extrapolated flux.
 - `addNewtonDivPhiU`: if enabled, the Jacobian also contains the Newton
   linearisation of `div(phi,U)` with respect to the flux (the tensor terms);
   by default only the segregated upwind `fvm::div(phi,U)` is inserted.
-  They are not added when the flux is extrapolated (unless
-  `forceImplicitFlux` is set), as that flux does not depend on the current
-  velocity.
   With `-snes_mf_operator` the Jacobian is only the preconditioner, so the
   option changes the iteration counts, not the converged solution.
 - `addDivPhiUDamping`: adds a semi-implicit damping term based on
@@ -390,11 +378,15 @@ offset `0`; pressure is at `blockSize_ - 1`.
 
 ### Residual Assembly
 
-`formResidual(f, x, extrapolatedFlux)` computes the nonlinear residual for a
+`formResidual(f, x)` computes the nonlinear residual for a
 given PETSc solution vector:
 
 - copies velocity and pressure from `x` into `U` and `p`;
-- corrects boundary conditions and updates `gradU`, `gradp`, and `phi`;
+- corrects boundary conditions and updates `gradU`, `gradp`, and `phi`, the
+  convecting flux, which is the flux of the current velocity (relative to the
+  mesh motion on a moving mesh) both standalone and in the quasi-monolithic
+  coupling. The former entries `forceImplicitFlux` and
+  `fluidFluxExtrapolationAlgorithm1` are ignored, with a warning;
 - computes the momentum residual from diffusion (`laplacian(nuEff, U)` plus
   the explicit transpose term `div(nuEff*dev2(T(grad(U))))`), pressure
   gradient, transient, advection, optional momentum stabilisation terms and
@@ -463,13 +455,12 @@ The option needs OpenFOAM.com, PETSc, and the `RhieChow` (or
 
 ### Jacobian and Preconditioning Matrix
 
-`formJacobian(jac, x, extrapolatedFlux)` assembles the matrix used by PETSc as
+`formJacobian(jac, x)` assembles the matrix used by PETSc as
 the preconditioning matrix:
 
 - inserts the momentum block from an `fvVectorMatrix`;
 - inserts the segregated upwind `fvm::div(phi,U)`, and, with
-  `addNewtonDivPhiU`, its Newton tensor terms when the flux is not
-  extrapolated;
+  `addNewtonDivPhiU`, its Newton tensor terms;
 - computes `rAUf` from the momentum diagonal using the sign convention expected
   by the pressure block;
 - inserts the pressure-stabilisation matrix;
