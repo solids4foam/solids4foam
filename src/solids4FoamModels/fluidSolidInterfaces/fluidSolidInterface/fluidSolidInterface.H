@@ -191,6 +191,16 @@ class fluidSolidInterface
         //  positive.
         const scalar outerCorrAbsoluteTolerance_;
 
+        //- Transfer the fluid viscous traction and pressure separately, and
+        //  apply the pressure along the solid face normals, instead of
+        //  transferring the total fluid traction. The interface-mean
+        //  pressure is applied exactly on the solid faces and only the
+        //  variation about it is interpolated, so a fluid interface that
+        //  does not reproduce the solid surface (faceted or chamfered edges,
+        //  a different area) no longer turns the mean pressure into a
+        //  spurious net load
+        const Switch separatePressureTransfer_;
+
         //- Pressure-change tolerance for Robin interfaces: the normalised
         //  change in interface pressure between FSI iterations. The default
         //  is 10*outerCorrTolerance, as for the kinematic residual below;
@@ -350,9 +360,6 @@ class fluidSolidInterface
         //- Return accumulated interfaces displacements
         PtrList<vectorIOField>& accumulatedFluidInterfacesDisplacements();
 
-        //- Return the fluid mesh motion coupler, creating it on first use
-        fluidMeshMotionCoupler& fluidMeshMotion();
-
         //- Disallow default bitwise copy construct
         fluidSolidInterface(const fluidSolidInterface&);
 
@@ -361,6 +368,9 @@ class fluidSolidInterface
 
 protected:
     // Protected Member Functions
+
+        //- Return the fluid mesh motion coupler, creating it on first use
+        fluidMeshMotionCoupler& fluidMeshMotion();
 
         //- Update the coupled switch based on the couplingStartTime
         bool updateCoupled();
@@ -810,6 +820,15 @@ public:
             virtual bool movesFluidInterface() const
             {
                 return true;
+            }
+
+            //- Does the coupling itself set the fluid velocity on the
+            //  interface to the solid velocity, e.g. as part of a monolithic
+            //  system? If so, the fluid interface velocity condition is
+            //  expected to be fixedValue and is not checked
+            virtual bool imposesFluidInterfaceVelocity() const
+            {
+                return false;
             }
 
             //- Sync the fluidZonePointsDispl field across processors

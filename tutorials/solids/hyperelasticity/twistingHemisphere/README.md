@@ -109,7 +109,10 @@ With foam-extend-4.1, the complete run (130 increments) takes about 13 minutes
 on one core. In 20 increments, between $$t = 3.8$$ and $$t = 5.7$$ (the end of
 the indentation and the start of the twisting, when the contact changes from
 stick to slip), the momentum loop reaches its limit of 2 000 correctors before
-meeting the tolerance; all other increments converge.
+meeting the tolerance; all other increments converge. Such an increment is
+reported in `log.solids4Foam` by the warning
+`Failed - Maximum iterations reached.`, and the run goes on to the next
+increment (`stopOnError no` in `constant/solidProperties`).
 
 The `regressionTest.sh` script runs a shortened version of the case to keep the
 test short: it stops at $$t = 6$$, i.e. after the full indentation and the first

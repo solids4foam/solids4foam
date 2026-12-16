@@ -9,14 +9,18 @@ assignees: ""
 ## Pre-release
 
 - [ ] All target PRs merged into `development`; CI green (`buildAndTest`, `buildAndRegressionTest`)
-- [ ] `./Alltest` and `./Alltest-regression` pass locally on each supported OpenFOAM/foam-extend version
+- [ ] `./Alltest` (regression and smoke tests) and `./Alltest --smoke-tests` pass locally on each supported OpenFOAM/foam-extend version
 - [ ] Update and validate `CITATION.cff` for CFF 1.2.0 (`version`,
       `date-released`, `repository-code`, and author affiliations as strings);
       retain any paper DOI under `preferred-citation` unless a software DOI is minted
+- [ ] Keep `.zenodo.json` in step with `CITATION.cff` (title, creators,
+      licence): Zenodo uses `.zenodo.json` in preference to `CITATION.cff`
 - [ ] Update `CONTRIBUTORS.md` if new contributors since last release
 - [ ] Update `solids4foamVersion` in
-      `applications/scripts/solids4FoamUpdateCaseFileHeader.sh` and run the
-      script across all tutorial cases
+      `applications/scripts/solids4FoamUpdateCaseFileHeader.sh`, then run
+      `applications/scripts/solids4FoamCheckCaseFileHeaders.sh -f` to set
+      the version in every case file header (the `checkCaseFileHeaders.yml`
+      workflow fails until they agree)
 - [ ] Tutorial/README docs reflect any new features or breaking changes
 
 ## Tag and publish
@@ -26,6 +30,8 @@ assignees: ""
 - [ ] Create GitHub Release from tag with release notes (**not a draft** — publish directly to avoid the Zenodo draft-release breakage from a past release)
 - [ ] [Optional] Create/update `CHANGELOG.md` in `master` branch with a summary of the main changes since the last release, where this file should ideally provide the full history, one section per version, newest first, back to v1.0
 - [ ] Confirm Zenodo archive was created correctly from the GitHub Release (check the Zenodo record renders, metadata/DOI match `CITATION.cff`)
+- [ ] Confirm the Zenodo record lists ERC grant 101088740 (XenoSim) and is in
+      the `xenosim` community (Horizon Europe grant agreement, Annex 5)
 
 ## Docker images
 

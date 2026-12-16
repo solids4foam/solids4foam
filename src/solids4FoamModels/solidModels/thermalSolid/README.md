@@ -47,22 +47,24 @@ equation. It does not read `solutionAlgorithm`.
 
 ### Model options
 
+The loop uses the same convergence check as the total displacement solid
+models:
+
 | Entry | Default | Description |
 | --- | --- | --- |
-| `absoluteTemperatureTolerance` | `1e-06` | Convergence threshold on `T` |
-
-`absoluteTemperatureTolerance` is an absolute change in degrees: once the
-temperature stops moving by more than this between outer iterations, the
-thermal loop is considered converged.
-
-The relevant inherited `solidModel` entries are:
-
-| Entry | Default | Relevance |
-| --- | --- | --- |
+| `rTol` | `1e-06` | Residual relative to that of the first corrector |
+| `aTol` | `1e-50` | Absolute residual |
+| `sTol` | `1e-10` | Change in `T` relative to `T`, as L2 norms |
+| `divTol` | `1e6` | Stop if the residual grows by this factor |
 | `nCorrectors` | `10000` | Maximum number of correctors |
-| `solutionTolerance` | `1e-06` | Primary convergence tolerance |
-| `alternativeTolerance` | `1e-07` | Secondary convergence tolerance |
+| `stopOnError` | `yes` | Stop on divergence or at `nCorrectors` |
 | `infoFrequency` | `100` | Frequency for solver progress output |
+
+The residual is the initial residual of the linear solver for `T`. The loop
+stops when any of `rTol`, `aTol` and `sTol` is met. The older
+`solutionTolerance`, `alternativeTolerance` and
+`absoluteTemperatureTolerance` entries are no longer read; a case that sets
+them stops with an error.
 
 The mechanical options inherited from `solidModel` are read but have no
 effect, since no momentum equation is assembled.
@@ -99,11 +101,9 @@ solidModel        thermalSolid;
 
 thermalSolidCoeffs
 {
-    nCorrectors                  10000;
-    solutionTolerance            1e-06;
-    alternativeTolerance         1e-07;
-    absoluteTemperatureTolerance 1e-06;
-    infoFrequency                100;
+    nCorrectors     10000;
+    rTol            1e-06;
+    infoFrequency   100;
 }
 ```
 
@@ -154,8 +154,8 @@ heat equation only.
 The constructor calls the base `solidModel` constructor, constructs the
 `thermalModel` from the mesh, builds `rhoC_` as
 `thermal.C()` times the initial density and `k_` from `thermal.k()`, reads `T`
-(`MUST_READ`), creates `grad(T)`, reads `absoluteTemperatureTolerance`, and
-forces creation of `T.oldTime()`.
+(`MUST_READ`), creates `grad(T)`, stops if an old convergence entry is set,
+and forces creation of `T.oldTime()`.
 
 Note that `DisRequired()` is not called, consistent with the absence of a
 momentum solve.
@@ -166,8 +166,10 @@ A single loop on the heat equation: store `T`, relax and solve
 `rhoC*ddt(T) - laplacian(k, T)`, relax `T`, update `grad(T)`. On OpenFOAM.com
 builds the solver-performance dictionary is cleared each iteration, to avoid an
 expensive copy of the residual history when many correctors run. The loop
-exits through the private `converged()` overload or when `iCorr` reaches
-`nCorrectors`. `evolve()` always returns `true`.
+exits through `checkConvergence()`
+(`solidModels/solidModel/checkConvergence.H`), given the initial residual of
+the `T` solve and the L2 norms of `T` and of its change since the previous
+corrector, taken before under-relaxation. `evolve()` always returns `true`.
 
 ### Conjugate heat transfer interface
 
@@ -179,8 +181,7 @@ each coupling iteration.
 
 ### Extension points
 
-- `evolve()` if the heat equation needs source terms;
-- the private `converged()` overload for a different convergence criterion.
+- `evolve()` if the heat equation needs source terms.
 
 If a mechanical solve is ever wanted here, prefer `thermalLinGeomSolid`
 instead of extending this class.

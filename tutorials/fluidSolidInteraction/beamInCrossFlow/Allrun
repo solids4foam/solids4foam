@@ -17,6 +17,7 @@ source solids4FoamScripts.sh
 # ./Allrun displacementLaplacian   # fluid mesh motion (default velocityLaplacian)
 # ./Allrun diffusionElastic        # solid model mesh motion, small strain
 # ./Allrun diffusionHyperElastic   # solid model mesh motion, finite strain
+# ./Allrun diffusionElasticSnes    # as diffusionElastic, solved with PETSc SNES
 
 # foam-extend is not supported for this case: its results differ from the
 # OpenFOAM.com and OpenFOAM.org versions by about 2 %, beyond the regression
@@ -52,13 +53,13 @@ do
         highOrder)
             solidPropertiesSuffix=".highOrder"
             ;;
-        velocityLaplacian|displacementLaplacian|diffusionElastic|diffusionHyperElastic)
+        velocityLaplacian|displacementLaplacian|diffusionElastic|diffusionHyperElastic|diffusionElasticSnes)
             meshMotion="$arg"
             ;;
         *)
             echo "Unknown option: $arg"
             echo "Usage: ./Allrun [aitken|iqnils|robin] [highOrder] [parallel]" \
-                 "[velocityLaplacian|displacementLaplacian|diffusionElastic|diffusionHyperElastic]"
+                 "[velocityLaplacian|displacementLaplacian|diffusionElastic|diffusionHyperElastic|diffusionElasticSnes]"
             exit 1
             ;;
     esac

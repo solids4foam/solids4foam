@@ -193,11 +193,13 @@ human reviewers can skip. Examples:
 - "Grep the patches' callers for other `const vectorField&` bound to
   `faceCentres()`; pass if none remain."
 
-Do not list what CI already does. CI builds every PR on OpenFOAM v2512,
-OpenFOAM-9 and foam-extend-4.1, with and without PETSc, runs
-`tutorials/Alltest-regression` with PETSc on those three, and checks
-whitespace, Markdown, links and tutorial READMEs; v2412 and v2312 are built
-only when a PR has their label. A specific case, variant or parallel run that
+Do not list what CI already does. CI builds every non-draft PR on OpenFOAM
+v2512, OpenFOAM-9 and foam-extend-4.1, with and without PETSc. With PETSc it
+runs `./Alltest`: the regression tests, and the one-time-step smoke test of
+the other tutorials. Without PETSc it runs `tutorials/Alltest`, the smoke test
+of every tutorial. It also checks whitespace, Markdown, links, tutorial
+READMEs and case file headers. v2412 and v2312 are built only when a PR has
+their label or targets `master`. A specific case, variant or parallel run that
 CI does not cover is a good automated check.
 
 The workflow also scans the diff for patterns that past reviews missed and
@@ -236,12 +238,14 @@ pre-existing code. Missing context is uncertainty, not evidence of an
 omission.
 
 `full_files` holds the complete post-change text, at the reviewed head SHA, of
-some changed files whose patches are supplied. It is context for judging the
-changed lines: the rest of an edited function, matching declarations, and
-callers in the same file. Findings must still concern the changed lines or
-their direct consequences; do not review untouched code in those files. Cite
-line numbers from the full text when it is supplied. Files not in `full_files`
-were seen only as patch hunks.
+some changed files whose patches are supplied, and of the unchanged `.H` header
+matching a changed `.C` file (a full file whose path is not in `files` is such
+a header). It is context for judging the changed lines: the rest of an edited
+function, matching declarations, and callers in the same file. Findings must
+still concern the changed lines or their direct consequences; do not review
+untouched code in those files. Each full-file line starts with its line number
+and `|`; cite these numbers for findings in those files. Files not in
+`full_files` were seen only as patch hunks.
 
 Apply a guide rule only where the supplied evidence supports it. If surrounding
 code or build lists are absent, add a specific automated check; do not

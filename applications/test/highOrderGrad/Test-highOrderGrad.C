@@ -20,14 +20,14 @@ Application
 
 Description
     Tests cell-centred and face-quadrature gradients reconstructed by
-    leastSquareScheme (kExactLeastSquares,  movingLeastSquares, ...)
-    for linear, quadratic and cubic scalar and vector polynomials on a
-    two- or three-dimensional mesh. The reconstruction settings are read from
-    constant/solidProperties.
+    a leastSquaresScheme (kExactLeastSquares, pointLeastSquares,
+    movingLeastSquares) for linear, quadratic and cubic scalar and vector
+    polynomials on a two- or three-dimensional mesh. The reconstruction
+    settings are read from constant/solidProperties.
 
-    For kExactLeastSquares, the unknowns are initialized with exact cell
-    averages. For movingLeastSquares, they are initialized with polynomial
-    values at the cell centres.
+    When the scheme stores cell averages (cellAverageUnknowns() is true), the
+    unknowns are initialized with exact cell averages; otherwise they are
+    initialized with polynomial values at the cell centres.
 
     In 2-D, the manufactured polynomials contain every monomial in x and y up to
     the tested order. In 3-D, the same polynomials are extended with every
@@ -36,8 +36,11 @@ Description
     than testing a 2-D polynomial on a 3-D mesh.
 
     For every polynomial, the utility prints the maximum scalar and vector
-    `grad()` errors over all cells and the maximum scalar and vector `fGrad()`
-    errors over all internal-face quadrature points. A polynomial is expected
+    `grad()` errors over all cells, the maximum scalar and vector `fGrad()`
+    errors over all internal-face quadrature points, and the maximum scalar
+    and vector `cellAverageValues()` errors over all cells, measured against
+    the exact cell averages (used for the inertia term of the high-order
+    residual; the identity for cell-average unknowns). A polynomial is expected
     to be reproduced exactly when its degree is no greater than the configured
     `polynomialOrder`. Higher-degree errors are still printed but are marked
     `REPORTED ONLY` and do not determine the exit status.
@@ -190,6 +193,8 @@ struct polynomialErrors
     scalar processorVectorFGrad;
     scalar neumannFGrad;
     scalar neumannVectorFGrad;
+    scalar cellAverage;
+    scalar vectorCellAverage;
 
     polynomialErrors()
     :
@@ -200,7 +205,9 @@ struct polynomialErrors
         processorFGrad(0.0),
         processorVectorFGrad(0.0),
         neumannFGrad(0.0),
-        neumannVectorFGrad(0.0)
+        neumannVectorFGrad(0.0),
+        cellAverage(0.0),
+        vectorCellAverage(0.0)
     {}
 };
 
@@ -854,6 +861,66 @@ void calculateFaceGradErrors
 }
 
 
+void calculateCellAverageErrors
+(
+    const label polynomialOrder,
+    const bool threeD,
+    const fvMesh& mesh,
+    const leastSquaresScheme& reconstruction,
+    const fvMeshQuadrature& exactQuadrature,
+    const volScalarField& phi,
+    const volVectorField& vectorPhi,
+    polynomialErrors& errors
+)
+{
+    const vector componentScales(1.0, -0.7, 1.3);
+    auto& cellQuadPoints = compactListListCRef
+    (
+        exactQuadrature.cellQuadPoints()
+    );
+    auto& cellQuadWeights = compactListListCRef
+    (
+        exactQuadrature.cellQuadWeights()
+    );
+    const scalarField& volumes = mesh.V();
+
+    const tmp<volScalarField> tAverage = reconstruction.cellAverageValues(phi);
+    const volScalarField& average = tAverage();
+    const tmp<volVectorField> tVectorAverage =
+        reconstruction.cellAverageValues(vectorPhi);
+    const volVectorField& vectorAverage = tVectorAverage();
+
+    forAll(volumes, cellI)
+    {
+        scalar integral = 0.0;
+
+        forAll(cellQuadPoints[cellI], qI)
+        {
+            integral +=
+                cellQuadWeights[cellI][qI]
+               *polynomialValue
+                (
+                    cellQuadPoints[cellI][qI],
+                    polynomialOrder,
+                    threeD
+                );
+        }
+
+        const scalar exactAverage = integral/volumes[cellI];
+
+        errors.cellAverage =
+            max(errors.cellAverage, mag(average[cellI] - exactAverage));
+
+        errors.vectorCellAverage =
+            max
+            (
+                errors.vectorCellAverage,
+                mag(vectorAverage[cellI] - exactAverage*componentScales)
+            );
+    }
+}
+
+
 polynomialErrors calculateErrors
 (
     const label polynomialOrder,
@@ -929,6 +996,17 @@ polynomialErrors calculateErrors
         vectorPhi,
         errors
     );
+    calculateCellAverageErrors
+    (
+        polynomialOrder,
+        threeD,
+        mesh,
+        reconstruction,
+        exactQuadrature,
+        phi,
+        vectorPhi,
+        errors
+    );
 
     reduce(errors.grad, maxOp<scalar>());
     reduce(errors.vectorGrad, maxOp<scalar>());
@@ -938,6 +1016,8 @@ polynomialErrors calculateErrors
     reduce(errors.processorVectorFGrad, maxOp<scalar>());
     reduce(errors.neumannFGrad, maxOp<scalar>());
     reduce(errors.neumannVectorFGrad, maxOp<scalar>());
+    reduce(errors.cellAverage, maxOp<scalar>());
+    reduce(errors.vectorCellAverage, maxOp<scalar>());
 
     return errors;
 }
@@ -1022,8 +1102,7 @@ int main(int argc, char *argv[])
         displacementCoeffs
     );
 
-    const bool cellAverageUnknown =
-        reconstruction.type() == "kExactLeastSquares";
+    const bool cellAverageUnknown = reconstruction.cellAverageUnknowns();
 
     const boolList physicalNeumannPatches =
         physicalNeumannPatchMask(mesh, displacement);
@@ -1034,24 +1113,16 @@ int main(int argc, char *argv[])
         reconstruction
     );
 
-    if
-    (
-        !cellAverageUnknown
-     && reconstruction.type() != "movingLeastSquares"
-    )
-    {
-        FatalErrorInFunction
-            << "Test-highOrderGrad supports kExactLeastSquares and "
-            << "movingLeastSquares, but selected " << reconstruction.type()
-            << abort(FatalError);
-    }
-
-    // Use third-order quadrature to calculate exact cell averages for all
-    // three polynomial degrees, independently of the reconstruction order
-    const fvMeshQuadrature exactQuadrature(mesh, 3, 2, true);
+    // Calculate the exact cell averages of all three polynomial degrees with
+    // a degree-6 cell quadrature, the highest available. It differs from the
+    // cell quadrature of any reconstruction (degree = polynomial order, at
+    // most 3), so the cellAverageValues() check does not compare a
+    // quadrature with itself
+    const fvMeshQuadrature exactQuadrature(mesh, 6, 2, true);
 
     const scalar gradTolerance = 1e-10;
     const scalar fGradTolerance = 1e-10;
+    const scalar cellAverageTolerance = 1e-10;
     bool passed = true;
 
     const processorBoundaryCoverage parallelCoverage =
@@ -1092,7 +1163,8 @@ int main(int argc, char *argv[])
         << "    reconstruction order   : "
         << reconstruction.polynomialOrder() << nl
         << "    grad tolerance          : " << gradTolerance << nl
-        << "    fGrad tolerance         : " << fGradTolerance
+        << "    fGrad tolerance         : " << fGradTolerance << nl
+        << "    cell-average tolerance  : " << cellAverageTolerance
         << nl
         << "    traction/Neumann boundary quadrature points: "
         << nNeumannQuadraturePoints
@@ -1118,6 +1190,8 @@ int main(int argc, char *argv[])
          && errors.vectorFGrad <= fGradTolerance
          && errors.processorFGrad <= fGradTolerance
          && errors.processorVectorFGrad <= fGradTolerance
+         && errors.cellAverage <= cellAverageTolerance
+         && errors.vectorCellAverage <= cellAverageTolerance
          &&
             (
                 nNeumannQuadraturePoints == 0
@@ -1150,6 +1224,10 @@ int main(int argc, char *argv[])
             << errors.neumannFGrad << nl
             << "        maximum traction/Neumann-face vector fGrad error: "
             << errors.neumannVectorFGrad << nl
+            << "        maximum scalar cell-average error: "
+            << errors.cellAverage << nl
+            << "        maximum vector cell-average error: "
+            << errors.vectorCellAverage << nl
             << "        expected exact     : "
             << (expectedExact ? "yes" : "no") << nl;
 

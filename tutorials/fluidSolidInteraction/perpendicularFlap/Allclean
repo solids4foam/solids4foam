@@ -17,6 +17,12 @@ fi
 
 rm -rf case.foam residuals
 
+# Restore the dynamicMeshDict that an interrupted ./Allrun rbf replaced
+if [[ -f constant/fluid/dynamicMeshDict.stored ]]
+then
+    mv -f constant/fluid/dynamicMeshDict.stored constant/fluid/dynamicMeshDict
+fi
+
 # Restore the stored case format
 solids4Foam::restoreCaseFormat .
 

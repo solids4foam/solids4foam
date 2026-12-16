@@ -31,6 +31,10 @@ License
 #include "petscErrorHandling.H"
 #include "emptyPolyPatch.H"
 #include "processorPolyPatch.H"
+#include "processorFvPatch.H"
+#ifndef FOAMEXTEND
+    #include "PstreamBuffers.H"
+#endif
 #include "symmetryPolyPatch.H"
 #include "fixedGradientFvPatchFields.H"
 
@@ -43,6 +47,119 @@ namespace Foam
 
 namespace
 {
+
+// Send one labelList per face of every processor patch to the neighbouring
+// processor and return the lists received for the same faces (processor
+// patch faces are ordered identically on both sides). Used to assemble the
+// high-order stabilisation across processor faces
+List<List<labelList>> swapProcessorFaceLists
+(
+    const fvMesh& mesh,
+    const List<List<labelList>>& sendLists
+)
+{
+    const polyBoundaryMesh& bm = mesh.boundaryMesh();
+    List<List<labelList>> recvLists(bm.size());
+
+    if (!Pstream::parRun())
+    {
+        return recvLists;
+    }
+
+#ifdef FOAMEXTEND
+    // foam-extend has no PstreamBuffers. Its blocking OPstream is buffered
+    // (MPI_Bsend), and the buffer would not hold a large mesh's stencils, so
+    // the lists are flattened per neighbouring processor - for each face, its
+    // size then its entries, the patches in order - and swapped with
+    // Pstream::exchange, as leastSquaresStencil does
+    List<labelList> sendBufs(Pstream::nProcs());
+    {
+        List<DynamicList<label>> bufs(Pstream::nProcs());
+
+        forAll(bm, patchI)
+        {
+            if (isA<processorPolyPatch>(bm[patchI]))
+            {
+                const label nbrProcNo =
+                    refCast<const processorPolyPatch>(bm[patchI])
+                   .neighbProcNo();
+                const List<labelList>& faceLists = sendLists[patchI];
+
+                forAll(faceLists, faceI)
+                {
+                    bufs[nbrProcNo].append(faceLists[faceI].size());
+                    bufs[nbrProcNo].append(faceLists[faceI]);
+                }
+            }
+        }
+
+        forAll(bufs, procI)
+        {
+            sendBufs[procI].transfer(bufs[procI]);
+        }
+    }
+
+    List<labelList> recvBufs;
+    labelListList sizes;
+    Pstream::exchange<labelList, label>(sendBufs, recvBufs, sizes);
+
+    // Read position in each processor's buffer
+    labelList pos(Pstream::nProcs(), 0);
+
+    forAll(bm, patchI)
+    {
+        if (isA<processorPolyPatch>(bm[patchI]))
+        {
+            const label nbrProcNo =
+                refCast<const processorPolyPatch>(bm[patchI]).neighbProcNo();
+            const labelList& buf = recvBufs[nbrProcNo];
+            label& i = pos[nbrProcNo];
+            List<labelList>& faceLists = recvLists[patchI];
+            faceLists.setSize(bm[patchI].size());
+
+            forAll(faceLists, faceI)
+            {
+                labelList& lst = faceLists[faceI];
+                lst.setSize(buf[i++]);
+
+                forAll(lst, j)
+                {
+                    lst[j] = buf[i++];
+                }
+            }
+        }
+    }
+#else
+    PstreamBuffers pBufs(Pstream::commsTypes::nonBlocking);
+
+    forAll(bm, patchI)
+    {
+        if (isA<processorPolyPatch>(bm[patchI]))
+        {
+            const processorPolyPatch& procPatch =
+                refCast<const processorPolyPatch>(bm[patchI]);
+            UOPstream os(procPatch.neighbProcNo(), pBufs);
+            os << sendLists[patchI];
+        }
+    }
+
+    pBufs.finishedSends();
+
+    forAll(bm, patchI)
+    {
+        if (isA<processorPolyPatch>(bm[patchI]))
+        {
+            const processorPolyPatch& procPatch =
+                refCast<const processorPolyPatch>(bm[patchI]);
+            UIPstream is(procPatch.neighbProcNo(), pBufs);
+            is >> recvLists[patchI];
+        }
+    }
+#endif
+
+    return recvLists;
+}
+
 
 inline label nDisplacementEqns(const fvMesh& mesh)
 {
@@ -178,8 +295,11 @@ Foam::tensor Foam::hofvm::laplacianTraceCoeff
 
 Foam::tmp<Foam::fvVectorMatrix> Foam::hofvm::d2dt2(const volVectorField& D)
 {
-    // Default to second-order method for now
-    // In the future, a consistent, higher-order scheme will be added
+    // The inertia block of the approximate Jacobian: the acceleration of the
+    // cell values. The coupling to the stencil cells that the cell averaging
+    // in the residual (hofvc::d2dt2) adds is neglected, which affects only
+    // the convergence rate when this matrix preconditions a Jacobian-free
+    // Newton-Krylov solution
     return fvm::d2dt2(D);
 }
 
@@ -454,6 +574,9 @@ static label hofvmLaplacianPETSc
 #endif
         )
         {
+            auto& cellStencils =
+                compactListListCRef(reconstruction.stencil().cellsStencil());
+
             forAll(pp, faceI)
             {
                 const label faceID = faceI + start;
@@ -470,32 +593,146 @@ static label hofvmLaplacianPETSc
                     pGammaPtr ? (*pGammaPtr)[faceI] : 0.0;
                 const labelUList stencil = stencils[faceID];
                 const label stencilSize = stencil.size();
+                const labelUList cellStencil = cellStencils[ownCellID];
+                const label Nn = cellStencil.size();
 
                 forAll(faceQuadWeights[faceID], qpI)
                 {
                     const scalar quadPointW = faceQuadWeights[faceID][qpI];
+                    const UList<vector>& qpCoeffs = gradCoeffs[faceID][qpI];
 
-                    for (label cI = 0; cI < stencilSize; ++cI)
+                    if (qpCoeffs.size() == 2*stencilSize)
                     {
-                        const PetscInt globalCellID = stencil[cI];
+                        // movingLeastSquares layout: physical stencil followed
+                        // by mirrored stencil
+                        for (label cI = 0; cI < stencilSize; ++cI)
+                        {
+                            const PetscInt globalCellID = stencil[cI];
 
-                        const tensor coeff =
+                            const tensor coeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[cI],
+                                    faceNormal
+                                );
+
+                            const tensor mirrorCoeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[cI + stencilSize],
+                                    faceNormal
+                                ) & R;
+
+                            addTensorCoeff
+                            (
+                                matrix,
+                                values,
+                                coeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+
+                            addTensorCoeff
+                            (
+                                matrix,
+                                values,
+                                mirrorCoeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+                        }
+                    }
+                    else if (qpCoeffs.size() == 2*Nn + 1)
+                    {
+                        // cellLeastSquares (kExact / pointLeastSquares) layout:
+                        // physical cellStencil [0..Nn-1], mirrored owner [Nn],
+                        // mirrored cellStencil [Nn+1..2*Nn], all acting on
+                        // differences from ownerValue
+                        vector sumAll = qpCoeffs[Nn];
+
+                        for (label sI = 0; sI < Nn; ++sI)
+                        {
+                            const PetscInt globalCellID = cellStencil[sI];
+                            sumAll += qpCoeffs[sI] + qpCoeffs[Nn + 1 + sI];
+
+                            const tensor coeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[sI],
+                                    faceNormal
+                                );
+
+                            const tensor mirrorCoeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[Nn + 1 + sI],
+                                    faceNormal
+                                ) & R;
+
+                            addTensorCoeff
+                            (
+                                matrix,
+                                values,
+                                coeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+
+                            addTensorCoeff
+                            (
+                                matrix,
+                                values,
+                                mirrorCoeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+                        }
+
+                        const tensor ownCoeff =
                             coeffAt
                             (
                                 faceID,
                                 gammaFace,
                                 quadPointW,
-                                gradCoeffs[faceID][qpI][cI],
+                                -sumAll,
                                 faceNormal
                             );
 
-                        const tensor mirrorCoeff =
+                        const tensor mirrorOwnCoeff =
                             coeffAt
                             (
                                 faceID,
                                 gammaFace,
                                 quadPointW,
-                                gradCoeffs[faceID][qpI][cI + stencilSize],
+                                qpCoeffs[Nn],
                                 faceNormal
                             ) & R;
 
@@ -503,9 +740,9 @@ static label hofvmLaplacianPETSc
                         (
                             matrix,
                             values,
-                            coeff,
+                            ownCoeff,
                             globalOwnRow,
-                            globalCellID,
+                            globalOwnRow,
                             blockSize,
                             nScalarEqns,
                             rowOffset,
@@ -516,14 +753,22 @@ static label hofvmLaplacianPETSc
                         (
                             matrix,
                             values,
-                            mirrorCoeff,
+                            mirrorOwnCoeff,
                             globalOwnRow,
-                            globalCellID,
+                            globalOwnRow,
                             blockSize,
                             nScalarEqns,
                             rowOffset,
                             colOffset
                         );
+                    }
+                    else
+                    {
+                        FatalErrorInFunction
+                            << "Unexpected symmetry face coefficient count "
+                            << qpCoeffs.size() << " on face " << faceID
+                            << " (expected " << 2*stencilSize << " or "
+                            << 2*Nn + 1 << ")" << abort(FatalError);
                     }
                 }
             }
@@ -771,6 +1016,74 @@ label Foam::hofvm::initialiseJacobian
         }
     }
 
+    // Processor faces: the high-order alpha stabilisation couples the owner
+    // cell to the cell-centred stencil of the cell on the other side, and
+    // each processor inserts its own side into both rows (see
+    // insertAlphaStabIntoPETScMatrix). Reserve the columns of the
+    // neighbour's stencil in the local row. Only processor faces are
+    // affected, so serial runs allocate exactly as before.
+    if (Pstream::parRun())
+    {
+        const polyBoundaryMesh& bm = mesh.boundaryMesh();
+        List<List<labelList>> sendLists(bm.size());
+
+        forAll(bm, patchI)
+        {
+            if (!isA<processorPolyPatch>(bm[patchI]))
+            {
+                continue;
+            }
+
+            const polyPatch& pp = bm[patchI];
+            List<labelList>& faceLists = sendLists[patchI];
+            faceLists.setSize(pp.size());
+
+            forAll(pp, faceI)
+            {
+                const label ownCellID = mesh.faceOwner()[pp.start() + faceI];
+                const labelUList cellStencil = cellStencils[ownCellID];
+                labelList& cols = faceLists[faceI];
+                cols.setSize(cellStencil.size() + 1);
+                forAll(cellStencil, cI)
+                {
+                    cols[cI] = cellStencil[cI];
+                }
+                cols[cellStencil.size()] =
+                    reconstructionGlobalCells.toGlobal(ownCellID);
+
+                // Own side, inserted into the local row
+                forAll(cols, cI)
+                {
+                    rowCols[ownCellID].insert(cols[cI]);
+                }
+            }
+        }
+
+        const List<List<labelList>> recvLists =
+            swapProcessorFaceLists(mesh, sendLists);
+
+        forAll(bm, patchI)
+        {
+            if (!isA<processorPolyPatch>(bm[patchI]))
+            {
+                continue;
+            }
+
+            const polyPatch& pp = bm[patchI];
+
+            forAll(pp, faceI)
+            {
+                const label ownCellID = mesh.faceOwner()[pp.start() + faceI];
+                const labelList& cols = recvLists[patchI][faceI];
+
+                forAll(cols, cI)
+                {
+                    rowCols[ownCellID].insert(cols[cI]);
+                }
+            }
+        }
+    }
+
 #ifndef OPENFOAM_COM
     const label myProcNo = Pstream::myProcNo();
     const label gStart = petscSnesHelper.globalCells().offset(myProcNo);
@@ -963,12 +1276,6 @@ void Foam::hofvm::insertAlphaStabIntoPETScMatrix
     const label colOffset
 )
 {
-    // Support for processor-face coefficient assembly will be added
-    if (Pstream::parRun())
-    {
-        return;
-    }
-
      // Skip in the case of very small stabilisation factor
     if ( mag(scaleFactor) < SMALL)
     {
@@ -1136,6 +1443,93 @@ void Foam::hofvm::insertAlphaStabIntoPETScMatrix
                 globalOwnRow,
                 nullptr
             );
+        }
+    }
+
+    // Processor faces. The residual uses the owner-side face value from
+    // this processor and the neighbour-side value from the other one. Each
+    // processor inserts the derivative of its own side's reconstruction into
+    // its own row and, with the opposite sign, into the row of the cell on
+    // the other side (an off-processor row, communicated by PETSc during
+    // assembly), so the face is assembled exactly as an internal face.
+    if (Pstream::parRun())
+    {
+        const polyBoundaryMesh& bm = mesh.boundaryMesh();
+        List<List<labelList>> sendRows(bm.size());
+
+        forAll(bm, patchI)
+        {
+            if (!isA<processorPolyPatch>(bm[patchI]))
+            {
+                continue;
+            }
+
+            const labelUList& faceCells = mesh.boundary()[patchI].faceCells();
+            List<labelList>& rows = sendRows[patchI];
+            rows.setSize(faceCells.size());
+
+            forAll(faceCells, faceI)
+            {
+                rows[faceI] = labelList
+                (
+                    1, petscSnesHelper.globalCells().toGlobal(faceCells[faceI])
+                );
+            }
+        }
+
+        const List<List<labelList>> neighbourRows =
+            swapProcessorFaceLists(mesh, sendRows);
+
+        forAll(mesh.boundary(), patchI)
+        {
+            const fvPatch& patch = mesh.boundary()[patchI];
+
+            if (!isA<processorFvPatch>(patch))
+            {
+                continue;
+            }
+
+#ifdef FOAMEXTEND
+            const vectorField& neighbourCellCentres =
+                refCast<const processorPolyPatch>(patch.patch())
+               .neighbFaceCellCentres();
+#else
+            const vectorField& neighbourCellCentres =
+                refCast<const processorFvPatch>(patch)
+               .procPolyPatch().neighbFaceCellCentres();
+#endif
+            const labelUList& faceCells = patch.faceCells();
+            const vectorField patchN(patch.nf());
+            const scalarField& patchMagSf =
+                mesh.magSf().boundaryField()[patchI];
+            const scalarField& patchDiffusivity =
+                diffusivity.boundaryField()[patchI];
+
+            forAll(patch, patchFaceI)
+            {
+                const label faceI = patch.patch().start() + patchFaceI;
+                const label ownCellID = faceCells[patchFaceI];
+                const PetscInt globalOwnRow =
+                    petscSnesHelper.globalCells().toGlobal(ownCellID);
+                const PetscInt globalNeiRow =
+                    neighbourRows[patchI][patchFaceI][0];
+                const vector d =
+                    neighbourCellCentres[patchFaceI] - C[ownCellID];
+
+                const scalar faceScale =
+                    scaleFactor*patchDiffusivity[patchFaceI]
+                   *patchMagSf[patchFaceI]
+                   /max(mag(patchN[patchFaceI] & d), VSMALL);
+
+                insertReconstruction
+                (
+                    ownCellID,
+                    ownerCoeffs[faceI],
+                    -faceScale,
+                    globalOwnRow,
+                    &globalNeiRow
+                );
+            }
         }
     }
 }
