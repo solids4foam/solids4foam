@@ -78,7 +78,7 @@ functions
 ```
 
 In solids4foam, there are several solid models which can solve this problem;
- here, five approaches are considered:
+ here, four approaches are considered:
 
 1. A **cell-centred** finite volume approach with a **Jacobian-free Newton-Krylov**
    solution algorithm [2]. This is the default approach in the case, and is
@@ -94,13 +94,10 @@ In solids4foam, there are several solid models which can solve this problem;
    solution algorithm [3]. This approach is selected by specifying `solidModel vertexCentredLinearGeometry;`
    in `constant/solidProperties`, with `solutionAlgorithm PETScSNES;` and
    `approximateJacobian no;` in `vertexCentredLinearGeometryCoeffs`.
-4. A **cell-centred** finite volume approach with an **exact Jacobian coupled**
-   solution algorithm [4].  This approach is selected by specifying `solidModel coupledUnsLinearGeometryLinearElastic;`
-   in `constant/solidProperties`.
-5. A **cell-centred high-order** finite volume approach with a **Jacobian-free Newton-Krylov**
+4. A **cell-centred high-order** finite volume approach with a **Jacobian-free Newton-Krylov**
    solution algorithm. This approach uses the `linearGeometryTotalDisplacement`
    solid model with `solutionAlgorithm PETScSNES;` and a high-order residual calculation
-   [5]. It is selected by specifying `solidModel linearGeometryTotalDisplacement;`
+   [4]. It is selected by specifying `solidModel linearGeometryTotalDisplacement;`
    in `constant/solidProperties`, with `highOrderResidual true;` in the
    `highOrderCoeffs` sub-dictionary. When `highOrderJacobian false;` is used,
    the solver uses the same second-order Laplacian as approach 1 as a physical
@@ -112,14 +109,8 @@ In solids4foam, there are several solid models which can solve this problem;
    it removes the matrix-free options, sets `snes_type ksponly;`, and solves
    the problem with the assembled high-order Jacobian. This Jacobian includes
    the stabilisation contribution, which improves convergence on irregular
-   meshes; see [5]. This extends the discretisation presented in [6], which
+   meshes; see [4]. This extends the discretisation presented in [5], which
    was formulated without stabilisation.
-
-```note
-Approach 4 uses simplified uniform displacement (left) and uniform traction
- (right) boundary conditions, which give similar results for coarse/medium meshes
- but converge to a slightly different result than the analytical solution.
-```
 
 ---
 
@@ -135,8 +126,7 @@ The tutorial case is located at `solids4foam/tutorials/solids/linearElasticity/c
 ./Allrun petscSnes      # Approach 1
 ./Allrun segregated     # Approach 2
 ./Allrun vertexCentred  # Approach 3
-./Allrun unsCoupled     # Approach 4
-./Allrun highOrder      # Approach 5
+./Allrun highOrder      # Approach 4
 ```
 
 The `Allrun` script starts by updating the files in the case to match the
@@ -171,8 +161,7 @@ Table 1 lists the wall-clock times rounded to the nearest second for the
 | 1        | 5120           | 1           |
 | 2        | 5120           | 123         |
 | 3        | 5120           | 1           |
-| 4        | 5120           | -           |
-| 5        | 5120           | 1           |
+| 4        | 5120           | 1           |
 
 ---
 
@@ -215,14 +204,10 @@ and is not run by the normal tutorial tests.
  volume methodology for small-strain static elastoplasticity. *Computers and Mathematics
  with Applications*, 195, 2025, 212–238, 10.1016/j.camwa.2025.10.019.](https://doi.org/10.1016/j.camwa.2025.10.019)
 
-[4] [P. Cardiff, Ž. Tuković, H. Jasak, A. Ivanković, A block-coupled finite volume
- methodology for linear elasticity and unstructured meshes. *Computers and Structures*,
- 175, 2016, 100–122, 10.1016/j.compstruc.2016.07.004.](https://doi.org/10.1016/j.compstruc.2016.07.004)
-
-[5] [IBatistić, Ivan, Pablo Castrillo, and Philip Cardiff. High-order cell-centred
+[4] [IBatistić, Ivan, Pablo Castrillo, and Philip Cardiff. High-order cell-centred
 finite-volume solid mechanics using a Jacobian-free Newton-Krylov method,
 Journal of computational physics, (2026): 115056](https://doi.org/10.1016/j.jcp.2026.115056)
 
-[6] [P. Castrillo, A. Canelas, E. Schillaci, J. Rigola, A. Oliva, High-order finite
+[5] [P. Castrillo, A. Canelas, E. Schillaci, J. Rigola, A. Oliva, High-order finite
  volume method for linear elasticity on unstructured meshes. *Computers & Structures*,
  268, 106829, 2022, 10.1016/j.compstruc.2022.106829.](https://doi.org/10.1016/j.compstruc.2022.106829)

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Opt-in verification of kovasznayFlow:
+#   ./Allverify [options]   the stagnation-point exactness check, then the
+#                           Kovasznay order study
+#   ./Allverify --studies exactness|order [options]
+#                           one of them
+# See scripts/kovasznay_order_check.py --help for the options
+
+# The tutorial, and so its verification, runs on OpenFOAM.com only
+source solids4FoamScripts.sh
+solids4Foam::caseDoesNotRunWithFoamExtend
+solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+
+# newtonIcoFluid needs PETSc
+solids4Foam::requirePetscOrExitSilently
+
+set -euo pipefail
+
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "ERROR: python3 is required for kovasznayFlow verification." >&2
+    exit 2
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+exec python3 -u "${SCRIPT_DIR}/scripts/kovasznay_order_check.py" "$@"

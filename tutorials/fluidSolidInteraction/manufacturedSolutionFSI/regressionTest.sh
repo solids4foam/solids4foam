@@ -16,7 +16,11 @@ REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
 # reference errors of
 # verification/reference/manufacturedSolutionFSI_verification_references.json.
 # The solid uses tractionPatchSurfaceGradient, which is ignored until
-# solids4foam PR #756 is merged; these references are then to be updated
+# solids4foam PR #756 is merged; these references are then to be updated.
+# The Robin references are those of the CI (OpenFOAM v2512) after PR #777,
+# whose elasticWallPressure includes the viscous and source terms of the
+# wall-normal momentum equation; the stored verification references of the
+# Robin coupling predate it
 REL_TOL=0.02
 
 COUPLINGS=(aitken robin)
@@ -25,7 +29,7 @@ COUPLINGS=(aitken robin)
 ref_errors() {
     case "$1" in
         aitken) echo "0.038365 0.06739 0.0037206 0.088893" ;;
-        robin) echo "0.043958 0.086565 0.0038143 0.11443" ;;
+        robin) echo "0.03956 0.066618 0.0037759 0.1034" ;;
     esac
 }
 

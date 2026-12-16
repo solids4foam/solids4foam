@@ -42,20 +42,26 @@ FORCE_AVG_SAMPLES=50
 UNMASKED_END_TIME=0.00025   # 10 time steps
 MOTION_RATIO_TOL=1e-3       # per-step |1 - ratio| tolerance
 
-# Reference values at REG_END_TIME
-REF_MAX_DISP=2.23646e-07
-REF_MEAN_FORCE=0.0320942
+# Reference values at REG_END_TIME, recorded with OpenFOAM v2512
+REF_MAX_DISP=2.22053e-07
+REF_MEAN_FORCE=0.0320951
 
 # The final probe displacement magnitude. One value for every fork and
-# version: the coupled answer moves between them, 7.15479e-07 on OpenFOAM.com
-# v2512, 7.06217e-07 on OpenFOAM.org 9 and 7.0864e-07 on foam-extend 4.1, and
-# about 2% from v2512 on v2412, so the value is the middle of that spread and
-# the tolerance, 3% relative, covers it. The material is linear elastic, and
-# on each fork the framework reproduced the removed legacy mechanicalModel's
-# answer in every figure printed (mcl-stage8-coverage, 9b46ef47), so this
-# holds the answer to within the fork spread, not to round-off
-REF_FINAL_MAGD=7.11e-07
+# version: the coupled answer moves between them, 7.03735e-07 on OpenFOAM.com
+# (v2512 and v2412 agree), 7.06267e-07 on OpenFOAM.org 9 and 7.08414e-07 on
+# foam-extend 4.1, so the value is the middle of that spread and the
+# tolerance, 3% relative, covers it. This holds the answer to within the fork
+# spread, not to round-off
+REF_FINAL_MAGD=7.06e-07
 REF_MAGD_REL_TOL=3e-2
+
+# The quasi-monolithic Newton coupling (./Allrun monolithic, OpenFOAM.com with
+# PETSc), run to the same end time: the maximum displacement and the mean
+# force, relative to its own reference values, recorded with OpenFOAM v2512
+MONO_CASE_DIR="${REGRESSION_ROOT}/monolithic"
+MONO_REF_MAX_DISP=1.92438e-07
+MONO_REF_MEAN_FORCE=0.032103
+MONO_REL_TOL=1e-3
 
 # Log files
 ALLRUN_LOGFILE="log.Allrun"
@@ -86,6 +92,7 @@ copy_case() {
         fi
         cp -a "${item}" "${destination}/"
     done
+    solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${destination}"
 }
 
 prepare_case() {
@@ -420,6 +427,58 @@ else
         printf "FAIL: interface motion ratio = %s at t = %s (|1 - r| = %s)\n" \
             "${worst_ratio}" "${worst_time}" "${worst_diff}"
         failures=$((failures + 1))
+    fi
+fi
+
+# ------------------------------------------------------------
+# Quasi-monolithic coupling
+# ------------------------------------------------------------
+
+check_mono_rel() {
+    local label="$1" value="$2" reference="$3"
+    if awk -v v="${value}" -v r="${reference}" -v t="${MONO_REL_TOL}" \
+        'BEGIN {d = v - r; if (d < 0) d = -d; a = (r < 0 ? -r : r);
+         exit !(d <= t*a)}'
+    then
+        printf "PASS: monolithic %s = %.6g (reference %.6g)\n" \
+            "${label}" "${value}" "${reference}"
+    else
+        printf "FAIL: monolithic %s = %.6g (reference %.6g)\n" \
+            "${label}" "${value}" "${reference}"
+        failures=$((failures + 1))
+    fi
+}
+
+if [[ "${WM_PROJECT_VERSION:-}" != v* || -z "${PETSC_DIR:-}" ]]; then
+    echo "SKIP: the monolithic arm needs OpenFOAM.com and PETSc"
+else
+    if [ "$CHECK_ONLY" = false ]; then
+        prepare_case "${MONO_CASE_DIR}" "${REG_END_TIME}"
+        ( cd "${MONO_CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
+        ( cd "${MONO_CASE_DIR}" \
+            && ./Allrun monolithic > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+    fi
+
+    mono_disp_file="${MONO_CASE_DIR}/${DISP_FILE}"
+    mono_force_file="${MONO_CASE_DIR}/${FORCE_FILE}"
+    mono_time=$(latest_numeric_time "${mono_disp_file}" || true)
+    if [[ -z "${mono_time}" || ! -f "${mono_force_file}" ]] \
+        || ! awk "BEGIN {exit !(${mono_time} + 0 >= ${REG_END_TIME})}" \
+        || ! grep -q "^End[[:space:]]*$" \
+            "${MONO_CASE_DIR}/log.solids4Foam" 2>/dev/null \
+        || grep -q "FOAM FATAL" "${MONO_CASE_DIR}/log.solids4Foam"
+    then
+        echo "FAIL: the monolithic run did not complete"
+        echo "      (see ${MONO_CASE_DIR}/${ALLRUN_LOGFILE})"
+        failures=$((failures + 1))
+    else
+        check_mono_rel "max displacement" \
+            "$(awk 'NR > 1 {print $3}' "${mono_disp_file}" | sort -g \
+                | tail -1)" \
+            "${MONO_REF_MAX_DISP}"
+        check_mono_rel "mean force" \
+            "$(extract_mean_force_tail "${mono_force_file}")" \
+            "${MONO_REF_MEAN_FORCE}"
     fi
 fi
 

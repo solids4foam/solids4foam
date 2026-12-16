@@ -24,6 +24,12 @@ solids4Foam::requireGnuSed
 # the pimpleFluid arm checks; with newtonIcoFluid, which builds the
 # outlet flux from the boundary velocity, it also reduces the peak
 # outlet backflow (0.81% with zero gradient)
+# shortOutletPressure, shortOutletPressureBeta0: the same channel with
+# pressureInletOutletVelocity and the backflowStabilisedOutletPressure
+# outlet, beta = 0.5 and beta = 0 (a fixed outlet pressure), pimpleFluid.
+# The condition lowers the pressure of the backflow faces, so it reduces
+# the backflow flux and the kinetic energy carried in, which is checked
+# against the beta = 0 run
 # ============================================================
 
 # ------------------------------------------------------------
@@ -42,19 +48,14 @@ SHORT_DRAG_MAX=0.626
 SHORT_LIFT_MIN=0.020
 SHORT_LIFT_MAX=0.030
 
-# The newtonIcoFluid on development is not the latest version, which is on
-# feature-petsc-snes-quasi-monolithic. This version gives a different
-# solution from pimpleFluid for this case whatever the outlet condition
-# (final drag 0.6198 and lift 0.0182 at t = 5 in the full channel), so its
-# short-outlet forces have their own bands. With the latest newtonIcoFluid,
-# use the pimpleFluid force bands and a peak backflow band of
-# [0.0080, 0.0089] (0.847%; zero gradient 0.92%). The lower lift limit
-# covers foam-extend (0.0476; 0.0529 with OpenFOAM), where the wake does not
-# reverse the outlet flow (issue #733)
-NEWTON_DRAG_MIN=0.621
-NEWTON_DRAG_MAX=0.624
-NEWTON_LIFT_MIN=0.045
-NEWTON_LIFT_MAX=0.058
+# newtonIcoFluid: the same force bands as pimpleFluid (OpenFOAM-v2512:
+# final drag 0.624061, lift 0.0266206). With foam-extend the wake does not
+# reverse the outlet flow (issue #733); the lower lift limit there is to be
+# confirmed with this newtonIcoFluid by the foam-extend CI
+NEWTON_DRAG_MIN=${SHORT_DRAG_MIN}
+NEWTON_DRAG_MAX=${SHORT_DRAG_MAX}
+NEWTON_LIFT_MIN=${SHORT_LIFT_MIN}
+NEWTON_LIFT_MAX=${SHORT_LIFT_MAX}
 
 # pimpleFluid: peak kinetic energy influx through the outlet, relative to
 # the outflux, -sum(0.5*|U|^2*min(phi, 0))/sum(0.5*|U|^2*max(phi, 0)), over
@@ -64,16 +65,25 @@ NEWTON_LIFT_MAX=0.058
 # 0.96% with zero gradient), so that is not checked. The OpenFOAM-9 CI
 # image gives a different pimpleFluid solution from the first time step,
 # whatever the outlet condition (issue #773).
-# newtonIcoFluid: peak backflow flux, -sum(phi < 0)/sum(phi > 0), 0.747%,
-# against 0.812% with zero gradient (OpenFOAM-v2512).
+# newtonIcoFluid: peak backflow flux, -sum(phi < 0)/sum(phi > 0), 0.847%,
+# against 0.92% with zero gradient (OpenFOAM-v2512).
 # With foam-extend the wake does not reverse the outlet flow, for either
 # outlet or fluid model, so the backflow checks are skipped there (issue
 # #733)
 SHORT_ENERGY_BACKFLOW_MIN=1.2e-05
 SHORT_ENERGY_BACKFLOW_MAX=2.5e-05
-NEWTON_BACKFLOW_MIN=0.0070
-NEWTON_BACKFLOW_MAX=0.0078
+NEWTON_BACKFLOW_MIN=0.0080
+NEWTON_BACKFLOW_MAX=0.0089
 NEWTON_MAX_ITERATIONS=6
+
+# shortOutletPressure against shortOutletPressureBeta0: peak backflow flux
+# 0.944% against 0.995%, and peak kinetic energy influx 3.13e-05 against
+# 3.69e-05 of the outflux (OpenFOAM-v2412); beta = 0.2 and 1 give 0.974% and
+# 0.900%, 3.45e-05 and 2.71e-05. The required reductions, 1 - value/value at
+# beta = 0, are half of the measured 5.1% and 15%. The forces have the
+# shortOutlet bands (final drag 0.624642, lift 0.0246840)
+PRESSURE_BACKFLOW_REDUCTION_MIN=0.025
+PRESSURE_ENERGY_REDUCTION_MIN=0.075
 
 ALLRUN_LOGFILE="log.Allrun"
 FOAM_FLAVOUR=$(solids4Foam::foamFlavour)
@@ -94,6 +104,10 @@ echo "shortOutletNewton: end time ${SHORT_END_TIME}," \
     "peak backflow in" \
     "[${NEWTON_BACKFLOW_MIN}, ${NEWTON_BACKFLOW_MAX}]," \
     "at most ${NEWTON_MAX_ITERATIONS} Newton iterations per step"
+echo "shortOutletPressure: end time ${SHORT_END_TIME}, the shortOutlet force" \
+    "bands, peak backflow reduced by at least" \
+    "${PRESSURE_BACKFLOW_REDUCTION_MIN} and peak energy backflow by at" \
+    "least ${PRESSURE_ENERGY_REDUCTION_MIN} against beta = 0"
 echo "============================================================"
 echo
 
@@ -344,6 +358,22 @@ if [ "$CHECK_ONLY" = true ]; then
     echo "Running in check-only mode: skipping Allclean and Allrun"
 fi
 
+# Edits of a prepared case: shortOutletPressureBeta0 is shortOutletPressure
+# with beta = 0, a fixed outlet pressure
+customise_case() {
+    local name=$1
+    local case_dir=$2
+    local p_file="${case_dir}/0/p.backflowPressure"
+
+    if [[ "${name}" == "shortOutletPressureBeta0" ]]; then
+        "${SOLIDS4FOAM_SED}" -i \
+            "s/^\([[:space:]]*beta[[:space:]]\+\)0\.5;/\10;/" "${p_file}"
+        grep -q "^[[:space:]]*beta[[:space:]]\+0;" "${p_file}" || return 1
+    fi
+
+    return 0
+}
+
 # Run a case: the arguments are the case name, the end time and the Allrun
 # arguments. Returns 1 when the tutorial skipped in this environment
 run_case() {
@@ -354,6 +384,10 @@ run_case() {
 
     if [ "$CHECK_ONLY" = false ]; then
         prepare_case "${case_dir}" "${end_time}"
+        if ! customise_case "${name}" "${case_dir}"; then
+            echo "FAIL: ${name}: could not prepare the case"
+            failures=$((failures + 1))
+        fi
         ( cd "${case_dir}" && ./Allclean > /dev/null 2>&1 ) || true
         if ! ( cd "${case_dir}" && ./Allrun "$@" > "${ALLRUN_LOGFILE}" 2>&1 )
         then
@@ -471,6 +505,80 @@ if run_case shortOutletNewton "${SHORT_END_TIME}" \
         "$(max_newton_iterations "${NEWTON_CASE_DIR}/log.solids4Foam")" \
         1 "${NEWTON_MAX_ITERATIONS}"
     clean_case shortOutletNewton
+fi
+
+# ------------------------------------------------------------
+# shortOutletPressure, shortOutletPressureBeta0: backflow through the outlet
+# with the backflowStabilisedOutletPressure outlet, beta = 0.5 and 0
+# ------------------------------------------------------------
+
+# Reduction 1 - value/reference of two measures; no value if either is
+# missing
+reduction() {
+    local value=$1
+    local reference=$2
+
+    if [[ -n "${value}" && -n "${reference}" ]]; then
+        awk "BEGIN {print 1 - (${value})/(${reference})}"
+    fi
+}
+
+# check_reduction <label> <stabilised peak> <beta = 0 peak> <min>: the
+# reduction is in [min, 1]; a beta = 0 run without backflow has nothing to
+# reduce, which fails with its own message
+check_reduction() {
+    local label=$1
+    local value=$2
+    local reference=$3
+    local minimum=$4
+
+    if [[ -n "${reference}" ]] \
+        && awk -v r="${reference}" 'BEGIN { exit !(r <= 0) }'
+    then
+        echo "FAIL: ${label}: the beta = 0 run has no backflow to reduce"
+        failures=$((failures + 1))
+        return
+    fi
+
+    check_range "${label}" "$(reduction "${value}" "${reference}")" \
+        "${minimum}" 1
+}
+
+pressure_ran=true
+
+for name in shortOutletPressure shortOutletPressureBeta0; do
+    if run_case "${name}" "${SHORT_END_TIME}" \
+        shortOutlet backflowPressure pimpleFluid; then
+        check_end_time "${name}" "${SHORT_END_TIME}"
+        check_forces "${name}" "${SHORT_DRAG_MIN}" "${SHORT_DRAG_MAX}" \
+            "${SHORT_LIFT_MIN}" "${SHORT_LIFT_MAX}"
+    else
+        pressure_ran=false
+    fi
+done
+
+if [[ "${pressure_ran}" == "true" ]]; then
+    if [[ "${FOAM_FLAVOUR}" == "foamextend" ]]; then
+        echo "SKIP: shortOutletPressure: backflow reductions: no backflow" \
+            "with foam-extend (issue #733)"
+    else
+        stabilised_dir="${REGRESSION_ROOT}/shortOutletPressure"
+        reference_dir="${REGRESSION_ROOT}/shortOutletPressureBeta0"
+        check_reduction "shortOutletPressure: peak backflow reduction" \
+            "$(peak_over_times "${stabilised_dir}" outlet_backflow \
+            || true)" \
+            "$(peak_over_times "${reference_dir}" outlet_backflow \
+            || true)" \
+            "${PRESSURE_BACKFLOW_REDUCTION_MIN}"
+        check_reduction "shortOutletPressure: peak energy backflow reduction" \
+            "$(peak_over_times "${stabilised_dir}" outlet_energy_backflow \
+            || true)" \
+            "$(peak_over_times "${reference_dir}" outlet_energy_backflow \
+            || true)" \
+            "${PRESSURE_ENERGY_REDUCTION_MIN}"
+    fi
+    clean_case shortOutletPressure
+    clean_case shortOutletPressureBeta0
 fi
 
 echo

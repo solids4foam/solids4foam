@@ -41,9 +41,6 @@ laplacianSchemes
     default            none;
     laplacian(DD,D)    Gauss linear corrected;
     laplacian(DDD,DD)  Gauss linear corrected;
-    fvmBlockLaplacian(D)    pointGaussLeastSquaresLaplacian;
-    fvmBlockLaplacianTranspose(D) pointGaussLeastSquaresLaplacianTranspose;
-    fvmBlockLaplacianTrace(D) pointGaussLeastSquaresLaplacianTrace;
 }
 
 snGradSchemes

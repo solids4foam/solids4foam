@@ -26,11 +26,6 @@ solvers
         tolerance       1e-09;
         relTol          0.1;
     }
-    "blockDD|blockD"
-    {
-        // Direct solver
-        solver              EigenSparseLU;
-    }
 }
 
 relaxationFactors
