@@ -17,9 +17,9 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// Example dictionary for stabilisationFourierCheck: copy it to system/ of a
-// uniform periodic Cartesian case. The pressureStabilisationFourier tutorial
-// uses the same settings.
+// Example dictionary for Test-stabilisationFourierCheck: copy it to system/ of
+// a uniform periodic Cartesian case. The case beside this file uses the same
+// settings.
 
 // rAUf is exactly 1 with dimensions area/pressure
 tolerance       1e-9;

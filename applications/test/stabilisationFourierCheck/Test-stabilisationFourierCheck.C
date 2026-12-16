@@ -27,8 +27,8 @@ Description
     Fourier modes of the pressure. The measured eigenvalue (Rayleigh quotient)
     and the eigenmode residual are compared with the analytical symbol, with
     and without spectral normalisation. Results are written as CSV files to
-    postProcessing/stabilisationFourierCheck, and the utility exits nonzero
-    if a check fails.
+    postProcessing/stabilisationFourierCheck, and the application exits
+    nonzero if a check fails.
 
 \*---------------------------------------------------------------------------*/
 

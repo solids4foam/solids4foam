@@ -40,7 +40,7 @@ fi
 
 failures=0
 SOLVER_LOG="$CASE_DIR/log.Test-stabilisationFourierCheck.N16"
-# The utility compares every measured eigenvalue with its analytical symbol,
+# The application compares every measured eigenvalue with its analytical symbol,
 # in both the raw and the spectrally normalised campaigns, and the equivalent
 # operator pairs with each other, and counts the failures
 if [[ -f "$SOLVER_LOG" ]] && grep -q '^Failures: 0$' "$SOLVER_LOG" \

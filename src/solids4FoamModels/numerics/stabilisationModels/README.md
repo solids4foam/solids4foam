@@ -177,7 +177,8 @@ non-uniformity modify `rAUf` locally.
 
 Supporting tests: the reference response `4*rStar` and its normalisation are
 checked by `Test-stabilisationFourierCheck`
-(`applications/test/stabilisationFourierCheck`), and the manufactured-solution case with normalised m = 0
+(`applications/test/stabilisationFourierCheck`), and the
+manufactured-solution case with normalised m = 0
 (`scaleFactor 1`, `referenceNyquistDirections 3`) converged on 5^3 to 40^3
 meshes with net orders 1.50 (RMS) and 0.91 (maximum) for the pressure and
 2.17 for the displacement, as with its unnormalised m = 1 configuration.

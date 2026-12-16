@@ -17,7 +17,7 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// The 3-D level of the tutorial (system/blockMeshDict.3D, 8^3 cells, cyclic in
+// The 3-D level of the case (system/blockMeshDict.3D, 8^3 cells, cyclic in
 // x, y and z): the same models, with the reference mode in all three
 // directions. rAUf is exactly 1 with dimensions area/pressure.
 tolerance       1e-9;

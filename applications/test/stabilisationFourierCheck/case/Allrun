@@ -44,7 +44,7 @@ for N in $levels; do
 done
 
 # Field output: the pressure modes and the model responses S(p) of
-# system/stabilisationFourierCheckDict.fields, written to 0/. The utility
+# system/stabilisationFourierCheckDict.fields, written to 0/. The application
 # exits nonzero if a mode is not an eigenmode of a model
 solids4Foam::runApplication -s fields Test-stabilisationFourierCheck \
     -dict stabilisationFourierCheckDict.fields -writeFields
@@ -52,7 +52,7 @@ tail -n 2 log.Test-stabilisationFourierCheck.fields
 
 # Parameter validation: each dictionary must be refused, with its message.
 # The output of these expected failures is written to expectedError.<dict>,
-# not log.*, so that tutorials/Alltest does not report its FOAM FATAL ERROR
+# not log.*, so that Alltest does not report its FOAM FATAL ERROR
 failures=0
 checkRejected()
 {
