@@ -1525,6 +1525,24 @@ release. For complete commit-level details and contributor information, see the
   them, and the build workflows cover v2312 and newer only. The code paths
   that were kept for them are removed.
 
+- **Breaking:** the `gradDiv`, `generalisedEvenOrderLaplacian` and
+  `volStrainRate` stabilisation models, which no tutorial or test used, are
+  removed; use `alpha`, `laplacian`, `diffStencilLaplacian`, `RhieChow` or
+  `JamesonSchmidtTurkel`. The `physicalDamping` mode of `volStrainRate` has
+  no direct replacement; the removed models can be restored from the git
+  history if needed. The foam-extend-only `cellRemovalFvMesh` dynamic
+  mesh and its `epsilonPEq` cell removal law, and the foam-extend-only
+  `newDynamicBodyFvMesh`, are removed too.
+- Unused sources are removed from `solids4FoamModels`: `SymmTensor4thOrder`,
+  `mechanicalEnergies`, `pointFieldFunctions`,
+  `minEdgeLength`, `realEigenValues` and the log/exp field functions in
+  `numerics` (whose last users went with the legacy laws), and the
+  `extrapolatedVelocity`, `fsiInterfaceSolid` and
+  `pointLinearSpatialDisplacementCantilever` boundary conditions and
+  `nonLinearGeometry.C`, none of which were compiled for any variant. The
+  `fluidSolidInterface` error for the old `rbfInterpolation` entry now names
+  the entry that replaced it, `interfaceTransferMethod`.
+
 - **Breaking:** the legacy `mechanicalModel` is removed - `mechanicalModel`,
   `dualMechanicalModel`, `solidSubMeshes`, `mechanicalLaw` and every legacy
   law - together with the `useMechanicalConstitutiveLawManager` switch that
