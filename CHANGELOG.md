@@ -1669,6 +1669,18 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- The high-order Jacobian (`highOrderJacobian true`) with
+  `kExactLeastSquares` or `pointLeastSquares` assembles symmetry-plane faces
+  with the coefficient layout of these schemes: the physical neighbours, the
+  reflected owner cell and the reflected neighbours, all acting on
+  differences from the owner value. The faces were assembled with the layout
+  of `movingLeastSquares`, which read coefficients out of range. The answer
+  was unchanged, as the Jacobian only preconditions the matrix-free solve,
+  but on `plateHole` the solve took 62 Krylov iterations instead of 5. The
+  serial `kExactLeastSquares` and `pointLeastSquares` arms of the `plateHole`
+  regression test use the high-order Jacobian and check the Krylov
+  iterations.
+  Found by Li Chen in #807.
 - `kirchhoffPlate` solid model: the model stops with an error when the
   faces of the finite area mesh lie on more than one patch of the volume
   mesh. The check compared the patch of the first face with itself, so such
