@@ -1,0 +1,120 @@
+#!/bin/bash
+
+# Source tutorial run functions
+. $WM_PROJECT_DIR/bin/tools/RunFunctions
+
+# Source solids4Foam scripts
+source solids4FoamScripts.sh
+
+# "./Allrun" runs the plate with a mid-layer of thickness h = 0.01W using the
+# segregated solution algorithm on one processor. The arguments, in any order,
+# select
+#   - the thickness as h/W: 0.002, 0.005, 0.01 or 0, which is the bi-material
+#     plate with no mid-layer
+#   - the solution algorithm: segregated or petscSnes
+#   - the run mode: serial or parallel, which is a run on the two processors
+#     of system/decomposeParDict, whose boundary cuts across the material
+#     interfaces
+H_OVER_W="0.01"
+APPROACH="segregated"
+RUN_MODE="serial"
+for arg in "$@"
+do
+    case "${arg}" in
+        0|0.002|0.005|0.01)
+            H_OVER_W="${arg}"
+            ;;
+        segregated|petscSnes)
+            APPROACH="${arg}"
+            ;;
+        serial|parallel)
+            RUN_MODE="${arg}"
+            ;;
+        *)
+            echo "Usage: ./Allrun [0|0.002|0.005|0.01]" \
+                "[segregated|petscSnes] [serial|parallel]"
+            exit 1
+            ;;
+    esac
+done
+
+if [[ "${H_OVER_W}" == "0" ]]
+then
+    MATERIALS="twoMaterials"
+else
+    MATERIALS="threeMaterials"
+fi
+
+# The dictionaries of the plate with a mid-layer are created with m4, which
+# calls perl for the arithmetic
+if [[ "${MATERIALS}" == "threeMaterials" ]]
+then
+    for tool in m4 perl
+    do
+        if ! command -v "${tool}" &> /dev/null
+        then
+            echo "Error: ${tool} is required to create the mesh and the" \
+                "sampling lines for h/W = ${H_OVER_W}, but it was not found."
+            echo "Please install ${tool}, or run the bi-material plate," \
+                "which does not need it: ./Allrun 0"
+            exit 1
+        fi
+    done
+fi
+
+if [[ "${APPROACH}" == "petscSnes" ]]
+then
+    solids4Foam::requirePetscOrExitSilently
+fi
+
+# Create the dictionaries for the selected mid-layer thickness and solution
+# algorithm
+echo "Creating the case for h/W = ${H_OVER_W} with the ${APPROACH} approach"
+if [[ "${MATERIALS}" == "twoMaterials" ]]
+then
+    cp system/blockMeshDict.twoMaterials system/blockMeshDict
+    cp system/sample.twoMaterials system/sample
+else
+    m4 -P -DhOverW="${H_OVER_W}" system/blockMeshDict.threeMaterials.m4 \
+        > system/blockMeshDict
+    m4 -P -DhOverW="${H_OVER_W}" system/sample.threeMaterials.m4 \
+        > system/sample
+fi
+cp system/sample system/sampleDict
+cp "constant/mechanicalProperties.${MATERIALS}" constant/mechanicalProperties
+cp "constant/solidProperties.${APPROACH}" constant/solidProperties
+cp "system/fvSolution.${APPROACH}" system/fvSolution
+
+# Check case version is correct
+solids4Foam::convertCaseFormat .
+
+# Create mesh, where each block is a material cellZone
+solids4Foam::runApplication blockMesh
+
+# Run solver
+if [[ "${RUN_MODE}" == "parallel" ]]
+then
+    echo "Running in parallel"
+    solids4Foam::runApplication decomposePar
+    solids4Foam::runParallel solids4Foam
+    solids4Foam::runApplication reconstructPar
+else
+    solids4Foam::runApplication solids4Foam
+fi
+
+# Sample stress along the interfaces
+if [[ $WM_PROJECT = "foam" ]]
+then
+    solids4Foam::runApplication sample -latestTime
+else
+    solids4Foam::runApplication postProcess -func sample -latestTime
+fi
+
+# Create plots
+if command -v gnuplot &> /dev/null
+then
+    echo "Generating sigmaxx.png and sigmaxxMidLine.png using gnuplot"
+    gnuplot -e "hOverW=${H_OVER_W}" plot.gnuplot &> /dev/null
+else
+    echo "Please install gnuplot if you would like to generate the plots"
+fi

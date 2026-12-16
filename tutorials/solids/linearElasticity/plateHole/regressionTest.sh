@@ -51,8 +51,10 @@ APPROACHES=(
     petscSnesPressure
     highOrder-movingLeastSquares
     highOrder-kExactLeastSquares
+    highOrder-pointLeastSquares
     highOrder-movingLeastSquares-parallel
     highOrder-kExactLeastSquares-parallel
+    highOrder-pointLeastSquares-parallel
     highOrderFourthOrder
 )
 
@@ -102,6 +104,16 @@ declare -A REF_PD=(
     [pressureDisplacementIncompressible-coarse]="8.66026e-05 31612.4"
 )
 REF_PD_REL_TOL=1e-5
+
+# The serial kExactLeastSquares and pointLeastSquares arms use the high-order
+# Jacobian (highOrderJacobian true), whose symmetry-face rows have the
+# coefficient layout of these cell reconstructions. It preconditions the
+# matrix-free solve, so it changes the Krylov iterations, not the answer: a
+# correct Jacobian takes about 5 in all, while a wrong symmetry-face layout
+# takes about 60, as the compact Jacobian does (OpenFOAM v2512, PETSc 3.22).
+# The parallel arms keep the compact Jacobian, as the high-order Jacobian is
+# serial-only
+HIGH_ORDER_JACOBIAN_KSP_MAX=20
 
 echo "============================================================"
 echo "Plate-with-hole regression tests"
@@ -156,19 +168,28 @@ run_case() {
     prepare_case "${case_dir}"
 
     case "${requested}" in
-        highOrder-movingLeastSquares|highOrder-kExactLeastSquares)
-            local least_squares_type="${requested#highOrder-}"
+        highOrder-movingLeastSquares)
             sed -E -i.bak \
-                "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares);/\\1type ${least_squares_type};/" \
+                "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type movingLeastSquares;/" \
                 "${case_dir}/constant/solidProperties.highOrder"
             rm -f "${case_dir}/constant/solidProperties.highOrder.bak"
             set -- highOrder "${@:2}"
             ;;
-        highOrder-movingLeastSquares-parallel|highOrder-kExactLeastSquares-parallel)
+        highOrder-kExactLeastSquares|highOrder-pointLeastSquares)
+            # The high-order Jacobian with a cell reconstruction
+            local least_squares_type="${requested#highOrder-}"
+            sed -E -i.bak \
+                -e "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type ${least_squares_type};/" \
+                -e "s/^([[:space:]]*)highOrderJacobian[[:space:]]+(true|false);/\\1highOrderJacobian true;/" \
+                "${case_dir}/constant/solidProperties.highOrder"
+            rm -f "${case_dir}/constant/solidProperties.highOrder.bak"
+            set -- highOrder "${@:2}"
+            ;;
+        highOrder-movingLeastSquares-parallel|highOrder-kExactLeastSquares-parallel|highOrder-pointLeastSquares-parallel)
             local least_squares_type="${requested#highOrder-}"
             least_squares_type="${least_squares_type%-parallel}"
             sed -E -i.bak \
-                -e "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares);/\\1type ${least_squares_type};/" \
+                -e "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type ${least_squares_type};/" \
                 -e "s/^([[:space:]]*)highOrderJacobian[[:space:]]+(true|false);/\\1highOrderJacobian false;/" \
                 "${case_dir}/constant/solidProperties.highOrder"
             rm -f "${case_dir}/constant/solidProperties.highOrder.bak"
@@ -297,6 +318,26 @@ for approach in "${APPROACHES[@]}"; do
         "${STRESS_TOL}"
 done
 
+for approach in \
+    highOrder-kExactLeastSquares \
+    highOrder-pointLeastSquares
+do
+    case_dir="${REGRESSION_ROOT}/${approach}"
+
+    if solids4Foam::regressionCaseSkipped "${case_dir}/${ALLRUN_LOGFILE}"; then
+        continue
+    fi
+
+    ksp_its=$(
+        grep -o "Linear solve converged due to [A-Z_]* iterations [0-9]*" \
+            "${case_dir}/${SOLVER_LOGFILE}" 2>/dev/null \
+            | awk '{n += $NF; found = 1} END {if (found) print n}'
+    )
+    check_less_than \
+        "${approach}" "Krylov iterations" "${ksp_its}" \
+        "$((HIGH_ORDER_JACOBIAN_KSP_MAX + 1))"
+done
+
 # ------------------------------------------------------------
 # segregated and petscSnesPressure against the legacy D fields
 # ------------------------------------------------------------
@@ -390,6 +431,106 @@ for case_args in "${PRESSURE_DISPLACEMENT_CASES[@]}"; do
 done
 
 # ------------------------------------------------------------
+# Restarts: petscSnesPressure in serial, petscSnes in parallel
+# ------------------------------------------------------------
+# linearGeometryTotalDisplacement, run for two steps and continued from the
+# first with the predictor off, so it restarts from a non-zero displacement
+# and, with solvePressure, pressure. The load does not change between the
+# steps, so the second step starts from the converged first one: its initial
+# residual is small, and one with the pressure or the displacement left at
+# zero is not. The mixed formulation does not run in parallel (its Jacobian
+# has no processor-patch coupling yet), so the parallel restart is that of
+# the displacement formulation. See solids4Foam::checkSnesRestart for what
+# is compared
+RESTART_WRITE_TIME=1
+RESTART_END_TIME=2
+RESTART_NORM_TOL=1e-3
+# The fields may differ by what the nonlinear solve leaves. This case uses
+# the PETSc default snes_rtol (1e-8); RESTART_FIELD_TOL is that of the other
+# restart arms, ten times the loosest SNES relative tolerance among them
+# (1e-6). A restart that starts from the wrong state differs by O(1e-2)
+RESTART_FIELD_TOL=1e-5
+RESTART_ARMS=(
+    "petscSnesPressure serial"
+    "petscSnes parallel"
+)
+
+run_restart_arm() {
+    local approach="$1"
+    local mode="$2"
+    local full="${REGRESSION_ROOT}/${approach}-restartFull-${mode}"
+    local rest="${REGRESSION_ROOT}/${approach}-restart-${mode}"
+    local dict="${full}/system/controlDict"
+    local props="${full}/constant/solidProperties.${approach}"
+    local nprocs=""
+
+    # Cleaned first, as run_case does: a copied solver log would stop the
+    # solver from being run
+    prepare_case "${full}" || return 1
+    ( cd "${full}" && ./Allclean > /dev/null 2>&1 ) || true
+
+    solids4Foam::setDictEntry "${dict}" endTime "${RESTART_END_TIME}" \
+        && solids4Foam::setDictEntry "${dict}" writeInterval 1 \
+        && solids4Foam::setDictEntry "${dict}" writeFormat ascii \
+        && solids4Foam::setDictEntry "${dict}" writePrecision 14 \
+        && solids4Foam::setDictEntry "${props}" restart yes \
+            solutionAlgorithm \
+        && solids4Foam::setDictEntry "${props}" predictor no \
+            solutionAlgorithm \
+        || return 1
+
+    if [[ "${mode}" == "parallel" ]]; then
+        nprocs="${PARALLEL_N_PROCS}"
+        ( cd "${full}" && ./Allrun "${approach}" parallel \
+            > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+    else
+        ( cd "${full}" && ./Allrun "${approach}" \
+            > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+    fi
+
+    if solids4Foam::regressionCaseSkipped "${full}/${ALLRUN_LOGFILE}"; then
+        return 0
+    fi
+
+    if ! grep -q "^End" "${full}/${SOLVER_LOGFILE}" 2>/dev/null; then
+        echo "FAIL: ${approach} restart ${mode}: the uninterrupted run" \
+            "failed"
+        return 1
+    fi
+
+    solids4Foam::restartCase "${full}" "${rest}" "${RESTART_WRITE_TIME}" \
+        ${nprocs}
+}
+
+for arm in "${RESTART_ARMS[@]}"; do
+    IFS=' ' read -r approach mode <<< "${arm}"
+    full="${REGRESSION_ROOT}/${approach}-restartFull-${mode}"
+    rest="${REGRESSION_ROOT}/${approach}-restart-${mode}"
+    fields=(D)
+    if [[ "${approach}" == "petscSnesPressure" ]]; then
+        fields=(D p)
+    fi
+
+    if [ "$CHECK_ONLY" = false ] && ! run_restart_arm "${approach}" "${mode}"
+    then
+        failures=$((failures + 1))
+        continue
+    fi
+
+    if solids4Foam::regressionCaseSkipped "${full}/${ALLRUN_LOGFILE}"; then
+        echo "SKIP: ${approach} restart ${mode}"
+        continue
+    fi
+
+    nfailed=0
+    solids4Foam::checkSnesRestart "${approach} restart ${mode}" \
+        "${full}" "${rest}" "${RESTART_WRITE_TIME}" "${RESTART_END_TIME}" \
+        "${RESTART_END_TIME}" "${RESTART_NORM_TOL}" "${RESTART_FIELD_TOL}" \
+        "${fields[@]}" || nfailed=$?
+    failures=$((failures + nfailed))
+done
+
+# ------------------------------------------------------------
 # Parallel high-order alpha-stabilisation Jacobian
 # ------------------------------------------------------------
 # The analytical alpha-stabilisation Jacobian has terms on processor faces
@@ -398,7 +539,8 @@ done
 # residual
 for approach in \
     highOrder-movingLeastSquares-parallel \
-    highOrder-kExactLeastSquares-parallel
+    highOrder-kExactLeastSquares-parallel \
+    highOrder-pointLeastSquares-parallel
 do
     case_dir="${REGRESSION_ROOT}/${approach}"
 

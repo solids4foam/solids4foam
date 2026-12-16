@@ -29,6 +29,9 @@ OMEGA=0.12566370614359174
 EXACT_TOL=1e-5          # final displacement difference from the exact (m)
 DISP_TOL=5e-7           # final displacement difference from the reference (m)
 
+# The quasi-monolithic coupling (./Allrun monolithic) differs from the exact
+# solution by 2.1e-6 m at REG_END_TIME, and from IQN-ILS by 1.2e-7 m
+
 # Reference values at REG_END_TIME (OpenFOAM-v2512), with
 # fluxConsistentPatches on the tube ends and exact boundary values of the
 # old-time solid displacements; they changed by -5.1e-7 m (IQN-ILS) and
@@ -37,10 +40,18 @@ ref_final_ur() {
     case "$1" in
         iqnils) echo -0.0002241790827 ;;
         robin) echo -0.0002242599027 ;;
+        monolithic) echo -0.0002243019475 ;;
     esac
 }
 
 VARIANTS=(iqnils robin)
+
+# The quasi-monolithic coupling needs OpenFOAM.com and PETSc
+if [[ "${WM_PROJECT_VERSION:-}" == v* && -n "${PETSC_DIR:-}" ]]; then
+    VARIANTS+=(monolithic)
+else
+    echo "Skipping the monolithic arm: it needs OpenFOAM.com and PETSc"
+fi
 
 ALLRUN_LOGFILE="log.Allrun"
 DISP_FILE="postProcessing/0/solidPointDisplacement_wallMid.dat"
@@ -67,6 +78,7 @@ prepare_case() {
         fi
         cp -a "${item}" "${case_dir}/"
     done
+    solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${case_dir}"
 
     "${SOLIDS4FOAM_SED}" -i \
         "s/^\(endTime[[:space:]]*\).*/\1${REG_END_TIME};/" \

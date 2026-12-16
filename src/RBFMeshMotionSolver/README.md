@@ -27,11 +27,11 @@ previous setting, so run `./Allwclean` before rebuilding when changing it.
 ## Example: `perpendicularFlap`
 
 The `perpendicularFlap` tutorial has a small two-dimensional fluid mesh and is a
-convenient starting point for testing the solver. The default tutorial keeps the
-finite-volume `velocityLaplacian` mesh motion solver enabled, but the following
-settings can be used in
-`tutorials/fluidSolidInteraction/perpendicularFlap/constant/fluid/dynamicMeshDict`
-with OpenFOAM.com:
+convenient starting point for testing the solver. The default tutorial uses the
+finite-volume `velocityLaplacian` mesh motion solver; `./Allrun rbf` selects
+this solver instead, with the settings in
+`tutorials/fluidSolidInteraction/perpendicularFlap/constant/fluid/dynamicMeshDict.rbf`
+(OpenFOAM.com):
 
 ```cpp
 dynamicFvMesh dynamicMotionSolverFvMesh;
@@ -41,9 +41,10 @@ motionSolverLibs ("libRBFMeshMotionSolver.so");
 
 RBFMeshMotionSolverCoeffs
 {
-    staticPatches    (upperWall lowerWall);
     movingPatches    (flap);
+    staticPatches    (upperWall lowerWall);
     fixedPatches     (inlet outlet);
+    faceCellCenters  yes;
 
     interpolation
     {
@@ -68,18 +69,47 @@ RBFMeshMotionSolverCoeffs
 }
 ```
 
-When switching this tutorial to `RBFMeshMotionSolver`, remove or rename
-`0/fluid/pointMotionU`. If that field is present, the FSI mesh-motion code treats
-the case as a finite-volume mesh-motion case and does not pass the interface
-motion to the RBF solver.
+The FSI mesh-motion code selects the RBF coupler from the mesh motion solver:
+a `0/fluid/pointMotionU` file left in the case is not read, and does not need
+to be removed.
 
 For foam-extend builds, the entries inside `RBFMeshMotionSolverCoeffs` are read
 directly from `dynamicMeshDict`, so omit the wrapper dictionary.
 
-These settings were checked with the `perpendicularFlap` case on OpenFOAM v2312
-for a short transient run. They are not intended to be universal optimum values;
-increase `maxPoints`, tighten the tolerances, and inspect mesh quality for larger
-or more distorted meshes.
+These settings are not intended to be universal optimum values; increase
+`maxPoints`, tighten the tolerances, and inspect mesh quality for larger or
+more distorted meshes.
+
+## Moving Patch Motion
+
+In a fluid-solid interaction case, the fluid mesh motion coupler passes the
+displacement of the fluid interface points to the solver. The face-centre
+motion is interpolated from it when `faceCellCenters` is `yes` (the default),
+and the boundary control points are the patch face centres; with
+`faceCellCenters no` they are the patch points. With `faceCellCenters no`,
+the motion must come from the coupler: an update that moves the patches only
+through the boundary values of `rbfMotionCentersField` stops with an error, as
+that face motion cannot be turned into point motion independently of the
+decomposition.
+
+The RBF interpolation reproduces the motion of the control points only, and
+the coarsening keeps only a subset of them. The solver therefore sets the
+displacement of every moving patch point to the given point motion after the
+interpolation, so that the fluid interface follows the solid interface
+exactly. A point that is also on a fixed patch stays fixed, and in parallel
+every processor moves a shared point in the same way. Without this, the fluid
+and solid interfaces do not match, and the FSI coupling iterations stall:
+`perpendicularFlap` with `./Allrun rbf` stopped in its first time step after
+100 coupling iterations, with the residual held at 0.029 against the tolerance
+of 0.001, and now takes 1.3 iterations per time step on average.
+
+The first layer of cells next to a moving patch takes up the difference between
+the exact motion of the patch points and the interpolated motion of the
+interior points. With coarsening, that difference is about `tol` times the
+displacement, so it must stay well below the height of the first cell layer:
+for large displacements and thin near-wall cells, tighten `tol` and raise
+`maxPoints`, and check the mesh quality (e.g. with `checkMesh`) at the largest
+deflection. Otherwise the first cell layer can fold.
 
 ## Patch Lists
 
@@ -94,6 +124,13 @@ boundaries such as inlet and outlet patches where the mesh must remain fixed.
 
 Do not put the same patch in more than one of these lists. Empty, wedge, and
 processor patches should normally be omitted.
+
+A point on both a moving and a fixed patch stays fixed. That is right where the
+structure is clamped to the boundary, e.g. a flap on a wall. A patch that the
+moving patch slides along, e.g. a symmetry plane, belongs in `staticPatches`,
+not `fixedPatches`: in `fixedPatches` it holds the shared points, so the fluid
+interface cannot follow the solid there and the coupling can stall. The solver
+warns once when a held point has a prescribed motion that is not small.
 
 ## Interpolation Options
 

@@ -26,8 +26,8 @@ Description
     Internal-face and fixed-value-boundary contributions are tested
     separately by applying two face-diffusivity masks. The test uses the
     displacement reconstruction and alphaStab settings selected in
-    constant/solidProperties, and therefore applies to movingLeastSquares and
-    kExactLeastSquares.
+    constant/solidProperties, and therefore applies to movingLeastSquares,
+    kExactLeastSquares and pointLeastSquares.
 
     In parallel, processor faces are included in the internal-face check,
     since they are internal faces split between two processors. A

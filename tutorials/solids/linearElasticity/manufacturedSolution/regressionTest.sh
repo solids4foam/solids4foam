@@ -17,6 +17,7 @@ APPROACHES=(
     petscSnes
     highOrder-movingLeastSquares
     highOrder-kExactLeastSquares
+    highOrder-pointLeastSquares
 )
 
 MESHES=(hex tet)

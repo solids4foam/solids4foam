@@ -84,22 +84,7 @@ class thermalSolid
         //- Temperature gradient
         volVectorField gradT_;
 
-        //- Absolute temperature tolerance (in degrees)
-        const scalar absTTol_;
-
     // Private Member Functions
-
-        //- Check if the heat equation is converged
-        bool converged
-        (
-            const int iCorr,
-#ifdef OPENFOAM_NOT_EXTEND
-            const SolverPerformance<scalar>& solverPerfT,
-#else
-            const lduSolverPerformance& solverPerfT,
-#endif
-            const volScalarField& T
-        );
 
         //- Disallow default bitwise copy construct
         thermalSolid(const thermalSolid&);

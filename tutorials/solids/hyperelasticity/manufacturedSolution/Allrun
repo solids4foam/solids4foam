@@ -13,7 +13,8 @@ mode:       steady (default),
 approach:   segregated (default),
             petscSnes,
             highOrder-movingLeastSquares,
-            highOrder-kExactLeastSquares
+            highOrder-kExactLeastSquares,
+            highOrder-pointLeastSquares
 
 mesh:       hex (default),
             distHex,
@@ -22,7 +23,8 @@ mesh:       hex (default),
 
 timeScheme: backward (default),
             Euler,
-            NewmarkBeta (dynamic mode only)
+            NewmarkBeta,
+            BDF2, BDF3, BDF4 (dynamic mode only)
 USAGE
 }
 
@@ -47,7 +49,7 @@ esac
 
 case "$APPROACH" in
     segregated|petscSnes) ;;
-    highOrder-movingLeastSquares|highOrder-kExactLeastSquares) ;;
+    highOrder-movingLeastSquares|highOrder-kExactLeastSquares|highOrder-pointLeastSquares) ;;
     *)
         echo "Error: unknown approach '$APPROACH'"
         usage
@@ -65,7 +67,7 @@ case "$MESH" in
 esac
 
 case "$TIME_SCHEME" in
-    backward|Euler|NewmarkBeta) ;;
+    backward|Euler|NewmarkBeta|BDF[2-4]) ;;
     *)
         echo "Error: unknown time scheme '$TIME_SCHEME'"
         usage
@@ -94,6 +96,10 @@ fi
 FV_SCHEMES="$TIME_SCHEME"
 if [[ "$MODE" == "steady" ]]; then
     FV_SCHEMES=steady
+elif [[ "$TIME_SCHEME" == BDF* ]]; then
+    # Write the schemes of the selected BDF order from the BDF 4 file
+    sed "s/BDF 4;/BDF ${TIME_SCHEME#BDF};/" system/fvSchemes.BDF \
+        > "system/fvSchemes.$TIME_SCHEME"
 fi
 
 # Both high-order reconstructions share the PETSc settings
@@ -148,5 +154,20 @@ case "$MESH" in
         mv 0.tmp 0
         ;;
 esac
+
+if [[ "$MODE" == "dynamic" ]]; then
+    # Write the exact solution before the start time: the old-time
+    # displacements for Euler, backward and BDF, or the initial velocity and
+    # acceleration for NewmarkBeta. The time scheme then runs at its full
+    # order from the first time step, as if the solid had followed the
+    # manufactured solution before the start time. k-exact stores cell
+    # averages; the other approaches store cell-centre values
+    if [[ "$APPROACH" == "highOrder-kExactLeastSquares" ]]; then
+        solids4Foam::runApplication \
+            initialiseNeoHookeanManufacturedSolution -cellAverage
+    else
+        solids4Foam::runApplication initialiseNeoHookeanManufacturedSolution
+    fi
+fi
 
 solids4Foam::runApplication solids4Foam

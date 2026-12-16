@@ -51,6 +51,14 @@ echo "Using ${coupling} coupling and the ${solid} solid discretisation"
 ln -vnsf "fsiProperties.${coupling}" constant/fsiProperties
 ln -vnsf "solidProperties.${solid}" constant/solid/solidProperties
 
+# foam-extend keeps the unrelaxed PIMPLE outer correctors until pimpleFluid
+# there selects the pFinal and UFinal relaxation factors (#795)
+if [[ "$(solids4Foam::foamFlavour)" == "foamextend" ]]; then
+    ln -vnsf fvSolution.unrelaxed system/fluid/fvSolution
+else
+    ln -vnsf fvSolution.relaxed system/fluid/fvSolution
+fi
+
 # Build the lid and inlet velocity boundary condition
 (cd src && ./Allwmake) || exit 1
 
