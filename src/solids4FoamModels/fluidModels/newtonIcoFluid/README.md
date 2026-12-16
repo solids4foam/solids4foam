@@ -593,22 +593,20 @@ the wall vorticity round each face. (The finite volume viscous operators of
 the wall cell have an O(1) truncation error in their normal component, which
 would make the wall pressure only first-order accurate.)
 
-On `blobInTreacle` (steady displacement, monolithic minus partitioned, x1/x2/x4
-meshes; with the earlier wall-cell evaluation of the viscous term) the former
-`viscousStressTranspose yes` gave -2.34%, -1.04% and -0.44%; with the
-transpose term in the wall pressure gradient -1.31%, -0.56% and -0.22%; with
-the wall evaluation of the transpose stress as well -0.71%, -0.39% and
--0.18% (the former Laplacian-only form: -0.33%, -0.29% and
--0.16%). All series extrapolate to the partitioned value within 0.08%. The
-rest of the difference comes from the partitioned `zeroGradient` interface
-pressure (first order), the face interpolation of U (`skewCorrected linear` in
-the monolithic continuity flux, plain linear in `pimpleFluid`'s
-`flux(HbyA)`) and the different face-flux construction: with a
-`zeroGradient` interface pressure and linear interpolation in the monolithic
-case as well, the differences are +0.31%, +0.11% and +0.06%; with
-`interpolate(U) linear` alone, -0.20%, -0.23% and -0.14%. (The tutorial
-schemes are unchanged here; on TurekHron2006 the interpolation of U has a
-large effect on the coarse meshes.)
+On `blobInTreacle` (steady state at `t = 10 s`, x1/x2/x4 meshes), the
+monolithic minus partitioned top-point displacement is -0.48%, -0.23% and
+-0.12%, and the final force -1.42%, -0.74% and -0.42%: the difference halves
+with each refinement. (The x4 partitioned run is taken at `t = 9.69 s`, where
+the solution is steady; its IQN-ILS coupling then reaches the iteration
+limit.) The Richardson extrapolations of the monolithic series with this
+evaluation and with the finite volume operators of the wall cell agree to
+0.02%, and are within 0.05% (displacement) and 0.25% (force) of that of the
+partitioned series. The difference comes mainly from the partitioned
+`zeroGradient` interface pressure (first order), and also from the face
+interpolation of U (`skewCorrected linear` in the monolithic continuity flux,
+plain linear in `pimpleFluid`'s `flux(HbyA)`) and the different face-flux
+construction. (The tutorial schemes are unchanged here; on TurekHron2006 the
+interpolation of U has a large effect on the coarse meshes.)
 
 ### Non-Orthogonal Walls and Interfaces
 

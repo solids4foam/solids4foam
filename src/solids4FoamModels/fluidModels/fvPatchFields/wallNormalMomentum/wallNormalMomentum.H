@@ -117,7 +117,10 @@ Description
     gradient, if it is not uniform, is the Gauss linear gradient in the wall
     cells. nuEff gives the stress of laminar flow and of linear
     eddy-viscosity models; for other models, e.g. Reynolds-stress or
-    nonlinear eddy-viscosity models, the term is an approximation.
+    nonlinear eddy-viscosity models, the term is an approximation. So it is
+    with wall functions, whose wall nut is set to give the wall shear
+    stress, not the viscosity at the wall: both the wall nuEff and the
+    gradient of nuEff in the wall cells then come from it.
 
     On OpenFOAM.com the source term is the momentum source of the fvOptions
     (e.g. a body force) in the cells next to the wall. The fvModels of
