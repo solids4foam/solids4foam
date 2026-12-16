@@ -130,7 +130,7 @@ with the `Allrun` script:
 ```
 
 The `Allrun` script links the selected `fsiProperties` and `solidProperties`,
-and the fluid `fvSolution` for the loaded fork, builds the
+and the fluid `fvSolution` and `dynamicMeshDict` for the loaded fork, builds the
 `mokCavityVelocity` boundary condition of the lid and inlet from `src/`,
 creates the fluid and solid meshes with `blockMesh`, and runs `solids4Foam`.
 If `gnuplot` is installed, `deflection.pdf` shows the midpoint displacement
