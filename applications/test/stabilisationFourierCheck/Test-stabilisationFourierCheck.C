@@ -16,7 +16,7 @@ License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 
 Application
-    stabilisationFourierCheck
+    Test-stabilisationFourierCheck
 
 Description
     Verifies the runtime-selected pressure-stabilisation models against

@@ -15,6 +15,11 @@ done
 
 source solids4FoamScripts.sh
 
+# A skip where the application is not built, and a failure in CI, where it
+# always is
+solids4Foam::requireTestApp Test-stabilisationFourierCheck \
+    || exit $(( $? - 1 ))
+
 if [[ "$CHECK_ONLY" == false ]]; then
     rm -rf "$CASE_DIR"
     mkdir -p "$CASE_DIR"
@@ -29,12 +34,12 @@ if [[ "$CHECK_ONLY" == false ]]; then
 fi
 
 if solids4Foam::regressionCaseSkipped "$CASE_DIR/log.Allrun"; then
-    echo "SKIP: pressureStabilisationFourier is not supported in this OpenFOAM flavour"
+    echo "SKIP: Test-stabilisationFourierCheck is not supported in this OpenFOAM flavour"
     exit 0
 fi
 
 failures=0
-SOLVER_LOG="$CASE_DIR/log.stabilisationFourierCheck.N16"
+SOLVER_LOG="$CASE_DIR/log.Test-stabilisationFourierCheck.N16"
 # The utility compares every measured eigenvalue with its analytical symbol,
 # in both the raw and the spectrally normalised campaigns, and the equivalent
 # operator pairs with each other, and counts the failures
@@ -42,7 +47,7 @@ if [[ -f "$SOLVER_LOG" ]] && grep -q '^Failures: 0$' "$SOLVER_LOG" \
 && grep -q '^End' "$SOLVER_LOG"; then
     echo "PASS: $(grep -c ' PASS$' "$SOLVER_LOG") eigenvalue and pair checks, 0 failures"
 else
-    echo "FAIL: stabilisationFourierCheck did not complete with 0 failures"
+    echo "FAIL: Test-stabilisationFourierCheck did not complete with 0 failures"
     failures=$((failures + 1))
 fi
 for campaign in RAW NORMALISED; do
@@ -53,7 +58,7 @@ for campaign in RAW NORMALISED; do
 done
 # Field output: every pressure mode and model response is written, and every
 # mode is an eigenmode of every model
-LOG_FIELDS="$CASE_DIR/log.stabilisationFourierCheck.fields"
+LOG_FIELDS="$CASE_DIR/log.Test-stabilisationFourierCheck.fields"
 missing=""
 for field in fourierP_lowX fourierP_nyquist \
     fourierS_laplacian_lowX fourierS_laplacian_nyquist \
@@ -69,8 +74,23 @@ else
     echo "FAIL: field output (missing fields:${missing:- none})"
     failures=$((failures + 1))
 fi
+# The fields are written on the 2-D mesh, which must still be the case's mesh
+nFieldValues=$(
+    awk '/^internalField/ {found = 1; if ($NF ~ /^[0-9]+$/) {print $NF; exit}
+                           next}
+         found && /^[0-9]+$/ {print; exit}' \
+        "$CASE_DIR/0/fourierP_lowX" 2>/dev/null || true
+)
+nCells=$(sed -n 's/.*nCells: *\([0-9]*\).*/\1/p' \
+    "$CASE_DIR/constant/polyMesh/owner" 2>/dev/null | head -1)
+if [[ -n "$nCells" && "$nFieldValues" == "$nCells" ]]; then
+    echo "PASS: the written fields match the case mesh ($nCells cells)"
+else
+    echo "FAIL: written fields of '$nFieldValues' values on a mesh of '$nCells' cells"
+    failures=$((failures + 1))
+fi
 # The 3-D level: three active directions, referenceNyquistDirections 3
-LOG_3D="$CASE_DIR/log.stabilisationFourierCheck.3D"
+LOG_3D="$CASE_DIR/level3D/log.Test-stabilisationFourierCheck.3D"
 if [[ -f "$LOG_3D" ]] && grep -q '^Failures: 0$' "$LOG_3D" \
 && grep -q '^End' "$LOG_3D" && grep -q '^NORMALISED Fourier check' "$LOG_3D"; then
     echo "PASS: 3-D level: $(grep -c ' PASS$' "$LOG_3D") eigenvalue and pair checks, 0 failures"

@@ -107,9 +107,9 @@ centred cell gradient and linear interpolation, the
 `diffStencilLaplacian`/`RhieChow` operator has a normalised spectral shape
 equal to that of the directionally split m = 1 (bi-Laplacian) family; its raw
 prefactor differs, and no higher-order directionally split family is
-implemented. `stabilisationFourierCheck` and the
-`tutorials/solids/linearElasticity/pressureStabilisationFourier` case verify
-these symbols against the implemented operators.
+implemented. `Test-stabilisationFourierCheck` and its case in
+`applications/test/stabilisationFourierCheck` verify these symbols against
+the implemented operators.
 
 ### m = 0
 
@@ -176,8 +176,8 @@ under-relaxation of the approximate momentum equation and mesh
 non-uniformity modify `rAUf` locally.
 
 Supporting tests: the reference response `4*rStar` and its normalisation are
-checked by `stabilisationFourierCheck` (the `pressureStabilisationFourier`
-tutorial), and the manufactured-solution case with normalised m = 0
+checked by `Test-stabilisationFourierCheck`
+(`applications/test/stabilisationFourierCheck`), and the manufactured-solution case with normalised m = 0
 (`scaleFactor 1`, `referenceNyquistDirections 3`) converged on 5^3 to 40^3
 meshes with net orders 1.50 (RMS) and 0.91 (maximum) for the pressure and
 2.17 for the displacement, as with its unnormalised m = 1 configuration.

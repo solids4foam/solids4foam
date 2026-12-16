@@ -10,15 +10,17 @@ release. For complete commit-level details and contributor information, see the
 
 - Optional spectral normalisation of the Laplacian-family pressure
   stabilisation models (`spectralNormalisation`, `referenceNyquistDirections`),
-  by Aaron Mullen-Hales (#627). Off by default. The order is
+  by Aaron Mullen-Hales (#702). Off by default. The order is
   m = `laplacianPower`, counted from zero; with normalisation the m = 0
   branch uses the ideal `scaleFactor/(4*rStar)*snGrad(p)` form.
   `referenceNyquistDirections` is limited by the geometric mesh directions,
-  so a one-cell empty or wedge direction is excluded.
-- `stabilisationFourierCheck`, which verifies the stabilisation operators
-  against their analytical Fourier symbols, by Aaron Mullen-Hales (#627), and
-  the `pressureStabilisationFourier` tutorial and regression test that run it
-  with the parameter-validation checks and an example of its field output.
+  so a one-cell empty or wedge direction is excluded. A negative
+  `laplacianPower` is now a fatal error.
+- `Test-stabilisationFourierCheck`, which verifies the stabilisation operators
+  against their analytical Fourier symbols, by Aaron Mullen-Hales (#702), with
+  its regression case in `applications/test/stabilisationFourierCheck`: the
+  eigenvalue checks, the parameter-validation checks and an example of its
+  field output.
 - The `kovasznayFlow` tutorial verifies the high-order `newtonIcoFluid`
   residual with convection on the steady Kovasznay flow at Re = 40, which has
   inflow and outflow boundaries and a convection term that is not a gradient.
