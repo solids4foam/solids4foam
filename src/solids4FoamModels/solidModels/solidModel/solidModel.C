@@ -3207,6 +3207,21 @@ void Foam::solidModel::setMixedPressureScale(const volScalarField& impK)
 
     Info<< "Mixed system pressure scale (volume average of impK): "
         << mixedPressureScale_ << endl;
+
+    // One scale serves the whole mesh. Where impK varies, e.g. between
+    // materials, the stiffer and softer regions are not balanced equally
+    const scalar minImpK = gMin(impKI);
+    const scalar maxImpK = gMax(impKI);
+
+    if (maxImpK > 2.0*minImpK)
+    {
+        WarningInFunction
+            << "impK varies from " << minImpK << " to " << maxImpK
+            << ", but the mixed displacement-pressure system is scaled by"
+            << " its volume average only." << nl
+            << "    If the nonlinear or linear solves converge poorly, this"
+            << " single scale is a possible cause" << endl;
+    }
 }
 
 

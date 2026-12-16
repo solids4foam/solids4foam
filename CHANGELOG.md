@@ -18,6 +18,8 @@ release. For complete commit-level details and contributor information, see the
     solution is unchanged, but the SNES residual norm, and so the meaning of
     `snes_atol`, changes for existing mixed cases. Without it the linear
     solves of the `manufacturedSolution` mixed case fail on refined meshes.
+    One scale serves the whole mesh, and a warning is printed when `impK`
+    varies by more than a factor of two, e.g. between materials.
 - `manufacturedSolution` tutorial: a mixed displacement-pressure approach
   (`petscSnesPressure`) with pressure-error norms, a regression arm and a
   verification variant with measured convergence orders. The regression arm

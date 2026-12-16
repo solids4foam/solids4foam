@@ -154,6 +154,11 @@ always the physical pressure. Because the pressure rows are multiplied by s,
 `snes_atol`, and `snes_rtol` when the initial pressure residual dominates,
 are measured in the scaled norm.
 
+One scale is used for the whole mesh. Where `impK` varies by more than a
+factor of two, as it can between materials, a warning gives its range: the
+stiffer and softer regions are then not balanced equally, which can slow the
+nonlinear or linear solves.
+
 ### Explicit-solve time-step control
 
 When `solutionAlgorithm explicit` is selected, the solver updates `deltaT`
