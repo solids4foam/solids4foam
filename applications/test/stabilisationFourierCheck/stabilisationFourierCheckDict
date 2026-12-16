@@ -29,10 +29,6 @@ gammaTolerance  1e-14;
 // Constant face weight of the linearity check; 0 disables the check
 gammaLinearityCheck 0.37;
 
-// Repeat the checks with spectral normalisation, with this reference mode
-normalisedVerification true;
-referenceNyquistDirections 2;
-
 models
 {
     laplacian

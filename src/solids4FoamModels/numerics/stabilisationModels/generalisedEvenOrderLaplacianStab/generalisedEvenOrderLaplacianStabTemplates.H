@@ -45,12 +45,6 @@ void Foam::generalisedEvenOrderLaplacianStab::computeDiffStencil
     // -----------------------------------------------------
     if (laplacianPower == 0)
     {
-        if (spectralNormalisation())
-        {
-            faceFlux = scaleFactor*op.snGrad(field);
-            return;
-        }
-
         const surfaceScalarField h2f
         (
             1.0/sqr(mesh.deltaCoeffs())

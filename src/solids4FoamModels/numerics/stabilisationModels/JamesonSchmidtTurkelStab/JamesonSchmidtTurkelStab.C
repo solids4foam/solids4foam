@@ -46,9 +46,7 @@ Foam::JamesonSchmidtTurkelStab::JamesonSchmidtTurkelStab
 :
     stabilisationModel(mesh, dict, dims),
     scaleFactor_(readScalar(dict.lookup("scaleFactor")))
-{
-    writeSpectralNormalisationInfo(2);
-}
+{}
 
 
 // * * * * * * * * * * * * * * * * Destructor  * * * * * * * * * * * * * * * //
@@ -89,15 +87,7 @@ void Foam::JamesonSchmidtTurkelStab::updateScalar
     }
 
     // Update the stabilisation
-    const scalar effectiveScaleFactor =
-        scaleFactor_*nyquistNormalisation(2);
-
-    computeDiffStencil
-    (
-        p,
-        autoPtrRef(faceScalarPtr()),
-        effectiveScaleFactor
-    );
+    computeDiffStencil(p, autoPtrRef(faceScalarPtr()), scaleFactor_);
 }
 
 
@@ -131,15 +121,7 @@ void Foam::JamesonSchmidtTurkelStab::updateVector
     }
 
     // Update the stabilisation
-    const scalar effectiveScaleFactor =
-        scaleFactor_*nyquistNormalisation(2);
-
-    computeDiffStencil
-    (
-        p,
-        autoPtrRef(faceVectorPtr()),
-        effectiveScaleFactor
-    );
+    computeDiffStencil(p, autoPtrRef(faceVectorPtr()), scaleFactor_);
 }
 
 

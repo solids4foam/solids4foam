@@ -25,8 +25,8 @@ Description
 
     Each model is applied, through the calls a solid model makes, to discrete
     Fourier modes of the pressure. The measured eigenvalue (Rayleigh quotient)
-    and the eigenmode residual are compared with the analytical symbol, with
-    and without spectral normalisation. Results are written as CSV files to
+    and the eigenmode residual are compared with the analytical symbol.
+    Results are written as CSV files to
     postProcessing/stabilisationFourierCheck, and the application exits
     nonzero if a check fails.
 
@@ -159,29 +159,14 @@ static label nLaplacianFactors(const word& type, const dictionary& modelDict)
 
 
 //- Name of the symbol family that the analytical eigenvalue belongs to
-static word spectralRelation
-(
-    const word& type,
-    const dictionary& modelDict,
-    const bool normalise
-)
+static word spectralRelation(const dictionary& modelDict)
 {
-    if (splitSpectralShape(type))
+    if (splitSpectralShape(word(modelDict.lookup("type"))))
     {
         return "splitM2Shape";
     }
 
-    if
-    (
-        !normalise
-     && (
-            type == "laplacian"
-         || (
-                type == "generalisedEvenOrderLaplacian"
-             && readLabel(modelDict.lookup("laplacianPower")) == 0
-            )
-        )
-    )
+    if (plainLaplacian(modelDict))
     {
         return "legacyM1";
     }
@@ -682,7 +667,7 @@ static bool writeSymbolExport
 
                 sweep
                     << names[modeli] << ',' << cut << ',' << t/pi << ','
-                    << expectedEigenvalue(md, theta, grid.h, grid.N) << ','
+                    << expectedEigenvalue(md, theta, grid.h) << ','
                     << grid.h.x() << ',' << grid.h.y() << ',' << scale
                     << '\n';
             }
@@ -696,7 +681,7 @@ static bool writeSymbolExport
 
                 maps
                     << names[modeli] << ',' << i/64.0 << ',' << j/64.0 << ','
-                    << expectedEigenvalue(md, theta, grid.h, grid.N) << ','
+                    << expectedEigenvalue(md, theta, grid.h) << ','
                     << grid.h.x() << ',' << grid.h.y() << ',' << scale
                     << '\n';
             }
@@ -777,13 +762,6 @@ int main(int argc, char *argv[])
         dict.lookupOrDefault<scalar>("pairTolerance", 1e-12);
     const scalar gammaTol =
         dict.lookupOrDefault<scalar>("gammaTolerance", 1e-14);
-    const Switch normalisedVerification
-    (
-        dict.lookupOrDefault<Switch>("normalisedVerification", false)
-    );
-    const label rStar = normalisedVerification
-      ? readLabel(dict.lookup("referenceNyquistDirections"))
-      : -1;
 
     scalar gammaCheck =
         dict.lookupOrDefault<scalar>("gammaLinearityCheck", 0.37);
@@ -889,7 +867,7 @@ int main(int argc, char *argv[])
     // m + 1 with m = laplacianPower (zero-based); the name is kept for the
     // existing post-processing of these files
     results
-        << "spectralNormalisation,referenceNyquistDirections,model,type,"
+        << "model,type,"
         << "spectralRelation,paperOrder,scaleFactor,laplacianPower,params,"
         << "Nx,Ny,Nz,hx,hy,hz,modeIndex,kx,ky,kz,"
         << "thetaX_over_pi,thetaY_over_pi,thetaZ_over_pi,"
@@ -897,11 +875,11 @@ int main(int argc, char *argv[])
         << "relativeEigenvalueError,rayleighErr,eigenmodeErr,"
         << "eigenmodeErrRef,referenceMode,pass\n";
     cross
-        << "spectralNormalisation,referenceNyquistDirections,modelA,modelB,"
+        << "modelA,modelB,"
         << "modeIndex,thetaX_over_pi,thetaY_over_pi,maxAbsDiffOverRef,"
         << "bitwiseEqual,pass\n";
     gamma
-        << "spectralNormalisation,referenceNyquistDirections,model,"
+        << "model,"
         << "modeIndex,gamma,maxAbsDiffOverRef,nullGammaBitwiseEqual,pass\n";
 
     // Fields: the pressure mode, and face weights gamma = rAUf = 1 and a
@@ -920,316 +898,260 @@ int main(int argc, char *argv[])
     const scalarField& V = mesh.V();
     label failures = 0;
 
-    // Campaign 0 checks the models as configured; campaign 1, with
-    // normalisedVerification, checks them again with spectral normalisation
-    // switched on
-    const label nCampaigns = normalisedVerification ? 2 : 1;
+    // Reference mode: Nyquist in every active direction. The magnitude of
+    // its analytical eigenvalue scales the errors
+    vector referenceTheta(vector::zero);
 
-    for (label campaigni = 0; campaigni < nCampaigns; ++campaigni)
+    for (direction d = 0; d < 3; ++d)
     {
-        const bool normalise = campaigni == 1;
-
-        // Reference mode: Nyquist in every active direction for the raw
-        // campaign, in the first rStar active directions when normalised
-        vector referenceTheta(vector::zero);
-        label referenceDirections = 0;
-
-        for (direction d = 0; d < 3; ++d)
+        if (mesh.geometricD()[d] != -1)
         {
-            if
-            (
-                mesh.geometricD()[d] != -1
-             && (!normalise || referenceDirections < rStar)
-            )
-            {
-                referenceTheta[d] = pi;
-                ++referenceDirections;
-            }
+            referenceTheta[d] = pi;
         }
+    }
 
-        if (normalise && referenceDirections != rStar)
+    Info<< "Fourier check: " << resolution << ", h=" << grid.h
+        << ", tolerance=" << tol << nl
+        << "model mode(kx,ky,kz) theta/pi lambda_exact lambda_num "
+        << "relativeEigenvalueError eigenmodeErr status" << nl;
+
+    forAll(modes, modei)
+    {
+        OStringStream modeName;
+        modeName << "Mode " << modes[modei];
+
+        label k[3];
+        const vector theta
+        (
+            fourierModeAngles(mesh, grid, modes[modei], modeName.str(), k)
+        );
+
+        setFourierPressure(p, grid, theta);
+
+        const scalarField pressure(primitiveField(p));
+        const scalar p2 = gSum(V*sqr(pressure));
+
+        if (p2 <= SMALL)
         {
             FatalErrorInFunction
-                << "referenceNyquistDirections exceeds active mesh directions"
-                << exit(FatalError);
+                << "Degenerate Fourier mode" << exit(FatalError);
         }
 
-        Info<< (normalise ? "NORMALISED" : "RAW") << " Fourier check: "
-            << resolution << ", h=" << grid.h << ", tolerance=" << tol;
-        if (normalise)
-        {
-            Info<< ", referenceNyquistDirections=" << rStar;
-        }
-        Info<< nl
-            << "model mode(kx,ky,kz) theta/pi lambda_exact lambda_num "
-            << "relativeEigenvalueError eigenmodeErr status" << nl;
+        // Measured responses and reference eigenvalue magnitudes of all
+        // models, kept for the pair checks below
+        List<scalarField> numerical(names.size());
+        scalarField refs(names.size());
 
-        forAll(modes, modei)
+        forAll(names, modeli)
         {
-            OStringStream modeName;
-            modeName << "Mode " << modes[modei];
+            const dictionary& modelDict = models.subDict(names[modeli]);
 
-            label k[3];
-            const vector theta
+            const word type(modelDict.lookup("type"));
+            const scalar scale = type == "laplacian"
+              ? modelDict.lookupOrDefault<scalar>("scaleFactor", 1)
+              : readScalar(modelDict.lookup("scaleFactor"));
+            const label power = type == "generalisedEvenOrderLaplacian"
+              ? readLabel(modelDict.lookup("laplacianPower"))
+              : -1;
+
+            // Analytical eigenvalue of this mode, and the magnitude of
+            // that of the reference mode, which scales the errors
+            const scalar exact =
+                expectedEigenvalue(modelDict, theta, grid.h);
+            const scalar ref = mag
             (
-                fourierModeAngles(mesh, grid, modes[modei], modeName.str(), k)
+                expectedEigenvalue(modelDict, referenceTheta, grid.h)
             );
 
-            setFourierPressure(p, grid, theta);
-
-            const scalarField pressure(primitiveField(p));
-            const scalar p2 = gSum(V*sqr(pressure));
-
-            if (p2 <= SMALL)
+            if (!std::isfinite(ref) || ref <= 0)
             {
                 FatalErrorInFunction
-                    << "Degenerate Fourier mode" << exit(FatalError);
+                    << "Verification needs a finite nonzero reference "
+                    << "response" << exit(FatalError);
             }
+            refs[modeli] = ref;
 
-            // Measured responses and reference eigenvalue magnitudes of all
-            // models, kept for the pair checks below
-            List<scalarField> numerical(names.size());
-            scalarField refs(names.size());
+            // Measured response of the runtime-selected model
+            const autoPtr<stabilisationModel> model
+            (
+                selectStabilisationModel(mesh, modelDict)
+            );
+            const volScalarField& stab =
+                stabilisationResponse(model(), p, rAUf);
+            numerical[modeli] = primitiveField(stab);
+            const scalarField& S = numerical[modeli];
 
-            forAll(names, modeli)
+            // Rayleigh quotient, and the residual of S = exact*p, which
+            // is zero only if p is an eigenmode with that eigenvalue
+            const scalar num = gSum(V*pressure*S)/p2;
+            const scalar residual =
+                Foam::sqrt(gSum(V*sqr(S - exact*pressure)));
+            const scalar rayleighErr = mag(num - exact)/ref;
+            const scalar modeErrRef = residual/(ref*Foam::sqrt(p2));
+            const scalar relative =
+                exact != 0 ? mag(num - exact)/mag(exact) : 0;
+            const scalar modeErr =
+                exact != 0 ? residual/(mag(exact)*Foam::sqrt(p2)) : 0;
+            const bool referenceMode = mag(theta - referenceTheta) <= SMALL;
+
+            // Errors relative to the reference magnitude always apply;
+            // relative to the mode's own eigenvalue only where it is
+            // nonzero
+            const bool pass =
+                std::isfinite(num) && std::isfinite(modeErrRef)
+             && rayleighErr <= tol && modeErrRef <= tol
+             && (exact == 0 || (relative <= tol && modeErr <= tol));
+
+            failures += !pass;
+
+            // Empty CSV fields where a value does not apply
+            results
+                << names[modeli] << ',' << type << ','
+                << spectralRelation(modelDict) << ',';
+
+            const label order = nLaplacianFactors(type, modelDict);
+            if (order > 0)
             {
-                dictionary modelDict(models.subDict(names[modeli]));
-
-                if (normalise)
-                {
-                    modelDict.set("spectralNormalisation", Switch(true));
-                    modelDict.set("referenceNyquistDirections", rStar);
-                }
-
-                const word type(modelDict.lookup("type"));
-                const scalar scale = type == "laplacian"
-                  ? modelDict.lookupOrDefault<scalar>("scaleFactor", 1)
-                  : readScalar(modelDict.lookup("scaleFactor"));
-                const label power = type == "generalisedEvenOrderLaplacian"
-                  ? readLabel(modelDict.lookup("laplacianPower"))
-                  : -1;
-
-                // Analytical eigenvalue of this mode, and the magnitude of
-                // that of the reference mode, which scales the errors
-                const scalar exact =
-                    expectedEigenvalue(modelDict, theta, grid.h, grid.N);
-                const scalar ref = mag
-                (
-                    expectedEigenvalue
-                    (
-                        modelDict,
-                        referenceTheta,
-                        grid.h,
-                        grid.N
-                    )
-                );
-
-                if (!std::isfinite(ref) || ref <= 0)
-                {
-                    FatalErrorInFunction
-                        << "Verification needs a finite nonzero reference "
-                        << "response" << exit(FatalError);
-                }
-                refs[modeli] = ref;
-
-                // Measured response of the runtime-selected model
-                const autoPtr<stabilisationModel> model
-                (
-                    selectStabilisationModel(mesh, modelDict)
-                );
-                const volScalarField& stab =
-                    stabilisationResponse(model(), p, rAUf);
-                numerical[modeli] = primitiveField(stab);
-                const scalarField& S = numerical[modeli];
-
-                // Rayleigh quotient, and the residual of S = exact*p, which
-                // is zero only if p is an eigenmode with that eigenvalue
-                const scalar num = gSum(V*pressure*S)/p2;
-                const scalar residual =
-                    Foam::sqrt(gSum(V*sqr(S - exact*pressure)));
-                const scalar rayleighErr = mag(num - exact)/ref;
-                const scalar modeErrRef = residual/(ref*Foam::sqrt(p2));
-                const scalar relative =
-                    exact != 0 ? mag(num - exact)/mag(exact) : 0;
-                const scalar modeErr =
-                    exact != 0 ? residual/(mag(exact)*Foam::sqrt(p2)) : 0;
-                const bool referenceMode = mag(theta - referenceTheta) <= SMALL;
-
-                // Errors relative to the reference magnitude always apply;
-                // relative to the mode's own eigenvalue only where it is
-                // nonzero
-                const bool pass =
-                    std::isfinite(num) && std::isfinite(modeErrRef)
-                 && rayleighErr <= tol && modeErrRef <= tol
-                 && (exact == 0 || (relative <= tol && modeErr <= tol));
-
-                failures += !pass;
-
-                // Empty CSV fields where a value does not apply
-                results << normalise << ',';
-                if (normalise)
-                {
-                    results << rStar;
-                }
-                results
-                    << ',' << names[modeli] << ',' << type << ','
-                    << spectralRelation(type, modelDict, normalise) << ',';
-
-                const label order = nLaplacianFactors(type, modelDict);
-                if (order > 0)
-                {
-                    results << order;
-                }
-                results << ',' << scale << ',';
-                if (power >= 0)
-                {
-                    results << power;
-                }
-                results
-                    << ',' << csvQuote(parameters(modelDict)).c_str() << ','
-                    << grid.N[0] << ',' << grid.N[1] << ',' << grid.N[2] << ','
-                    << grid.h.x() << ',' << grid.h.y() << ',' << grid.h.z()
-                    << ',' << modei << ','
-                    << k[0] << ',' << k[1] << ',' << k[2] << ','
-                    << theta.x()/pi << ',' << theta.y()/pi << ','
-                    << theta.z()/pi << ','
-                    << exact << ',' << num << ',' << ref << ',';
-                if (exact != 0)
-                {
-                    results << relative;
-                }
-                results << ',' << rayleighErr << ',';
-                if (exact != 0)
-                {
-                    results << modeErr;
-                }
-                results
-                    << ',' << modeErrRef << ',' << referenceMode << ','
-                    << pass << '\n';
-
-                Info<< names[modeli]
-                    << " (" << k[0] << ',' << k[1] << ',' << k[2] << ") "
-                    << theta/pi << ' ' << exact << ' ' << num << ' ';
-                if (exact != 0)
-                {
-                    Info<< relative << ' ' << modeErr;
-                }
-                else
-                {
-                    Info<< "n/a n/a (null residual=" << modeErrRef << ')';
-                }
-                Info<< ' ' << (pass ? "PASS" : "FAIL") << nl;
-
-                if (optionFound(args, "writeFields"))
-                {
-                    const word suffix
-                    (
-                        word(normalise ? "normalised_" : "raw_")
-                      + names[modeli] + "_mode" + Foam::name(modei)
-                    );
-
-                    writeFieldAs(p, "fourierP_" + suffix);
-                    writeFieldAs(stab, "fourierS_" + suffix);
-                }
-
-                // Secondary check: the response is linear in a constant face
-                // weight gamma, and a null weight gives exactly the response
-                // with gamma = 1
-                if (gammaCheck > 0)
-                {
-                    const scalarField scaled
-                    (
-                        primitiveField(model->cellScalar(&gammaC, true))
-                    );
-                    const scalar linearErr =
-                        gMax(mag(scaled - gammaCheck*S))/ref;
-                    const scalarField unweighted
-                    (
-                        primitiveField(model->cellScalar(nullptr, true))
-                    );
-                    const bool equal = std::memcmp
-                    (
-                        &unweighted[0],
-                        &S[0],
-                        S.size()*sizeof(scalar)
-                    ) == 0;
-                    const bool gammaPass =
-                        std::isfinite(linearErr)
-                     && linearErr <= gammaTol
-                     && equal;
-
-                    failures += !gammaPass;
-
-                    gamma << normalise << ',';
-                    if (normalise)
-                    {
-                        gamma << rStar;
-                    }
-                    gamma
-                        << ',' << names[modeli] << ',' << modei << ','
-                        << gammaCheck << ','
-                        << linearErr << ',' << equal << ',' << gammaPass
-                        << '\n';
-
-                    if (!gammaPass)
-                    {
-                        Info<< "FAIL gamma check " << names[modeli]
-                            << " mode " << modei << nl;
-                    }
-                }
+                results << order;
             }
-
-            // Pairs of models with the same operator must agree to pairTol;
-            // the pairs that share code must agree bitwise
-            forAll(pairs, pairi)
+            results << ',' << scale << ',';
+            if (power >= 0)
             {
-                const label a = modelIndex(names, pairs[pairi].first());
-                const label b = modelIndex(names, pairs[pairi].second());
-
-                if (a < 0 || b < 0)
-                {
-                    FatalErrorInFunction
-                        << "Unknown model in crossChecks " << pairs[pairi]
-                        << exit(FatalError);
-                }
-
-                const scalar error =
-                    gMax(mag(numerical[a] - numerical[b]))
-                   /max(refs[a], refs[b]);
-                const bool equal =
-                    numerical[a].size() == numerical[b].size()
-                 && std::memcmp
-                    (
-                        &numerical[a][0],
-                        &numerical[b][0],
-                        numerical[a].size()*sizeof(scalar)
-                    ) == 0;
-                const bool requireBitwise = sharedImplementation
-                (
-                    models.subDict(names[a]),
-                    models.subDict(names[b])
-                );
-                const bool pass =
-                    std::isfinite(error) && error <= pairTol
-                 && (!requireBitwise || equal);
-
-                failures += !pass;
-
-                cross << normalise << ',';
-                if (normalise)
-                {
-                    cross << rStar;
-                }
-                cross
-                    << ',' << names[a] << ',' << names[b] << ',' << modei
-                    << ',' << theta.x()/pi << ',' << theta.y()/pi << ','
-                    << error << ',' << equal << ',' << pass << '\n';
-
-                Info<< "pair " << names[a] << '/' << names[b]
-                    << " mode " << modei
-                    << " maxAbsDiff/ref=" << error << ' '
-                    << (pass ? "PASS" : "FAIL") << nl;
+                results << power;
             }
+            results
+                << ',' << csvQuote(parameters(modelDict)).c_str() << ','
+                << grid.N[0] << ',' << grid.N[1] << ',' << grid.N[2] << ','
+                << grid.h.x() << ',' << grid.h.y() << ',' << grid.h.z()
+                << ',' << modei << ','
+                << k[0] << ',' << k[1] << ',' << k[2] << ','
+                << theta.x()/pi << ',' << theta.y()/pi << ','
+                << theta.z()/pi << ','
+                << exact << ',' << num << ',' << ref << ',';
+            if (exact != 0)
+            {
+                results << relative;
+            }
+            results << ',' << rayleighErr << ',';
+            if (exact != 0)
+            {
+                results << modeErr;
+            }
+            results
+                << ',' << modeErrRef << ',' << referenceMode << ','
+                << pass << '\n';
+
+            Info<< names[modeli]
+                << " (" << k[0] << ',' << k[1] << ',' << k[2] << ") "
+                << theta/pi << ' ' << exact << ' ' << num << ' ';
+            if (exact != 0)
+            {
+                Info<< relative << ' ' << modeErr;
+            }
+            else
+            {
+                Info<< "n/a n/a (null residual=" << modeErrRef << ')';
+            }
+            Info<< ' ' << (pass ? "PASS" : "FAIL") << nl;
+
+            if (optionFound(args, "writeFields"))
+            {
+                const word suffix
+                (
+                    names[modeli] + "_mode" + Foam::name(modei)
+                );
+
+                writeFieldAs(p, "fourierP_" + suffix);
+                writeFieldAs(stab, "fourierS_" + suffix);
+            }
+
+            // Secondary check: the response is linear in a constant face
+            // weight gamma, and a null weight gives exactly the response
+            // with gamma = 1
+            if (gammaCheck > 0)
+            {
+                const scalarField scaled
+                (
+                    primitiveField(model->cellScalar(&gammaC, true))
+                );
+                const scalar linearErr =
+                    gMax(mag(scaled - gammaCheck*S))/ref;
+                const scalarField unweighted
+                (
+                    primitiveField(model->cellScalar(nullptr, true))
+                );
+                const bool equal = std::memcmp
+                (
+                    &unweighted[0],
+                    &S[0],
+                    S.size()*sizeof(scalar)
+                ) == 0;
+                const bool gammaPass =
+                    std::isfinite(linearErr)
+                 && linearErr <= gammaTol
+                 && equal;
+
+                failures += !gammaPass;
+
+                gamma
+                    << names[modeli] << ',' << modei << ','
+                    << gammaCheck << ','
+                    << linearErr << ',' << equal << ',' << gammaPass
+                    << '\n';
+
+                if (!gammaPass)
+                {
+                    Info<< "FAIL gamma check " << names[modeli]
+                        << " mode " << modei << nl;
+                }
+            }
+        }
+
+        // Pairs of models with the same operator must agree to pairTol;
+        // the pairs that share code must agree bitwise
+        forAll(pairs, pairi)
+        {
+            const label a = modelIndex(names, pairs[pairi].first());
+            const label b = modelIndex(names, pairs[pairi].second());
+
+            if (a < 0 || b < 0)
+            {
+                FatalErrorInFunction
+                    << "Unknown model in crossChecks " << pairs[pairi]
+                    << exit(FatalError);
+            }
+
+            const scalar error =
+                gMax(mag(numerical[a] - numerical[b]))
+               /max(refs[a], refs[b]);
+            const bool equal =
+                numerical[a].size() == numerical[b].size()
+             && std::memcmp
+                (
+                    &numerical[a][0],
+                    &numerical[b][0],
+                    numerical[a].size()*sizeof(scalar)
+                ) == 0;
+            const bool requireBitwise = sharedImplementation
+            (
+                models.subDict(names[a]),
+                models.subDict(names[b])
+            );
+            const bool pass =
+                std::isfinite(error) && error <= pairTol
+             && (!requireBitwise || equal);
+
+            failures += !pass;
+
+            cross
+                << names[a] << ',' << names[b] << ',' << modei
+                << ',' << theta.x()/pi << ',' << theta.y()/pi << ','
+                << error << ',' << equal << ',' << pass << '\n';
+
+            Info<< "pair " << names[a] << '/' << names[b]
+                << " mode " << modei
+                << " maxAbsDiff/ref=" << error << ' '
+                << (pass ? "PASS" : "FAIL") << nl;
         }
     }
 

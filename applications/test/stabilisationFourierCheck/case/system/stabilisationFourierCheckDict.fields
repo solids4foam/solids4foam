@@ -31,13 +31,11 @@ models
         type            laplacian;
         scaleFactor     0.37;
     }
-    gen1Normalised
+    gen1
     {
         type            generalisedEvenOrderLaplacian;
         scaleFactor     0.37;
         laplacianPower  1;
-        spectralNormalisation true;
-        referenceNyquistDirections 2;
     }
 }
 

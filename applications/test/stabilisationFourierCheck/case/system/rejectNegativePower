@@ -24,8 +24,6 @@ models
         type            generalisedEvenOrderLaplacian;
         scaleFactor     1;
         laplacianPower  -1;
-        spectralNormalisation true;
-        referenceNyquistDirections 2;
     }
 }
 

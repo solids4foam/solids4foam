@@ -24,8 +24,6 @@ tolerance       1e-9;
 pairTolerance   1e-12;
 gammaTolerance  1e-14;
 gammaLinearityCheck 0.37; // 0 disables this secondary check
-normalisedVerification true;
-referenceNyquistDirections 3;
 
 models
 {

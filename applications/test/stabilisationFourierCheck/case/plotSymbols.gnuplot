@@ -1,5 +1,5 @@
 #
-# Analytical symbols (lines) and measured eigenvalues (points) of the raw
+# Analytical symbols (lines) and measured eigenvalues (points) of the
 # pressure-stabilisation operators along the cut theta_y = 0, at 16 cells per
 # axis, each scaled by its analytical value at theta_x = pi
 #
@@ -21,10 +21,10 @@ models = "laplacian gen1 gen2 diffStencil"
 # Analytical cut 0 (theta_y = 0) from symbols_*.csv, scaled by its last value
 cut(m) = sprintf("< awk -F, '$1 == \"%s\" && $2 == 0 {print $3\",\"$4}' %s/symbols_16x16x1.csv", m, dir)
 ref(m) = sprintf("awk -F, '$1 == \"%s\" && $2 == 0 {v = $4} END {print v}' %s/symbols_16x16x1.csv", m, dir)
-# Measured raw eigenvalues on the same cut from results_*.csv
-# (columns: 1 spectralNormalisation, 3 model, 20 to 22 thetaX_over_pi,
-# thetaY_over_pi and thetaZ_over_pi, 24 lambda_num)
-pts(m) = sprintf("< awk -F, '$1 == 0 && $3 == \"%s\" && $21 == 0 && $22 == 0 {print $20\",\"$24}' %s/results_16x16x1.csv", m, dir)
+# Measured eigenvalues on the same cut from results_*.csv
+# (columns: 1 model, 18 to 20 thetaX_over_pi, thetaY_over_pi and
+# thetaZ_over_pi, 22 lambda_num)
+pts(m) = sprintf("< awk -F, '$1 == \"%s\" && $19 == 0 && $20 == 0 {print $18\",\"$22}' %s/results_16x16x1.csv", m, dir)
 
 plot for [i=1:words(models)] cut(word(models, i)) \
          using 1:($2/real(system(ref(word(models, i))))) \

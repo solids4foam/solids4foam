@@ -40,13 +40,13 @@ fi
 
 failures=0
 SOLVER_LOG="$CASE_DIR/log.Test-stabilisationFourierCheck.N16"
-# The application compares every measured eigenvalue with its analytical symbol,
-# in both the raw and the spectrally normalised campaigns, and the equivalent
-# operator pairs with each other, and counts the failures. The number of
-# checks is that of the models, modes and pairs in the dictionary, so that
-# a shortened list does not pass unnoticed
-N_CHECKS=160
-N_CHECKS_3D=180
+# The application compares every measured eigenvalue with its analytical
+# symbol, and the equivalent operator pairs with each other, and counts the
+# failures. The number of checks is that of the models, modes and pairs in the
+# dictionary, so that a shortened list does not pass unnoticed: 7 models and
+# 3 pairs on 8 modes in 2-D, and on 9 modes in 3-D
+N_CHECKS=80
+N_CHECKS_3D=90
 nPassed=$(grep -c ' PASS$' "$SOLVER_LOG" 2>/dev/null || true)
 if [[ -f "$SOLVER_LOG" ]] && grep -q '^Failures: 0$' "$SOLVER_LOG" \
 && grep -q '^End' "$SOLVER_LOG" && [[ "$nPassed" == "$N_CHECKS" ]]; then
@@ -56,9 +56,12 @@ else
         "checks with 0 failures (${nPassed:-0} passed)"
     failures=$((failures + 1))
 fi
-for campaign in RAW NORMALISED; do
-    if ! grep -q "^$campaign Fourier check" "$SOLVER_LOG" 2>/dev/null; then
-        echo "FAIL: the $campaign campaign did not run"
+# Every model of the dictionary is checked, m = 0, 1 and 2 of
+# generalisedEvenOrderLaplacian included, on every mode
+for model in laplacian JST gen0 gen1 gen2 diffStencil RhieChow; do
+    nModel=$(grep -c "^$model (.* PASS\$" "$SOLVER_LOG" 2>/dev/null || true)
+    if [[ "$nModel" != 8 ]]; then
+        echo "FAIL: $model passed ${nModel:-0} of 8 eigenvalue checks"
         failures=$((failures + 1))
     fi
 done
@@ -68,7 +71,7 @@ LOG_FIELDS="$CASE_DIR/log.Test-stabilisationFourierCheck.fields"
 missing=""
 for field in fourierP_lowX fourierP_nyquist \
     fourierS_laplacian_lowX fourierS_laplacian_nyquist \
-    fourierS_gen1Normalised_lowX fourierS_gen1Normalised_nyquist; do
+    fourierS_gen1_lowX fourierS_gen1_nyquist; do
     if ! grep -q '^internalField' "$CASE_DIR/0/$field" 2>/dev/null; then
         missing="$missing $field"
     fi
@@ -95,23 +98,22 @@ else
     echo "FAIL: written fields of '$nFieldValues' values on a mesh of '$nCells' cells"
     failures=$((failures + 1))
 fi
-# The 3-D level: three active directions, referenceNyquistDirections 3
+# The 3-D level: three active directions
 LOG_3D="$CASE_DIR/level3D/log.Test-stabilisationFourierCheck.3D"
 nPassed=$(grep -c ' PASS$' "$LOG_3D" 2>/dev/null || true)
 if [[ -f "$LOG_3D" ]] && grep -q '^Failures: 0$' "$LOG_3D" \
-&& grep -q '^End' "$LOG_3D" && grep -q '^NORMALISED Fourier check' "$LOG_3D" \
-&& [[ "$nPassed" == "$N_CHECKS_3D" ]]; then
+&& grep -q '^End' "$LOG_3D" && [[ "$nPassed" == "$N_CHECKS_3D" ]]; then
     echo "PASS: 3-D level: $nPassed eigenvalue and pair checks, 0 failures"
 else
     echo "FAIL: the 3-D level did not complete $N_CHECKS_3D checks with 0" \
         "failures (${nPassed:-0} passed)"
     failures=$((failures + 1))
 fi
-nRejected=$(grep -c '^PASS rejection' "$CASE_DIR/log.Allrun" || true)
-if [[ "$nRejected" -eq 7 ]] && ! grep -q '^FAIL rejection' "$CASE_DIR/log.Allrun"; then
-    echo "PASS: 7 invalid configurations rejected with their messages"
+if grep -q '^PASS rejection: rejectNegativePower$' "$CASE_DIR/log.Allrun" \
+&& ! grep -q '^FAIL rejection' "$CASE_DIR/log.Allrun"; then
+    echo "PASS: a negative laplacianPower is rejected with its message"
 else
-    echo "FAIL: parameter validation ($nRejected of 7 rejected as expected)"
+    echo "FAIL: a negative laplacianPower was not rejected with its message"
     failures=$((failures + 1))
 fi
 # A renamed, reversed pair differing in the last bit fails as it must
@@ -119,13 +121,6 @@ if grep -q '^PASS bitwise pair' "$CASE_DIR/log.Allrun"; then
     echo "PASS: a renamed, reversed pair must agree bitwise"
 else
     echo "FAIL: the bitwise requirement of a renamed, reversed pair"
-    failures=$((failures + 1))
-fi
-# The keyword spectralNormalisation is accepted
-if grep -q '^PASS accepted: acceptSpectralNormalisation' "$CASE_DIR/log.Allrun"; then
-    echo "PASS: spectralNormalisation accepted"
-else
-    echo "FAIL: spectralNormalisation was not accepted"
     failures=$((failures + 1))
 fi
 

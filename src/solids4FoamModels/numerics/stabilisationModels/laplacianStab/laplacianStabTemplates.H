@@ -39,19 +39,13 @@ void Foam::laplacianStab::computeDiffStencil
     using Type = typename GeoField::value_type;
     fv::orthogonalSnGrad<Type> op(mesh);
 
-    if (spectralNormalisation())
-    {
-        faceFlux = scaleFactor*op.snGrad(field);
-        return;
-    }
-
-    // Legacy face-based |d|^2 numerical scaling, retained for compatibility
+    // Face-based h^2 scale via deltaCoeffs
     const surfaceScalarField h2f(1.0/sqr(mesh.deltaCoeffs()));
 
     // Dimensional consistency factor
     const dimensionedScalar one("one", dimless/sqr(dimLength), 1.0);
 
-    // Orthogonal normal gradient scaled by |d|^2
+    // Outer pass: orthogonal diffusion of L1, scaled by h^2
     faceFlux = scaleFactor*one*h2f*op.snGrad(field);
 }
 

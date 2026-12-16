@@ -45,9 +45,7 @@ Foam::laplacianStab::laplacianStab
 )
 :
     stabilisationModel(mesh, dict, dims)
-{
-    writeSpectralNormalisationInfo(1, true);
-}
+{}
 
 
 // * * * * * * * * * * * * * * * * Destructor  * * * * * * * * * * * * * * * //
@@ -88,15 +86,7 @@ void Foam::laplacianStab::updateScalar
     }
 
     // Update the stabilisation
-    const scalar effectiveScaleFactor =
-        scaleFactor()*nyquistNormalisation(1);
-
-    computeDiffStencil
-    (
-        p,
-        autoPtrRef(faceScalarPtr()),
-        effectiveScaleFactor
-    );
+    computeDiffStencil(p, autoPtrRef(faceScalarPtr()), scaleFactor());
 }
 
 
@@ -130,15 +120,7 @@ void Foam::laplacianStab::updateVector
     }
 
     // Update the stabilisation
-    const scalar effectiveScaleFactor =
-        scaleFactor()*nyquistNormalisation(1);
-
-    computeDiffStencil
-    (
-        p,
-        autoPtrRef(faceVectorPtr()),
-        effectiveScaleFactor
-    );
+    computeDiffStencil(p, autoPtrRef(faceVectorPtr()), scaleFactor());
 }
 
 

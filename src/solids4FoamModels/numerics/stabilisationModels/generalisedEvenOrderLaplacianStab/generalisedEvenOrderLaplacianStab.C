@@ -54,12 +54,6 @@ Foam::generalisedEvenOrderLaplacianStab::generalisedEvenOrderLaplacianStab
             << "laplacianPower must be non-negative, found "
             << laplacianPower_ << exit(FatalIOError);
     }
-
-    writeSpectralNormalisationInfo
-    (
-        laplacianPower_ + 1,
-        laplacianPower_ == 0
-    );
 }
 
 
@@ -101,14 +95,11 @@ void Foam::generalisedEvenOrderLaplacianStab::updateScalar
     }
 
     // Update the stabilisation
-    const scalar effectiveScaleFactor =
-        scaleFactor_*nyquistNormalisation(laplacianPower_ + 1);
-
     computeDiffStencil
     (
         p,
         autoPtrRef(faceScalarPtr()),
-        effectiveScaleFactor,
+        scaleFactor_,
         laplacianPower_
     );
 }
@@ -144,14 +135,11 @@ void Foam::generalisedEvenOrderLaplacianStab::updateVector
     }
 
     // Update the stabilisation
-    const scalar effectiveScaleFactor =
-        scaleFactor_*nyquistNormalisation(laplacianPower_ + 1);
-
     computeDiffStencil
     (
         p,
         autoPtrRef(faceVectorPtr()),
-        effectiveScaleFactor,
+        scaleFactor_,
         laplacianPower_
     );
 }
