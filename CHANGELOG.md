@@ -1704,6 +1704,15 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- The unity build (`S4F_UNITY_BUILD=1`) compiles with Clang for any number of
+  buckets. `symmTensor3rdOrder.H` and `labelSymmTensor3rdOrder.H` now declare
+  the explicit specialisations of the static members, such as
+  `symmTensor3rdOrder::zero`, that the `.C` files define. Without them, a
+  bucket in which `fvMeshQuadrature.C`, `cellLeastSquares.C` or
+  `movingLeastSquares.C` came before `symmTensor3rdOrder.C` gave "explicit
+  specialization of 'zero' after instantiation" with Clang. GCC accepts this
+  code, so CI did not see the error. A new CI job, `buildClang.yml`, builds
+  with Clang on OpenFOAM-v2512 on every pull request (#784, #456).
 - The high-order Jacobian (`highOrderJacobian true`) with
   `kExactLeastSquares` or `pointLeastSquares` assembles symmetry-plane faces
   with the coefficient layout of these schemes: the physical neighbours, the

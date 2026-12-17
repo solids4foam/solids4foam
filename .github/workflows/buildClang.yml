@@ -1,0 +1,116 @@
+# Build solids4foam with Clang on OpenFOAM-v2512
+#
+# Every other build job compiles with GCC, which accepts some code that Clang
+# rejects. Such code has reached development three times with every CI job
+# green, each time found by a developer building with Apple clang on macOS:
+#   - #420: member access into a forward-declared class in an inline template
+#   - #520: an ambiguous tmp<Field> to Field conversion in reduce(..., maxOp)
+#   - #784: an explicit specialisation after instantiation, which only a unity
+#           build can expose, and only for some bucket counts
+# See issue #456.
+#
+# This job is a compile-only check: it builds the library, the applications
+# and the utilities with Clang, and runs no tutorials. The OpenFOAM libraries
+# come from the GCC-built OpenFOAM.com Debian packages. On Linux, Clang uses
+# GCC's libstdc++, so they link with the Clang-built solids4foam objects. The
+# package has no linux64Clang platform directory, so the GCC one is linked to
+# that name.
+#
+# The library builds as a unity build, as most of the PETSc jobs do. A unity
+# build compiles every source that a conventional build compiles, and it also
+# exposes problems that appear only when sources share a translation unit,
+# such as #784. The number of buckets is fixed, so that a failure does not
+# depend on the number of cores of the runner. #784 appeared with any number
+# of buckets from 1 to 12.
+name: Build with Clang
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # Skipped only when every changed file matches: a change to a README
+    # together with code is still built
+    paths-ignore:
+      - '**/*.md'
+      - '.github/review/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.agents/**'
+      - '.claude/**'
+      - 'tutorials/**'
+
+# A new push to a pull request cancels the run for the previous push
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The GITHUB_TOKEN is only needed to read the repository
+permissions:
+  contents: read
+
+jobs:
+  build-clang:
+    name: Build with Clang on OpenFOAM-v2512
+    # Draft pull requests are not built, as in buildAndTest.yml
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    # Ubuntu 24.04 runners come with Clang 18 as clang++
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OpenFOAM-v2512
+        run: |
+          set -euo pipefail
+          curl -fsSL https://dl.openfoam.com/pubkey.gpg \
+            | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/openfoam.gpg
+          echo "deb [arch=amd64] https://dl.openfoam.com/repos/deb noble main" \
+            | sudo tee /etc/apt/sources.list.d/openfoam.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openfoam2512-dev
+          # The Clang build looks for the OpenFOAM libraries under
+          # platforms/linux64ClangDPInt32Opt
+          cd /usr/lib/openfoam/openfoam2512/platforms
+          sudo ln -s linux64GccDPInt32Opt linux64ClangDPInt32Opt
+          clang++ --version
+
+      - name: Allwmake
+        shell: bash -l {0}
+        run: |
+          source /usr/lib/openfoam/openfoam2512/etc/bashrc WM_COMPILER=Clang
+          # After the bashrc, which is not written for "set -e"
+          set -eo pipefail
+          echo "WM_OPTIONS = ${WM_OPTIONS}, compiler = $(wmake -show-cxx)"
+          [[ "${WM_COMPILER}" == Clang ]]
+          export S4F_NO_FILE_FIXES=1
+          export S4F_UNITY_BUILD=1
+          export S4F_UNITY_NBUCKETS=8
+          ./Allwmake -j 2>&1 | tee log.build
+
+      # Allwmake fails on errors in its logs; check that it also built the
+      # library and the solver
+      - name: Check the build
+        shell: bash -l {0}
+        run: |
+          source /usr/lib/openfoam/openfoam2512/etc/bashrc WM_COMPILER=Clang
+          status=0
+          for f in "${FOAM_USER_LIBBIN}/libsolids4FoamModels.so" \
+                   "${FOAM_USER_APPBIN}/solids4Foam"
+          do
+              if [[ -e "${f}" ]]
+              then
+                  echo "Found ${f}"
+              else
+                  echo "::error::Not built: ${f}"
+                  status=1
+              fi
+          done
+          exit "${status}"
+
+      - name: Upload the build log
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: log.build.Clang
+          path: log.build
+          retention-days: 10
