@@ -56,7 +56,12 @@ CONFIGS = {"secondOrder": 0, "k2": 2, "k3": 3}
 # the exact wall data k = 3 is fourth order. Its pressure is in general one
 # order lower (issue #868), but on these smooth meshes it is fourth order
 # away from the inner cylinder, where the exact pressure has a non-zero
-# normal gradient, and the L2 norm is fourth order on the default meshes.
+# normal gradient. In the cells next to it the order of the maximum pressure
+# error rises from 2.7 to 3.7 on levels 2 to 6. One cell layer with an error
+# of order q adds an error of order q + 1/2 to the L2 norm, whose order is
+# 4.07 between levels 4 and 5 and 4.14 between levels 5 and 6. Should the
+# near-wall order fall to three on finer meshes, the L2 order would tend to
+# 3.5 and the pressure expectation would need to follow.
 # With the rotating wall data the O(h^2) distance between the flat wall faces
 # and the cylinders limits k = 3 to second order
 EXPECTED = {

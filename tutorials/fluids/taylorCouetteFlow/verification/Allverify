@@ -12,8 +12,8 @@ source solids4FoamScripts.sh
 solids4Foam::caseDoesNotRunWithFoamExtend
 solids4Foam::caseDoesNotRunWithOpenFOAMOrg
 
-# newtonIcoFluid needs PETSc
-solids4Foam::requirePetscOrExitSilently
+# newtonIcoFluid needs PETSc, built with hypre for the pressure preconditioner
+solids4Foam::requirePetscWithHypreOrExitSilently
 
 set -euo pipefail
 

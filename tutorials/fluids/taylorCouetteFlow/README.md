@@ -186,9 +186,11 @@ velocity and in the pressure, on a mesh with trapezoidal cells and polygonal
 walls. The pressure is in general one order below the velocity, as recorded
 in [issue #868](https://github.com/solids4foam/solids4foam/issues/868), but
 this mesh is smooth, so the leading gradient errors from the two sides of a
-face still cancel. Next to the inner cylinder, where the exact pressure has a
-normal gradient, the pressure error converges at about order 3.5, and the L2
-norm does not show it on these meshes. The second-order residual converges
+face still cancel. The largest pressure error is in the cells next to the
+inner cylinder, where the exact pressure has a normal gradient. Its order
+rises more slowly, from 2.7 to 3.7 over the meshes of the table. An error of
+order q in one cell layer adds an error of order q + 1/2 to the L2 norm, so
+the L2 order stays at four. The second-order residual converges
 at second order. The rotating wall data change its velocity errors by at
 most 13% and its pressure errors by less than 1%.
 
