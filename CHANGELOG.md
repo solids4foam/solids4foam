@@ -196,6 +196,11 @@ release. For complete commit-level details and contributor information, see the
   `meshMotionTotalDisplacement` from #798 (which builds on #794); options
   `--prepare-only` and `--reuse` prepare the cases and run or continue them,
   e.g. on a cluster.
+- The `radialTorsionalRing` fluid-solid interaction tutorial: a neo-Hookean
+  ring in a viscous annulus, driven in torsion at its inner surface and by a
+  pressure ramp at the outer fluid boundary, with a semi-analytical
+  finite-amplitude reference solution, a regression test and an opt-in
+  `verification/` mesh and drive study.
 - The quasi-monolithic Newton fluid-solid coupling
   (`fluidSolidInterface NewtonQuasiMonolithic`, OpenFOAM.com with PETSc),
   which solves the fluid velocity and pressure (`newtonIcoFluid`, with

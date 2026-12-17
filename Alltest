@@ -182,6 +182,7 @@ REGRESSION_TESTS=(
     "fluidSolidInteraction/hessenthalerFsi"
     "fluidSolidInteraction/manufacturedSolutionFSI"
     "fluidSolidInteraction/membraneRoof"
+    "fluidSolidInteraction/radialTorsionalRing"
     "fluidSolidInteraction/ringAddedMass"
     "fluidSolidInteraction/womersleyTube"
     "fluids/circulationModels/pipeWindkessel"
