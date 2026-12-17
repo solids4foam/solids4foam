@@ -1,0 +1,230 @@
+--- a/src/foam/fields/GeometricFields/GeometricField/GeometricField.C
++++ b/src/foam/fields/GeometricFields/GeometricField/GeometricField.C
+@@ -753,10 +753,13 @@
+     )
+     {
+         storeOldTime();
+-    }
+-
+-    // Correct time index.  Bug fix, Zeljko Tukovic 14/Jun/2010
+-    timeIndex_ = this->time().timeIndex();
++
++        // Correct time index.
++        timeIndex_ = this->time().timeIndex();
++    }
++
++    // // Correct time index.  Bug fix, Zeljko Tukovic 14/Jun/2010
++    // timeIndex_ = this->time().timeIndex();
+ }
+ 
+ // Store old-time field
+--- a/src/foam/meshes/MeshObject/meshObjectBase.H
++++ b/src/foam/meshes/MeshObject/meshObjectBase.H
+@@ -28,6 +28,8 @@
+     Abstract base-class for dynamic mesh objects used to automate
+     their allocation to the mesh database and mesh-related updates
+ 
++    This is a modified version of meshObjectBase.C from foam-extend-4.1.
++
+ SourceFiles
+     meshObjectBase.C
+ 
+@@ -170,7 +172,10 @@
+                     Info << "Deleting object " << obj.type() << endl;
+                 }
+ 
+-                obj.deleteObject();
++                // In foam-extend-4.0, this was within the if scope above but
++                // when placed here it causes mesh objects to be freed twice,
++                // giving a segmentation fault at the end of a run
++                // obj.deleteObject();
+             }
+         }
+ 
+--- a/src/foam/meshes/pointMesh/pointBoundaryMesh/pointBoundaryMesh.C
++++ b/src/foam/meshes/pointMesh/pointBoundaryMesh/pointBoundaryMesh.C
+@@ -111,33 +111,35 @@
+     const polyMesh& pMesh
+ )
+ {
+-    const polyBoundaryMesh& pBoundary = pMesh.boundaryMesh();
++    // const polyBoundaryMesh& pBoundary = pMesh.boundaryMesh();
+     pointPatchList& patches = *this;
+ 
++    // PC: clearing the boundary will invalidate the boundary of all point
++    // fields
+     // 21.1.19 HR : Patches need to be recreated in PLB
+-    patches.clear();
+-    patches.setSize(pBoundary.size());
++    // patches.clear();
++    // patches.setSize(pBoundary.size());
+ 
+-    forAll(patches, patchI)
+-    {
+-        patches.set
+-        (
+-            patchI,
+-            facePointPatch::New(pBoundary[patchI], *this).ptr()
+-        );
+-    }
++    // forAll(patches, patchI)
++    // {
++    //     patches.set
++    //     (
++    //         patchI,
++    //         facePointPatch::New(pBoundary[patchI], *this).ptr()
++    //     );
++    // }
+ 
+-    // Add the globalPointPatch
+-    if(pMesh.globalData().nGlobalPoints())
+-    {
+-        patches.setSize(pBoundary.size() + 1);
++    // // Add the globalPointPatch
++    // if(pMesh.globalData().nGlobalPoints())
++    // {
++    //     patches.setSize(pBoundary.size() + 1);
+ 
+-        patches.set
+-        (
+-            patches.size() - 1,
+-            new globalPointPatch(*this, patches.size() - 1)
+-        );
+-    }
++    //     patches.set
++    //     (
++    //         patches.size() - 1,
++    //         new globalPointPatch(*this, patches.size() - 1)
++    //     );
++    // }
+ 
+     forAll(patches, patchi)
+     {
+--- a/src/finiteVolume/finiteVolume/ddtSchemes/EulerDdtScheme/EulerDdtScheme.C
++++ b/src/finiteVolume/finiteVolume/ddtSchemes/EulerDdtScheme/EulerDdtScheme.C
+@@ -517,40 +517,100 @@
+ tmp<typename EulerDdtScheme<Type>::fluxFieldType>
+ EulerDdtScheme<Type>::fvcDdtConsistentPhiCorr
+ (
+-    const GeometricField<Type, fvsPatchField, surfaceMesh>& faceU,
++    const GeometricField<Type, fvsPatchField, surfaceMesh>& Uf,
+     const GeometricField<Type, fvPatchField, volMesh>& U,
+     const surfaceScalarField& rAUf
+ )
+ {
+-    tmp<fluxFieldType> toldTimeFlux =
+-        (mesh().Sf() & faceU.oldTime())*rAUf/mesh().time().deltaT();
+-
+-    if (mesh().moving())
+-    {
+-        // Mesh is moving, need to take into account the ratio between old and
+-        // current cell volumes
+-        volScalarField V0ByV
++    dimensionedScalar rDeltaT = 1.0/mesh().time().deltaT();
++
++    volScalarField V0oV
++    (
++        IOobject
++        (
++            "V0oV",
++            mesh().time().timeName(),
++            mesh(),
++            IOobject::NO_READ,
++            IOobject::NO_WRITE
++        ),
++        mesh(),
++        dimensionedScalar("1", dimless, 1),
++        zeroGradientFvPatchScalarField::typeName
++    );
++
++    if (mesh().moving())
++    {
++        V0oV.internalField() = mesh().V0()/mesh().V();
++        V0oV.correctBoundaryConditions();
++    }
++
++    fluxFieldType phiUf0
++    (
++        (mesh().Sf() & Uf.oldTime())*
++        fvc::interpolate(V0oV)
++    );
++
++    fluxFieldType phiCorr
++    (
++        phiUf0 - (mesh().Sf() & fvc::interpolate(U.oldTime()*V0oV))
++    );
++
++    forAll(phiCorr.boundaryField(), patchI)
++    {
++        if
++        (
++            U.boundaryField()[patchI].fixesValue()
++        )
++        {
++            phiCorr.boundaryField()[patchI] *= 0.0;
++        }
++    }
++
++    return tmp<fluxFieldType>
++    (
++        new fluxFieldType
+         (
+             IOobject
+             (
+-                "V0ByV",
++                "ddtCorr(" + U.name() + ',' + Uf.name() + ')',
+                 mesh().time().timeName(),
+-                mesh(),
+-                IOobject::NO_READ,
+-                IOobject::NO_WRITE
++                mesh()
+             ),
+-            mesh(),
+-            dimensionedScalar("one", dimless, 1.0),
+-            zeroGradientFvPatchScalarField::typeName
+-        );
+-        V0ByV.internalField() = mesh().V0()/mesh().V();
+-        V0ByV.correctBoundaryConditions();
+-
+-        // Correct the flux with interpolated volume ratio
+-        toldTimeFlux() *= fvc::interpolate(V0ByV);
+-    }
+-
+-    return toldTimeFlux;
++            rDeltaT*phiCorr*rAUf
++        )
++    );
++
++
++    // tmp<fluxFieldType> toldTimeFlux =
++    //     (mesh().Sf() & faceU.oldTime())*rAUf/mesh().time().deltaT();
++
++    // if (mesh().moving())
++    // {
++    //     // Mesh is moving, need to take into account the ratio between old and
++    //     // current cell volumes
++    //     volScalarField V0ByV
++    //     (
++    //         IOobject
++    //         (
++    //             "V0ByV",
++    //             mesh().time().timeName(),
++    //             mesh(),
++    //             IOobject::NO_READ,
++    //             IOobject::NO_WRITE
++    //         ),
++    //         mesh(),
++    //         dimensionedScalar("one", dimless, 1.0),
++    //         zeroGradientFvPatchScalarField::typeName
++    //     );
++    //     V0ByV.internalField() = mesh().V0()/mesh().V();
++    //     V0ByV.correctBoundaryConditions();
++
++    //     // Correct the flux with interpolated volume ratio
++    //     toldTimeFlux() *= fvc::interpolate(V0ByV);
++    // }
++
++    // return toldTimeFlux;
+ }
+ 
+ 
