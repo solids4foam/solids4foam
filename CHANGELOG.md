@@ -1551,6 +1551,18 @@ release. For complete commit-level details and contributor information, see the
   `pipeClosedLoop` (its circuit is in `pipeClosedLoop/reference0D`). The
   tutorials plot their results with gnuplot instead of Python and
   `matplotlib`.
+- Tutorials whose `Allrun` selects the hypre (BoomerAMG) preconditioner now
+  skip, rather than fail, when PETSc is built without hypre, with
+  `solids4Foam::requirePetscWithHypreOrExitSilently`: by default
+  `cerebralAneurysm`, `pulmonaryArteries/prestress`, `ArosticaEtAl2025`
+  `benchmark1` and `benchmark2`, `LandEtAl2015` `problem2` and `problem3`,
+  `ratCarotid` and `wobblyNewton`; and with the `monolithic` option of
+  `3dTube`, `blobInTreacle`, `cavityFlexibleBottom`, `collapsibleChannel`,
+  `ringAddedMass`, `TurekHron2006` and `womersleyTube`, the
+  `diffusionElasticSnes` mesh motion of `beamInCrossFlow` and the
+  `petscSnes` approach of `layeredPipeShear` and `multiMaterialPlate`. The
+  new `solids4Foam::petscHasHypre` lets their regression tests skip the arms
+  that need hypre.
 
 ### Removed
 
