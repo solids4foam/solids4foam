@@ -16,23 +16,23 @@
 +    // // Correct time index.  Bug fix, Zeljko Tukovic 14/Jun/2010
 +    // timeIndex_ = this->time().timeIndex();
  }
- 
+
  // Store old-time field
 --- a/src/foam/meshes/MeshObject/meshObjectBase.H
 +++ b/src/foam/meshes/MeshObject/meshObjectBase.H
 @@ -28,6 +28,8 @@
      Abstract base-class for dynamic mesh objects used to automate
      their allocation to the mesh database and mesh-related updates
- 
+
 +    This is a modified version of meshObjectBase.C from foam-extend-4.1.
 +
  SourceFiles
      meshObjectBase.C
- 
+
 @@ -170,7 +172,10 @@
                      Info << "Deleting object " << obj.type() << endl;
                  }
- 
+
 -                obj.deleteObject();
 +                // In foam-extend-4.0, this was within the if scope above but
 +                // when placed here it causes mesh objects to be freed twice,
@@ -40,7 +40,7 @@
 +                // obj.deleteObject();
              }
          }
- 
+
 --- a/src/foam/meshes/pointMesh/pointBoundaryMesh/pointBoundaryMesh.C
 +++ b/src/foam/meshes/pointMesh/pointBoundaryMesh/pointBoundaryMesh.C
 @@ -111,33 +111,35 @@
@@ -50,7 +50,7 @@
 -    const polyBoundaryMesh& pBoundary = pMesh.boundaryMesh();
 +    // const polyBoundaryMesh& pBoundary = pMesh.boundaryMesh();
      pointPatchList& patches = *this;
- 
+
 +    // PC: clearing the boundary will invalidate the boundary of all point
 +    // fields
      // 21.1.19 HR : Patches need to be recreated in PLB
@@ -58,7 +58,7 @@
 -    patches.setSize(pBoundary.size());
 +    // patches.clear();
 +    // patches.setSize(pBoundary.size());
- 
+
 -    forAll(patches, patchI)
 -    {
 -        patches.set
@@ -75,7 +75,7 @@
 +    //         facePointPatch::New(pBoundary[patchI], *this).ptr()
 +    //     );
 +    // }
- 
+
 -    // Add the globalPointPatch
 -    if(pMesh.globalData().nGlobalPoints())
 -    {
@@ -84,7 +84,7 @@
 +    // if(pMesh.globalData().nGlobalPoints())
 +    // {
 +    //     patches.setSize(pBoundary.size() + 1);
- 
+
 -        patches.set
 -        (
 -            patches.size() - 1,
@@ -97,7 +97,7 @@
 +    //         new globalPointPatch(*this, patches.size() - 1)
 +    //     );
 +    // }
- 
+
      forAll(patches, patchi)
      {
 --- a/src/finiteVolume/finiteVolume/ddtSchemes/EulerDdtScheme/EulerDdtScheme.C
@@ -226,5 +226,5 @@
 +
 +    // return toldTimeFlux;
  }
- 
- 
+
+
