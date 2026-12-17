@@ -50,7 +50,10 @@ export DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH:-}"
 source solids4FoamScripts.sh
 
 
-if [[ "$APPROACH" != "segregated" ]]; then
+if [[ "$APPROACH" == "petscSnesPressure" ]]; then
+    # fvSolution.petscSnesPressure uses the hypre preconditioner
+    solids4Foam::requirePetscWithHypreOrExitSilently
+elif [[ "$APPROACH" != "segregated" ]]; then
     solids4Foam::requirePetscOrExitSilently
 fi
 

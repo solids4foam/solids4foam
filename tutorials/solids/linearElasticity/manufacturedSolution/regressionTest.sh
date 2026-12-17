@@ -133,6 +133,11 @@ for mesh in "${MESHES[@]}"; do
             echo "SKIP: $approach requires PETSc"
             continue
         fi
+        if [[ "$approach" == "petscSnesPressure" ]] \
+        && ! solids4Foam::petscHasHypre; then
+            echo "SKIP: $approach requires PETSc built with hypre"
+            continue
+        fi
         if [[ "$approach" == "petscSnesPressure" && "$mesh" != "hex" ]]; then
             echo "SKIP: $approach tolerances are calibrated for the hex mesh only"
             continue
@@ -234,6 +239,9 @@ run_guard=false
 if [[ "$mixed_selected" == true && "$hex_selected" == true ]]; then
     if [[ -z "${PETSC_DIR:-}" ]]; then
         echo "SKIP: petscSnesPressure negative and parallel arms require PETSc"
+    elif ! solids4Foam::petscHasHypre; then
+        echo "SKIP: petscSnesPressure negative and parallel arms require" \
+             "PETSc built with hypre"
     elif [[ "$CHECK_ONLY" == false && ! -d "$MIXED_HEX_DIR/constant/polyMesh" ]]; then
         echo "SKIP: petscSnesPressure negative and parallel arms: no serial hex mesh"
     else
