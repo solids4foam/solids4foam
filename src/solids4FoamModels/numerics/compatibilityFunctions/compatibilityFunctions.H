@@ -267,8 +267,8 @@ namespace Foam
     // Explicit second time derivative using the d2dt2Schemes entry.
     // fvm::d2dt2 looks its scheme up in d2dt2Schemes, but fvc::d2dt2 uses
     // ddtSchemes, except in OpenFOAM.com v2612 and later; so this function is
-    // used in place of fvc::d2dt2 for the inertia terms of the momentum equation,
-    // keeping their explicit and implicit forms consistent (#502)
+    // used in place of fvc::d2dt2 for the inertia terms of the momentum
+    // equation, keeping their explicit and implicit forms consistent (#502)
     template<class Type>
     inline tmp<GeometricField<Type, fvPatchField, volMesh>> fvcD2dt2Compat
     (

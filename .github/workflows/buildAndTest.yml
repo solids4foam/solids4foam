@@ -10,9 +10,10 @@
 #   - OpenFOAM-v2512, OpenFOAM-v2412 and OpenFOAM-v2312, each with and without
 #     PETSc: only on pull requests labelled "test-openfoamv2512",
 #     "test-openfoamv2412" or "test-openfoamv2312", on pull requests targeting
-#     master, which precede a release, and when run manually. Adding a label starts the jobs of that version, whatever
-#     the base branch. A pull request retargeted to master gets them from its
-#     next push (a re-run keeps the old base branch), or from the labels
+#     master, which precede a release, and when run manually. Adding a label
+#     starts the jobs of that version, whatever the base branch. A pull request
+#     retargeted to master gets them from its next push (a re-run keeps the old
+#     base branch), or from the labels
 #
 # Draft pull requests are not tested: the jobs run when the pull request is
 # marked ready for review, and on every push after that.

@@ -175,10 +175,10 @@ Foam::autoPtr<Foam::physicsModel> Foam::physicsModel::New
 void Foam::physicsModel::writeFields(const Time& runTime)
 {
 #if defined(OPENFOAM_COM) && (OPENFOAM >= 2612)
-    // fvMesh writes its mesh flux, meshPhi, only if this is asked for. A restart
-    // of a moving mesh needs it, as the mesh flux of the first old time is
-    // otherwise zero. The solid models which update their mesh clear its moving
-    // flag, and their mesh flux is not needed
+    // fvMesh writes its mesh flux, meshPhi, only if this is asked for. A
+    // restart of a moving mesh needs it, as the mesh flux of the first old time
+    // is otherwise zero. The solid models which update their mesh clear its
+    // moving flag, and their mesh flux is not needed
     for (const fvMesh* meshPtr : runTime.lookupClass<fvMesh>())
     {
         if (meshPtr->moving())
