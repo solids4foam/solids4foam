@@ -449,8 +449,8 @@ check_mono_rel() {
     fi
 }
 
-if [[ "${WM_PROJECT_VERSION:-}" != v* || -z "${PETSC_DIR:-}" ]]; then
-    echo "SKIP: the monolithic arm needs OpenFOAM.com and PETSc"
+if [[ "${WM_PROJECT_VERSION:-}" != v* ]] || ! solids4Foam::petscHasHypre; then
+    echo "SKIP: the monolithic arm needs OpenFOAM.com and PETSc with hypre"
 else
     if [ "$CHECK_ONLY" = false ]; then
         prepare_case "${MONO_CASE_DIR}" "${REG_END_TIME}"

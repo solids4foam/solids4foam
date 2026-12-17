@@ -21,6 +21,8 @@ dynamicFvMesh   dynamicMotionSolverFvMesh;
 
 "solver|motionSolver" velocityLaplacian;
 
+// The radial basis function solver: see dynamicMeshDict.rbf and ./Allrun rbf
+
 // The flap swings through up to 30 mm; a diffusivity that decays with the
 // distance from the flap moves the cells next to it almost rigidly, which
 // keeps the thin cells at its sharp edges valid. A uniform diffusivity
