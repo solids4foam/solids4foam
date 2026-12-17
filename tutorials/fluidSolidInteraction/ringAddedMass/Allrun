@@ -79,6 +79,8 @@ if [[ "${monolithic}" == "yes" ]]; then
     # the coupling and solid set-up options do not apply
     solids4Foam::caseDoesNotRunWithFoamExtend
     solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+    # The *.monolithic variants use the hypre preconditioner
+    solids4Foam::requirePetscWithHypreOrExitSilently
     echo "Using monolithic coupling setup"
 else
     echo "Using ${coupling} coupling setup"
