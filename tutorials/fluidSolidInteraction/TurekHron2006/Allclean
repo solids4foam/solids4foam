@@ -10,7 +10,7 @@ cleanCase
 cleanCase fluid
 cleanCase solid
 (cd constant/solid/polyMesh && find . ! -name 'blockMeshDict' -type f -exec rm -f {} +)
-(cd constant/fluid/polyMesh && find . ! -name 'blockMeshDict' -type f -exec rm -f {} +)
+rm -rf constant/fluid/polyMesh
 rm -rf case.foam residuals force.pdf deflection.pdf postProcessing
 
 # Restore the stored FSI3 dictionaries if an Allrun benchmark run was
@@ -23,6 +23,9 @@ done < <(find 0 constant system -name '*.stored' -print0)
 
 # Restore the stored case format
 solids4Foam::restoreCaseFormat .
+
+# Undo the monolithic variant links
+solids4Foam::restoreCaseVariant .
 
 # Link the default Dirichlet-Neumann IQN-ILS dictionaries, which a Robin run
 # replaces; foam-extend's case conversion may also have replaced the links

@@ -27,7 +27,8 @@ This case currently does not run with foam-extend|\
 This case currently does not run with OpenFOAM.org|\
 Skipping this case as it does not currently working with OpenFOAM.org|\
 OpenFOAM-v[0-9]+ or a newer version is required|\
-Skipping this case as PETSc is not installed" \
+Skipping this case as PETSc is not installed|\
+Skipping this case as PETSc is not built with hypre" \
             "${LOG_FILE}"
     }
 fi
@@ -127,8 +128,7 @@ loosen_pressureDisplacement_tolerances() {
     if [[ -f "${file}" ]]; then
         "${SOLIDS4FOAM_SED}" -i.bak \
             -e 's/^\(\s*nCorrectors\s*\)[0-9]\+\s*;/\1            200;/' \
-            -e 's/^\(\s*solutionTolerance\s*\)[0-9eE.+-]\+\s*;/\1      1e-04;/' \
-            -e 's/^\(\s*alternativeTolerance\s*\)[0-9eE.+-]\+\s*;/\1   1e-03;/' \
+            -e 's/^\(\s*sTol\s*\)[0-9eE.+-]\+\s*;/\1 1e-04;/' \
             "${file}"
         rm -f "${file}.bak"
     fi

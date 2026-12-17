@@ -224,4 +224,12 @@ each M3 run 45-70 minutes.
   of the radial motion, which the stretch-rotation coupling carries into the
   rotation in this drive, but this has not been shown.
 
+**Limitation:** the coupled method may be only first order in space when the
+interface moves radially. The radial motion converges at about first order in
+every drive, and in the combined drive the orders of the rotation, the wall
+velocity and the angular momenta, measured against the reference, fall to
+1.3-1.4 between M2 and M3. Finer meshes would be needed to tell whether they
+fall further. The rotational quantities of the torsion drive show no such
+drop: most stay at orders of 1.85-2.0, and the fluid angular momentum at 1.7.
+
 The time step is the same on all meshes, so no temporal order is claimed.

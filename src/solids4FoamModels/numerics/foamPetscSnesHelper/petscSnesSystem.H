@@ -53,6 +53,9 @@ SourceFiles
     typedef struct _p_Mat*  Mat;
     typedef struct _p_Vec*  Vec;
     typedef struct _p_SNES* SNES;
+    typedef long PetscInt;
+    typedef double PetscReal;
+    typedef int SNESConvergedReason;
 #endif
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -142,6 +145,24 @@ public:
         //  previous SNES object, e.g. cached sub-matrices or index sets, can
         //  be cleared. No SNES object exists during this call
         virtual void resetCustomSolverState()
+        {}
+
+        //- Optional system-specific convergence test, called by the solver
+        //  at every nonlinear iteration after the PETSc default test, with
+        //  reason set by that test (an SNESConvergedReason value: positive
+        //  converged, negative diverged, zero iterating). A system may change
+        //  reason, e.g. to require each block of a coupled system to
+        //  converge. xnorm and snorm are the norms of the current iterate
+        //  and of the last step, as passed to the PETSc convergence test.
+        //  The default leaves reason unchanged
+        virtual void checkSnesConvergence
+        (
+            SNES snes,
+            const PetscInt it,
+            const PetscReal xnorm,
+            const PetscReal snorm,
+            SNESConvergedReason& reason
+        )
         {}
 };
 

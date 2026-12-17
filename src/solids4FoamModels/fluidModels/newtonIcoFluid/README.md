@@ -14,9 +14,6 @@ newtonIcoFluidCoeffs
 {
     predictor no;
 
-    forceImplicitFlux yes;
-    fluidFluxExtrapolationAlgorithm1 yes;
-
     addDivPhiUDamping no;
     pressureScaleFactor 1.0;
 
@@ -235,18 +232,9 @@ The following entries are read from `newtonIcoFluidCoeffs`:
 
 - `predictor`: if enabled, extrapolates the velocity from old time levels before
   the PETSc solve.
-- `forceImplicitFlux`: if enabled, the residual and Jacobian use the flux of
-  the current velocity even when the caller (the quasi-monolithic coupling)
-  asks for the extrapolated flux. Standalone runs always use the current
-  flux, so the option has no effect there.
-- `fluidFluxExtrapolationAlgorithm1`: selects one of the explicit old-time flux
-  extrapolation formulae used for an extrapolated flux.
 - `addNewtonDivPhiU`: if enabled, the Jacobian also contains the Newton
   linearisation of `div(phi,U)` with respect to the flux (the tensor terms);
   by default only the segregated upwind `fvm::div(phi,U)` is inserted.
-  They are not added when the flux is extrapolated (unless
-  `forceImplicitFlux` is set), as that flux does not depend on the current
-  velocity.
   With `-snes_mf_operator` the Jacobian is only the preconditioner, so the
   option changes the iteration counts, not the converged solution.
 - `addDivPhiUDamping`: adds a semi-implicit damping term based on
@@ -294,6 +282,13 @@ They enter the momentum residual and the wall pressure gradient (see Wall
 Pressure Gradient). The assembled Jacobian (the preconditioner with
 `-snes_mf_operator`) does not contain them; the matrix-free Jacobian action
 does, through the residual.
+
+The high-order residual (`highOrderCoeffs`) takes the fvOptions source in the
+same way, as `fvOptions(U) & U`. An explicit source enters with its cell
+values, so it is exact at any order when they are the cell averages of the
+body force, as the `taylorGreenVortexSource` of the `decayingTaylorGreenVortex`
+tutorial computes them. An implicit part multiplies the cell-average velocity,
+which is only second order where its coefficient varies within a cell.
 
 `newtonIcoFluid` honours `relaxationFactors.equations.U` from
 `system/fvSolution` by adding an implicit diagonal source to the
@@ -383,11 +378,15 @@ offset `0`; pressure is at `blockSize_ - 1`.
 
 ### Residual Assembly
 
-`formResidual(f, x, extrapolatedFlux)` computes the nonlinear residual for a
+`formResidual(f, x)` computes the nonlinear residual for a
 given PETSc solution vector:
 
 - copies velocity and pressure from `x` into `U` and `p`;
-- corrects boundary conditions and updates `gradU`, `gradp`, and `phi`;
+- corrects boundary conditions and updates `gradU`, `gradp`, and `phi`, the
+  convecting flux, which is the flux of the current velocity (relative to the
+  mesh motion on a moving mesh) both standalone and in the quasi-monolithic
+  coupling. The former entries `forceImplicitFlux` and
+  `fluidFluxExtrapolationAlgorithm1` are ignored, with a warning;
 - computes the momentum residual from diffusion (`laplacian(nuEff, U)` plus
   the explicit transpose term `div(nuEff*dev2(T(grad(U))))`), pressure
   gradient, transient, advection, optional momentum stabilisation terms and
@@ -456,13 +455,12 @@ The option needs OpenFOAM.com, PETSc, and the `RhieChow` (or
 
 ### Jacobian and Preconditioning Matrix
 
-`formJacobian(jac, x, extrapolatedFlux)` assembles the matrix used by PETSc as
+`formJacobian(jac, x)` assembles the matrix used by PETSc as
 the preconditioning matrix:
 
 - inserts the momentum block from an `fvVectorMatrix`;
 - inserts the segregated upwind `fvm::div(phi,U)`, and, with
-  `addNewtonDivPhiU`, its Newton tensor terms when the flux is not
-  extrapolated;
+  `addNewtonDivPhiU`, its Newton tensor terms;
 - computes `rAUf` from the momentum diagonal using the sign convention expected
   by the pressure block;
 - inserts the pressure-stabilisation matrix;
@@ -538,19 +536,33 @@ The gradient, the transpose stress, its divergence, the viscous Laplacian and
 `ddt(U)` are evaluated once per velocity state and cached: the cache compares
 the velocity (internal and boundary values), the mesh points, the time index
 and the time step with those of the last evaluation, with the decision agreed
-across processors, and is invalidated explicitly where the velocity or the
-viscosity is changed by the model (`unpackSolution`, `restoreOldTimeState`,
-the transport and turbulence corrections). The gradient is written to the
-registered `grad(U)` of the fluid model before the other fields are
-evaluated, because boundary conditions may look it up in their `snGrad`
-(the non-orthogonal correction of `decayingTaylorGreenVortexVelocity`), which
+across processors. At the first use after the solution is unpacked
+(`unpackSolution`), it also compares the inputs it does not hold: the boundary
+`snGrad` of the velocity, from which the gradient schemes take the boundary
+normal gradient, and which a condition may evaluate with the registered
+`grad(U)` that the last evaluation replaced (`fixedValueCorrected`,
+`newMovingWallVelocity`), and the flux, with which a scheme may interpolate.
+The fields are then reused only if a new evaluation would give the same. The
+cache is invalidated explicitly for changes it cannot see: the old-time state
+restored by `restoreOldTimeState`, the viscosity after the transport and
+turbulence corrections, and, at the next `unpackSolution`, the registered
+`grad(U)` that the high-order residual replaced by the least-squares gradient.
+A residual at an unchanged state, such as the one the quasi-monolithic
+coupling evaluates just after the interface pressure gradient, reuses the
+cached fields, unless a velocity condition's `snGrad` depends on `grad(U)`
+(`newMovingWallVelocity` on a non-orthogonal mesh), when the fields are
+evaluated again. The gradient is written
+to the registered `grad(U)` of the fluid model before the other fields are
+evaluated, because boundary conditions may look it up in their `snGrad` (the
+non-orthogonal correction of `decayingTaylorGreenVortexVelocity`), which
 the viscous Laplacian calls on the walls: evaluated with the gradient of the
 previous iterate, the Laplacian is inconsistent with the Newton iterate and
-the line search fails (decayingTaylorGreenVortex). The momentum residual, the
-wall pressure gradient of every wall patch and the interface traction share
-these fields. The mesh-dependent part of the surface fit (neighbours,
-weighted tangential distances, regularised inverse) is precomputed per
-fixed-velocity patch and reused until the mesh points change.
+the line search fails (decayingTaylorGreenVortex). The momentum residual and
+the interface traction share these fields; the wall pressure gradient uses the
+face evaluation of `wallNormalMomentum` (see Wall Pressure Gradient). The
+mesh-dependent part of the surface fit (neighbours, weighted tangential
+distances, regularised inverse) is precomputed per fixed-velocity patch and
+reused until the mesh points change.
 
 ### Wall Pressure Gradient
 
@@ -569,30 +581,32 @@ Non-Orthogonal Walls and Interfaces).
 
 A plain `fixedGradient` pressure on a wall with fixed velocity, such as the FSI
 interface of the monolithic tutorials, has its gradient set from the normal
-momentum equation in the adjacent cells, `n & (laplacian(nuEff, U) +
-div(nuEff*dev2(T(grad(U)))) - ddt(U)_wall + f)`
-(`updatePressureGradientBoundary`), where `f` is the fvOptions body force,
-with the same viscous terms as the momentum residual, taken from the cached
-fields described above (no whole-mesh evaluation per patch). Leaving the
-transpose term out of this gradient, while it is in the residual and the
-traction, makes the wall pressure inconsistent with the momentum equation
-wherever the discrete velocity gradient is not trace-free.
+momentum equation at the wall faces,
+`n & (div(nuEff*(grad(U) + T(grad(U)))) - ddt(U)_wall + f)`
+(`updatePressureGradientBoundary`), where `f` is the fvOptions body force in
+the adjacent cells. The viscous term is evaluated at the faces by
+`wallNormalMomentum`, as for the `movingWallPressure` and
+`elasticWallPressure` conditions of the partitioned solvers: for a
+divergence-free velocity its normal component is `-nuEff*n & curl(omega)`,
+with `omega = curl(U)`, which Stokes' theorem gives from the circulation of
+the wall vorticity round each face. (The finite volume viscous operators of
+the wall cell have an O(1) truncation error in their normal component, which
+would make the wall pressure only first-order accurate.)
 
-On `blobInTreacle` (steady displacement, monolithic minus partitioned, x1/x2/x4
-meshes) the former `viscousStressTranspose yes` gave -2.34%, -1.04% and
--0.44%; with the transpose term in the wall pressure gradient -1.31%, -0.56%
-and -0.22%; with the wall evaluation of the transpose stress as well
--0.71%, -0.39% and -0.18% (the former Laplacian-only form: -0.33%, -0.29% and
--0.16%). All series extrapolate to the partitioned value within 0.08%. The
-rest of the difference comes from the partitioned `zeroGradient` interface
-pressure (first order), the face interpolation of U (`skewCorrected linear` in
-the monolithic continuity flux, plain linear in `pimpleFluid`'s
-`flux(HbyA)`) and the different face-flux construction: with a
-`zeroGradient` interface pressure and linear interpolation in the monolithic
-case as well, the differences are +0.31%, +0.11% and +0.06%; with
-`interpolate(U) linear` alone, -0.20%, -0.23% and -0.14%. (The tutorial
-schemes are unchanged here; on TurekHron2006 the interpolation of U has a
-large effect on the coarse meshes.)
+On `blobInTreacle` (steady state at `t = 10 s`, x1/x2/x4 meshes), the
+monolithic minus partitioned top-point displacement is -0.48%, -0.23% and
+-0.12%, and the final force -1.42%, -0.74% and -0.42%: the difference halves
+with each refinement. (The x4 partitioned run is taken at `t = 9.69 s`, where
+the solution is steady; its IQN-ILS coupling then reaches the iteration
+limit.) The Richardson extrapolations of the monolithic series with this
+evaluation and with the finite volume operators of the wall cell agree to
+0.02%, and are within 0.05% (displacement) and 0.25% (force) of that of the
+partitioned series. The difference comes mainly from the partitioned
+`zeroGradient` interface pressure (first order), and also from the face
+interpolation of U (`skewCorrected linear` in the monolithic continuity flux,
+plain linear in `pimpleFluid`'s `flux(HbyA)`) and the different face-flux
+construction. (The tutorial schemes are unchanged here; on TurekHron2006 the
+interpolation of U has a large effect on the coarse meshes.)
 
 ### Non-Orthogonal Walls and Interfaces
 

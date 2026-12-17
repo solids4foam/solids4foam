@@ -3,4 +3,5 @@ cd "${0%/*}" || exit    # Run from this directory
 
 wclean lib decayingTaylorGreenVortexFvPatchVectorField
 wclean lib decayingTaylorGreenVortexMeshMotion
+wclean lib taylorGreenVortexSource
 wclean initialiseTaylorGreenVortex

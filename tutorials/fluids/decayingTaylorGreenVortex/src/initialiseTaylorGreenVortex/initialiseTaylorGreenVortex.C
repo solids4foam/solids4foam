@@ -39,27 +39,6 @@ Description
     centre value is of second order in the cell size. The boundary values are
     the exact solution at the face centres in both cases.
 
-    With the -steadyStokesSource option, the utility also writes the
-    momentumSource field read by newtonIcoFluid: the cell averages of
-
-        f(x, y) = 2 pi^2 nu A(t) [u, v](x, y, 0) + grad p(x, y, 0),
-
-    where A(t) = e^{-2pi^2 nu t} and t is the given time. With convection
-    off and a steady time scheme, the exact solution of the forced Stokes
-    problem solved at time t is then the Taylor-Green velocity at time t,
-    which the walls impose, and the initial pressure above.
-
-    With the -steadyNavierStokesSource option, the source also balances the
-    convection of that velocity,
-
-        f(x, y) = 2 pi^2 nu A(t) u0 + A(t)^2 (u0 & grad) u0 + grad p(x, y, 0),
-
-    with u0 = [u, v](x, y, 0), so that the exact solution with convection on
-    is the same velocity and pressure. For the Taylor-Green velocity the
-    convection is a gradient, (u0 & grad) u0 = -grad p(x, y, 0), so a
-    convection error that is a gradient, such as a wrongly scaled term,
-    changes only the pressure.
-
  Author
     Philip Cardiff, UCD.
     Amirhossein Taran, UCD.
@@ -92,37 +71,9 @@ vector exactU(const point& c)
 }
 
 
-// Gradient of exactU, with (gradU)_ij = d u_j / d x_i
-tensor exactGradU(const point& c)
-{
-    const scalar sx = Foam::sin(pi*c.x());
-    const scalar cx = Foam::cos(pi*c.x());
-    const scalar sy = Foam::sin(pi*c.y());
-    const scalar cy = Foam::cos(pi*c.y());
-
-    return pi*tensor
-    (
-        cx*cy, sx*sy, 0,
-       -sx*sy, -cx*cy, 0,
-        0, 0, 0
-    );
-}
-
-
 scalar exactP(const point& c)
 {
     return 0.25*(Foam::cos(2*pi*c.x()) + Foam::cos(2*pi*c.y())) + pOffset;
-}
-
-
-vector exactGradP(const point& c)
-{
-    return -0.5*pi*vector
-    (
-        Foam::sin(2*pi*c.x()),
-        Foam::sin(2*pi*c.y()),
-        0
-    );
 }
 
 } // End anonymous namespace
@@ -138,44 +89,15 @@ int main(int argc, char *argv[])
         "set the cell values to the exact cell averages"
     );
 
-    argList::addOption
-    (
-        "steadyStokesSource",
-        "time",
-        "also write the momentumSource field of the steady forced Stokes "
-        "problem solved at the given time"
-    );
-
-    argList::addOption
-    (
-        "steadyNavierStokesSource",
-        "time",
-        "also write the momentumSource field of the steady forced "
-        "Navier-Stokes problem solved at the given time"
-    );
-
     #include "setRootCase.H"
     #include "createTime.H"
     #include "createMesh.H"
 
 #ifdef OPENFOAM_COM
     const bool cellAverage = args.found("cellAverage");
-    const bool steadyStokesSource = args.found("steadyStokesSource");
-    const bool steadyNavierStokesSource =
-        args.found("steadyNavierStokesSource");
 #else
     const bool cellAverage = args.optionFound("cellAverage");
-    const bool steadyStokesSource = args.optionFound("steadyStokesSource");
-    const bool steadyNavierStokesSource =
-        args.optionFound("steadyNavierStokesSource");
 #endif
-
-    if (steadyStokesSource && steadyNavierStokesSource)
-    {
-        FatalErrorInFunction
-            << "Use either -steadyStokesSource or -steadyNavierStokesSource"
-            << exit(FatalError);
-    }
 
     // Initialise the velocity field
     Info<< "Creating U" << endl;
@@ -279,88 +201,6 @@ int main(int argc, char *argv[])
     Info<< nl << "Writing U and p to " << runTime.timeName() << endl;
     U.write();
     p.write();
-
-    if (steadyStokesSource || steadyNavierStokesSource)
-    {
-        const word option
-        (
-            steadyStokesSource
-          ? "steadyStokesSource"
-          : "steadyNavierStokesSource"
-        );
-
-#ifdef OPENFOAM_COM
-        const scalar t = args.get<scalar>(option);
-#else
-        const scalar t = args.optionRead<scalar>(option);
-#endif
-
-        IOdictionary transportProperties
-        (
-            IOobject
-            (
-                "transportProperties",
-                runTime.constant(),
-                mesh,
-                IOobject::MUST_READ,
-                IOobject::NO_WRITE
-            )
-        );
-
-        const scalar nu =
-            dimensionedScalar("nu", dimViscosity, transportProperties).value();
-
-        const scalar A = Foam::exp(-2.0*sqr(pi)*nu*t);
-
-        volVectorField momentumSource
-        (
-            IOobject
-            (
-                "momentumSource",
-                runTime.timeName(),
-                mesh,
-                IOobject::NO_READ,
-                IOobject::NO_WRITE
-            ),
-            mesh,
-            dimensionedVector(dimVelocity/dimTime, Zero)
-        );
-
-        // Cell averages of the source, with the same cell quadrature
-        const fvMeshQuadrature quad(mesh, 6, 6);
-        auto& cellQuadPoints = compactListListCRef(quad.cellQuadPoints());
-        auto& cellQuadWeights = compactListListCRef(quad.cellQuadWeights());
-        const scalarField& V = mesh.V();
-
-        forAll(momentumSource, cellI)
-        {
-            vector integral = Zero;
-
-            forAll(cellQuadPoints[cellI], qI)
-            {
-                const point& x = cellQuadPoints[cellI][qI];
-
-                // Viscous term and pressure gradient
-                vector f = 2*sqr(pi)*nu*A*exactU(x) + exactGradP(x);
-
-                // Convection of the velocity A*u0
-                if (steadyNavierStokesSource)
-                {
-                    f += sqr(A)*(exactU(x) & exactGradU(x));
-                }
-
-                integral += cellQuadWeights[cellI][qI]*f;
-            }
-
-            momentumSource[cellI] = integral/V[cellI];
-        }
-
-        Info<< "Writing momentumSource for the steady "
-            << (steadyStokesSource ? "Stokes" : "Navier-Stokes")
-            << " problem at time " << t << " to " << runTime.timeName()
-            << endl;
-        momentumSource.write();
-    }
 
     Info<< nl << "End" << nl << endl;
 

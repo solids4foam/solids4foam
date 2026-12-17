@@ -5,6 +5,9 @@ IFS=$'\n\t'
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
 
+# Source solids4Foam scripts
+source "${SCRIPT_DIR}/../../../applications/scripts/solids4FoamScripts.sh"
+
 # ============================================================
 # blobInTreacle FSI regression test
 # ============================================================
@@ -28,19 +31,22 @@ REF_FORCE_END=15.7508
 
 # Reference values for the quasi-monolithic Newton coupling, which needs
 # OpenFOAM.com and PETSc: OpenFOAM v2512, serial, Linux (GCC) and macOS
-# (Clang), which agree to all written digits. They agree with the partitioned
-# references above to 0.08% at t = 1 s and to 0.11% at the end time
-MONO_REF_DISP_T1=0.0596897
-MONO_REF_DISP_END=0.135732
-MONO_REF_FORCE_END=15.6327
+# (Clang), which agree to all written digits. The interface pressure gradient
+# has the viscous term evaluated at the interface faces (wallNormalMomentum);
+# against the partitioned references above, whose zero-gradient interface
+# pressure is first-order accurate, they differ by 0.16% at t = 1 s, 0.46% in
+# the end displacement and 1.4% in the end force
+MONO_REF_DISP_T1=0.0595495
+MONO_REF_DISP_END=0.134960
+MONO_REF_FORCE_END=15.5322
 
 # Reference values for the quasi-monolithic Newton coupling with the
 # velocityLaplacian fluid mesh motion of the partitioned case: OpenFOAM v2512,
 # serial, Linux (GCC) and macOS (Clang), which agree to all written digits.
-# They differ from the solid model mesh motion by up to 0.16%
-MONO_VL_REF_DISP_T1=0.0596639
-MONO_VL_REF_DISP_END=0.135511
-MONO_VL_REF_FORCE_END=15.6260
+# They differ from the solid model mesh motion by up to 0.26%
+MONO_VL_REF_DISP_T1=0.0595562
+MONO_VL_REF_DISP_END=0.135220
+MONO_VL_REF_FORCE_END=15.5733
 
 # Log files
 ALLRUN_LOGFILE="log.Allrun"
@@ -72,11 +78,7 @@ prepare_case() {
         cp -a "${item}" "${CASE_DIR}/"
     done
 
-    # Copy the record of a selected case variant too, so that the Allrun of
-    # the copy can restore the default variant
-    if [[ -f "${SCRIPT_DIR}/.solids4FoamCaseVariant" ]]; then
-        cp -a "${SCRIPT_DIR}/.solids4FoamCaseVariant" "${CASE_DIR}/"
-    fi
+    solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${CASE_DIR}"
 }
 
 # ------------------------------------------------------------
@@ -274,8 +276,8 @@ failures=0
 run_and_check partitioned "" \
     "${REF_DISP_T1}" "${REF_DISP_END}" "${REF_FORCE_END}"
 
-# The quasi-monolithic coupling needs OpenFOAM.com and PETSc
-if [[ "${WM_PROJECT_VERSION:-}" == v* && -n "${PETSC_DIR:-}" ]]; then
+# The quasi-monolithic coupling needs OpenFOAM.com and PETSc with hypre
+if [[ "${WM_PROJECT_VERSION:-}" == v* ]] && solids4Foam::petscHasHypre; then
     run_and_check monolithic monolithic \
         "${MONO_REF_DISP_T1}" "${MONO_REF_DISP_END}" "${MONO_REF_FORCE_END}"
     run_and_check monolithicVelocityLaplacian \
@@ -284,7 +286,7 @@ if [[ "${WM_PROJECT_VERSION:-}" == v* && -n "${PETSC_DIR:-}" ]]; then
         "${MONO_VL_REF_FORCE_END}" \
         "The fluid mesh is moved by the velocityLaplacian motion solver"
 else
-    echo "Skipping the monolithic arms: they need OpenFOAM.com and PETSc"
+    echo "Skipping the monolithic arms: they need OpenFOAM.com, PETSc, hypre"
 fi
 
 echo

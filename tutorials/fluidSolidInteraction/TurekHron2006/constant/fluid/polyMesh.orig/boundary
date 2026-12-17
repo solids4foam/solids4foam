@@ -1,0 +1,66 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       polyBoundaryMesh;
+    location    "constant/fluid/polyMesh";
+    object      boundary;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+7
+(
+    plate
+    {
+        type            patch;
+        nFaces          456;
+        startFace       54354;
+    }
+    outlet
+    {
+        type            patch;
+        nFaces          37;
+        startFace       54810;
+    }
+    inlet
+    {
+        type            patch;
+        nFaces          37;
+        startFace       54847;
+    }
+    cylinder
+    {
+        type            patch;
+        nFaces          190;
+        startFace       54884;
+    }
+    bottom
+    {
+        type            patch;
+        nFaces          500;
+        startFace       55074;
+    }
+    top
+    {
+        type            patch;
+        nFaces          500;
+        startFace       55574;
+    }
+    frontAndBackPlanes
+    {
+        type            empty;
+        nFaces          55220;
+        startFace       56074;
+    }
+)
+
+// ************************************************************************* //

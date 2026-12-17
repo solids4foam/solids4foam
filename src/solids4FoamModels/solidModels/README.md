@@ -353,18 +353,18 @@ finite volume discretisation unless stated otherwise.
     based on
     [https://doi.org/10.1002/nag.2361](https://doi.org/10.1002/nag.2361).
 
-  - `coupledUnsLinGeomLinearElasticSolid`: a block-coupled linear elastic solid
-    model using the _uns_ discretisation, based on
-    [https://doi.org/10.1016/j.compstruc.2016.07.004](https://doi.org/10.1016/j.compstruc.2016.07.004);
-    _currently only available with foam-extend_.
   - `vertexCentredLinGeomSolid`: a block-coupled vertex-centred finite volume
     approach which solves for the total displacement at the mesh vertices/points
     (`pointD`), described in
     [https://doi.org/10.13140/RG.2.2.22896.33283](https://doi.org/10.13140/RG.2.2.22896.33283);
     this solver currently works best with triangular and tetrahedral grids.
 
-  - `kirchhoffPlateSolid`: this model solves the Kirchhoff plate equations using
-    a segregated finite area method; _requires OpenFOAM.com v2412 or newer_.
+  - `kirchhoffPlateSolid`: this model solves the Kirchhoff plate equations in
+    the rotation-free form, for the moment sum `M` and the deflection `w`, with
+    the finite area method. The two equations are solved in a segregated manner
+    or, with `coupled yes;`, as one block-coupled system with PETSc. Clamped,
+    simply supported, symmetry and free edges are available; free edges and the
+    coupled solver run in serial only; _requires OpenFOAM.com v2412 or newer_.
 
 - **Nonlinear geometry solid models**
 
@@ -457,8 +457,10 @@ Known limitations, at the time of writing:
   v2412, `backward` `d2dt2`), so a further restart from those times starts
   the `backward` scheme from incomplete old-time data
   ([#555](https://github.com/solids4foam/solids4foam/issues/555)).
-- `nonLinGeomUpdatedLagSolid` does not reproduce a continuous run exactly; see
-  its own documentation page.
+- `nonLinGeomUpdatedLagSolid` does not reproduce a continuous run exactly, and
+  with `highOrderResidual` it stops rather than continue a run
+  ([#837](https://github.com/solids4foam/solids4foam/issues/837)); see its own
+  documentation page.
 
 The `restart` switch belongs to the solid models; the fluid models have no
 equivalent switch.

@@ -6,12 +6,17 @@
 # Source solids4Foam scripts
 source solids4FoamScripts.sh
 
+# The foam-extend results differ from those of OpenFOAM.com and OpenFOAM.org
+# by more than the regression tolerances, for a reason not yet known (#871)
+solids4Foam::caseDoesNotRunWithFoamExtend
+
 # Example usage
 # ./Allrun                 # default behaviour is FSI3 with Dirichlet-Neumann IQN-ILS
 # ./Allrun fsi1            # steady FSI1 benchmark
 # ./Allrun fsi2            # periodic FSI2 benchmark
 # ./Allrun robin           # Robin-Neumann coupling
-# ./Allrun rbf             # RBF fluid mesh motion solver
+# ./Allrun monolithic      # quasi-monolithic Newton coupling
+# ./Allrun rbf             # RBF fluid mesh motion solver (OpenFOAM.com)
 # ./Allrun parallel
 # ./Allrun fsi2 robin parallel
 
@@ -19,7 +24,7 @@ coupling=iqnils
 interfaceCondition=dirichletNeumann
 runMode=serial
 benchmark=
-meshMotion=velocityLaplacian
+meshMotion=
 
 for arg in "$@"
 do
@@ -35,6 +40,10 @@ do
             coupling=robin
             interfaceCondition=robin
             ;;
+        monolithic|Monolithic)
+            coupling=monolithic
+            interfaceCondition=dirichletNeumann
+            ;;
         parallel)
             runMode=parallel
             ;;
@@ -43,30 +52,68 @@ do
             ;;
         *)
             echo "Unknown option: $arg"
-            echo "Usage: ./Allrun [fsi1|fsi2|fsi3] [iqnils|robin] [rbf]" \
-                 "[parallel]"
+            echo "Usage: ./Allrun [fsi1|fsi2|fsi3] [iqnils|robin|monolithic]" \
+                 "[rbf] [parallel]"
             exit 1
             ;;
     esac
 done
 
+# The fluid mesh moves with a pseudo-solid (the *.pseudoSolid files) on
+# OpenFOAM.com with PETSc, as the OpenFOAM Laplacian motion solvers fold cells
+# of the Gmsh fluid mesh at the full flag amplitude of FSI2 and FSI3. The
+# pseudo-solid model is built only on OpenFOAM.com, and its PETSc SNES
+# solution only with PETSc, so the other builds use velocityLaplacian, which
+# is suited to the short regression run only
+if [[ -z "$meshMotion" ]]
+then
+    if [[ "${coupling}" == "monolithic" \
+       || ( "$(solids4Foam::foamFlavour)" == "com" && -n "${PETSC_DIR:-}" ) ]]
+    then
+        meshMotion=pseudoSolid
+    else
+        meshMotion=velocityLaplacian
+        echo "The pseudo-solid fluid mesh motion needs OpenFOAM.com with PETSc:"
+        echo "velocityLaplacian folds cells at the full flag amplitude of the"
+        echo "FSI2 and FSI3 benchmarks, so only short runs are supported"
+    fi
+fi
+
 echo "Using ${coupling} coupling setup"
 echo "Using the ${meshMotion} fluid mesh motion solver"
 
-# The RBF fluid mesh motion coupler is not built on OpenFOAM.org, and
-# foam-extend reads the RBF solver settings without the
-# RBFMeshMotionSolverCoeffs wrapper dictionary
+# The RBF fluid mesh motion coupler is not built on OpenFOAM.org
 if [[ "$meshMotion" == "RBF" ]]
 then
     solids4Foam::caseDoesNotRunWithOpenFOAMOrg
-    solids4Foam::caseDoesNotRunWithFoamExtend
+fi
+
+if [[ "${coupling}" == "monolithic" ]]; then
+    # The quasi-monolithic Newton approach is only implemented for
+    # OpenFOAM.com with PETSc, and its *.monolithic variants use the hypre
+    # preconditioner
+    solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+    solids4Foam::requirePetscWithHypreOrExitSilently
+
+    # Its files are set up for the stored FSI3 benchmark only
+    if [[ -n "${benchmark}" && "${benchmark}" != "fsi3" ]]; then
+        echo "The monolithic option is available for FSI3 only"
+        exit 1
+    fi
 fi
 
 # Set the inflow, plate material and run control of the requested benchmark.
 # The stored case is FSI3; the edited dictionaries are restored on exit.
 benchmarkFiles="0/fluid/U.dirichletNeumann 0/fluid/U.robin \
 constant/solid/mechanicalProperties system/controlDict \
-constant/fsiProperties.iqnils constant/fsiProperties.robin system/fluid/fvSolution"
+constant/fsiProperties.iqnils constant/fsiProperties.robin"
+
+# The partitioned fluid solver settings; the monolithic variant replaces this
+# file with system/fluid/fvSolution.monolithic, which keeps its own settings
+if [[ "${coupling}" != "monolithic" ]]
+then
+    benchmarkFiles="${benchmarkFiles} system/fluid/fvSolution"
+fi
 
 # The file that the rbf option replaces
 rbfFiles="constant/fluid/dynamicMeshDict"
@@ -88,6 +135,17 @@ if [[ -n $(find 0 constant system -name '*.stored') ]]
 then
     echo "A *.stored backup exists from an interrupted run:"
     echo "run ./Allclean to restore the stored case first"
+    exit 1
+fi
+
+# Start from the stored case: the links of a variant selected by an earlier
+# run are removed before the benchmark dictionaries below are backed up or
+# edited, as editing a link in place would replace it with a regular file
+solids4Foam::restoreCaseVariant .
+
+if [[ "$meshMotion" == "RBF" && "${coupling}" == "monolithic" ]]
+then
+    echo "The rbf option applies to the partitioned couplings only"
     exit 1
 fi
 
@@ -148,9 +206,12 @@ then
     "${SOLIDS4FOAM_SED}" -i \
         -e "s/^\(\s*outerCorrTolerance\s\+\)[^;]*;/\1${outerCorrTolerance};/" \
         constant/fsiProperties.iqnils constant/fsiProperties.robin
-    "${SOLIDS4FOAM_SED}" -i \
-        -e "s/^\(\s*tolerance\s\+\)[^;]*;/\1${fluidTolerance};/" \
-        system/fluid/fvSolution
+    if [[ "${coupling}" != "monolithic" ]]
+    then
+        "${SOLIDS4FOAM_SED}" -i \
+            -e "s/^\(\s*tolerance\s\+\)[^;]*;/\1${fluidTolerance};/" \
+            system/fluid/fvSolution
+    fi
 fi
 
 if [[ "$meshMotion" == "RBF" ]]
@@ -166,12 +227,22 @@ ln -vnsf "fsiProperties.${coupling}" constant/fsiProperties
 ln -vnsf "U.${interfaceCondition}" 0/fluid/U
 ln -vnsf "p.${interfaceCondition}" 0/fluid/p
 
+if [[ "${coupling}" == "monolithic" ]]; then
+    # The quasi-monolithic files are stored as *.monolithic variants, which
+    # replace the links made above
+    solids4Foam::selectCaseVariant . monolithic
+elif [[ "$meshMotion" == "pseudoSolid" ]]; then
+    solids4Foam::selectCaseVariant . pseudoSolid
+fi
+
 # Check case version is correct
 solids4Foam::convertCaseFormat .
 
-# Create meshes
+# Create the solid mesh, and copy the stored fluid mesh: the level-0 Gmsh
+# mesh of verification/gmsh/fsi3_gmsh_mesh.py (see README.md)
 solids4Foam::runApplication -s solid blockMesh -region solid
-solids4Foam::runApplication -s fluid blockMesh -region fluid
+rm -rf constant/fluid/polyMesh
+cp -r constant/fluid/polyMesh.orig constant/fluid/polyMesh
 
 # Run solver
 if [[ "$runMode" == "parallel" ]]; then

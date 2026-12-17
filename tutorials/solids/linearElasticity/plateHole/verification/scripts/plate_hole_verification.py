@@ -353,9 +353,11 @@ def check_solver_log(solver_log: Path, label: str) -> None:
         raise RuntimeError(
             f"{label} did not reach the end of the run; see {solver_log}"
         )
-    if "The momentum equation converged in all time-steps" not in text:
+    if re.search(
+        r"Failed - Maximum iterations reached|Diverged - Residual grew", text
+    ):
         raise RuntimeError(
-            f"{label} did not report momentum convergence; see {solver_log}"
+            f"{label} did not converge in every time step; see {solver_log}"
         )
 
 

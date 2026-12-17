@@ -30,8 +30,6 @@ License
 #include "basicSymmetryFvPatchFields.H"
 #ifdef OPENFOAM_NOT_EXTEND
     #include "primitivePatchInterpolation.H"
-#else
-    #include "blockSolidTractionFvPatchVectorField.H"
 #endif
 #include "fvcGradf.H"
 #include "wedgePolyPatch.H"
@@ -1542,26 +1540,11 @@ Foam::solidModel::solidModel
     momentumStabilisationPtr_(),
     pressureStabilisationPtr_(),
     rAUfPtr_(),
-    // Not added to the dictionary, so that models that use checkConvergence
-    // can tell whether a case still sets these old entries
-    solutionTol_
-    (
-        solidModelDict().lookupOrDefault<scalar>("solutionTolerance", 1e-06)
-    ),
-    alternativeTol_
-    (
-        solidModelDict().lookupOrDefault<scalar>
-        (
-            "alternativeTolerance", 1e-07
-        )
-    ),
     infoFrequency_
     (
         solidModelDict().lookupOrAddDefault<int>("infoFrequency", 100)
     ),
     nCorr_(solidModelDict().lookupOrAddDefault<int>("nCorrectors", 10000)),
-    maxIterReached_(0),
-    residualFilePtr_(),
     writeResidualField_
     (
         solidModelDict().lookupOrAddDefault<Switch>("writeResidualField", false)
@@ -1879,19 +1862,6 @@ Foam::solidModel::solidModel
 
     // Print out the relaxation factor
     Info<< "    under-relaxation method: " << relaxationMethod_ << endl;
-
-    // If requested, create the residual file
-    if (solidModelDict().lookupOrAddDefault<Switch>("residualFile", false))
-    {
-        if (Pstream::master())
-        {
-            Info<< "Creating residual.dat" << endl;
-            residualFilePtr_.set
-            (
-                new OFstream(runTime.path()/"residual.dat")
-            );
-        }
-    }
 
     // Create momentum and pressure stabilisation
     resetMomentumStabilisation(dimless);
@@ -3312,18 +3282,6 @@ void Foam::solidModel::end()
         static_cast<const IOdictionary>(thermal()).regIOobject::write();
     }
 
-    if (maxIterReached_ > 0)
-    {
-        WarningIn(type() + "::end()")
-            << "The maximum momentum correctors were reached in "
-            << maxIterReached_ << " time-steps" << nl << endl;
-    }
-    else
-    {
-        Info<< "The momentum equation converged in all time-steps"
-            << nl << endl;
-    }
-
     physicsModel::end();
 }
 
@@ -3484,18 +3442,6 @@ void Foam::solidModel::setTraction
 
         patchD.setTraction(traction);
     }
-#ifdef FOAMEXTEND
-    else if
-    (
-        tractionPatch.type() == blockSolidTractionFvPatchVectorField::typeName
-    )
-    {
-        blockSolidTractionFvPatchVectorField& patchD =
-            refCast<blockSolidTractionFvPatchVectorField>(tractionPatch);
-
-        patchD.traction() = traction;
-    }
-#endif
     else
     {
         FatalErrorIn
@@ -3510,10 +3456,6 @@ void Foam::solidModel::setTraction
             << " for patch " << tractionPatch.patch().name()
             << " should instead be type "
             << solidTractionFvPatchVectorField::typeName
-#ifdef FOAMEXTEND
-            << " or "
-            << blockSolidTractionFvPatchVectorField::typeName
-#endif
             << abort(FatalError);
     }
 }
@@ -3570,18 +3512,6 @@ void Foam::solidModel::setPressure
 
         patchD.pressure() = pressure;
     }
-#ifdef FOAMEXTEND
-    else if
-    (
-        tractionPatch.type() == blockSolidTractionFvPatchVectorField::typeName
-    )
-    {
-        blockSolidTractionFvPatchVectorField& patchD =
-            refCast<blockSolidTractionFvPatchVectorField>(tractionPatch);
-
-        patchD.pressure() = pressure;
-    }
-#endif
     else
     {
         FatalErrorIn
@@ -3596,10 +3526,6 @@ void Foam::solidModel::setPressure
             << " for patch " << tractionPatch.patch().name()
             << " should instead be type "
             << solidTractionFvPatchVectorField::typeName
-#ifdef FOAMEXTEND
-            << " or "
-            << blockSolidTractionFvPatchVectorField::typeName
-#endif
             << abort(FatalError);
     }
 }

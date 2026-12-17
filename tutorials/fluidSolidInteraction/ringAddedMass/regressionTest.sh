@@ -102,11 +102,7 @@ prepare_case() {
         cp -a "${item}" "${case_dir}/"
     done
 
-    # Copy the record of a selected case variant too, so that the Allclean of
-    # the copy can restore the default variant
-    if [[ -f "${SCRIPT_DIR}/.solids4FoamCaseVariant" ]]; then
-        cp -a "${SCRIPT_DIR}/.solids4FoamCaseVariant" "${case_dir}/"
-    fi
+    solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${case_dir}"
 
     "${SOLIDS4FOAM_SED}" -i \
         "s/^\(endTime[[:space:]]*\).*/\1${REG_END_TIME};/" \
@@ -436,7 +432,7 @@ run_case_args() {
     ) || true
 }
 
-if [[ "${WM_PROJECT_VERSION:-}" == v* && -n "${PETSC_DIR:-}" ]]; then
+if [[ "${WM_PROJECT_VERSION:-}" == v* ]] && solids4Foam::petscHasHypre; then
     # Conformal, serial
     mono_dir="${REGRESSION_ROOT}/monolithic"
     prepare_case "${mono_dir}"
@@ -594,7 +590,7 @@ if [[ "${WM_PROJECT_VERSION:-}" == v* && -n "${PETSC_DIR:-}" ]]; then
     fi
     echo
 else
-    echo "Skipping the monolithic arms: they need OpenFOAM.com and PETSc"
+    echo "Skipping the monolithic arms: they need OpenFOAM.com, PETSc, hypre"
     echo
 fi
 

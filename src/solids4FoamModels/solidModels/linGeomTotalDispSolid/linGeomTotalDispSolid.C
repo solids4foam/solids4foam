@@ -821,6 +821,41 @@ linGeomTotalDispSolid::linGeomTotalDispSolid
     // A multi-material run needs a material-aware gradient
     checkFrameworkGradScheme(D().name());
 
+    // Stop rather than silently run with the default tolerances
+    if
+    (
+        solidModelDict().found("solutionTolerance")
+     || solidModelDict().found("alternativeTolerance")
+    )
+    {
+        // What controls convergence depends on the solution algorithm
+        const char* advice =
+            "Set the convergence tolerances with rTol, aTol and sTol, "
+            "for example:\n\n"
+            "    rTol    1e-06;\n"
+            "    aTol    1e-50;\n"
+            "    sTol    1e-10;\n";
+
+        if (solutionAlg() == solutionAlgorithm::PETSC_SNES)
+        {
+            advice =
+                "With PETScSNES, convergence is controlled by the PETSc "
+                "options, for example -snes_rtol and -snes_atol.\n";
+        }
+        else if (solutionAlg() == solutionAlgorithm::EXPLICIT)
+        {
+            advice =
+                "The explicit solution algorithm has no convergence "
+                "tolerances.\n";
+        }
+
+        FatalIOErrorInFunction(solidModelDict())
+            << "solutionTolerance and alternativeTolerance are no longer used "
+            << "by " << typeName << ". Remove them." << nl
+            << advice
+            << exit(FatalIOError);
+    }
+
     // Force all required old-time fields to be created
     fvm::d2dt2(D());
 
@@ -1225,22 +1260,29 @@ label linGeomTotalDispSolid::formResidual
     // F = div(sigma) + rho*g
     //     - rho*d2dt2(D) - dampingCoeff*rho*ddt(D) + stabilisationTerm
     // where, here, we roll the stabilisationTerm into the div(sigma)
-    vectorField residual
-    (
-        fvc::div(mesh.magSf()*traction)
-      + rho()
-       *(
-            g() - dampingCoeff()*fvc::ddt(D)
-        )
-    );
+    vectorField residual(fvc::div(mesh.magSf()*traction));
 
     if (highOrderResidual())
     {
-        residual -= rho()*hofvc::d2dt2(D);
+        // Inertia and damping: the cell averages of the reconstructed
+        // acceleration and velocity (unchanged for cell-average unknowns).
+        // The damping term is evaluated only if there is damping
+        residual += rho()*(g() - hofvc::d2dt2(D));
+
+        if (dampingCoeff().value() > SMALL)
+        {
+            residual -= dampingCoeff()*rho()*hofvc::ddt(D);
+        }
     }
     else
     {
-        residual -= rho()*fvcD2dt2Compat(D);
+        residual +=
+            rho()
+           *(
+                g()
+              - fvcD2dt2Compat(D)
+              - dampingCoeff()*fvc::ddt(D)
+            );
     }
 
     // Make residual extensive as fvc operators are intensive (per unit volume)

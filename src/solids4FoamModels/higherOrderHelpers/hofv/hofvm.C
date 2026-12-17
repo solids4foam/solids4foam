@@ -295,8 +295,11 @@ Foam::tensor Foam::hofvm::laplacianTraceCoeff
 
 Foam::tmp<Foam::fvVectorMatrix> Foam::hofvm::d2dt2(const volVectorField& D)
 {
-    // Default to second-order method for now
-    // In the future, a consistent, higher-order scheme will be added
+    // The inertia block of the approximate Jacobian: the acceleration of the
+    // cell values. The coupling to the stencil cells that the cell averaging
+    // in the residual (hofvc::d2dt2) adds is neglected, which affects only
+    // the convergence rate when this matrix preconditions a Jacobian-free
+    // Newton-Krylov solution
     return fvm::d2dt2(D);
 }
 
@@ -571,6 +574,9 @@ static label hofvmLaplacianPETSc
 #endif
         )
         {
+            auto& cellStencils =
+                compactListListCRef(reconstruction.stencil().cellsStencil());
+
             forAll(pp, faceI)
             {
                 const label faceID = faceI + start;
@@ -587,32 +593,146 @@ static label hofvmLaplacianPETSc
                     pGammaPtr ? (*pGammaPtr)[faceI] : 0.0;
                 const labelUList stencil = stencils[faceID];
                 const label stencilSize = stencil.size();
+                const labelUList cellStencil = cellStencils[ownCellID];
+                const label Nn = cellStencil.size();
 
                 forAll(faceQuadWeights[faceID], qpI)
                 {
                     const scalar quadPointW = faceQuadWeights[faceID][qpI];
+                    const UList<vector>& qpCoeffs = gradCoeffs[faceID][qpI];
 
-                    for (label cI = 0; cI < stencilSize; ++cI)
+                    if (qpCoeffs.size() == 2*stencilSize)
                     {
-                        const PetscInt globalCellID = stencil[cI];
+                        // movingLeastSquares layout: physical stencil followed
+                        // by mirrored stencil
+                        for (label cI = 0; cI < stencilSize; ++cI)
+                        {
+                            const PetscInt globalCellID = stencil[cI];
 
-                        const tensor coeff =
+                            const tensor coeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[cI],
+                                    faceNormal
+                                );
+
+                            const tensor mirrorCoeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[cI + stencilSize],
+                                    faceNormal
+                                ) & R;
+
+                            addTensorCoeff
+                            (
+                                matrix,
+                                values,
+                                coeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+
+                            addTensorCoeff
+                            (
+                                matrix,
+                                values,
+                                mirrorCoeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+                        }
+                    }
+                    else if (qpCoeffs.size() == 2*Nn + 1)
+                    {
+                        // cellLeastSquares (kExact / pointLeastSquares) layout:
+                        // physical cellStencil [0..Nn-1], mirrored owner [Nn],
+                        // mirrored cellStencil [Nn+1..2*Nn], all acting on
+                        // differences from ownerValue
+                        vector sumAll = qpCoeffs[Nn];
+
+                        for (label sI = 0; sI < Nn; ++sI)
+                        {
+                            const PetscInt globalCellID = cellStencil[sI];
+                            sumAll += qpCoeffs[sI] + qpCoeffs[Nn + 1 + sI];
+
+                            const tensor coeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[sI],
+                                    faceNormal
+                                );
+
+                            const tensor mirrorCoeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[Nn + 1 + sI],
+                                    faceNormal
+                                ) & R;
+
+                            addTensorCoeff
+                            (
+                                matrix,
+                                values,
+                                coeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+
+                            addTensorCoeff
+                            (
+                                matrix,
+                                values,
+                                mirrorCoeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+                        }
+
+                        const tensor ownCoeff =
                             coeffAt
                             (
                                 faceID,
                                 gammaFace,
                                 quadPointW,
-                                gradCoeffs[faceID][qpI][cI],
+                                -sumAll,
                                 faceNormal
                             );
 
-                        const tensor mirrorCoeff =
+                        const tensor mirrorOwnCoeff =
                             coeffAt
                             (
                                 faceID,
                                 gammaFace,
                                 quadPointW,
-                                gradCoeffs[faceID][qpI][cI + stencilSize],
+                                qpCoeffs[Nn],
                                 faceNormal
                             ) & R;
 
@@ -620,9 +740,9 @@ static label hofvmLaplacianPETSc
                         (
                             matrix,
                             values,
-                            coeff,
+                            ownCoeff,
                             globalOwnRow,
-                            globalCellID,
+                            globalOwnRow,
                             blockSize,
                             nScalarEqns,
                             rowOffset,
@@ -633,14 +753,22 @@ static label hofvmLaplacianPETSc
                         (
                             matrix,
                             values,
-                            mirrorCoeff,
+                            mirrorOwnCoeff,
                             globalOwnRow,
-                            globalCellID,
+                            globalOwnRow,
                             blockSize,
                             nScalarEqns,
                             rowOffset,
                             colOffset
                         );
+                    }
+                    else
+                    {
+                        FatalErrorInFunction
+                            << "Unexpected symmetry face coefficient count "
+                            << qpCoeffs.size() << " on face " << faceID
+                            << " (expected " << 2*stencilSize << " or "
+                            << 2*Nn + 1 << ")" << abort(FatalError);
                     }
                 }
             }

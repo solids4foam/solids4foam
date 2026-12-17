@@ -30,17 +30,22 @@ Description
 
         // High-order (k-exact least-squares) residual, in the format of the
         // solid models' highOrderCoeffs with velocity in place of
-        // displacement. The stress and the volume flux are integrated over
-        // the face quadrature points of the reconstructions of U and p, and
-        // the second-order Jacobian is kept as the preconditioner. It needs
-        // convection off, a static mesh, a serial run, a pressure
-        // stabilisation that supports it, e.g. alpha, no momentum
+        // displacement. The stress, the convective flux and the volume flux
+        // are integrated over the face quadrature points of the
+        // reconstructions of U and p, and the second-order Jacobian is kept
+        // as the preconditioner. It needs a static mesh, a serial run, a
+        // pressure stabilisation that supports it, e.g. alpha, no momentum
         // stabilisation or addDivPhiUDamping, the same polynomialOrder for
         // velocity and pressure, a velocity condition that fixes the value on
-        // every patch that is not empty, and snes_mf_operator, as the
-        // assembled Jacobian stays second order. The written phi is the
-        // second-order flux, not the high-order volume flux that the residual
-        // uses
+        // every patch that is not empty, div(phi,U) Gauss linear (the central
+        // convective flux, the only one implemented) with convection, and
+        // snes_mf_operator, as the assembled Jacobian stays second order.
+        // On fine meshes the default differencing parameter of the
+        // matrix-free product leaves a rounding floor in the linear
+        // residual, so a larger one (mat_mffd_err 1e-6) and a ksp_rtol above
+        // the floor (1e-6) keep GMRES from stalling at the iteration limit.
+        // The written phi is the second-order flux, not the high-order
+        // volume flux that the residual uses
         highOrderCoeffs
         {
             highOrderResidual yes;
@@ -63,11 +68,12 @@ Description
             }
         }
 
-    An optional momentumSource field (m/s^2) in the start time directory is
-    added to the momentum equation, e.g. for a manufactured solution. Its cell
-    values are the cell averages of the body force per unit mass, and they do
-    not change in time. It is added to any fvOptions sources, and it is
-    written with the other fields, so a restart reads it back.
+    On OpenFOAM.com, fvOptions sources acting on U are added to the momentum
+    residual, also the high-order one, as fvOptions(U) & U per unit mass. An
+    explicit source enters with its cell values, which for the high-order
+    residual must be the cell averages of the body force. An implicit part
+    multiplies the cell-average velocity, which is only second order where
+    its coefficient varies within a cell.
 
 Author
     Philip Cardiff, UCD.
@@ -203,11 +209,6 @@ class newtonIcoFluid
         //- Use the high-order (k-exact least-squares) residual
         Switch highOrderResidual_;
 
-        //- Optional momentum source per unit mass, read from the start time
-        //  directory and written with the other fields; its cell values are
-        //  cell averages and do not change in time
-        autoPtr<volVectorField> momentumSourcePtr_;
-
         //- Optional file for recording the time step sizes and number of
         //  nonlinear iterations
         autoPtr<OFstream> tsLogPtr_;
@@ -288,8 +289,24 @@ class newtonIcoFluid
         mutable label cachedTimeIndex_;
         mutable scalar cachedDeltaT_;
 
+        //- The inputs of the last evaluation outside the key: the boundary
+        //  snGrad of the velocity that the gradient scheme took, on the
+        //  non-coupled patches, and the flux
+        mutable List<vectorField> cachedUSnGrad_;
+        mutable scalarField cachedPhiInternal_;
+        mutable List<scalarField> cachedPhiBoundary_;
+
         //- False after invalidateViscousCache, until the next evaluation
         mutable bool viscousCacheValid_;
+
+        //- True after unpackSolution, until the next use of the cache, which
+        //  then also compares the inputs outside the key
+        mutable bool viscousCacheUnpacked_;
+
+        //- True after the high-order residual replaced gradU() by the
+        //  least-squares gradient, until the next unpackSolution, which then
+        //  invalidates the cache
+        bool viscousCacheGradUReplaced_;
 
 
     // Private Member Functions
@@ -315,9 +332,10 @@ class newtonIcoFluid
             const GeometricField<Type, fvPatchField, volMesh>& field
         );
 
-        //- Calculate the face traction (the stress integrated over each face
-        //  with the face quadrature, divided by the face area) and the face
-        //  volume flux from the high-order reconstructions of U and p
+        //- Calculate the face traction (the stress, less the convective flux
+        //  when convection is on, integrated over each face with the face
+        //  quadrature and divided by the face area) and the face volume flux
+        //  from the high-order reconstructions of U and p
         void highOrderFaceFluxes
         (
             const volVectorField& U,
@@ -331,6 +349,12 @@ class newtonIcoFluid
 
         //- True if the surface-fit geometry is for the current mesh points
         bool fitGeometryCurrent() const;
+
+        //- True if the inputs of the cached fields outside the key are those
+        //  of the last evaluation: the snGrad of the velocity conditions on
+        //  the non-coupled patches, which a condition may evaluate with the
+        //  registered gradU(), and the flux
+        bool unkeyedInputsCurrent() const;
 
         //- Evaluate the surface-fit geometry (wallFits_, wedgeT_) for the
         //  current mesh points
@@ -577,19 +601,17 @@ public:
             //  after an accepted solve; repeated calls in one time-step (e.g.
             //  partitioned coupling iterations) overwrite it, and it enters
             //  the history at the start of the next time-step
-            void storeRhieChowHistory(const bool extrapolatedFlux);
+            void storeRhieChowHistory();
 
             //- Set phi to the (relative) flux the residual uses, and return
             //  the absolute flux (formResidual)
-            tmp<surfaceScalarField> setResidualFlux
-            (
-                const bool extrapolatedFlux
-            );
+            tmp<surfaceScalarField> setResidualFlux();
 
             //- Mark the cached viscous fields as out of date. The cache also
             //  checks the velocity, the mesh points, the time index and the
             //  time step itself; this is for changes it cannot see, such as
-            //  a new effective viscosity
+            //  a new effective viscosity or a gradU() replaced after the
+            //  evaluation (the high-order residual, at the next unpackSolution)
             void invalidateViscousCache() const;
 
 #ifdef OPENFOAM_COM
@@ -604,10 +626,12 @@ public:
             //  velocity, at which the fluid moves with the boundary (a
             //  no-slip wall or a fluid-solid interface), from the normal
             //  momentum equation:
-            //      dp/dn = n & (laplacian(nuEff, U)
-            //                 + div(nuEff*dev2(T(grad(U)))) - dU/dt + f)
-            //  where dU/dt is the acceleration of the boundary faces and f
-            //  the fvOptions body force per unit mass, if any. The
+            //      dp/dn = n & (div(nuEff*(grad(U) + T(grad(U))))
+            //                 - dU/dt + f)
+            //  with the viscous term evaluated at the boundary faces (see
+            //  wallNormalMomentum), where dU/dt is the acceleration of the
+            //  boundary faces and f the fvOptions body force per unit mass
+            //  in the adjacent cells, if any. The
             //  convective term, which vanishes at a no-slip wall that moves
             //  with the mesh, is neglected. A zeroGradient pressure at such a
             //  boundary gives first-order errors in the boundary pressure and
@@ -657,38 +681,14 @@ public:
             (
                 Vec f,         // Residual
                 const Vec x    // Solution
-            ) override
-            {
-                return formResidual(f, x, false);
-            }
-
-            //- Calculate the residual (PETSc array) given the solution (PETSc
-            //  array) vector, with optional flux extrapolation
-            virtual label formResidual
-            (
-                Vec f,         // Residual
-                const Vec x,   // Solution
-                const bool extrapolatedFlux
-            );
+            ) override;
 
             //- Form the Jacobian of the governing equation
             virtual label formJacobian
             (
                 Mat jac,       // Jacobian
                 const Vec x    // Solution
-            ) override
-            {
-                return formJacobian(jac, x, false);
-            }
-
-            //- Form the Jacobian of the governing equation, with optional
-            //  flux extrapolation
-            virtual label formJacobian
-            (
-                Mat jac,                    // Jacobian
-                const Vec x,                // Solution
-                const bool extrapolatedFlux
-            );
+            ) override;
 
             //- Apply a SIMPLE-type segregated preconditioner
             //  Approximately solves y = M^{-1} x using one SIMPLE iteration
