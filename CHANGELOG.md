@@ -28,6 +28,9 @@ release. For complete commit-level details and contributor information, see the
   `createPatch` of v2612 also changes the fields, and fails if they have no
   entry for a patch: scripts pass it `$(solids4Foam::createPatchOptions)`,
   which makes it change the mesh only.
+- `Allwmake` prints a note that the June OpenFOAM.com releases v2406, v2506 and
+  v2606 are accepted but not tested. A June release is tested only while it is
+  the latest release.
 - The `kovasznayFlow` tutorial verifies the high-order `newtonIcoFluid`
   residual with convection on the steady Kovasznay flow at Re = 40, which has
   inflow and outflow boundaries and a convection term that is not a gradient.

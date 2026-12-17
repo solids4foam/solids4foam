@@ -2,16 +2,15 @@
 # release images (.docker/Dockerfile.*) are built on: OpenFOAM, then PETSc,
 # then Gmsh, each layer on top of the previous one. See .docker/base/README.md.
 #
-# On a pull request that changes .docker/base, the images are only built, to
-# check that the Dockerfiles still work. They are pushed to Docker Hub only
+# On a pull request that changes .docker/base, the images that install OpenFOAM
+# from packages are built, to check that the Dockerfiles still work. They are pushed to Docker Hub only
 # when the workflow is run manually with "push" ticked; the DOCKERHUB_USERNAME
 # and DOCKERHUB_TOKEN secrets must then have push access to the repository.
 # A manual run builds and pushes only the OpenFOAM version that it selects.
 #
-# OpenFOAM-v2612 is compiled from source, which takes hours. It is not built on
-# pull requests into master, whose changes to .docker/base were already built
-# by the pull requests into development, and which would otherwise compile it
-# again on every push to development.
+# OpenFOAM-v2612 is compiled from source, which takes hours, so it is built only
+# by a manual run. A pull request that changes its Dockerfile, or the layers on
+# top of it, should be checked with a manual run on its branch.
 name: Docker base images
 
 on:
@@ -36,8 +35,8 @@ on:
       - ".docker/base/**"
       - ".github/workflows/docker-base-images.yml"
 
-# A new push to a pull request cancels the build for the previous push, as
-# compiling OpenFOAM takes hours. Manual runs, which can push, are not cancelled
+# A new push to a pull request cancels the build for the previous push. Manual
+# runs, which can push, are not cancelled
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -73,17 +72,17 @@ jobs:
           }
         ]
       VERSION: ${{ inputs.version || 'all' }}
-      BASE_REF: ${{ github.base_ref }}
+      EVENT: ${{ github.event_name }}
     steps:
       - name: Select the images
         id: select
         run: |
           set -euo pipefail
           images="$(
-              jq -c --arg version "${VERSION}" --arg base "${BASE_REF}" \
+              jq -c --arg version "${VERSION}" --arg event "${EVENT}" \
                   'map(select(
                       ($version == "all" or .version == $version)
-                      and ((.source and $base == "master") | not)
+                      and ((.source and $event == "pull_request") | not)
                   ))' \
                   <<< "${ALL_IMAGES}"
           )"
