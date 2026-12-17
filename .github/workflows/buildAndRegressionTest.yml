@@ -41,7 +41,7 @@ jobs:
     name: Build and regression test on ${{ matrix.container-image.name }}
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-22.04
-    # About 45 minutes on OpenFOAM-v2612; a hung case fails the job instead
+    # About 60 to 90 minutes on OpenFOAM-v2612; a hung case fails the job instead
     # of holding a runner for the 6-hour default
     timeout-minutes: 150
     strategy:

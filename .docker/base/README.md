@@ -39,8 +39,9 @@ the distribution, as its website has Linux binaries for amd64 only.
 The `docker-base-images.yml` workflow does the same. It runs on pull requests
 that change this folder, to check that the images still build, and pushes them
 to Docker Hub when it is run manually with `push` ticked. The v2612 image takes
-hours to compile, so it is built by manual runs only: check a change to its
-Dockerfile, or to the layers on top of it, with a manual run on the branch.
+about 3.5 hours to compile, so it is built by manual runs only: check a change
+to its Dockerfile, or to the layers on top of it, with a manual run on the
+branch.
 
 The base images of the older OpenFOAM versions (v2412, v2312, OpenFOAM-9 and
 foam-extend-4.1) are still on Ubuntu 22.04 or 20.04 and are not yet built from

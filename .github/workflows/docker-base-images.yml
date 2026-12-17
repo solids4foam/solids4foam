@@ -3,9 +3,10 @@
 # then Gmsh, each layer on top of the previous one. See .docker/base/README.md.
 #
 # On a pull request that changes .docker/base, the images that install OpenFOAM
-# from packages are built, to check that the Dockerfiles still work. They are pushed to Docker Hub only
-# when the workflow is run manually with "push" ticked; the DOCKERHUB_USERNAME
-# and DOCKERHUB_TOKEN secrets must then have push access to the repository.
+# from packages are built, to check that the Dockerfiles still work. They are
+# pushed to Docker Hub only when the workflow is run manually with "push" ticked;
+# the DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets must then have push access
+# to the repository.
 # A manual run builds and pushes only the OpenFOAM version that it selects.
 #
 # OpenFOAM-v2612 is compiled from source, which takes hours, so it is built only
