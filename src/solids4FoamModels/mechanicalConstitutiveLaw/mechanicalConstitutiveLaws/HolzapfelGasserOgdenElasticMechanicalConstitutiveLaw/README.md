@@ -153,7 +153,8 @@ formulation, where the penalty alone controls the volume change.
   `uniformLocalBasis`.
 - `impKcoeff` is no longer read, and the per-step effective shear modulus
   used for the implicit stiffness is replaced by the constant scalar
-  tangents above. Unused legacy entries are ignored rather than reported.
+  tangents above. The log warns about `impKcoeff`, but not about the other
+  unused entries.
 
 ### Example
 

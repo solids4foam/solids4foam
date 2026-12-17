@@ -79,8 +79,8 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
     ```
 
 - **Tutorial case in which it is used:**
-  `fluidSolidInteraction/heatTransfer/flowOverHeatedPlate`
-  `fluidSolidInteraction/heatTransfer/thermalCavity`
+  `thermoFluidSolidInteraction/flowOverHeatedPlate`
+  `thermoFluidSolidInteraction/thermalCavity`
 
 ---
 
@@ -287,18 +287,13 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
       ```
 
 - **Tutorial case in which it is used:**
-  `solids/linearElasticity/punch`
-  `solids/linearElasticity/plateHole`
-  `solids/elastoplasticity/pipeCrush`
-  `solids/elastoplasticity/uniaxialTension`
-  `solids/elastoplasticity/impactBar`
-  `solids/elastoplasticity/simpleShear`
-  `solids/elastoplasticity/perforatedPlate`
   `solids/elastoplasticity/cylinderCrush`
-  `solids/hyperelasticity/plateHoleTotalLag`
+  `solids/elastoplasticity/impactBar`
+  `solids/elastoplasticity/neckingBar`
+  `solids/elastoplasticity/upsetBillet`
   `solids/hyperelasticity/cylinderCrush`
+  `solids/hyperelasticity/twistingHemisphere`
   `fluidSolidInteraction/3dTube`
-  `fluidSolidInteraction/3dTubeRobin`
 
 ## `solidForcesDisplacements`
 
@@ -364,8 +359,8 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
   `solids/linearElasticity/plateHole`
   `solids/elastoplasticity/pipeCrush`
   `solids/elastoplasticity/perforatedPlate`
-  `solids/elastoplasticity/cylinderCrush`
-  `solids/hyperelasticity/plateHoleTotalLag`
+  `solids/elastoplasticity/neckingBar`
+  `solids/elastoplasticity/notchedBar`
 
 ---
 
@@ -527,7 +522,7 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
   `solids/linearElasticity/plateHole`
   `fluidSolidInteraction/beamInCrossFlow`
   `fluidSolidInteraction/TurekHron2006`
-  `fluidSolidInteraction/3dTubeRobin`
+  `fluidSolidInteraction/3dTube`
 
 ---
 

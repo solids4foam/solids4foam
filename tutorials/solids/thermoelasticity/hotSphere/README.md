@@ -114,7 +114,7 @@ seen, the mesh in the fluent format is converted to the OpenFOAM format before
 running the `solids4Foam` solver.
 
 ```tip
-A tutorial case can be cleaned and reset using the included `Allrun` script,
+A tutorial case can be cleaned and reset using the included `Allclean` script,
  i.e. `./Allclean`.
 ```
 
@@ -686,7 +686,7 @@ $$
 The values of impK can affect convergence, but not the answer, assuming
 convergence is achieved.
 
-#### `mechanicalLaw`
+#### `mechanicalConstitutiveLaw`
 
 The stress is calculated by the laws of the mechanicalConstitutiveLaw
 framework, selected in the `mechanicalProperties` dictionary: here

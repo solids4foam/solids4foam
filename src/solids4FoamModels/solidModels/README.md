@@ -452,11 +452,6 @@ Known limitations, at the time of writing:
 - With the `backward` `d2dt2` scheme, a restart with a different `deltaT` has
   been reported to give different results from a continuous run
   ([#490](https://github.com/solids4foam/solids4foam/issues/490)).
-- The old-old levels `D_0_0` and `DD_0_0` are requested, but were found to
-  be missing from the time directories written by a continued run (OpenFOAM
-  v2412, `backward` `d2dt2`), so a further restart from those times starts
-  the `backward` scheme from incomplete old-time data
-  ([#555](https://github.com/solids4foam/solids4foam/issues/555)).
 - `nonLinGeomUpdatedLagSolid` does not reproduce a continuous run exactly, and
   with `highOrderResidual` it stops rather than continue a run
   ([#837](https://github.com/solids4foam/solids4foam/issues/837)); see its own

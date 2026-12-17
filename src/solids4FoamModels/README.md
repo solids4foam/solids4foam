@@ -43,8 +43,9 @@ the standard OpenFOAM ones or a solver specific to solids4foam; see
 [fluid models](https://www.solids4foam.com/documentation/fluid-models/).
 
 A **fluid-solid interface** owns one fluid model and one solid model and
-implements the partitioned coupling algorithm between them, for example fixed
-relaxation, Aitken or IQN-ILS. See
+implements the coupling algorithm between them. The partitioned algorithms
+include fixed relaxation, Aitken and IQN-ILS; the quasi-monolithic algorithm
+solves the fluid and solid equations together. See
 [fluid-solid interfaces](https://www.solids4foam.com/documentation/fluid-solid-interfaces/).
 
 ### Material behaviour

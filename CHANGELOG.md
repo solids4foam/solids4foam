@@ -1721,16 +1721,9 @@ release. For complete commit-level details and contributor information, see the
   tutorial and the `S4F_USE_GFORTRAN` build hook are removed. It was a proof of
   concept that never covered the full Abaqus UMAT interface. The
   `abaqusMeshToFoam` and `foamMeshToAbaqus` mesh utilities are unaffected.
-- **Breaking:** `weakThermalLinearGeometry` is no longer compiled, on any fork,
-  following the precedent set for `vertexCentredNonLinTotalLagGeometry`. No
-  tutorial selects it, so nothing exercises it, and it derives from
-  `linearGeometryTotalDisplacement` and so inherits the
-  `mechanicalConstitutiveLaw` framework path without anything having tested
-  that it works there. `thermalLinearGeometry` may in any case cover every
-  problem it was written for. Both build lists carry the reason in a comment,
-  and the solver's sources are untouched, so restoring it is a matter of
-  uncommenting the entry in both files - together with a tutorial. See #459,
-  which also asks whether `thermalLinearGeometry` supersedes it entirely.
+- **Breaking:** the `weakThermalLinearGeometry` solid model is removed, on
+  every fork. No tutorial selected it, so nothing exercised it.
+  `thermalLinearGeometry` may cover the problems it was written for (#459).
 - **Breaking:** the public virtual `solidModel::newDeltaT()`, which forwarded to
   `mechanicalModel::newDeltaT()`, is removed. Its purpose was to let a
   constitutive law ask for a smaller time step, but nothing in solids4foam
@@ -1749,17 +1742,9 @@ release. For complete commit-level details and contributor information, see the
   the solid interface acceleration only to discard it, and the log no longer
   prints "Setting acceleration at fluid side of the interface". The
   `elasticWallPressure` acceleration update is unaffected.
-- `vertexCentredNonLinTotalLagGeometry` is no longer compiled, on any fork. The
-  solver does not currently run: no tutorial selected it, so nothing exercised
-  it, an attempt to give it one failed inside the PETSc solve, and its
-  `useGeometricStiffness`, `compactImplicitStencil` and `tangentEps` entries
-  have no defaults and are set by no case. Selecting that runtime type now
-  fails to construct the solid model rather than failing inside it. Both build
-  lists carry the reason in a comment, and the solver's sources and `README.md`
-  are untouched. It is withdrawn rather than removed: the intention is to
-  revisit it once the mechanical constitutive law framework has landed, at
-  which point restoring it is a matter of uncommenting the entry in both
-  files.
+- **Breaking:** the `vertexCentredNonLinTotalLagGeometry` solid model is
+  removed, on every fork. No tutorial selected it, and it did not run: an
+  attempt to give it a tutorial failed inside the PETSc solve.
 - Removed `tutorials/fluidSolidInteraction-preCICE`, which held standalone
   `3dTube` and `flexibleOversetCylinder` preCICE cases that were not covered by
   any test. solids4foam's preCICE cases are now maintained upstream in the
@@ -2366,11 +2351,12 @@ details, most of them marked **Breaking**.
   from the law to the `dynamicMeshDict`. The `abaqusUMATs` library and its
   `plateHoleTotalDispUMAT` tutorial are removed; the `abaqusMeshToFoam` and
   `foamMeshToAbaqus` utilities remain.
-- **Withdrawn solid models.** `weakThermalLinearGeometry` and
-  `vertexCentredNonLinTotalLagGeometry` are no longer compiled (#459);
+- **Removed solid models.** `weakThermalLinearGeometry`,
+  `vertexCentredNonLinTotalLagGeometry`, `unsLinearGeometry`,
+  `unsNonLinearGeometryTotalLagrangian`,
+  `unsNonLinearGeometryUpdatedLagrangian` and
+  `coupledUnsLinearGeometryLinearElastic` are deleted.
   `thermalLinearGeometry` may cover the problems the first was written for.
-  `unsLinearGeometry`, `unsNonLinearGeometryTotalLagrangian` and
-  `unsNonLinearGeometryUpdatedLagrangian` are deleted.
   `nonLinearGeometryUpdatedLagrangian` no longer supports `solvePressure`:
   use `nonLinearGeometryTotalLagrangianTotalDisplacement`.
 - **Convergence entries and output (#606).** No solid model reads
@@ -2383,7 +2369,10 @@ details, most of them marked **Breaking**.
     sets either of them, or, for the two thermal models,
     `absoluteTemperatureTolerance`. Remove them and set `rTol`, `aTol` and
     `sTol` instead; `coupledPressureDisplacementSolid` reads only `sTol`,
-    which takes the former `solutionTolerance`.
+    which takes the former `solutionTolerance`. For
+    `nonLinearGeometryUpdatedLagrangian`, the former `solutionTolerance`
+    corresponds to `aTol` and the former `alternativeTolerance` to `sTol`; the
+    default values are much stricter.
   - `nonLinearGeometryUpdatedLagrangian`, `thermalSolid`,
     `thermalLinearGeometry`, `poroLinearGeometry` and `kirchhoffPlate` now
     check convergence with `checkConvergence`, which by default stops the run
@@ -2402,7 +2391,24 @@ details, most of them marked **Breaking**.
   `porePressure`: in `fvSchemes`, for example `ddt(p)` and `laplacian(p)`, which
   a case with `default none` needs; and in `fvSolution`, the `p` solver and
   relaxation factors.
+- **Restarts.** Continuing a run from a later time now stops with an error if
+  the fields that a consistent restart needs were not written and the solid
+  model's coefficients do not set `restart`. v2.4 continued with part of the
+  solution missing. Set `restart yes` from the start of a run that will be
+  continued; `restart no` continues without these fields, which is acceptable
+  only for a material without history. A v2.4 run of a history-dependent
+  material cannot be continued, as the laws store their history in new files.
 - **Fluid-solid interaction.**
+  - `fixedRelaxation`, `Aitken`, `IQNILS` and `thermal` now stop with an error
+    when a time step reaches `nOuterCorr` without meeting
+    `outerCorrTolerance`. v2.4 went on to the next time step. Increase
+    `nOuterCorr`, or `outerCorrTolerance` if the residual has stalled just
+    above it. `allowUnconvergedCoupling yes` in the coupling coefficients
+    keeps the old behaviour, for debugging.
+  - `elasticWallPressure` without `constantHs` adapts its Robin coefficient
+    during the run by default (`hsModel secant`), which can change the results
+    of Robin-Neumann cases. Set `hsModel pWaveSpeed` on the patch for the
+    coefficient of v2.4. A patch that sets `constantHs` is unaffected.
   - The `predictor` switch in `fsiProperties` now defaults to `yes`, also for
     `Aitken` and `fixedRelaxation`. Set `predictor no` to recover the
     previous first coupling iteration of each time step.
@@ -2422,7 +2428,11 @@ details, most of them marked **Breaking**.
   compiles:
   - `solidModel::newDeltaT()` is removed, with no equivalent, as nothing
     called it.
-  - `solidModel::mechanical()` is removed: use `mechanicalManager()`.
+  - `solidModel::mechanical()` is removed: use `mechanicalManager()` in a
+    class derived from `solidModel`, where it is protected. Elsewhere, such as
+    in a boundary condition, use `solidModel::shearModulus()` or read
+    `mechanicalProperties`.
+  - `solidModel::displacementMLS()` is now `displacementLeastSquares()`.
   - The protected `solidModel::converged()`, `solutionTol()`,
     `alternativeTol()`, `materialTol()` and `maxIterReached()` are removed:
     use `checkConvergence` (`checkConvergence.H`).
