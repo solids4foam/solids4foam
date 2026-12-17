@@ -155,7 +155,9 @@ If `gnuplot` is installed, `deflection.pdf` shows the midpoint displacement
 history, which is written to
 `postProcessing/0/solidPointDisplacement_midpoint.dat`.
 
-The case requires solids4foam built with PETSc. The partitioned case runs on all
+The case requires solids4foam built with PETSc. The quasi-monolithic coupling
+also needs PETSc built with hypre: without it, `./Allrun` skips the case, and
+`./Allrun iqnils` still runs. The partitioned case runs on all
 three forks, but the results differ between them. At t = 5 s, the end of the
 regression test, OpenFOAM.com gives a midpoint displacement of 0.1362 m and
 OpenFOAM-9 0.1358 m in CI; with the earlier, unrelaxed PIMPLE settings
@@ -191,12 +193,22 @@ position. The velocity-based `velocityLaplacian` motion is path dependent here
 too: with the quasi-monolithic coupling, which moves the fluid mesh once per
 step to the predicted interface displacement, the cells above the membrane are
 squeezed a little more in every lid period, and the Newton solve fails at about
-50 s. The model solves the elastic law on the current fluid mesh; with the same
-law solved on the undeformed mesh
+50 s.
+
+The `displacementLaplacian` motion of the partitioned case is not path dependent
+and also works on this mesh: the midpoint history differs by at most 1 mm. It is
+not used because it fails on the 96 x 96 mesh of the verification study. With
+the mesh free to slide along the side walls, as in the partitioned case, two
+faces at the corners of the openings fold near the peak of every lid period;
+with the mesh fixed on the side walls, the run stops at 13.2 s. The hyperelastic
+solid keeps the mesh valid on every mesh of the study.
+
+The hyperelastic model solves the elastic law on the current fluid mesh; with
+the same law solved on the undeformed mesh
 (`nonLinearGeometryTotalLagrangianTotalDisplacement`) the tutorial also runs,
 but on 64 x 64 and finer meshes that solve diverges at about 14.6 s.
 
-Each time step needs three Newton iterations, with about 20 Krylov iterations
+Each time step needs three Newton iterations, with about 18 Krylov iterations
 each. The case takes about 1.5 minutes in serial, a sixth of the time of the
 partitioned IQN-ILS run on the same machine. Over $$t = 20$$-$$70$$ s the
 midpoint peak, trough and mean are 0.2893 m, 0.1996 m and 0.2437 m, against
@@ -204,14 +216,14 @@ midpoint peak, trough and mean are 0.2893 m, 0.1996 m and 0.2437 m, against
 solid, and the two histories differ by at most 1% of the peak. Against
 `./Allrun standard`, which has the same solid discretisation, they differ by
 at most 0.6% of the peak. The difference is larger during the start-up, at most
-10.5 mm at 6.5 s, and shrinks with refinement: on the 64 x 64 mesh with
+10.6 mm at 6.5 s, and shrinks with refinement: on the 64 x 64 mesh with
 $$\Delta t = 0.025$$ s it is at most 4.4 mm. The mesh and time-step studies of
 this coupling are in `verification/README.md`.
 
 With the high-order solid (`./Allrun monolithic highOrder`) the peak, trough and
-mean are 0.2895 m, 0.1993 m and 0.2433 m, and the history is within 0.5% of the
+mean are 0.2894 m, 0.1993 m and 0.2433 m, and the history is within 0.5% of the
 peak of that with the standard solid after $$t = 20$$ s, and within 14 mm during
-the start-up. It needs four Newton iterations per step and about 48 Krylov
+the start-up. It needs four Newton iterations per step and about 47 Krylov
 iterations each, and takes about three times as long. It also runs on the
 64 x 64 mesh at $$\Delta t = 0.05$$ s (peak 0.2879 m, trough 0.2023 m, mean
 0.2444 m), but it is not part of the verification study.

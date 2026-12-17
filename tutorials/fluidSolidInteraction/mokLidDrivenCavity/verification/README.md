@@ -234,17 +234,17 @@ cheaper standard solid with the same result.
 
 | Study | Mesh | $$\Delta t$$ (s) | Peak (m) | Trough (m) | Mean (m) | Its |
 |---|---|---|---|---|---|---|
-| `monolithicMesh` | 16 x 16 | 0.2 | 0.2905 | 0.1963 | 0.2427 | 3.5/4 |
+| `monolithicMesh` | 16 x 16 | 0.2 | 0.2905 | 0.1963 | 0.2427 | 3.6/4 |
 | `monolithicMesh` | 32 x 32 | 0.1 | 0.2893 | 0.1996 | 0.2437 | 3.0/4 |
-| `monolithicMesh` | 64 x 64 | 0.05 | 0.2879 | 0.2024 | 0.2445 | 3.0/3 |
+| `monolithicMesh` | 64 x 64 | 0.05 | 0.2879 | 0.2023 | 0.2445 | 3.0/3 |
 | `monolithicMesh` | 96 x 96 | 0.025 | 0.2869 | 0.2032 | 0.2445 | 3.0/3 |
-| `monolithicTimestep` | 64 x 64 | 0.1 | 0.2880 | 0.2030 | 0.2448 | 3.0/4 |
-| `monolithicTimestep` | 64 x 64 | 0.05 | 0.2879 | 0.2024 | 0.2445 | 3.0/3 |
+| `monolithicTimestep` | 64 x 64 | 0.1 | 0.2880 | 0.2029 | 0.2448 | 3.0/4 |
+| `monolithicTimestep` | 64 x 64 | 0.05 | 0.2879 | 0.2023 | 0.2445 | 3.0/3 |
 | `monolithicTimestep` | 64 x 64 | 0.025 | 0.2877 | 0.2021 | 0.2443 | 3.0/3 |
 
 "Its" is the mean/maximum number of Newton iterations per time step.
 
-The response changes by 1.14%, 0.97% and 0.34% of the peak between successive
+The response changes by 1.13%, 0.97% and 0.34% of the peak between successive
 meshes, and by 0.21% and 0.09% between successive time steps. On the 96 x 96
 mesh the peak, trough and mean are within 0.5% of the partitioned ones. As for
 the partitioned coupling, the sequence is not shown to be in the asymptotic
@@ -433,10 +433,10 @@ With `--quick` the driver runs the two coarsest members of each study to
 $$t = 10$$ s, which took about 12 minutes on two ranks in the earlier Sonic
 run (not repeated on xenosim).
 
-The quasi-monolithic studies were recorded on 15 December 2026 on a Mac Studio
+The quasi-monolithic studies were recorded on 17 December 2026 on a Mac Studio
 (macOS, OpenFOAM v2512, PETSc), on six ranks per member, and pass every
 check: `./Allverify --study monolithicMesh,monolithicTimestep --cores 6`. The
-96 x 96 member took 975 s on six ranks.
+96 x 96 member took 1407 s on six ranks, with other runs on the same machine.
 
 ## Known limitations
 

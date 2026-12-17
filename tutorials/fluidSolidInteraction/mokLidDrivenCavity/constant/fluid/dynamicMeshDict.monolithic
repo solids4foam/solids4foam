@@ -28,6 +28,7 @@ regionName fluid;
 // velocityLaplacian motion (dynamicMeshDict.velocityLaplacian) is path
 // dependent: with the interface moved to the predicted displacement in every
 // step, the cells above the membrane are squeezed a little more in every lid
-// period, and fold after about 50 s
+// period, and fold after about 50 s. displacementLaplacian works on this mesh,
+// but on 96 x 96 it folds faces or stops the run near the peak (see README.md)
 
 // ************************************************************************* //

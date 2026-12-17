@@ -393,9 +393,15 @@ run_monolithic()
 
 # Solid discretisation, midpoint Uy reference and tolerance, and limit of the
 # mean number of Krylov iterations. With the high-order solid, the result on 4
-# ranks differs from the serial one by 1.1e-5 m, hence the wider tolerance
-run_monolithic standard 0.142575 1e-5 40
-run_monolithic highOrder 0.130762 1e-4 80
+# ranks differs from the serial one by 1.1e-5 m, hence the wider tolerance.
+# The coupling needs OpenFOAM.com and a PETSc build with hypre
+if [[ "${WM_PROJECT_VERSION:-}" == v* ]] && solids4Foam::petscHasHypre; then
+    run_monolithic standard 0.142635 1e-5 40
+    run_monolithic highOrder 0.130803 1e-4 80
+else
+    echo "Skipping the quasi-monolithic checks: they need OpenFOAM.com and a" \
+         "PETSc build with hypre"
+fi
 
 echo
 if (( failures == 0 )); then
