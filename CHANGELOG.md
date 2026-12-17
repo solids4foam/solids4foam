@@ -8,6 +8,18 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- `correctedGauss` gradient scheme: Gauss with skewness-corrected face values
+  (Syrakos et al. 2017), normalised by the tensor sum of the face area vectors
+  times the centre offsets, so that its fixed point is exact for linear fields
+  on any mesh, including at `mixed` and `directionMixed` patches. By default it
+  starts from the stored gradient of the same name, so one correction per call
+  (`correctedGauss 1 0.5`) converges with the outer iteration of a segregated
+  solver; `start gauss` with a `tolerance` makes the gradient a function of
+  the field alone, e.g. for Newton (PETSc SNES) residuals. It can be wrapped
+  by `cellLimited` and the other limiters. A compact face-neighbour
+  alternative to `leastSquaresS4f`, for OpenFOAM.com and OpenFOAM.org. The
+  `correctedGaussGrad` regression test (`applications/test/correctedGaussGrad`)
+  checks the exactness on a skewed mesh in 3-D, 2-D and parallel.
 - The `kovasznayFlow` tutorial verifies the high-order `newtonIcoFluid`
   residual with convection on the steady Kovasznay flow at Re = 40, which has
   inflow and outflow boundaries and a convection term that is not a gradient.

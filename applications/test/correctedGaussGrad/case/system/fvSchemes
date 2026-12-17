@@ -1,0 +1,58 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      fvSchemes;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+ddtSchemes
+{
+    default         steadyState;
+}
+
+// The gradient of each field is selected by its name; see the description in
+// Test-correctedGaussGrad.C
+gradSchemes
+{
+    default         none;
+    grad(D)         correctedGauss 1 0.5;
+    grad(Dg)        correctedGauss 5000 0.5 tolerance 1e-15 start gauss;
+    grad(Dl)
+        cellLimited correctedGauss 5000 0.5 tolerance 1e-15 start gauss 0;
+    grad(q)         correctedGauss 5000 0.5 tolerance 1e-15 start gauss;
+    grad(Dlin)      Gauss linear;
+}
+
+divSchemes
+{
+    default         none;
+}
+
+laplacianSchemes
+{
+    default         none;
+}
+
+interpolationSchemes
+{
+    default         linear;
+}
+
+snGradSchemes
+{
+    default         corrected;
+}
+
+// ************************************************************************* //
