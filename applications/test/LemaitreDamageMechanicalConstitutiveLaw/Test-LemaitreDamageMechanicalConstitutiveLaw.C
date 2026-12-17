@@ -42,7 +42,14 @@ Description
       7. Under logStrain, on a path whose principal directions stay fixed,
          the Kirchhoff stress equals the small-strain law's at the
          logarithmic strain.
-      8. Inconsistent entries are refused.
+      8. Malcher gives no damage, without a division by zero, under a
+         trace-free axisymmetric stress, where S is infinite.
+      9. In steps that cross the damage threshold, the damage satisfies the
+         discrete update, with the plastic strain past the threshold.
+     10. The same in steps whose triaxiality is close to the cut-off.
+     11. Past the end of a two-point hardening table, the stress is on the
+         yield surface of the clamped yield stress.
+     12. Inconsistent entries are refused.
 
 Author
     Philip Cardiff, UCD.
@@ -274,6 +281,35 @@ public:
 tensor diagStrain(const scalar a, const scalar b, const scalar c)
 {
     return tensor(a, 0, 0, 0, b, 0, 0, 0, c);
+}
+
+
+//- The error |D - D0 - dD| of the implicit damage update of the last step,
+//  for the classic denominator and b = 1, where only the plastic strain past
+//  the threshold epsilonD drives the damage
+scalar damageError
+(
+    const directDriver& law,
+    const symmTensor& sigma,
+    const scalar E,
+    const scalar nu,
+    const scalar S0,
+    const scalar epsilonD
+)
+{
+    const scalar D = law.value("damage");
+    const scalar D0 = law.value0("damage");
+    const scalar r = law.value("epsilonPEq");
+    const scalar r0 = law.value0("epsilonPEq");
+    const scalar dr = max(r - max(r0, epsilonD), scalar(0));
+
+    const scalar sigmaEq = Foam::sqrt(1.5)*mag(dev(sigma));
+    const scalar eta = tr(sigma)/(3*sigmaEq);
+    const scalar Y =
+       -sqr(sigmaEq/(1 - D))/(2*E)
+       *((2.0/3.0)*(1 + nu) + 3*(1 - 2*nu)*sqr(eta));
+
+    return mag(D - D0 - dr/(1 - D)*(-Y/S0));
 }
 
 } // End anonymous namespace
@@ -847,9 +883,192 @@ int main(int argc, char *argv[])
         );
     }
 
-    // 8. Refused entries
+    // 8. A trace-free axisymmetric stress, where the Malcher term
+    // 3|eta| + (S0Tension/S0Shear)(1 - xi^2), which S divides by, is zero
     {
-        Info<< nl << "8. Refused entries" << endl;
+        Info<< nl << "8. Malcher at eta = 0 and xi = 1" << endl;
+
+        directDriver law
+        (
+            lawDict
+            (
+                lemaitre + hardening
+              + "lemaitreType Malcher; b 1; "
+                "S0Tension S0Tension [1 -1 -2 0 0 0 0] 2e6; "
+                "S0Shear S0Shear [1 -1 -2 0 0 0 0] 1e6;"
+            )
+        );
+
+        for (label stepI = 1; stepI <= 20; ++stepI)
+        {
+            const scalar t = scalar(stepI)/20;
+            law.step(diagStrain(0.1*t, -0.05*t, -0.05*t));
+        }
+
+        check
+        (
+            law.value("epsilonPEq") > 0.05 && law.value("damage") <= 1e-10,
+            "the material yields without damage, D",
+            law.value("damage"), 1e-10
+        );
+    }
+
+    // 9. Steps that cross the damage threshold
+    {
+        Info<< nl << "9. Damage onset within a step" << endl;
+
+        const scalar S0 = 2e6;
+        const label nThresholds = 50;
+        scalar maxErr = 0;
+        scalar minDamage = GREAT;
+
+        for (label k = 0; k < nThresholds; ++k)
+        {
+            // The steps are of about 0.02 in r, so that the thresholds are
+            // crossed at many positions within a step
+            const scalar epsilonD = 0.04 + 0.02*scalar(k)/nThresholds;
+
+            OStringStream os;
+            os  << "S0 S0 [1 -1 -2 0 0 0 0] " << S0 << "; b 1; epsilonD "
+                << epsilonD << ";";
+
+            directDriver law(lawDict(lemaitre + hardening + os.str()));
+
+            for (label stepI = 1; stepI <= 5; ++stepI)
+            {
+                const symmTensor sigma
+                (
+                    law.step
+                    (
+                        diagStrain(0.02*stepI, -0.0098*stepI, -0.0098*stepI)
+                    )
+                );
+
+                maxErr =
+                    max(maxErr, damageError(law, sigma, E, nu, S0, epsilonD));
+            }
+
+            minDamage = min(minDamage, law.value("damage"));
+        }
+
+        check
+        (
+            minDamage > 1e-3,
+            "every threshold is passed, smallest damage at the end",
+            minDamage, 1e-3
+        );
+
+        check
+        (
+            maxErr <= 1e-10,
+            "the damage satisfies the implicit update, with the plastic "
+            "strain past the threshold, |D - D0 - dD|",
+            maxErr, 1e-10
+        );
+    }
+
+    // 10. Steps whose triaxiality crosses the cut-off
+    {
+        Info<< nl << "10. Cut-off crossed within a step" << endl;
+
+        const scalar S0 = 2e6;
+        const label nPressures = 200;
+        const string params("S0 S0 [1 -1 -2 0 0 0 0] 2e6; b 1; ");
+        scalar maxErr = 0;
+        label nDamaged = 0;
+
+        for (label k = 0; k < nPressures; ++k)
+        {
+            // A volume strain that gives a triaxiality close to -1/3
+            const scalar third = -1e-3*(0.8 + 0.4*scalar(k)/nPressures)/3;
+
+            directDriver law(lawDict(lemaitre + hardening + params));
+
+            const symmTensor sigma
+            (
+                law.step
+                (
+                    diagStrain(0.15 + third, -0.075 + third, -0.075 + third)
+                )
+            );
+
+            if (law.value("damage") > 0)
+            {
+                ++nDamaged;
+                maxErr = max(maxErr, damageError(law, sigma, E, nu, S0, 0));
+            }
+        }
+
+        check
+        (
+            nDamaged > 0 && nDamaged < nPressures,
+            "the pressures are on both sides of the cut-off, damaged cases",
+            nDamaged, nPressures
+        );
+
+        check
+        (
+            maxErr <= 1e-10,
+            "where there is damage it satisfies the implicit update, "
+            "|D - D0 - dD|",
+            maxErr, 1e-10
+        );
+    }
+
+    // 11. Two-point hardening table, past its end
+    {
+        Info<< nl << "11. Past the end of a two-point table" << endl;
+
+        directDriver law
+        (
+            lawDict
+            (
+                lemaitre + elastic
+              + "file \"$FOAM_CASE/constant/shortLinearHardening\"; "
+                "outOfBounds clamp; S0 S0 [1 -1 -2 0 0 0 0] 20e6; b 1;"
+            )
+        );
+
+        scalar maxYield = 0;
+
+        for (label stepI = 1; stepI <= 10; ++stepI)
+        {
+            const symmTensor sigma
+            (
+                law.step(diagStrain(0.02*stepI, -0.0098*stepI, -0.0098*stepI))
+            );
+
+            const scalar sigmaYr =
+                sigmaY0 + H*min(law.value("epsilonPEq"), scalar(0.03));
+            const scalar sigmaEq = Foam::sqrt(1.5)*mag(dev(sigma));
+
+            maxYield =
+                max
+                (
+                    maxYield,
+                    mag(sigmaEq/(1 - law.value("damage")) - sigmaYr)/sigmaYr
+                );
+        }
+
+        check
+        (
+            law.value("epsilonPEq") > 0.1 && law.value("damage") < 0.99,
+            "the path goes past the end of the table, at 0.03, r",
+            law.value("epsilonPEq"), 0.1
+        );
+
+        check
+        (
+            maxYield <= 1e-8,
+            "the returned stress is on the damaged yield surface, with the "
+            "yield stress of the table",
+            maxYield, 1e-8
+        );
+    }
+
+    // 12. Refused entries
+    {
+        Info<< nl << "12. Refused entries" << endl;
 
         FatalError.throwExceptions();
         FatalIOError.throwExceptions();
