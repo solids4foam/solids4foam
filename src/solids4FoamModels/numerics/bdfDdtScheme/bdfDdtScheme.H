@@ -155,14 +155,21 @@ Description
         w max | 2.414 | 1.618 | 1.280 | 1.127 | 1.044
     \endtable
 
-    A step that shrinks is stable at every order. A warning is printed, once
-    per run, when a ratio of two steps of a formula of order 3 or above
-    exceeds the limit of that order. The limit is necessary, not sufficient:
-    for an arbitrary sequence of ratios the proven bounds are lower, e.g.
-    1.476 for BDF 3 (Calvo, Grande and Grigorieff, Numer. Math. 57, 1990).
-    The Courant-number control of OpenFOAM's solvers and of the solids4foam
-    fluid models lets the step grow by up to a factor of 1.2 per step, which
-    is within the limits of BDF 3 and BDF 4 but not of BDF 5 and BDF 6.
+    A step that shrinks is stable at every order. A warning is printed, at
+    most once per write interval, when a ratio of two steps of a formula of
+    order 3 or above exceeds the limit of that order. The limit is necessary,
+    not sufficient: for an arbitrary sequence of ratios the proven bounds are
+    lower, e.g. 1.476 for BDF 3 (Calvo, Grande and Grigorieff, Numer. Math.
+    57, 1990). It is a warning, not an error, as the limits are for a ratio
+    kept over many steps: a single larger ratio, e.g. on the step after one
+    shortened to reach a write time with adjustableRunTime, does not by itself
+    make the run unstable.
+
+    With adjustTimeStep yes, the Courant-number control of OpenFOAM's solvers
+    and of the solids4foam fluid models lets the step grow by a hard-coded
+    factor of up to 1.2 per step. This is within the limits of BDF 3 and
+    BDF 4 but beyond those of BDF 5 (1.127) and BDF 6 (1.044), so BDF 3 or
+    BDF 4 is the better choice with adjustTimeStep yes.
 
     Restart with a changed deltaT. With adjustTimeStep no, Time takes deltaT
     from controlDict on restart and sets deltaT0 to it on the first step, so
@@ -301,9 +308,6 @@ namespace fv
 //  field type.
 extern bool bdfDdtSchemeWarned;
 
-//- Whether the step ratio warning has been printed, once per run
-extern bool bdfDdtSchemeRatioWarned;
-
 
 /*---------------------------------------------------------------------------*\
                         Class bdfDdtScheme Declaration
@@ -377,11 +381,6 @@ class bdfDdtScheme
         //- Variable-step weights a_0..a_q, q = h.size(), for the step sizes
         //  h_0..h_(q-1) of the formula, newest first
         static scalarList variableStepWeights(const scalarList& h);
-
-        //- Warn, once per run, if a step ratio h_k/h_(k+1) of the formula
-        //  exceeds the zero-stability limit of its order, q = h.size() = 3
-        //  to 6
-        void warnStepRatios(const scalarList& h) const;
 
         //- Difference weights a_0..a_q for order q, for the sizes of the q
         //  steps the formula spans: the table for a constant step, the

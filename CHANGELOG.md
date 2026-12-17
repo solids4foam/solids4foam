@@ -511,12 +511,14 @@ release. For complete commit-level details and contributor information, see the
   after a restart from a time written without it, are taken equal to the
   oldest one known. On a moving mesh the mesh flux weights each old mesh flux
   by its own step, so the geometric conservation law also holds with a
-  variable step. A warning is printed, once per run, when a step of a formula
-  of order 3 or above is more than the zero-stability limit of the order for
-  a constant step ratio times the step before it: 1.618, 1.280, 1.127 and
-  1.044 for orders 3 to 6. The Courant-number control of OpenFOAM's solvers
-  and of the solids4foam fluid models lets the step grow by up to 1.2 per
-  step, beyond the limits of `BDF 5` and `BDF 6`. `Test-fvcDdt` also checks
+  variable step. A warning is printed, at most once per write interval, when
+  a step of a formula of order 3 or above is more than the zero-stability
+  limit of the order for a constant step ratio times the step before it:
+  1.618, 1.280, 1.127 and 1.044 for orders 3 to 6. With
+  `adjustTimeStep yes`, the Courant-number control of OpenFOAM's solvers and
+  of the solids4foam fluid models lets the step grow by a hard-coded factor
+  of up to 1.2 per step, beyond the limits of `BDF 5` and `BDF 6`, so
+  `BDF 3` or `BDF 4` is the better choice. `Test-fvcDdt` also checks
   the start-up, exactness and the observed order with a variable step, and
   a `BDF 6` restart with a variable step and a changed `deltaT` in a new
   `Time` and mesh, with an ASCII and a binary `writeFormat` and at

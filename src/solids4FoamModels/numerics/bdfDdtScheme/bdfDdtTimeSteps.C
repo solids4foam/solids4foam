@@ -44,7 +44,8 @@ bdfDdtTimeSteps::bdfDdtTimeSteps(const IOobject& io)
     timeIndex_(-1),
     deltaT_(),
     updated_(false),
-    warned_(false)
+    warned_(false),
+    ratioWarned_(false)
 {
     readHeaderOk(IOstreamOption::ASCII, typeName);
 }
@@ -217,6 +218,56 @@ scalarList bdfDdtTimeSteps::steps(const label n) const
 }
 
 
+void bdfDdtTimeSteps::checkStepRatios(const scalarList& h) const
+{
+    if (ratioWarned_)
+    {
+        return;
+    }
+
+    // The largest step ratio h_k/h_(k+1) for which BDF q is zero-stable when
+    // the ratio is kept constant, for q = 3 to 6, rounded down
+    static const scalarList maxRatio({1.618, 1.280, 1.127, 1.044});
+
+    const label q = h.size();
+    const scalar limit = maxRatio[q - 3];
+
+    for (label k = 0; k < q - 1; ++k)
+    {
+        const scalar ratio = h[k]/h[k + 1];
+
+        if (ratio > limit)
+        {
+            ratioWarned_ = true;
+
+            // The Courant-number control lets the step grow by up to 1.2 per
+            // step, which is beyond the limits of BDF 5 and 6 only
+            const char* const adjustTimeStepNote =
+            (
+                q >= 5
+              ? " With adjustTimeStep yes, the Courant-number control lets"
+                " the step grow by up to 1.2 per step, beyond this limit:"
+                " BDF 3 or BDF 4 is the better choice."
+              : ""
+            );
+
+            WarningInFunction
+                << "At time " << time().timeName() << " a time step"
+                << " of the BDF " << q << " ddt formula is " << ratio
+                << " times the one before it. BDF " << q << " is zero-stable"
+                << " for a constant step ratio up to " << limit << " only:"
+                << " if the step keeps growing faster, the scheme becomes"
+                << " unstable. Limit the growth of the time step, or use a"
+                << " lower order." << adjustTimeStepNote
+                << " This warning is printed at most once per write"
+                << " interval." << endl;
+
+            return;
+        }
+    }
+}
+
+
 bool bdfDdtTimeSteps::readData(Istream& is)
 {
     const dictionary dict(is);
@@ -265,6 +316,8 @@ bool bdfDdtTimeSteps::writeObject
     const bool writeOnProc
 ) const
 {
+    ratioWarned_ = false;
+
     return regIOobject::writeObject
     (
         IOstreamOption(IOstreamOption::ASCII),

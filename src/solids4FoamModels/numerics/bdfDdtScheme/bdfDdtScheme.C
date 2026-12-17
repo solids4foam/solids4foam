@@ -356,44 +356,6 @@ scalarList bdfDdtScheme<Type>::variableStepWeights(const scalarList& h)
 
 
 template<class Type>
-void bdfDdtScheme<Type>::warnStepRatios(const scalarList& h) const
-{
-    if (bdfDdtSchemeRatioWarned)
-    {
-        return;
-    }
-
-    // The largest step ratio h_k/h_(k+1) for which BDF q is zero-stable when
-    // the ratio is kept constant, for q = 3 to 6, rounded down
-    static const scalarList maxRatio({1.618, 1.280, 1.127, 1.044});
-
-    const label q = h.size();
-    const scalar limit = maxRatio[q - 3];
-
-    for (label k = 0; k < q - 1; ++k)
-    {
-        const scalar ratio = h[k]/h[k + 1];
-
-        if (ratio > limit)
-        {
-            bdfDdtSchemeRatioWarned = true;
-
-            WarningInFunction
-                << "At time " << mesh().time().timeName() << " a time step"
-                << " of the BDF " << q << " ddt formula is " << ratio
-                << " times the one before it. BDF " << q << " is zero-stable"
-                << " for a constant step ratio up to " << limit << " only:"
-                << " if the step keeps growing faster, the scheme becomes"
-                << " unstable. Limit the growth of the time step, or use a"
-                << " lower order. This warning is not repeated." << endl;
-
-            return;
-        }
-    }
-}
-
-
-template<class Type>
 scalarList bdfDdtScheme<Type>::weights(const label q) const
 {
     // The step is recorded on every use, also of order 1, as on the first
@@ -437,7 +399,7 @@ scalarList bdfDdtScheme<Type>::weights(const label q) const
 
     if (!uniform)
     {
-        warnStepRatios(h);
+        timeSteps.checkStepRatios(h);
 
         return variableStepWeights(h);
     }

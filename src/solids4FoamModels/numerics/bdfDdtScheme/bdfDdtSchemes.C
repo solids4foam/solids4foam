@@ -40,8 +40,6 @@ namespace fv
 
 bool bdfDdtSchemeWarned = false;
 
-bool bdfDdtSchemeRatioWarned = false;
-
 
 template<>
 tmp<surfaceScalarField> bdfDdtScheme<scalar>::fvcDdtUfCorr

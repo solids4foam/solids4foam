@@ -53,6 +53,9 @@ Description
     step, the history restarts from the current and previous steps and a
     warning is printed.
 
+    It also checks the ratios of the steps against the zero-stability limits
+    of BDF 3 to BDF 6, and warns at most once per write interval.
+
 Author
     David Kelly, UCD.
 
@@ -100,6 +103,10 @@ class bdfDdtTimeSteps
         //- Whether the warning for a step without a use of the scheme has
         //  been printed
         bool warned_;
+
+        //- Whether the step ratio warning has been printed since the
+        //  history was last written
+        mutable bool ratioWarned_;
 
 
     // Private Member Functions
@@ -173,6 +180,12 @@ public:
         //  older than the history are taken equal to the oldest one known.
         scalarList steps(const label n) const;
 
+        //- Warn if a ratio h_k/h_(k+1) of the step sizes h of a BDF q
+        //  formula, newest first, q = h.size() = 3 to 6, exceeds the
+        //  zero-stability limit of order q. The warning is printed at most
+        //  once per write interval.
+        void checkStepRatios(const scalarList& h) const;
+
         //- Read the history
         virtual bool readData(Istream& is);
 
@@ -181,7 +194,8 @@ public:
 
         //- Write in ASCII whatever the writeFormat, as Time writes
         //  uniform/time: in binary, the deltaT list could not be read back as
-        //  a dictionary entry
+        //  a dictionary entry. The step ratio warning can then be printed
+        //  again.
         virtual bool writeObject
         (
             IOstreamOption streamOpt,
