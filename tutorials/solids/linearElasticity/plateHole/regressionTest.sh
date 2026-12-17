@@ -450,6 +450,11 @@ RESTART_NORM_TOL=1e-3
 # restart arms, ten times the loosest SNES relative tolerance among them
 # (1e-6). A restart that starts from the wrong state differs by O(1e-2)
 RESTART_FIELD_TOL=1e-5
+# The fields are written with 17 significant digits, which read a double back
+# exactly, so the restart starts from the state of the uninterrupted run. The
+# scaled mixed system converges the first step to round-off, and from fields
+# rounded to fewer digits the restart has ten times the residual
+RESTART_WRITE_PRECISION=17
 RESTART_ARMS=(
     "petscSnesPressure serial"
     "petscSnes parallel"
@@ -472,7 +477,8 @@ run_restart_arm() {
     solids4Foam::setDictEntry "${dict}" endTime "${RESTART_END_TIME}" \
         && solids4Foam::setDictEntry "${dict}" writeInterval 1 \
         && solids4Foam::setDictEntry "${dict}" writeFormat ascii \
-        && solids4Foam::setDictEntry "${dict}" writePrecision 14 \
+        && solids4Foam::setDictEntry "${dict}" writePrecision \
+            "${RESTART_WRITE_PRECISION}" \
         && solids4Foam::setDictEntry "${props}" restart yes \
             solutionAlgorithm \
         && solids4Foam::setDictEntry "${props}" predictor no \

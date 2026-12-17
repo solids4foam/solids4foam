@@ -9,6 +9,7 @@ Usage: ./Allrun [approach] [mesh]
 
 approach: segregated (default),
           petscSnes,
+          petscSnesPressure (mixed displacement-pressure),
           highOrder-movingLeastSquares,
           highOrder-kExactLeastSquares,
           highOrder-pointLeastSquares
@@ -25,7 +26,7 @@ APPROACH="${1:-segregated}"
 MESH="${2:-hex}"
 
 case "$APPROACH" in
-    segregated|petscSnes|highOrder-movingLeastSquares|highOrder-kExactLeastSquares|highOrder-pointLeastSquares) ;;
+    segregated|petscSnes|petscSnesPressure|highOrder-movingLeastSquares|highOrder-kExactLeastSquares|highOrder-pointLeastSquares) ;;
     *)
         echo "Error: unknown approach '$APPROACH'"
         usage
@@ -49,7 +50,10 @@ export DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH:-}"
 source solids4FoamScripts.sh
 
 
-if [[ "$APPROACH" != "segregated" ]]; then
+if [[ "$APPROACH" == "petscSnesPressure" ]]; then
+    # fvSolution.petscSnesPressure uses the hypre preconditioner
+    solids4Foam::requirePetscWithHypreOrExitSilently
+elif [[ "$APPROACH" != "segregated" ]]; then
     solids4Foam::requirePetscOrExitSilently
 fi
 

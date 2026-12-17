@@ -59,6 +59,12 @@ release. For complete commit-level details and contributor information, see the
   `coupled yes;`. The model warns when the extrapolated edge displacement is
   used on a free edge whose cell centres are offset along the edge, where it
   does not converge.
+- `manufacturedSolution` tutorial: a mixed displacement-pressure approach
+  (`petscSnesPressure`) with pressure-error norms, a regression arm and a
+  verification variant with measured convergence orders. The regression arm
+  also checks the SNES seeding of a second time step, serial against
+  2-processor results, and the sign and processor coefficients of the
+  assembled Jacobian blocks.
 - Kirchhoff plate tutorials in `tutorials/solids/beamsPlatesShells`:
   `cantileverPlate`, `doublyClampedPlate`, `annularPlate` (curved free
   edges, closed-form solutions) and `manufacturedSolutionPlate` (method of
@@ -946,6 +952,19 @@ release. For complete commit-level details and contributor information, see the
 - `clampedMoment` and `freeEdgeDisplacement` take the solid model from the
   mesh that the finite area mesh is built on, instead of looking for a mesh
   named `solid` or `region0`, so they also work for other region names.
+- Mixed displacement-pressure solids (`solvePressure` with
+  `linearGeometryTotalDisplacement` and
+  `nonLinearGeometryTotalLagrangianTotalDisplacement`): the mixed PETSc
+  system is now always scaled. The pressure unknown is stored as p/s and the
+  pressure rows are multiplied by s, the volume average of the implicit
+  stiffness `impK` (the laws' deviatoric scalar tangent), based on the
+  scaling of Philip Cardiff and Chanikya Valeti (#627). The converged
+  solution is unchanged, but the SNES residual norm changes for existing
+  mixed cases, so `snes_atol`, and `snes_rtol` where the initial pressure
+  residual dominates, may need retuning. Without the scaling the linear
+  solves of the `manufacturedSolution` mixed case fail on refined meshes.
+  One scale serves the whole mesh, and a warning is printed when `impK`
+  varies by more than a factor of two, e.g. between materials.
 - The moment sum `MVf` written by the `kirchhoffPlate` solid model for
   visualisation has the dimensions of a moment per unit length,
   `[1 1 -2 0 0 0 0]`; it was written with `[1 -3 -2 0 0 0 0]`.
@@ -1807,6 +1826,10 @@ release. For complete commit-level details and contributor information, see the
   converging, and runs could stop with an error in the solid solver (#891).
   The midpoint peak, trough and mean of the tutorial change by at most 0.12%.
   `regressionTest.sh` checks the drift. foam-extend keeps `velocityLaplacian`.
+- `linearGeometryTotalDisplacement` now refuses `solvePressure` with the
+  high-order Jacobian, as the total-Lagrangian solver does: that Jacobian
+  reconstructs the shear modulus from the implicit stiffness assuming
+  impK = (4/3)μ + K, which is negative for the mixed formulation.
 - `collapsibleChannel`: the `Allrun` stops with an error if `setPoiseuilleFlow`
   does not build or does not run. It carried on, and the solver started from
   a fluid at rest instead of the Poiseuille flow.
