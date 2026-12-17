@@ -26,8 +26,8 @@ regionName fluid;
 // a uniform stiffness, solved for the total displacement (solidProperties), so
 // the mesh depends on the current membrane position only. The velocity-based
 // velocityLaplacian motion (dynamicMeshDict.velocityLaplacian) is path
-// dependent: with the interface moved to the predicted displacement in every step, the cells
-// above the membrane are squeezed a little more in every lid period, and fold
-// after about 50 s
+// dependent: with the interface moved to the predicted displacement in every
+// step, the cells above the membrane are squeezed a little more in every lid
+// period, and fold after about 50 s
 
 // ************************************************************************* //
