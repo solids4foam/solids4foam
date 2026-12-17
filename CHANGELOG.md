@@ -8,6 +8,11 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
+  with the RBF mesh motion solver and its default boundary error blending. On
+  the coarse mesh it runs to t = 1 s with a valid mesh, while without the
+  blending the cells at the flap tip edges and the outlet pipe wall fold at
+  t = 0.6-0.7 s (#823).
 - The `kovasznayFlow` tutorial verifies the high-order `newtonIcoFluid`
   residual with convection on the steady Kovasznay flow at Re = 40, which has
   inflow and outflow boundaries and a convection term that is not a gradient.
@@ -874,6 +879,18 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- `RBFMeshMotionSolver` blends the interpolation error at the moving and fixed
+  patch points into the nearby points, by default, which changes the results
+  of existing cases that use it. The coarsened interpolation misses the
+  prescribed motion between its control points, and thin cells next to the
+  patches could fold. The error is added in full within `innerDistance` of the
+  patches and falls smoothly to zero at `outerDistance`; by default these are
+  2 and 20 times the mean moving patch face size. `errorBlending no;` restores
+  the previous behaviour, and an `errorBlending` dictionary sets the
+  distances. `perpendicularFlap`, `TurekHron2006` and `channelLeaflet` change
+  little (the `channelLeaflet` tip displacement by up to 2.7e-4; its
+  regression references are updated, and its test checks that the blending is
+  applied) (#823).
 - `decayingTaylorGreenVortex` tutorial: the Newton solver sets the
   differencing parameter of the matrix-free product with `mat_mffd_err 1e-6`
   and preconditions the pressure block with hypre BoomerAMG instead of
