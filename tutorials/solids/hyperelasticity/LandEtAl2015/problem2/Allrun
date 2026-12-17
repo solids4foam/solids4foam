@@ -64,7 +64,8 @@ case "${APPROACH}" in
     petsc|petscPressure)
         solids4Foam::caseDoesNotRunWithFoamExtend
         solids4Foam::caseDoesNotRunWithOpenFOAMOrg
-        solids4Foam::requirePetscOrExitSilently
+        # petscOptions.hypre uses the hypre preconditioner
+        solids4Foam::requirePetscWithHypreOrExitSilently
         ;;
     pressureDisplacement)
         solids4Foam::caseOnlyRunsWithFoamExtend

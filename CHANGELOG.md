@@ -8,12 +8,11 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
-- `manufacturedSolution` tutorial: a mixed displacement-pressure approach
-  (`petscSnesPressure`) with pressure-error norms, a regression arm and a
-  verification variant with measured convergence orders. The regression arm
-  also checks the SNES seeding of a second time step, serial against
-  2-processor results, and the sign and processor coefficients of the
-  assembled Jacobian blocks.
+- `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
+  with the RBF mesh motion solver and its default boundary error blending. On
+  the coarse mesh it runs to t = 1 s with a valid mesh, while without the
+  blending the cells at the flap tip edges and the outlet pipe wall fold at
+  t = 0.6-0.7 s (#823).
 - The `kovasznayFlow` tutorial verifies the high-order `newtonIcoFluid`
   residual with convection on the steady Kovasznay flow at Re = 40, which has
   inflow and outflow boundaries and a convection term that is not a gradient.
@@ -60,6 +59,12 @@ release. For complete commit-level details and contributor information, see the
   `coupled yes;`. The model warns when the extrapolated edge displacement is
   used on a free edge whose cell centres are offset along the edge, where it
   does not converge.
+- `manufacturedSolution` tutorial: a mixed displacement-pressure approach
+  (`petscSnesPressure`) with pressure-error norms, a regression arm and a
+  verification variant with measured convergence orders. The regression arm
+  also checks the SNES seeding of a second time step, serial against
+  2-processor results, and the sign and processor coefficients of the
+  assembled Jacobian blocks.
 - Kirchhoff plate tutorials in `tutorials/solids/beamsPlatesShells`:
   `cantileverPlate`, `doublyClampedPlate`, `annularPlate` (curved free
   edges, closed-form solutions) and `manufacturedSolutionPlate` (method of
@@ -280,6 +285,15 @@ release. For complete commit-level details and contributor information, see the
   `Test-highOrderGrad` use it instead of checking the scheme type. The
   high-order regression suites and the manufactured-solution tutorials run
   the new scheme as `highOrder-pointLeastSquares`.
+- `linearElasticMisesPlasticLemaitreDamage` mechanical constitutive law:
+  J2 plasticity coupled to local Lemaitre ductile damage, ported from the
+  damage laws of Andrew Whelan. Classic, Malcher and the triaxiality-dependent
+  damage denominator of Whelan et al. (2025), crack closure, a triaxiality
+  cut-off, a damage threshold and a critical damage, with the return mapping
+  and damage solved together, implicitly, at each point. Used at finite
+  strain under `logStrain`. `Test-LemaitreDamageMechanicalConstitutiveLaw`
+  checks it at a material point, including against the analytical uniaxial
+  solution of Doghri.
 - `logStrain` mechanical constitutive law: a finite-strain composite that
   drives a small-strain sub-law with the elastic logarithmic strain, by the
   exponential-map return mapping of Eterovic and Bathe and of Simo, ported
@@ -880,19 +894,18 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
-- Mixed displacement-pressure solids (`solvePressure` with
-  `linearGeometryTotalDisplacement` and
-  `nonLinearGeometryTotalLagrangianTotalDisplacement`): the mixed PETSc
-  system is now always scaled. The pressure unknown is stored as p/s and the
-  pressure rows are multiplied by s, the volume average of the implicit
-  stiffness `impK` (the laws' deviatoric scalar tangent), based on the
-  scaling of Philip Cardiff and Chanikya Valeti (#627). The converged
-  solution is unchanged, but the SNES residual norm changes for existing
-  mixed cases, so `snes_atol`, and `snes_rtol` where the initial pressure
-  residual dominates, may need retuning. Without the scaling the linear
-  solves of the `manufacturedSolution` mixed case fail on refined meshes.
-  One scale serves the whole mesh, and a warning is printed when `impK`
-  varies by more than a factor of two, e.g. between materials.
+- `RBFMeshMotionSolver` blends the interpolation error at the moving and fixed
+  patch points into the nearby points, by default, which changes the results
+  of existing cases that use it. The coarsened interpolation misses the
+  prescribed motion between its control points, and thin cells next to the
+  patches could fold. The error is added in full within `innerDistance` of the
+  patches and falls smoothly to zero at `outerDistance`; by default these are
+  2 and 20 times the mean moving patch face size. `errorBlending no;` restores
+  the previous behaviour, and an `errorBlending` dictionary sets the
+  distances. `perpendicularFlap`, `TurekHron2006` and `channelLeaflet` change
+  little (the `channelLeaflet` tip displacement by up to 2.7e-4; its
+  regression references are updated, and its test checks that the blending is
+  applied) (#823).
 - `decayingTaylorGreenVortex` tutorial: the Newton solver sets the
   differencing parameter of the matrix-free product with `mat_mffd_err 1e-6`
   and preconditions the pressure block with hypre BoomerAMG instead of
@@ -927,6 +940,19 @@ release. For complete commit-level details and contributor information, see the
 - `clampedMoment` and `freeEdgeDisplacement` take the solid model from the
   mesh that the finite area mesh is built on, instead of looking for a mesh
   named `solid` or `region0`, so they also work for other region names.
+- Mixed displacement-pressure solids (`solvePressure` with
+  `linearGeometryTotalDisplacement` and
+  `nonLinearGeometryTotalLagrangianTotalDisplacement`): the mixed PETSc
+  system is now always scaled. The pressure unknown is stored as p/s and the
+  pressure rows are multiplied by s, the volume average of the implicit
+  stiffness `impK` (the laws' deviatoric scalar tangent), based on the
+  scaling of Philip Cardiff and Chanikya Valeti (#627). The converged
+  solution is unchanged, but the SNES residual norm changes for existing
+  mixed cases, so `snes_atol`, and `snes_rtol` where the initial pressure
+  residual dominates, may need retuning. Without the scaling the linear
+  solves of the `manufacturedSolution` mixed case fail on refined meshes.
+  One scale serves the whole mesh, and a warning is printed when `impK`
+  varies by more than a factor of two, e.g. between materials.
 - The moment sum `MVf` written by the `kirchhoffPlate` solid model for
   visualisation has the dimensions of a moment per unit length,
   `[1 1 -2 0 0 0 0]`; it was written with `[1 -3 -2 0 0 0 0]`.
@@ -1266,6 +1292,24 @@ release. For complete commit-level details and contributor information, see the
   ends in April 2027). The Dockerfiles of these base images, with OpenFOAM,
   PETSc and Gmsh, are now kept in `.docker/base`, with a workflow that builds
   them (#767).
+- **Breaking:** the `solids/hyperelasticity/heartTissueBeam` and
+  `idealisedVentricle` tutorials are renamed to
+  `solids/hyperelasticity/LandEtAl2015/problem1` and `problem2`, after
+  problems 1 and 2 of the cardiac mechanics benchmark of Land et al. (2015),
+  and `problem3`, the inflation and active contraction of an idealised
+  ventricle, is added beside them (#422, #541). Scripts that run the
+  tutorials by path need the new names.
+- **Breaking:** `newMovingWallVelocity` and `elasticWallVelocity` take the
+  wall-normal gradient of the normal velocity from continuity by default, as
+  minus the surface divergence of the wall-cell velocity gradient, instead of
+  setting it to zero (#670, #671). The zero gradient is exact only when the wall
+  velocity has no surface divergence; on a stretching wall it removed most of
+  the normal viscous stress passed to the solid, which converged to 0.30 of the
+  exact value on the finest `womersleyTube` mesh and is now 0.89 (the
+  `AllverifyTraction` study of #632; see #671). This changes the results of FSI
+  cases with these conditions, slightly where the walls stretch little. Set
+  `continuityNormalGradient no` on the patch to recover the previous zero
+  gradient.
 - `movingWallPressure` and `elasticWallPressure` include the viscous term
   of the wall-normal momentum equation by default (`viscousTerm yes`), which
   changes the results of existing cases with either condition; set
@@ -1360,12 +1404,12 @@ release. For complete commit-level details and contributor information, see the
   them too, in a tutorial directory or in `tutorials/`. Each `verification/`
   directory has an `Allclean` for its generated cases and results (#542).
 - Renamed the `fluidSolidInteraction/HronTurekFsi3` tutorial to
-  `fluidSolidInteraction/HronTurek`, which now covers all three Turek-Hron
-  benchmarks: `./Allrun fsi1`, `./Allrun fsi2` or `./Allrun fsi3` (the
-  default) selects the inflow, plate material and run control of each, and
-  combines with the existing `robin` and `parallel` options. The stored case
-  and its regression test remain FSI3, now with the benchmark's
-  `StVenantKirchhoffElastic` plate in place of `neoHookeanElastic`.
+  `fluidSolidInteraction/TurekHron2006` (first `HronTurek`, #541), which now
+  covers all three Turek-Hron benchmarks: `./Allrun fsi1`, `./Allrun fsi2` or
+  `./Allrun fsi3` (the default) selects the inflow, plate material and run
+  control of each, and combines with the existing `robin` and `parallel`
+  options. The stored case and its regression test remain FSI3, now with the
+  benchmark's `StVenantKirchhoffElastic` plate in place of `neoHookeanElastic`.
 - `Allwmake` and `Allwclean` now stop with an error when an unsupported
   OpenFOAM version is sourced, listing the supported versions, where before
   they printed a warning and carried on.
@@ -1535,6 +1579,18 @@ release. For complete commit-level details and contributor information, see the
   `pipeClosedLoop` (its circuit is in `pipeClosedLoop/reference0D`). The
   tutorials plot their results with gnuplot instead of Python and
   `matplotlib`.
+- Tutorials whose `Allrun` selects the hypre (BoomerAMG) preconditioner now
+  skip, rather than fail, when PETSc is built without hypre, with
+  `solids4Foam::requirePetscWithHypreOrExitSilently`: by default
+  `cerebralAneurysm`, `pulmonaryArteries/prestress`, `ArosticaEtAl2025`
+  `benchmark1` and `benchmark2`, `LandEtAl2015` `problem2` and `problem3`,
+  `ratCarotid` and `wobblyNewton`; and with the `monolithic` option of
+  `3dTube`, `blobInTreacle`, `cavityFlexibleBottom`, `collapsibleChannel`,
+  `ringAddedMass`, `TurekHron2006` and `womersleyTube`, the
+  `diffusionElasticSnes` mesh motion of `beamInCrossFlow` and the
+  `petscSnes` approach of `layeredPipeShear` and `multiMaterialPlate`. The
+  new `solids4Foam::petscHasHypre` lets their regression tests skip the arms
+  that need hypre.
 
 ### Removed
 
@@ -1612,19 +1668,20 @@ release. For complete commit-level details and contributor information, see the
   active tension along a fibre. It stops at construction rather than solving a
   different material. Use `nonLinearGeometryTotalLagrangianTotalDisplacement`,
   which asks the law for the two parts separately.
-- **Breaking:** ten mechanical laws are removed: `diffusionElastic`,
-  `linearElasticCt`, `linearElasticFromFile`, `orthotropicLinearElastic`,
-  `GentElastic`, `StVenantKirchhoffOrthotropicElastic`, `YeohElastic`,
-  `diffusionHyperElastic`, `isotropicFungElastic` and `viscoNeoHookeanElastic`.
-  A case selecting any of these now fails to construct its mechanical model.
-  None of the ten was ported to the `mechanicalConstitutiveLaw` framework, and
-  none is selected by any tutorial, so none has ever had regression coverage on
-  either path; three carry open correctness issues that nothing would have
-  caught. Keeping unported, untested laws alive is what the framework exists to
-  get away from, and `linearElasticCt` was in neither build list already, so it
-  could not be selected at run time in any case. Each may return, but only
-  together with a tutorial and a regression case that pins its numbers; see
-  #457, and #458 for the two orthotropic laws in particular.
+- **Breaking:** seven mechanical laws are removed: `linearElasticCt`,
+  `linearElasticFromFile`, `orthotropicLinearElastic`, `GentElastic`,
+  `StVenantKirchhoffOrthotropicElastic`, `YeohElastic` and
+  `viscoNeoHookeanElastic`. A case selecting any of these now fails to construct
+  its mechanical model. Three more, `diffusionElastic`, `diffusionHyperElastic`
+  and `isotropicFungElastic`, were removed with them and have since been ported
+  (see Added). None of the seven was ported to the `mechanicalConstitutiveLaw`
+  framework, and none is selected by any tutorial, so none has ever had
+  regression coverage on either path; three carry open correctness issues that
+  nothing would have caught. Keeping unported, untested laws alive is what the
+  framework exists to get away from, and `linearElasticCt` was in neither build
+  list already, so it could not be selected at run time in any case. Each may
+  return, but only together with a tutorial and a regression case that pins its
+  numbers; see #457, and #458 for the two orthotropic laws in particular.
 - **Breaking:** the `abaqusUMATs` library, its `plateHoleTotalDispUMAT`
   tutorial and the `S4F_USE_GFORTRAN` build hook are removed. It was a proof of
   concept that never covered the full Abaqus UMAT interface. The
@@ -1723,10 +1780,6 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
-- `linearGeometryTotalDisplacement` now refuses `solvePressure` with the
-  high-order Jacobian, as the total-Lagrangian solver does: that Jacobian
-  reconstructs the shear modulus from the implicit stiffness assuming
-  impK = (4/3)μ + K, which is negative for the mixed formulation.
 - The high-order Jacobian (`highOrderJacobian true`) with
   `kExactLeastSquares` or `pointLeastSquares` assembles symmetry-plane faces
   with the coefficient layout of these schemes: the physical neighbours, the
@@ -1753,6 +1806,18 @@ release. For complete commit-level details and contributor information, see the
   overrode it with the root found from the case (by searching upwards, or a
   relative path), so a copy of a case outside the solids4foam tree could not
   build them.
+- `mokLidDrivenCavity`: the fluid mesh no longer drifts from one lid period to
+  the next. The tutorial moves the mesh with `displacementLaplacian` instead of
+  `velocityLaplacian`, which adds up the motion of each time step. On the
+  coarsest mesh of the verification study (16 x 16, time step 0.2 s) the drift
+  halved the smallest fluid cell by t = 70 s, the fluid solves stopped
+  converging, and runs could stop with an error in the solid solver (#891).
+  The midpoint peak, trough and mean of the tutorial change by at most 0.12%.
+  `regressionTest.sh` checks the drift. foam-extend keeps `velocityLaplacian`.
+- `linearGeometryTotalDisplacement` now refuses `solvePressure` with the
+  high-order Jacobian, as the total-Lagrangian solver does: that Jacobian
+  reconstructs the shear modulus from the implicit stiffness assuming
+  impK = (4/3)μ + K, which is negative for the mixed formulation.
 - `collapsibleChannel`: the `Allrun` stops with an error if `setPoiseuilleFlow`
   does not build or does not run. It carried on, and the solver started from
   a fluid at rest instead of the Poiseuille flow.
@@ -2224,6 +2289,129 @@ release. For complete commit-level details and contributor information, see the
   change for such cases; symmetry planes through the origin and scalar
   gradients are unaffected. A cell whose centre lies in the plane of its
   symmetry face is now a fatal error instead of a division by zero.
+
+### Upgrade notes
+
+These notes are for users upgrading from v2.4. The entries above give the
+details, most of them marked **Breaking**.
+
+- **Mechanical laws: the `mechanicalConstitutiveLaw` framework is the only
+  mechanical model.** The legacy `mechanicalModel` (with
+  `dualMechanicalModel`, `solidSubMeshes` and `mechanicalLaw`) is removed. The
+  framework reads the same `constant/mechanicalProperties`, so a case whose
+  laws were ported needs no conversion of the dictionary:
+  - Entries only the legacy laws read, such as `pressureDisplacement`,
+    `impKcoeff`, `tangentEps`, `regionName` and `pressureFieldRegion`, are
+    ignored with a warning naming them; remove them. The mixed
+    displacement-pressure formulation is selected in the solid model, with
+    `solvePressure yes`, not with a law's `pressureDisplacement`.
+  - `materialTolerance` is ignored, with a note, and the material residual
+    is gone.
+  - `useMechanicalConstitutiveLawManager` is no longer read: `yes` gives a
+    note, and `no` stops the run.
+  - Multiple materials are defined per cell by cellZones, as described in
+    `src/solids4FoamModels/mechanicalConstitutiveLaw/README.md`.
+  - A case with more than one material stops at construction unless
+    `fvSchemes` sets `grad(D) leastSquaresS4f;` (`grad(DD)` for
+    `nonLinearGeometryUpdatedLagrangian`), the material-aware gradient that
+    keeps a cell's stencil within its own material. A v2.4 case using
+    another scheme, such as `pointCellsLeastSquares` in `layeredPipe`, must
+    change it.
+  - Results come from the framework, not the legacy laws. Where a result
+    matters, compare it with the one from v2.4.
+- **Removed mechanical laws.** `linearElasticCt`, `linearElasticFromFile`,
+  `orthotropicLinearElastic`, `GentElastic`,
+  `StVenantKirchhoffOrthotropicElastic`, `YeohElastic` and
+  `viscoNeoHookeanElastic` are removed, with no replacement, and a case
+  selecting one fails to construct its mechanical model. Each may return with a
+  tutorial and a regression case (#457; #458 for the two orthotropic laws).
+  Three laws removed with them, `diffusionElastic`, `diffusionHyperElastic` and
+  `isotropicFungElastic`, have since been ported to the framework and can be
+  selected as before; the `diffusivity` entries of the two diffusion laws move
+  from the law to the `dynamicMeshDict`. The `abaqusUMATs` library and its
+  `plateHoleTotalDispUMAT` tutorial are removed; the `abaqusMeshToFoam` and
+  `foamMeshToAbaqus` utilities remain.
+- **Withdrawn solid models.** `weakThermalLinearGeometry` and
+  `vertexCentredNonLinTotalLagGeometry` are no longer compiled (#459);
+  `thermalLinearGeometry` may cover the problems the first was written for.
+  `unsLinearGeometry`, `unsNonLinearGeometryTotalLagrangian` and
+  `unsNonLinearGeometryUpdatedLagrangian` are deleted.
+  `nonLinearGeometryUpdatedLagrangian` no longer supports `solvePressure`:
+  use `nonLinearGeometryTotalLagrangianTotalDisplacement`.
+- **Convergence entries and output (#606).** No solid model reads
+  `solutionTolerance` or `alternativeTolerance` any more.
+  - `linearGeometryTotalDisplacement`,
+    `nonLinearGeometryTotalLagrangianTotalDisplacement`,
+    `nonLinearGeometryUpdatedLagrangian`, `thermalSolid`,
+    `thermalLinearGeometry`, `poroLinearGeometry`, `kirchhoffPlate` and
+    `coupledPressureDisplacementSolid` stop with an error when a case still
+    sets either of them, or, for the two thermal models,
+    `absoluteTemperatureTolerance`. Remove them and set `rTol`, `aTol` and
+    `sTol` instead; `coupledPressureDisplacementSolid` reads only `sTol`,
+    which takes the former `solutionTolerance`.
+  - `nonLinearGeometryUpdatedLagrangian`, `thermalSolid`,
+    `thermalLinearGeometry`, `poroLinearGeometry` and `kirchhoffPlate` now
+    check convergence with `checkConvergence`, which by default stops the run
+    when a time step reaches `nCorrectors` or diverges. In v2.4 such a step
+    only printed a warning and the run went on. Set `stopOnError no` in the
+    solid model's coefficients to keep the old behaviour.
+  - The `residualFile` option is removed, and no solid model writes
+    `residual.dat` any more; a case that still sets it runs without the
+    file. The per-iteration `Corr, res, relRes, matRes, iters` output and the
+    end-of-run convergence summary are gone too. Scripts that read the solid
+    residual output need rewriting for the `checkConvergence` output.
+- **Poroelasticity.** The pore pressure field of `poroLinearGeometry`, and the
+  default `pressureFieldName` of the `poroMechanicalLaw` law (still selected by
+  that name), is now `porePressure`, not `p`. Rename `0/p` to `0/porePressure`,
+  and the field name inside it, and every `p` entry of the case to
+  `porePressure`: in `fvSchemes`, for example `ddt(p)` and `laplacian(p)`, which
+  a case with `default none` needs; and in `fvSolution`, the `p` solver and
+  relaxation factors.
+- **Fluid-solid interaction.**
+  - The `predictor` switch in `fsiProperties` now defaults to `yes`, also for
+    `Aitken` and `fixedRelaxation`. Set `predictor no` to recover the
+    previous first coupling iteration of each time step.
+  - Partitioned coupling stops with an error if the fluid velocity on a
+    coupled interface patch is `fixedValue` or `noSlip`. Use
+    `newMovingWallVelocity`, or `elasticWallVelocity` for Robin-Neumann
+    coupling.
+  - `newMovingWallVelocity` and `elasticWallVelocity` take the wall-normal
+    gradient of the normal velocity from continuity by default (#670), which
+    changes the results of cases with stretching walls. Set
+    `continuityNormalGradient no` on the patch to recover the previous zero
+    gradient.
+  - `movingWallPressure` and `elasticWallPressure` include the viscous term
+    by default (#721), which changes the results of existing cases. Set
+    `viscousTerm no` to reproduce earlier results.
+- **Downstream code.** Code outside solids4foam that used these no longer
+  compiles:
+  - `solidModel::newDeltaT()` is removed, with no equivalent, as nothing
+    called it.
+  - `solidModel::mechanical()` is removed: use `mechanicalManager()`.
+  - The protected `solidModel::converged()`, `solutionTol()`,
+    `alternativeTol()`, `materialTol()` and `maxIterReached()` are removed:
+    use `checkConvergence` (`checkConvergence.H`).
+  - `fluidSolidInterface::updateMovingWallPressureAcceleration()` is removed,
+    with no replacement: `movingWallPressure` takes the wall acceleration
+    from `newMovingWallVelocity`.
+  - The private virtual `initialiseSnes()` of `foamPetscSnesHelper` is
+    removed: override `customiseSolver(SNES)` instead, which is called
+    before every `SNESSolve()`.
+- **OpenFOAM versions.** OpenFOAM.com versions older than v2312 are no longer
+  supported.
+- **Renamed and removed tutorials.**
+  - `fluidSolidInteraction/HronTurekFsi3` is now
+    `fluidSolidInteraction/TurekHron2006`, which runs the FSI1, FSI2 and FSI3
+    benchmarks.
+  - `solids/hyperelasticity/heartTissueBeam` and `idealisedVentricle` are now
+    `solids/hyperelasticity/LandEtAl2015/problem1` and `problem2`, with
+    `problem3` added.
+  - `tutorials/fluidSolidInteraction-preCICE` is removed: solids4foam's
+    preCICE cases are maintained in the preCICE tutorials.
+- **Restart files of the law history.** History-dependent laws write their
+  restart fields as `<material>_<topology>_<variable>`. Only development
+  builds wrote the earlier names with colons: to restart from them, replace
+  each `:` with `_` in the file names.
 
 ## [v2.4] - 2026-08-24
 

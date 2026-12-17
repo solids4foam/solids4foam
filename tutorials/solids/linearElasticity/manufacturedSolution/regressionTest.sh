@@ -49,7 +49,13 @@ args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
     case "${args[i]}" in
         --check-only|--no-run) CHECK_ONLY=true ;;
-        --mesh) i=$((i + 1)); MESHES=("${args[i]}") ;;
+        --mesh)
+            i=$((i + 1))
+            case "${args[i]:-}" in
+                hex|tet) MESHES=("${args[i]}") ;;
+                *) echo "--mesh needs hex or tet"; exit 1 ;;
+            esac
+            ;;
         -*) echo "Unknown option ${args[i]}"; exit 1 ;;
         *) SELECTED+=("${args[i]}") ;;
     esac
