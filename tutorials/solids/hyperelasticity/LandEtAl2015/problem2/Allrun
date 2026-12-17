@@ -161,12 +161,14 @@ echo
 if [[ "${APPROACH}" != "pressureDisplacement" ]]; then
     solids4Foam::runApplication blockMesh
     solids4Foam::runApplication extrudeMesh
-    solids4Foam::runApplication createPatch -overwrite
+    solids4Foam::runApplication createPatch \
+        $(solids4Foam::createPatchOptions) -overwrite
 else
     gunzip -k ventricle_ideal_coarse.msh.gz
     solids4Foam::runApplication fluent3DMeshToFoam ventricle_ideal_coarse.msh
     rm -f ventricle_ideal_coarse.msh
-    solids4Foam::runApplication createPatch -overwrite
+    solids4Foam::runApplication createPatch \
+        $(solids4Foam::createPatchOptions) -overwrite
 fi
 
 # -------------------------------------------------------------------------

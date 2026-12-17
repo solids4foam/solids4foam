@@ -13,6 +13,21 @@ release. For complete commit-level details and contributor information, see the
   the coarse mesh it runs to t = 1 s with a valid mesh, while without the
   blending the cells at the flap tip edges and the outlet pipe wall fold at
   t = 0.6-0.7 s (#823).
+- Support for OpenFOAM.com v2612: solids4foam builds on it, and the Docker
+  images `.docker/base/Dockerfile.openfoamv2612-ubuntu24.04` (OpenFOAM
+  compiled from the release source, until Debian packages are available) and
+  `.docker/Dockerfile.openfoamv2612` are added to the workflows that build,
+  release and promote the images. v2612 stores the boundary coefficients of an
+  `fvMatrix` in one flat field, so `internalCoeffs()[patchI]` no longer gives
+  those of a patch: the new `patchInternalCoeffs` and `patchBoundaryCoeffs` of
+  `compatibilityFunctions.H` do so on every variant. With v2612,
+  `fvc::d2dt2` reads `d2dt2Schemes` instead of `ddtSchemes`, which can change
+  only the initial guess of the predictor of the finite-strain solid models.
+  v2612 writes the mesh flux `meshPhi`, which the restart of a moving mesh
+  needs, only on request: `physicsModel::writeFields` asks for it. The
+  `createPatch` of v2612 also changes the fields, and fails if they have no
+  entry for a patch: scripts pass it `$(solids4Foam::createPatchOptions)`,
+  which makes it change the mesh only.
 - The `kovasznayFlow` tutorial verifies the high-order `newtonIcoFluid`
   residual with convection on the steady Kovasznay flow at Re = 40, which has
   inflow and outflow boundaries and a convection term that is not a gradient.

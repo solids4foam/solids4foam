@@ -112,7 +112,8 @@ runApplication -o extrudeMesh
 
 # Standard extrudeMesh retains wall for the exposed outer face. Rename it to
 # the solid boundary-condition name and install the result as the solid region.
-runApplication -o createPatch -dict system/createPatchDict.solid -overwrite
+runApplication -o createPatch \
+    $(solids4Foam::createPatchOptions) -dict system/createPatchDict.solid -overwrite
 mkdir -p constant/solid
 mv constant/polyMesh constant/solid/polyMesh
 

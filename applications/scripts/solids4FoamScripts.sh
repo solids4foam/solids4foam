@@ -79,6 +79,23 @@ function solids4Foam::foamFlavour()
 }
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# createPatchOptions
+#     Echoes the option that makes createPatch change the mesh only, for use as
+#     createPatch $(solids4Foam::createPatchOptions) -overwrite
+#     From OpenFOAM.com v2612, createPatch also reads and writes the fields in
+#     the time directory. It then fails if they have no entries for the patches
+#     it is about to remove. In the other variants, it does not change them, and
+#     it does not have the option.
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::createPatchOptions()
+{
+    if [[ $(solids4Foam::foamFlavour) == "com" && ${FOAM_API:-0} -ge 2612 ]]
+    then
+        echo "-no-fields"
+    fi
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # blockMeshDictDir
 #     Echoes the directory blockMesh reads blockMeshDict from, for the loaded
 #     OpenFOAM flavour. Intended for cases that generate their blockMeshDict,

@@ -214,12 +214,12 @@ Description
     Whether this term limits the order of the pressure on a moving mesh has
     not been checked in a flow.
 
-    Restart on a moving mesh. The volume history is not written, and fvMesh
-    writes the mesh flux but not its old levels (OpenFOAM v2312 to v2512),
-    so after a restart the order on a moving mesh ramps up from
-    Euler again over the first steps, as on a fresh start, although the old
-    levels of the fields and of the fluxes (U_0, Uf_0, ...) are read back
-    and used as the order ramps up.
+    Restart on a moving mesh. The volume history is not written, and of the
+    mesh flux, only the current level is (OpenFOAM v2312 to v2612), so after
+    a restart the order on a moving mesh ramps up from Euler again over the
+    first steps, as on a fresh start, although the old levels of the fields
+    and of the fluxes (U_0, Uf_0, ...) are read back and used as the order
+    ramps up.
 
     FSI. Parts of the fluid models and FSI boundary conditions choose their
     form by the name of the ddt scheme, "Euler" or "backward": the Robin

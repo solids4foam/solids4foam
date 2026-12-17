@@ -57,7 +57,8 @@ Description
 
     Only the d2dt2Schemes entry is needed: fvm::d2dt2 and the inertia terms
     of the momentum residuals, e.g. of the PETSc SNES solid models, read
-    d2dt2Schemes (issue #502). Plain fvc::d2dt2 reads ddtSchemes, and is used
+    d2dt2Schemes (issue #502). physicalAcceleration(vf) reads ddtSchemes, as
+    does plain fvc::d2dt2 except in OpenFOAM.com v2612 and later. It is used
     for the acceleration of the linear predictor of the total Lagrangian
     solid model, which is then consistent with the velocity from fvc::ddt.
     This changes only the initial guess, not the converged solution. For the

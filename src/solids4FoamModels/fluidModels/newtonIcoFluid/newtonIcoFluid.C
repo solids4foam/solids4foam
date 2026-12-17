@@ -52,15 +52,22 @@ void scaleFvScalarMatrix(Foam::fvScalarMatrix& matrix, const Foam::scalar scale)
         matrix.lower() *= scale;
     }
 
-    Foam::FieldField<Foam::Field, Foam::scalar>& internalCoeffs =
-        matrix.internalCoeffs();
-    Foam::FieldField<Foam::Field, Foam::scalar>& boundaryCoeffs =
-        matrix.boundaryCoeffs();
-
-    forAll(internalCoeffs, patchI)
+    forAll(matrix.psi().mesh().boundary(), patchI)
     {
-        internalCoeffs[patchI] *= scale;
-        boundaryCoeffs[patchI] *= scale;
+        Foam::SubField<Foam::scalar> internalCoeffs
+        (
+            Foam::patchInternalCoeffs(matrix, patchI)
+        );
+        Foam::SubField<Foam::scalar> boundaryCoeffs
+        (
+            Foam::patchBoundaryCoeffs(matrix, patchI)
+        );
+
+        forAll(internalCoeffs, faceI)
+        {
+            internalCoeffs[faceI] *= scale;
+            boundaryCoeffs[faceI] *= scale;
+        }
     }
 }
 
@@ -3242,8 +3249,20 @@ label newtonIcoFluid::formJacobian
         {
             if (!mesh.boundary()[patchI].coupled())
             {
-                pEqn.internalCoeffs()[patchI] = 0.0;
-                pEqn.boundaryCoeffs()[patchI] = 0.0;
+                SubField<scalar> internalCoeffs
+                (
+                    patchInternalCoeffs(pEqn, patchI)
+                );
+                SubField<scalar> boundaryCoeffs
+                (
+                    patchBoundaryCoeffs(pEqn, patchI)
+                );
+
+                forAll(internalCoeffs, faceI)
+                {
+                    internalCoeffs[faceI] = 0.0;
+                    boundaryCoeffs[faceI] = 0.0;
+                }
             }
         }
     }

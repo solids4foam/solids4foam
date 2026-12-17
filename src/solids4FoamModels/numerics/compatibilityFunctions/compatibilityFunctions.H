@@ -34,6 +34,8 @@ Description
         - forAllIters()      : iterate a container without naming its type
         - forAllConstIters() : as above, with const access
         - fvcD2dt2Compat()   : fvc::d2dt2 using the d2dt2Schemes entry
+        - patchInternalCoeffs(), patchBoundaryCoeffs(): the coefficients of
+          an fvMatrix on one patch
 
       Usage example:
           #include "compatibilityFunctions.H"
@@ -55,6 +57,7 @@ Author
 #include "CompactListList.H"
 #include "GeometricFields.H"
 #include "fvm.H"
+#include "SubField.H"
 #include "d2dt2Scheme.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -262,9 +265,9 @@ namespace Foam
     }
 
     // Explicit second time derivative using the d2dt2Schemes entry.
-    // fvc::d2dt2 looks its scheme up in ddtSchemes, whereas fvm::d2dt2 uses
-    // d2dt2Schemes, in all OpenFOAM variants; so this function is used in
-    // place of fvc::d2dt2 for the inertia terms of the momentum equation,
+    // fvm::d2dt2 looks its scheme up in d2dt2Schemes, but fvc::d2dt2 uses
+    // ddtSchemes, except in OpenFOAM.com v2612 and later; so this function is
+    // used in place of fvc::d2dt2 for the inertia terms of the momentum equation,
     // keeping their explicit and implicit forms consistent (#502)
     template<class Type>
     inline tmp<GeometricField<Type, fvPatchField, volMesh>> fvcD2dt2Compat
@@ -305,6 +308,42 @@ namespace Foam
         );
 
         return tmpRef(tscheme).fvcD2dt2(rho, vf);
+    }
+
+    // The internal coefficients of fvm on patch patchI, as a view whose
+    // elements can be modified.
+    // From OpenFOAM.com v2612, an fvMatrix stores the coefficients of all
+    // patches in one flat field: internalCoeffs()[patchI] is then the
+    // coefficient of one face, which compiles in some contexts but is wrong.
+    // The other variants store one field per patch
+    template<class Type>
+    inline SubField<Type> patchInternalCoeffs
+    (
+        fvMatrix<Type>& fvm,
+        const label patchI
+    )
+    {
+    #if defined(OPENFOAM_COM) && (OPENFOAM >= 2612)
+        return fvm.internalCoeffs(patchI);
+    #else
+        return SubField<Type>(fvm.internalCoeffs()[patchI]);
+    #endif
+    }
+
+    // The boundary coefficients of fvm on patch patchI: see
+    // patchInternalCoeffs
+    template<class Type>
+    inline SubField<Type> patchBoundaryCoeffs
+    (
+        fvMatrix<Type>& fvm,
+        const label patchI
+    )
+    {
+    #if defined(OPENFOAM_COM) && (OPENFOAM >= 2612)
+        return fvm.boundaryCoeffs(patchI);
+    #else
+        return SubField<Type>(fvm.boundaryCoeffs()[patchI]);
+    #endif
     }
 
     // Provide OpenFOAM.com ends_with function
