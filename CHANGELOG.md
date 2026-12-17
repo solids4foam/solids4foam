@@ -1075,9 +1075,10 @@ release. For complete commit-level details and contributor information, see the
   `-list` option prints the cases, and the new `tutorials/Alltest
   -skip-regression-cases` option skips those whose regression test runs their
   `Allrun`, for a job that runs both. The CI regression jobs use these, and
-  the CI builds OpenFOAM-v2412 and v2312 only for pull requests labelled
-  `test-openfoamv2412` or `test-openfoamv2312`, for pull requests into
-  master, and when run manually.
+  the CI builds OpenFOAM-v2512, v2412 and v2312 only for pull requests
+  labelled `test-openfoamv2512`, `test-openfoamv2412` or `test-openfoamv2312`,
+  for pull requests into master, and when run manually. Every pull request is
+  built and tested on OpenFOAM-v2612.
 - The new top-level `Alltest` is the single test driver. By default, it runs
   the regression tests and the one-time-step smoke test of the other
   tutorials, skipping, as `-skip-regression-cases` does, the cases whose
