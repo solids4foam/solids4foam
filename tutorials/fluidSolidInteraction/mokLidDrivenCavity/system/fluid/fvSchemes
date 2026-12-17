@@ -40,7 +40,11 @@ laplacianSchemes
     laplacian(nuEff,U) Gauss linear corrected;
     laplacian((1|A(U)),p) Gauss linear corrected;
     laplacian(diffusivity,cellMotionU) Gauss linear corrected;
-    laplacian(diffusivity,cellDisplacement) Gauss linear corrected;
+    // The motion solver solves once per coupling iteration, so a non-orthogonal
+    // correction would come from the previous iteration. On the deformed
+    // 128 x 128 mesh that lagged correction does not settle, and the coupling
+    // stalls
+    laplacian(diffusivity,cellDisplacement) Gauss linear uncorrected;
     laplacian(rAU,p)   Gauss linear corrected;
 }
 

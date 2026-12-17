@@ -227,9 +227,13 @@ Velocity-based solvers are path dependent: the interior mesh is advanced from
 its current state each time step, so under periodic or long-running motion the
 interior mesh can drift cycle after cycle and periodic quantities of interest
 may not become stationary. A displacement-based solver, e.g.
-`displacementLaplacian` with the same `diffusivity`, always solves from the
-reference points, so the mesh for a given interface position does not depend
-on how the interface got there. It is recommended for periodic or
+`displacementLaplacian` with the same `diffusivity`, solves for the total
+displacement from the reference points, so the motion does not accumulate. Its
+equation is discretised on the current mesh, so the mesh still depends weakly
+on the previous one. Where the mesh becomes strongly non-orthogonal, use an
+`uncorrected` scheme for `laplacian(diffusivity,cellDisplacement)`: the solver
+solves once per coupling iteration, and a lagged non-orthogonal correction can
+keep the coupling from converging. It is recommended for periodic or
 long-running FSI cases; add a `0/fluid/pointDisplacement` file, with
 `fixedValue` on the FSI patches, in place of `pointMotionU`.
 

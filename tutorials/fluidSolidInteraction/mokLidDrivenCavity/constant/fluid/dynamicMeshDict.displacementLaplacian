@@ -18,9 +18,12 @@ FoamFile
 
 dynamicFvMesh dynamicMotionSolverFvMesh;
 
-// Displacement-based mesh motion: the mesh depends only on the interface
-// position. With velocityLaplacian the mesh drifts in every lid period, and the
-// shrinking cells eventually stop the fluid solver from converging (#891)
+// Displacement-based mesh motion: the total displacement is solved for, so the
+// mesh motion does not accumulate from step to step. The equation is
+// discretised on the current mesh, so within a time step the mesh also depends
+// weakly on the previous coupling iteration. With velocityLaplacian the mesh
+// drifts in every lid period, and the shrinking cells eventually stop the fluid
+// solver from converging (#891)
 "solver|motionSolver" displacementLaplacian;
 
 // The membrane rises by about a quarter of the cavity height. A uniform

@@ -98,16 +98,21 @@ available as an alternative. Because the membrane rises by about a quarter of
 the cavity height, the fluid mesh motion uses a uniform diffusivity, which
 spreads the compression over the whole cavity.
 
-The mesh motion is displacement-based (`displacementLaplacian`), so the mesh
-returns to the same position in every lid period. The velocity-based
-`velocityLaplacian` solver adds up the motion of each time step, and its mesh
-drifts from period to period: on a 16 x 16 mesh with $$\Delta t = 0.2$$ s by
-about 3 mm per period, which halves the smallest cell volume by
-$$t = 70$$ s. The fluid solves then need more and more outer correctors until
-they no longer converge, and runs of this mesh stopped between
-$$t = 69$$ and 120 s (#891). The drift falls roughly in proportion to the
-time step. On foam-extend, where displacement-based mesh motion is not
-supported in FSI, `Allrun` selects `velocityLaplacian`.
+The mesh motion is displacement-based (`displacementLaplacian`): it solves for
+the total displacement, so the motion does not accumulate, and from
+$$t \approx 35$$ s the mesh returns to the same position in every lid period to
+within about 0.1 mm. The equation is discretised on the current mesh without a
+non-orthogonal correction (`system/fluid/fvSchemes`), because the motion solver
+would take the correction from the previous coupling iteration.
+
+The velocity-based `velocityLaplacian` solver adds up the motion of each time
+step, and its mesh drifts from period to period: on a 16 x 16 mesh with
+$$\Delta t = 0.2$$ s by about 3 mm per period, which halves the smallest cell
+volume by $$t = 70$$ s. The fluid solves then need more and more outer
+correctors until they no longer converge, and runs of this mesh stopped between
+$$t = 69$$ and 120 s (#891). The drift falls roughly in proportion to the time
+step. On foam-extend, where displacement-based mesh motion is not supported in
+FSI, `Allrun` selects `velocityLaplacian`.
 
 In each coupling iteration the non-final PIMPLE outer correctors are
 under-relaxed (pressure 0.3, velocity 0.7) and repeated, up to 30 times, until
@@ -195,13 +200,13 @@ step to the predicted interface displacement, the cells above the membrane are
 squeezed a little more in every lid period, and the Newton solve fails at about
 50 s.
 
-The `displacementLaplacian` motion of the partitioned case is not path dependent
-and also works on this mesh: the midpoint history differs by at most 1 mm. It is
-not used because it fails on the 96 x 96 mesh of the verification study. With
-the mesh free to slide along the side walls, as in the partitioned case, two
-faces at the corners of the openings fold near the peak of every lid period;
-with the mesh fixed on the side walls, the run stops at 13.2 s. The hyperelastic
-solid keeps the mesh valid on every mesh of the study.
+The `displacementLaplacian` motion of the partitioned case does not drift from
+period to period and also works on this mesh: the midpoint history differs by at
+most 1 mm. It is not used because it fails on the 96 x 96 mesh of the
+verification study. With the mesh free to slide along the side walls, as in the
+partitioned case, two faces at the corners of the openings fold near the peak of
+every lid period; with the mesh fixed on the side walls, the run stops at
+13.2 s. The hyperelastic solid keeps the mesh valid on every mesh of the study.
 
 The hyperelastic model solves the elastic law on the current fluid mesh; with
 the same law solved on the undeformed mesh
