@@ -571,7 +571,7 @@ test('path floors: trust boundary HIGH, everything else LOW, renamed files count
     'applications/solvers/solids4Foam/solids4Foam.C', 'Allwmake', 'src/Allwmake',
     'tutorials/fluids/decayingTaylorGreenVortex/src/Allwmake', 'tutorials/case/Allrun',
     'applications/scripts/check.sh', 'tests/check.sh', 'tutorials/case/0/D', 'README.md',
-    'src/solids4FoamModels/materialModels/README.md', 'src/x/README',
+    'src/solids4FoamModels/thermalModel/README.md', 'src/x/README',
     'tutorials/case/README.md', 'docs/figure.png', 'docs/CONTRIBUTING.md']) {
     assert.equal(pathRisk(path), 'LOW', path);
   }

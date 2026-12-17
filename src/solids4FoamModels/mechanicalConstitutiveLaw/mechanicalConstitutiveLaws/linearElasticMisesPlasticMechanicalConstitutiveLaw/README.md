@@ -13,7 +13,7 @@ linearElasticMisesPlastic
 
 The return mapping is the radial return of Box 3.2 in Simo and Hughes (1998).
 The dictionary layout common to all laws is described in the
-[material models page](../../../materialModels/README.md).
+[material models page](../README.md).
 
 ---
 

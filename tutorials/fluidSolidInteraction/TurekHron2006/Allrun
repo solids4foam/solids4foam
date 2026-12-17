@@ -90,9 +90,10 @@ fi
 
 if [[ "${coupling}" == "monolithic" ]]; then
     # The quasi-monolithic Newton approach is only implemented for
-    # OpenFOAM.com with PETSc
+    # OpenFOAM.com with PETSc, and its *.monolithic variants use the hypre
+    # preconditioner
     solids4Foam::caseDoesNotRunWithOpenFOAMOrg
-    solids4Foam::requirePetscOrExitSilently
+    solids4Foam::requirePetscWithHypreOrExitSilently
 
     # Its files are set up for the stored FSI3 benchmark only
     if [[ -n "${benchmark}" && "${benchmark}" != "fsi3" ]]; then
