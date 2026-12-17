@@ -134,7 +134,13 @@ pressure (up to a constant). The second-order residual
 (`highOrderResidual no`) gives $$1.3 \times 10^{-2}$$ and
 $$6.9 \times 10^{-3}$$.
 
-![Taylor-Couette velocity magnitude and pressure, k = 3 on 2560 cells](images/taylorCouetteFlowFields.png)
+The figure shows the k = 3 solution on 2560 cells of the verification study.
+The fluid circles anticlockwise with the inner cylinder, and its speed falls
+from 0.5 m/s at the inner cylinder to zero at the outer one. The pressure
+rises outwards, most steeply next to the inner cylinder, where the flow is
+fastest and the streamlines curve most.
+
+![Taylor-Couette velocity magnitude and direction, and pressure contours, k = 3 on 2560 cells](images/taylorCouetteFlowFields.png)
 
 ---
 
