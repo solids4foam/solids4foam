@@ -107,14 +107,11 @@ tmp<vectorField> taylorCouetteVelocityFvPatchVectorField::velocity
         uTheta = A*r + B/r;
     }
 
-    // The unit circumferential direction is (-y, x)/r
-    return tmp<vectorField>
-    (
-        new vectorField
-        (
-            uTheta/r*(-y*vector(1, 0, 0) + x*vector(0, 1, 0))
-        )
-    );
+    // The circumferential direction (-y, x) has length r. It is a concrete
+    // field, so that the product below cannot reuse a temporary's storage
+    const vectorField rETheta(-y*vector(1, 0, 0) + x*vector(0, 1, 0));
+
+    return tmp<vectorField>(new vectorField(uTheta/r*rETheta));
 }
 
 

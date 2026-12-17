@@ -76,6 +76,12 @@ and at the face quadrature points of the high-order residual, and its
   condition gives it. On a flat face this differs from the exact velocity by
   $$O(h^2)$$, the distance between the face and the cylinder.
 
+Both give the velocity of a circular motion at points on the flat faces. Its
+component normal to a face is odd about the face centre, so the net mass flux
+through each face is zero, but the faces are not impermeable point by point.
+The `wall` study therefore prescribes the motion of the wall on the flat
+faces, not zero normal velocity on each of them.
+
 The pressure gradients are the exact $$dp/dr$$ on the cylinders, with the
 normal pointing out of the domain. The high-order residual takes the
 boundary pressure from the owner cell reconstruction and does not use them;

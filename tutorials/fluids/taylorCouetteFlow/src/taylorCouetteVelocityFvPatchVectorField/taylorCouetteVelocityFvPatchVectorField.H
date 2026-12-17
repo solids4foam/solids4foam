@@ -40,6 +40,9 @@ Description
       gives on the flat faces, and it differs from the exact solution by
       O(h^2), the distance between the faces and the cylinders.
 
+    In both, the velocity normal to a flat face is odd about the face centre,
+    so each face has zero net mass flux but is not impermeable point by point.
+
     The condition gives these values at the face centres and at the face
     quadrature points of the high-order least-squares schemes
     (quadratureValuePatchField).
