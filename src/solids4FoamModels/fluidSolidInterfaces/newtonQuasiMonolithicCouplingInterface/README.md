@@ -31,6 +31,9 @@ The solid sets its displacement from its velocity with the backward (BDF2)
 scheme, and evaluates the stress and the interface traction at the new time.
 Before each solve, the fluid mesh is moved to a predicted interface
 displacement (see Fluid Mesh Motion).
+The convecting flux of the fluid momentum equation is the flux of the current
+fluid velocity, so it is updated at every Newton iteration; only the fluid
+mesh is fixed during the solve.
 
 The coupling is available on OpenFOAM.com with PETSc only.
 
@@ -351,6 +354,13 @@ a transient step) and the solve would stop at `snes_max_it`, whereas
 residual at the start is already below the floor needs no Newton iteration.
 `R_b` is written to `uniform/blockConvergenceReferences` in the fluid time
 directories and read on a restart, so a restarted run uses the same floor.
+It is written at full double precision whatever the `writePrecision`, so the
+restored value is exact, and the solver reports it at full precision at the
+first solve. A run continued from a written time without this file (e.g. a
+`uniform` directory that was pruned, or results written before the per-block
+test existed) restarts each `R_b` from that step and prints a warning, as the
+convergence decisions, and so the results, may then differ slightly from those
+of a continuous run. A new run starts `R_b` from zero without a warning.
 
 As `R_b` is the largest step reference of the whole run, a large early
 transient, e.g. an impulsive start or the first coupled step after
@@ -440,12 +450,10 @@ preconditioning. The choice of default factors is discussed in #717.
 
 ## Time Step
 
-The coupling needs a fixed time step: the convecting flux is extrapolated from
-the old-time fluid velocities with constant time-step coefficients.
-`adjustTimeStep yes` in `system/controlDict` stops the run, and so does a
-change of `deltaT`, whether `system/controlDict` is edited during the run or
-the run is restarted with another `deltaT`. A failed Newton solve stops the
-run.
+The coupling needs a fixed time step. `adjustTimeStep yes` in
+`system/controlDict` stops the run, and so does a change of `deltaT`, whether
+`system/controlDict` is edited during the run or the run is restarted with
+another `deltaT`. A failed Newton solve stops the run.
 
 ## Running
 

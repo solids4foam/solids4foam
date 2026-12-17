@@ -64,7 +64,8 @@ fi
 
 if [[ "${APPROACH}" == "petscSnes" ]]
 then
-    solids4Foam::requirePetscOrExitSilently
+    # fvSolution.petscSnes uses the hypre preconditioner
+    solids4Foam::requirePetscWithHypreOrExitSilently
 fi
 
 # Create the dictionaries for the selected mid-layer thickness and solution

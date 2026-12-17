@@ -50,6 +50,11 @@ do
     esac
 done
 
+# The *.monolithic variants use the hypre preconditioner
+if [[ "${coupling}" == "monolithic" ]]; then
+    solids4Foam::requirePetscWithHypreOrExitSilently
+fi
+
 echo "Using ${coupling} coupling"
 
 # Start from the stored case

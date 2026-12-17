@@ -25,8 +25,8 @@ regionName fluid;
 // The fluid mesh is moved by a hyperelastic solid (mechanicalProperties) with
 // a uniform stiffness, solved for the total displacement (solidProperties), so
 // the mesh depends on the current membrane position only. The velocity-based
-// velocityLaplacian motion of the partitioned set-up is path dependent: with
-// the interface moved to the predicted displacement in every step, the cells
+// velocityLaplacian motion (dynamicMeshDict.velocityLaplacian) is path
+// dependent: with the interface moved to the predicted displacement in every step, the cells
 // above the membrane are squeezed a little more in every lid period, and fold
 // after about 50 s
 

@@ -1062,6 +1062,73 @@ function solids4Foam::requirePetscOrExitSilently()
 
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# petscHasHypre
+#     Return success if PETSc is available (PETSC_DIR is set) and built with
+#     hypre, which cases using the hypre (BoomerAMG) preconditioner need, and
+#     failure otherwise. hypre is detected from PETSC_HAVE_HYPRE in
+#     petscconf.h, under $PETSC_DIR/$PETSC_ARCH (an in-place build) or
+#     $PETSC_DIR (an installed build). If petscconf.h is not found, a warning
+#     is printed and hypre is assumed to be available, so that PETSc reports
+#     a missing hypre itself. Regression scripts use it to skip the arms that
+#     need hypre
+# Arguments:
+#     None
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::petscHasHypre()
+{
+    if [[ -z "${PETSC_DIR:-}" ]]
+    then
+        return 1
+    fi
+
+    local conf=""
+    local dir
+    for dir in "${PETSC_DIR}/${PETSC_ARCH:-}" "${PETSC_DIR}"
+    do
+        if [[ -f "${dir}/include/petscconf.h" ]]
+        then
+            conf="${dir}/include/petscconf.h"
+            break
+        fi
+    done
+
+    if [[ -z "${conf}" ]]
+    then
+        echo "Warning: petscconf.h not found under PETSC_DIR, so hypre is"
+        echo "assumed to be available"
+        return 0
+    fi
+
+    grep -Eq "^#define PETSC_HAVE_HYPRE 1" "${conf}"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# requirePetscWithHypreOrExitSilently
+#     Exit cleanly (exit 0) if PETSc is not available, as
+#     requirePetscOrExitSilently does, or if it was built without hypre (see
+#     petscHasHypre), which cases using the hypre (BoomerAMG) preconditioner
+#     need
+# Arguments:
+#     None
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::requirePetscWithHypreOrExitSilently()
+{
+    solids4Foam::requirePetscOrExitSilently
+
+    if ! solids4Foam::petscHasHypre
+    then
+        echo
+        echo "Skipping this case as PETSc is not built with hypre"
+        echo "If you would like to run this case, rebuild PETSc with hypre"
+        echo "(e.g. configure it with --download-hypre)"
+        echo
+        exit 0
+    fi
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # downloadFile
 #     Download a file once, e.g. a tutorial's mesh archive from the solids4foam
 #     website, and check its SHA-256 sum. A file already present with the right
@@ -1144,7 +1211,7 @@ function solids4Foam::regressionCaseSkipped()
         return 1
     fi
 
-    if grep -Eq "This case currently only runs in foam-extend|This case currently does not run with foam-extend|This case currently does not run with OpenFOAM.org|Skipping this case as it does not currently (working|run) with OpenFOAM.org|OpenFOAM-v[0-9]+ or a newer version is required|Skipping this case as PETSc is not installed|command not found, which is required for this case" "${LOG_FILE}"
+    if grep -Eq "This case currently only runs in foam-extend|This case currently does not run with foam-extend|This case currently does not run with OpenFOAM.org|Skipping this case as it does not currently (working|run) with OpenFOAM.org|OpenFOAM-v[0-9]+ or a newer version is required|Skipping this case as PETSc is not installed|Skipping this case as PETSc is not built with hypre|command not found, which is required for this case" "${LOG_FILE}"
     then
         return 0
     fi
@@ -2000,8 +2067,7 @@ function solids4Foam::runSolidModel()
 
     # Other checks - to-do
     # 1. solidModel may use D, DD, pointD or other
-    # 2. Specify forms of boundary condition, e.g. solidTraction vs
-    #    blockSolidTraction
+    # 2. Specify forms of boundary condition, e.g. solidTraction
 
     # Run the case
     if [ ! -f "${CASE_DIR}/Allrun" ]; then

@@ -147,8 +147,7 @@ With a uniform initial stress:
   points, quadrature points). The legacy point overload refused a non-zero
   `sigma0`; this law does not.
 - `E()`, `nu()`, `mu()` and `lambda()` are still available to solid models:
-  `coupledUnsLinGeomLinearElasticSolid` and `kirchhoffPlateSolid` require this
-  law for that reason.
+  `kirchhoffPlateSolid` requires this law for that reason.
 
 ---
 

@@ -98,6 +98,17 @@ available as an alternative. Because the membrane rises by about a quarter of
 the cavity height, the fluid mesh motion uses a uniform diffusivity, which
 spreads the compression over the whole cavity.
 
+The mesh motion is displacement-based (`displacementLaplacian`), so the mesh
+returns to the same position in every lid period. The velocity-based
+`velocityLaplacian` solver adds up the motion of each time step, and its mesh
+drifts from period to period: on a 16 x 16 mesh with $$\Delta t = 0.2$$ s by
+about 3 mm per period, which halves the smallest cell volume by
+$$t = 70$$ s. The fluid solves then need more and more outer correctors until
+they no longer converge, and runs of this mesh stopped between
+$$t = 69$$ and 120 s (#891). The drift falls roughly in proportion to the
+time step. On foam-extend, where displacement-based mesh motion is not
+supported in FSI, `Allrun` selects `velocityLaplacian`.
+
 In each coupling iteration the non-final PIMPLE outer correctors are
 under-relaxed (pressure 0.3, velocity 0.7) and repeated, up to 30 times, until
 the pressure and velocity residuals fall below $$10^{-4}$$ and $$10^{-6}$$; the
@@ -137,7 +148,7 @@ default is `standard` with the quasi-monolithic coupling and `highOrder` with th
 partitioned ones. Giving one without a coupling selects IQN-ILS.
 
 The `Allrun` script links the selected `fsiProperties` and `solidProperties`,
-and the fluid `fvSolution` for the loaded fork, builds the
+and the fluid `fvSolution` and `dynamicMeshDict` for the loaded fork, builds the
 `mokCavityVelocity` boundary condition of the lid and inlet from `src/`,
 creates the fluid and solid meshes with `blockMesh`, and runs `solids4Foam`.
 If `gnuplot` is installed, `deflection.pdf` shows the midpoint displacement
@@ -176,24 +187,23 @@ sets from the wall-normal momentum equation (`0/fluid/p.monolithic`). The
 fluid mesh is moved by a hyperelastic solid, `meshMotionTotalDisplacement` with
 `finiteStrain yes` (`constant/fluid/solidProperties.monolithic`), solved for the
 total displacement, so that the mesh depends only on the current membrane
-position. The velocity-based `velocityLaplacian`
-motion of the partitioned set-up is path dependent: with the quasi-monolithic
-coupling, which moves the fluid mesh once per step to the predicted interface
-displacement, the cells above the membrane are squeezed a little more in every
-lid period, and the Newton solve fails at about 50 s. The model solves the
-elastic law on the current fluid mesh; with the same law solved on the
-undeformed mesh (`nonLinearGeometryTotalLagrangianTotalDisplacement`) the
-tutorial also runs, but on 64 x 64 and finer meshes that solve diverges at about
-14.6 s.
+position. The velocity-based `velocityLaplacian` motion is path dependent here
+too: with the quasi-monolithic coupling, which moves the fluid mesh once per
+step to the predicted interface displacement, the cells above the membrane are
+squeezed a little more in every lid period, and the Newton solve fails at about
+50 s. The model solves the elastic law on the current fluid mesh; with the same
+law solved on the undeformed mesh
+(`nonLinearGeometryTotalLagrangianTotalDisplacement`) the tutorial also runs,
+but on 64 x 64 and finer meshes that solve diverges at about 14.6 s.
 
 Each time step needs three Newton iterations, with about 20 Krylov iterations
 each. The case takes about 1.5 minutes in serial, a sixth of the time of the
 partitioned IQN-ILS run on the same machine. Over $$t = 20$$-$$70$$ s the
 midpoint peak, trough and mean are 0.2893 m, 0.1996 m and 0.2437 m, against
-0.2886 m, 0.1982 m and 0.2423 m for the partitioned run with the high-order
+0.2883 m, 0.1984 m and 0.2422 m for the partitioned run with the high-order
 solid, and the two histories differ by at most 1% of the peak. Against
 `./Allrun standard`, which has the same solid discretisation, they differ by
-at most 0.5% of the peak. The difference is larger during the start-up, at most
+at most 0.6% of the peak. The difference is larger during the start-up, at most
 10.5 mm at 6.5 s, and shrinks with refinement: on the 64 x 64 mesh with
 $$\Delta t = 0.025$$ s it is at most 4.4 mm. The mesh and time-step studies of
 this coupling are in `verification/README.md`.
@@ -214,7 +224,7 @@ After a start-up transient of about 20 s, in which the membrane is first pushed
 down slightly and then lifted by the developing cavity flow, the membrane
 oscillates with the 5 s period of the lid (Figure 2). On the tutorial mesh the
 midpoint oscillates between 0.200 m and 0.289 m, about a mean of 0.244 m, with
-the quasi-monolithic coupling, and between 0.198 m and 0.289 m, about a mean of
+the quasi-monolithic coupling, and between 0.198 m and 0.288 m, about a mean of
 0.242 m, with the partitioned coupling. Figure 2 shows the partitioned
 coupling. On the finest mesh of the verification study (96 x 96) the midpoint
 oscillates between 0.203 m and 0.287 m with the quasi-monolithic coupling, and
@@ -233,7 +243,7 @@ published solutions**
 | Solution | Peak (m) | Trough (m) | Mean (m) |
 | :--- | ---: | ---: | ---: |
 | solids4foam, quasi-monolithic, tutorial (32 x 32) | 0.289 | 0.200 | 0.244 |
-| solids4foam, partitioned, tutorial (32 x 32) | 0.289 | 0.198 | 0.242 |
+| solids4foam, partitioned, tutorial (32 x 32) | 0.288 | 0.198 | 0.242 |
 | solids4foam, quasi-monolithic, 96 x 96 | 0.287 | 0.203 | 0.244 |
 | solids4foam, partitioned, 96 x 96 | 0.286 | 0.204 | 0.244 |
 | Kratos, openings fixed, 128 x 128 [6] | 0.283 | 0.206 | 0.244 |

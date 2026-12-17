@@ -26,6 +26,8 @@ if [[ "$1" == "monolithic" ]]; then
     echo "Using the quasi-monolithic Newton approach"
     solids4Foam::caseDoesNotRunWithFoamExtend
     solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+    # The *.monolithic variants use the hypre preconditioner
+    solids4Foam::requirePetscWithHypreOrExitSilently
     solids4Foam::selectCaseVariant . monolithic
 elif [[ "$1" == "sonicLiquidFluid" ]]; then
     # Dirichlet-Neumann sonicLiquidFluid approach
