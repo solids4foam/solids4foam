@@ -219,7 +219,7 @@ errorBlending           // or set any of these entries
     enabled         yes;
     innerDistance   0.001;  // default: 2 x mean moving patch face size
     outerDistance   0.01;   // default: 10 x innerDistance
-    neighbours      12;
+    neighbours      12;     // default: 12; at least 2
 }
 ```
 
@@ -251,31 +251,38 @@ Notes:
   an uninterrupted one. A point shared by processors is corrected in the same
   way on each of them.
 - The correction is continuous where each point has more than `neighbours`
-  patch points within `outerDistance`; where the patch points are sparser, it
-  may jump between neighbouring points.
+  patch points within `outerDistance`, except at points exactly equidistant
+  from their `neighbours` + 1 nearest patch points. Where the patch points are
+  sparser, it may jump between neighbouring points. `neighbours` must be at
+  least 2: with one neighbour, the correction would be the error at the nearest
+  patch point, which jumps halfway between patch points.
 - Only the moving and fixed patch points give errors. Points on static
   patches, or on patches in none of the lists, are corrected like interior
-  points and may leave their plane, as the interpolation itself already
-  allows.
+  points and may leave their plane, as the coarsened interpolation itself
+  already allows. The displacement normal to the wall stays small: in
+  `channelLeaflet`, without coarsening, the static wall points move by at most
+  3.7e-5 m normal to the wall, i.e. 0.3 % of the wall cell height (7e-10 m
+  without the blending), for a tip displacement of 0.44 m. In
+  `perpendicularFlap`, with coarsening, they move by at most 2.1e-3 m (1.9e-3 m
+  without the blending), for a flap displacement of 0.11 m.
 - The addressing is built once. Each update then gathers the errors at all
   moving and fixed patch points on every processor, which costs little
   compared with the interpolation.
 
 Effect of the default blending, against `errorBlending no` (OpenFOAM v2512):
 
-- `hessenthalerFsi`, coarse mesh, 16 processes, t = 0-1 s: 3.31 coupling
-  iterations per step, `checkMesh` OK at every 0.1 s, maximum
-  non-orthogonality 62.2°, 1.99 s per step. Without the blending, the mesh
-  folds at t = 0.6-0.7 s.
+- `hessenthalerFsi`, coarse mesh, 16 processes, t = 0-1 s: 3.30-3.31
+  coupling iterations per step, `checkMesh` OK at every 0.1 s, maximum
+  non-orthogonality 62.1-62.2°. Without the blending, the mesh folds at
+  t = 0.6-0.7 s.
 - `perpendicularFlap`, t = 0-1 s, serial and on 4 processes: 1.28 coupling
   iterations per step with and without; maximum displacement 0.111237 against
   0.111241 (serial).
 - `TurekHron2006` FSI3, coupled from t = 2.0 to 2.5 s: 3.31 against 3.33
   coupling iterations per step; displacement peaks within 0.8 %, with the
   same period.
-- `channelLeaflet`, t = 0-1 s: 17.06 against 17.13 coupling iterations per
-  step; the tip displacement changes by up to 2.7e-4, and the regression
-  references are updated.
+- `channelLeaflet`, t = 0-1 s: about 17 coupling iterations per step with and
+  without; the tip displacement changes by up to 2.7e-4.
 - The cost per step of the 2-D cases is unchanged.
 
 In `hessenthalerFsi`, the coarsened interpolation leaves the points 0.2 mm

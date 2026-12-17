@@ -138,7 +138,9 @@ namespace Foam
                 scalar blendingOuterDistance_;
 
                 //- Number of nearest moving and fixed patch points whose
-                //  errors are averaged at each corrected point
+                //  errors are averaged at each corrected point; at least two,
+                //  as with one the correction jumps halfway between the
+                //  patch points
                 label blendingNeighbours_;
 
                 //- True once the blending addressing has been built

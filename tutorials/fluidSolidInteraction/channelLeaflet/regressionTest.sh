@@ -25,10 +25,13 @@ DELTA_T=0.01
 # Tip displacement at t = 0.5 s and t = 1 s (OpenFOAM-v2512, Linux). The
 # values depend on the RBF mesh motion: the fluid interface points follow the
 # solid interface points exactly, and the solver's default boundary error
-# blending is on. The wall-normal velocity gradient is continuity-based
-REF_DX_HALF=0.205950
-REF_DX_END=0.380948
-REF_DY_END=-0.214891
+# blending is on. The wall-normal velocity gradient is continuity-based.
+# The values at t = 1 s can differ between processor types by about 2e-4: the
+# rounding differs between the OpenBLAS kernels, and where the FSI residual is
+# close to its tolerance, it changes the number of coupling iterations
+REF_DX_HALF=0.205949
+REF_DX_END=0.380976
+REF_DY_END=-0.214944
 DISP_TOL=0.002
 
 # Log files
@@ -101,6 +104,16 @@ fi
 
 if ! grep -q "^End[[:space:]]*$" "${CASE_DIR}/log.solids4Foam" 2>/dev/null; then
     echo "FAIL: solids4Foam did not finish (see ${CASE_DIR}/log.solids4Foam)"
+    exit 1
+fi
+
+# The displacements cannot tell the RBF boundary error blending on from off, as
+# its effect is below the tolerance: check in the log that it was applied
+if ! grep -Eq "^RBF boundary error blending: [1-9][0-9]* points within " \
+    "${CASE_DIR}/log.solids4Foam"
+then
+    echo "FAIL: the RBF boundary error blending, on by default, was not applied"
+    echo "      (see ${CASE_DIR}/log.solids4Foam)"
     exit 1
 fi
 

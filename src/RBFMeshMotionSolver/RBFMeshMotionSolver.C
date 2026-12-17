@@ -443,12 +443,12 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
             (innerSet && outerSet
              && blendingOuterDistance_ <= blendingInnerDistance_)
          || (outerSet && blendingOuterDistance_ <= 0)
-         || blendingNeighbours_ < 1
+         || blendingNeighbours_ < 2
         )
         {
             FatalErrorInFunction
                 << "errorBlending requires 0 <= innerDistance"
-                << " < outerDistance and neighbours >= 1, but"
+                << " < outerDistance and neighbours >= 2, but"
                 << " innerDistance = " << blendingInnerDistance_
                 << ", outerDistance = " << blendingOuterDistance_
                 << " and neighbours = " << blendingNeighbours_
