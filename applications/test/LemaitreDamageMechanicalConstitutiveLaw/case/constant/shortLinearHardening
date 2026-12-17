@@ -1,0 +1,6 @@
+// Yield stress against equivalent plastic strain: linear hardening, H = 1 GPa,
+// with a table that ends at a small plastic strain
+(
+    ( 0     400e6 )
+    ( 0.03  430e6 )
+)
