@@ -13,8 +13,8 @@
 # and the utilities with Clang, and runs no tutorials. The OpenFOAM libraries
 # come from the GCC-built OpenFOAM.com Debian packages. On Linux, Clang uses
 # GCC's libstdc++, so they link with the Clang-built solids4foam objects. The
-# package has no linux64Clang platform directory, so the GCC one is linked to
-# that name.
+# package has no linux64Clang platform directories, so the GCC ones are
+# linked to those names.
 #
 # The library builds as a unity build, as most of the PETSc jobs do. A unity
 # build compiles every source that a conventional build compiles, and it also
@@ -69,9 +69,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends openfoam2512-dev
           # The Clang build looks for the OpenFOAM libraries under
-          # platforms/linux64ClangDPInt32Opt
+          # platforms/linux64ClangDPInt32Opt, and for the wmake tools, such as
+          # wmkdepend, under platforms/tools/linux64Clang
           cd /usr/lib/openfoam/openfoam2512/platforms
           sudo ln -s linux64GccDPInt32Opt linux64ClangDPInt32Opt
+          sudo ln -s linux64Gcc tools/linux64Clang
+          test -x tools/linux64Clang/wmkdepend
           clang++ --version
 
       - name: Allwmake
