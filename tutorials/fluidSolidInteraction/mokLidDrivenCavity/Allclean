@@ -22,6 +22,7 @@ rm -rf case.foam residuals deflection.pdf postProcessing dynamicCode
 ln -nsf fsiProperties.iqnils constant/fsiProperties
 ln -nsf solidProperties.highOrder constant/solid/solidProperties
 ln -nsf fvSolution.relaxed system/fluid/fvSolution
+ln -nsf dynamicMeshDict.displacementLaplacian constant/fluid/dynamicMeshDict
 
 # Restore the stored case format
 solids4Foam::restoreCaseFormat .

@@ -135,7 +135,12 @@ the `paper-fsi-verification` repository,
 All members use the IQN-ILS coupling with the interface predictor, the FSI
 tolerance $$10^{-5}$$, `pimpleFluid` with the second-order backward scheme and
 the tutorial's under-relaxed non-final PIMPLE outer correctors, and a uniform
-mesh-motion diffusivity, as the tutorial does. The comparison window
+mesh-motion diffusivity, as the tutorial does. The results below were recorded
+with `velocityLaplacian` mesh motion, whereas the tutorial, and so `Allverify`,
+uses `displacementLaplacian`. The change of mesh motion moves the peak, trough
+and mean by -0.07%, +0.19% and +0.03% on the 16 mesh and by -0.12%, +0.07% and
+-0.05% on the 32 mesh; the finer members have not been rerun with the tutorial
+settings. The comparison window
 is $$t = 20$$-$$70$$ s, after the start-up transient. For each member the driver
 records the mean peak and trough per lid period, the time-mean, their distance
 outside the group B envelope, and the largest distance of the history from the
