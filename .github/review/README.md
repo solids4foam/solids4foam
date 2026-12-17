@@ -76,20 +76,21 @@ publisher computes the label from them in code (`componentRisk` in
 
 <!-- markdownlint-enable MD013 -->
 
-`default_many` without file:line evidence counts as `default_some` for the
-HIGH rule, but is never LOW: missing evidence must not give a lower label
-than cited evidence would. The automatic floors then apply: the trust
-boundary (below) is HIGH by path, and changed regression references in two
-or more tutorials make a PR HIGH. Everything else floors at LOW. The report
-shows each component, the evidence, and whether a floor raised the level.
+`default_many` without file:line evidence counts as `default_some` for the HIGH
+rule, but is never LOW: missing evidence must not give a lower label than cited
+evidence would. The automatic floors then apply: the trust boundary (below) is
+HIGH by path, and changed regression references in two or more tutorials make a
+PR at least MEDIUM. Everything else floors at LOW. The report shows each
+component, the evidence, and whether a floor raised the level.
 
 The label is advisory input to the approval policy in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#2-approvals): a medium- or high-risk
 PR needs approving reviews from two core developers who are not its author
 (from all of them if fewer than two exist), and a low-risk
 PR needs an approving review from one core developer who is not its author.
-Core developers can override the label. No risk level requires a second AI
-review.
+A core developer who disagrees with the level adds `risk: low`,
+`risk: medium` or `risk: high`, which then decides the approvals. No risk level
+requires a second AI review.
 
 [`core-developers.json`](core-developers.json) is the single record of who
 the core developers are: a list of GitHub logins, at most 20, each listed
@@ -119,10 +120,17 @@ The publisher manages these labels:
   which then belongs to an earlier commit (or is absent). The next successful
   report removes it.
 
-The publisher reads the labels just before updating them and touches only
-these. A suppressed (stale) run leaves them unchanged. A label failure is a
-warning, not a failed run: the comment is authoritative. Labels added with
-the workflow token do not trigger new runs.
+The `risk: low`, `risk: medium` and `risk: high` labels belong to the core
+developers and the publisher never adds, changes or removes them. A
+disagreement with the report is the `risk:` and `ai-risk:` labels differing, so
+it needs no label of its own, and comparing the two on merged PRs shows how
+well the computed level is calibrated. `ai-risk: disputed` concerns second AI
+reviews only.
+
+The publisher reads the labels just before updating them and touches only the
+labels it manages. A suppressed (stale) run leaves them unchanged. A label
+failure is a warning, not a failed run: the comment is authoritative. Labels
+added with the workflow token do not trigger new runs.
 
 ## Fixed checks from the diff
 
@@ -275,10 +283,11 @@ retention on the API account; confirm that is acceptable before first use.
    This PR does not change the policy or repository settings.
 4. Create the `ai-risk: low`, `ai-risk: medium`, `ai-risk: high`,
    `ai-risk: disputed` and `ai-review: incomplete` labels (the publisher would
-   otherwise create them uncoloured). Create the `ai-review-approved` label
-   before using the first-time-author path. A maintainer or triager applies
-   it after checking the PR's relevance and cost. It authorises reviews on
-   subsequent commits to that PR, not merge approval.
+   otherwise create them uncoloured), and the `risk: low`, `risk: medium` and
+   `risk: high` labels that core developers set. Create the `ai-review-approved`
+   label before using the first-time-author path. A maintainer or triager
+   applies it after checking the PR's relevance and cost. It authorises reviews
+   on subsequent commits to that PR, not merge approval.
 5. Allow the pinned checkout, github-script, and upload-artifact actions in
    organisation Actions policy. The workflow supplies `GITHUB_TOKEN`
    explicitly; no GitHub App installation, personal access token, or custom App
@@ -348,7 +357,7 @@ including omitted files. CI, agent configuration (`.github/`, `.claude/`,
 change the review process. Every other path floors at LOW, wherever it is
 (`src/`, tutorial-local `Allwmake` scripts, READMEs). A PR that changes
 existing reference values or tolerances in the `regressionTest.sh` of two or
-more tutorials is HIGH, since it changes existing results broadly. Otherwise
+more tutorials is at least MEDIUM, since it changes existing results. Otherwise
 the components decide. These floors are heuristics, not an exhaustive
 semantic classifier.
 

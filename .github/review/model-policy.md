@@ -7,11 +7,11 @@ workflow selects `claude-opus-5-5` with explicit `high` effort. Reports show the
 requested API model and effort. This meets the intended single-reviewer model
 selection; numerical review quality still needs evaluation on real PRs.
 
-The AI risk label is advisory input to the approval policy in
-CONTRIBUTING.md, and core developers can override it: a medium- or high-risk
-PR needs approving reviews from two core developers who are not its author
-(from all of them if fewer than two exist), and a low-risk PR needs an
-approving review from one core developer who is not its author. The core
+The AI risk label is advisory input to the approval policy in CONTRIBUTING.md,
+and a core developer can replace it with a `risk:` label: a medium- or high-risk
+PR needs approving reviews from two core developers who are not its author (from
+all of them if fewer than two exist), and a low-risk PR needs an approving
+review from one core developer who is not its author. The core
 developers are listed by login in [`core-developers.json`](core-developers.json),
 read from the trusted base branch; the report names nobody. No risk level
 requires a second AI review. A core developer may run
@@ -57,8 +57,8 @@ path. A lower model assessment must not override the floor.
 ## Target policy (planned)
 
 This is a plan for which reviewers run, not a merge rule; approvals follow
-CONTRIBUTING.md, with the label as advisory input that core developers can
-override.
+CONTRIBUTING.md, with the label as advisory input that a core developer's
+`risk:` label replaces.
 
 | Risk | Independent reviewers |
 | --- | --- |
@@ -118,7 +118,8 @@ Do not silently substitute an unavailable model.
   through the Responses API. It needs a separate OpenAI integration. See the
   [model page](https://developers.openai.com/api/docs/models/gpt-6.1-sol).
 - Anthropic documents `claude-fable-5-2`, with high effort and adaptive thinking.
-  It is a future HIGH-risk candidate, not enabled here. Its documented 30-day
+  It is available for the manual second review, and is a future candidate for
+  automatic HIGH-risk reviews, which are not enabled. Its documented 30-day
   retention requirement needs review before adoption. See the
   [model page](https://platform.claude.com/docs/en/models/fable-5-2/overview).
 

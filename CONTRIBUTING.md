@@ -131,10 +131,16 @@ The model does not pick the risk. It reports how far the change reaches
 behaviour of many cases, or CI and agent configuration), how likely a defect
 is, and whether a regression case or new test covers it. The workflow
 computes the label from those, and CI, agent configuration and this file are
-HIGH by path, as is a PR that changes regression references in two or more
-tutorials. The [review guide](.github/review/README.md#risk-label) gives the
-rules. The label is advisory input to the approval policy below, and core
-developers can override it.
+HIGH by path. A PR that changes regression references in two or more tutorials
+is at least MEDIUM. The [review guide](.github/review/README.md#risk-label)
+gives the rules. The label is advisory input to the approval policy below.
+
+**If you disagree with the level,** a core developer adds `risk: low`,
+`risk: medium` or `risk: high`. That label decides the approvals, and the
+automated review never changes it, so it survives later pushes. Do not edit the
+`ai-risk` labels by hand: the next push replaces them. Where the two labels
+differ, they record a disagreement we can learn from, so a short comment with
+the reason helps.
 
 The report lists at most four **decisions for human reviewers**: design
 choices only a core developer can make, such as a changed interface, keyword or
@@ -163,10 +169,10 @@ reviewers and private agents with a full checkout cover that.
 - **Low risk:** the PR needs an approving review from one core developer who
   is not its author.
 
-The AI risk label is advisory input to this policy. Core developers can
-override it, for example by treating a low-labelled PR as medium risk, and
-they decide the level when the PR is labelled `ai-risk: disputed` or no
-report assessed the risk. The reviewing core developers make the report's
+The level is the `risk:` label if a core developer has set one (the highest, if
+there are several), and otherwise the `ai-risk` label. Core developers also
+decide the level when the PR is labelled `ai-risk: disputed` or no report
+assessed the risk. The reviewing core developers make the report's
 decisions, and the author addresses findings before merge.
 
 At every level you may check things privately with your own AI assistant. Do

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {prepare, publish, validate, classifyRisk, componentRisk, reportRisk, formatAssessment,
   pathRisk, referenceRisk, riskFloor, buildPrompt, schema, changedLines, triggeredChecks, keptCheck,
-  limits, maxReportBytes, commentLimit, promptBudget, setRiskLabels, secondReviewRisks, isDisputed,
+  limits, maxReportBytes, commentLimit, promptBudget, humanRiskLabels, setRiskLabels, secondReviewRisks, isDisputed,
   secondMarker, fullFileCandidates, fileText, fetchFullFiles, buildReviewPrompt, formatCoverage,
   numberLines, maxFullFiles, maxFullFileBytes, fitComment, checkRoute, domainChecks, coreDevelopersPath,
   parseCoreDevelopers, readCoreDevelopers, approvalPolicy, approvalRequirement,
@@ -288,7 +288,7 @@ test('no risk level sets a merge rule or requires a second review', async () => 
     assert.ok(body.includes('A medium- or high-risk PR needs approving reviews from two core ' +
       'developers who are not its author, or from all of them if fewer than two exist; a low-risk PR needs an approving review from one core developer who is not its ' +
       'author.'));
-    assert.match(body, /The risk label is advisory input to this policy: core developers can override it/);
+    assert.match(body, /The risk label is advisory input to this policy: a core developer can set the level with a `risk: low`, `risk: medium` or `risk: high` label, which then decides and which this review never changes/);
     assert.match(body, /`ai-risk: disputed` or no report assessed the risk/);
     assert.match(body, /A core developer may run an optional second AI review/);
     assert.ok(!/two-approvals|Ivan|Philip|iBatistic|philipcardiff|maintainer\b/.test(
@@ -459,6 +459,18 @@ test('setRiskLabels falls back to HIGH for an unknown risk', async () => {
   assert.deepEqual(f.labels, [['add', 'ai-risk: high']]);
 });
 
+test('the level set by core developers is never changed, whatever the report says', async () => {
+  for (const human of Object.values(humanRiskLabels)) {
+    for (const overrides of [{REVIEW_JSON: response('MEDIUM')}, {REVIEW_RESULT: 'failure'}]) {
+      const f = fixture();
+      f.current.labels = [{name: 'ai-risk: high'}, {name: human}];
+      await publish(f, env(overrides));
+      assert.ok(f.labels.length);
+      assert.ok(!f.labels.some(([, ...names]) => names.includes(human)));
+    }
+  }
+});
+
 test('a failed run sets no risk label: incomplete only, existing labels untouched', async () => {
   for (const present of [[], [{name: 'ai-risk: low'}, {name: 'ai-risk: disputed'}]]) {
     const f = fixture();
@@ -568,14 +580,17 @@ test('path floors: trust boundary HIGH, everything else LOW, renamed files count
   assert.equal(riskFloor([{filename: 'src/a.C'}, {filename: 'tutorials/b/Allwmake'}]), 'LOW');
 });
 
-test('changed regression references in two or more tutorials force HIGH', () => {
+test('changed regression references in two or more tutorials force at least MEDIUM', () => {
   const reference = (dir, patch, status = 'modified') =>
     ({filename: `tutorials/${dir}/regressionTest.sh`, status, patch});
   const value = '@@ -45,2 +45,2 @@\n-        REF_EPS=0.00547495\n+        REF_EPS=0.00547921';
   const comment = '@@ -41,2 +41,2 @@\n-# tolerance 1e-5 relative\n+# tolerance, 1e-5 relative';
   assert.equal(referenceRisk([reference('solids/a', value)]), 'LOW');
-  assert.equal(referenceRisk([reference('solids/a', value), reference('solids/b', value)]), 'HIGH');
-  assert.equal(riskFloor([reference('solids/a', value), reference('solids/b', value)]), 'HIGH');
+  assert.equal(referenceRisk([reference('solids/a', value), reference('solids/b', value)]), 'MEDIUM');
+  assert.equal(riskFloor([reference('solids/a', value), reference('solids/b', value)]), 'MEDIUM');
+  // The trust boundary still wins.
+  assert.equal(riskFloor([reference('solids/a', value), reference('solids/b', value),
+    {filename: '.github/workflows/x.yml', status: 'modified', patch: value}]), 'HIGH');
   // Comments, new tutorials and files that are not regression tests do not count.
   assert.equal(referenceRisk([reference('solids/a', value), reference('solids/b', comment)]), 'LOW');
   assert.equal(referenceRisk([reference('solids/a', value), reference('solids/b', value, 'added')]),
@@ -584,7 +599,7 @@ test('changed regression references in two or more tutorials force HIGH', () => 
     {filename: 'tutorials/solids/b/Allrun', status: 'modified', patch: value}]), 'LOW');
   // A patch GitHub leaves out (too large) counts.
   assert.equal(referenceRisk([reference('solids/a', value), reference('solids/b', undefined)]),
-    'HIGH');
+    'MEDIUM');
   assert.equal(riskFloor([reference('solids/a', value)]), 'LOW');
 });
 

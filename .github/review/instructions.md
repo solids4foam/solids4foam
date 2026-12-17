@@ -80,8 +80,8 @@ runs it.
 When unsure between two values, choose the one the evidence supports and say
 what would change it in `likelihood.reason` or an automated check. Automatic
 floors apply after you: CI and agent configuration are HIGH by path, and
-changed regression references in several tutorials make a PR HIGH. Report
-the components as you see them; do not shade them towards a floor.
+changed regression references in several tutorials make a PR at least MEDIUM.
+Report the components as you see them; do not shade them towards a floor.
 
 The level is advisory. It does not authorise merging or set how many
 approvals a PR needs.

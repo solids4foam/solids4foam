@@ -399,7 +399,7 @@ function reportRisk(data, floor) {
 // Automatic floors. Only the trust boundary (CI, agent configuration, the
 // published images and the contribution rules) has a floor, HIGH, because a
 // PR there could steer the model or the workflow. Everything else floors at
-// LOW: the components decide, with referenceRisk as a backstop.
+// LOW: the components decide, with referenceRisk (MEDIUM) as a backstop.
 function pathRisk(path) {
   if (/^(\.github\/|\.claude\/|\.agents\/|\.docker\/)/.test(path) ||
       ['CONTRIBUTING.md', '.dockerignore'].includes(path) ||
@@ -409,7 +409,8 @@ function pathRisk(path) {
   return 'LOW';
 }
 // A PR that changes existing regression references in at least this many
-// tutorials changes existing results broadly: HIGH whatever the components say.
+// tutorials is at least MEDIUM. The components decide whether it is HIGH: such
+// changes range from new defaults for many cases to re-recorded values.
 const referenceTutorials = 2;
 // An existing tutorial regressionTest.sh that loses a non-comment line holding
 // a number (a reference value or tolerance), or whose patch is not available.
@@ -421,7 +422,7 @@ function changesReference(file) {
     /^-(?!--)/.test(line) && !/^-\s*#/.test(line) && /\d/.test(line));
 }
 function referenceRisk(files) {
-  return files.filter(changesReference).length >= referenceTutorials ? 'HIGH' : 'LOW';
+  return files.filter(changesReference).length >= referenceTutorials ? 'MEDIUM' : 'LOW';
 }
 function riskFloor(files) {
   return files.reduce((floor, file) => [file.filename, file.previous_filename].filter(Boolean)
@@ -724,7 +725,7 @@ function formatRequirement(need) {
 
 // The fixed process section: the approval policy of CONTRIBUTING.md
 // ("Reviewing pull requests", "2. Approvals"). The AI risk label is advisory
-// input to it, and core developers can override the label. It names nobody,
+// input to it, and a core developer's `risk:` label replaces it. It names nobody,
 // so the comment pings nobody.
 const secondReviewCommand = (number, fable) =>
   `\`node .github/scripts/secondReview.cjs ${number}${fable ? ' --model fable' : ''} --post\``;
@@ -736,8 +737,9 @@ function reviewProcessNotice(number, guide = 'CONTRIBUTING.md', own = null, seco
         'They agree. ') : '. ') + 'A second review never changes the risk label.' : '';
   return `\n\n### Review process\n\nSee [Reviewing pull requests](${guide}). ` +
     approvalPolicy + formatRequirement(requirement) + ' The risk label is advisory ' +
-    'input to this policy: core developers can override it, and decide the level when the PR is ' +
-    `labelled \`${disputedLabel}\` or no report assessed the risk. ` +
+    `input to this policy: a core developer can set the level with a ${humanLabelList} label, ` +
+    'which then decides and which this review never changes. Core developers also decide the ' +
+    `level when the PR is labelled \`${disputedLabel}\` or no report assessed the risk. ` +
     'A core developer may run an optional second AI review, which does not see this report: ' +
     `${secondReviewCommand(number, false)} (Codex), or ${secondReviewCommand(number, true)}.` + shown;
 }
@@ -751,6 +753,12 @@ function reviewProcessNotice(number, guide = 'CONTRIBUTING.md', own = null, seco
 const riskLabels = {LOW: 'ai-risk: low', MEDIUM: 'ai-risk: medium', HIGH: 'ai-risk: high'};
 const incompleteLabel = 'ai-review: incomplete';
 const disputedLabel = 'ai-risk: disputed';
+// The level set by core developers. These labels are never managed here, so a
+// later push keeps them; a disagreement with this report is the two labels
+// differing.
+const humanRiskLabels = {LOW: 'risk: low', MEDIUM: 'risk: medium', HIGH: 'risk: high'};
+const humanLabelList = Object.values(humanRiskLabels).map(name => `\`${name}\``)
+  .join(', ').replace(/, ([^,]*)$/, ' or $1');
 async function setRiskLabels(github, context, number, risk, {failed = false, disputed = false} = {}) {
   const managed = failed ? [] : [...Object.values(riskLabels), incompleteLabel, disputedLabel];
   const wanted = failed ? [incompleteLabel] :
@@ -1121,7 +1129,7 @@ async function publish({github, context, core}, env = process.env, read = readCh
 }
 module.exports = {promptBudget, maxFullFiles, maxFullFileBytes, fullFileCandidates, fileText,
   numberLines, fetchFullFiles, buildReviewPrompt, riskLabels, incompleteLabel,
-  disputedLabel, setRiskLabels, secondMarker, secondReviewRisks, isDisputed, risks, schema, apiSchema, analyse,
+  disputedLabel, humanRiskLabels, setRiskLabels, secondMarker, secondReviewRisks, isDisputed, risks, schema, apiSchema, analyse,
   inputFile, replayContent, addUsage, retryDelay, clientOptions, maxRequests, analysisReasons,
   httpStatus, limits, maxReportChars, maxReportBytes, commentLimit, fitComment, validate,
   classifyRisk, componentRisk, reportRisk, pathRisk, referenceRisk, riskFloor, changedLines,
