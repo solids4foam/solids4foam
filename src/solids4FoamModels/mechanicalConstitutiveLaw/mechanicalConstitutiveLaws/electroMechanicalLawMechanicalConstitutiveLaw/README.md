@@ -173,7 +173,7 @@ used with a mixed formulation, as in `LandEtAl2015/problem3` run with
 - `regionName` is no longer read. `solvePressureEqn` is read by the solid
   model wherever it appears in the material's dictionary, including inside
   `passiveMechanicalLaw`, and applies to the whole mesh; see the
-  [material models page](../../../materialModels/README.md).
+  [material models page](../README.md).
 
 ### Example
 

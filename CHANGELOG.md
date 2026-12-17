@@ -893,6 +893,13 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- `src/solids4FoamModels/materialModels` is removed. The thermal model moves,
+  unchanged, to `src/solids4FoamModels/thermalModel`; downstream code that
+  includes its headers through `lnInclude` is not affected. The material
+  models page (the `constant/mechanicalProperties` user guide) moves to
+  `mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/README.md`, next to
+  the law pages, and the `constant/thermalProperties` documentation moves to
+  `src/solids4FoamModels/README.md`.
 - `RBFMeshMotionSolver` blends the interpolation error at the moving and fixed
   patch points into the nearby points, by default, which changes the results
   of existing cases that use it. The coarsened interpolation misses the

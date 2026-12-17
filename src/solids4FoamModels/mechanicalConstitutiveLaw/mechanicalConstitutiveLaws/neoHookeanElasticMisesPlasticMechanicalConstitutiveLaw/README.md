@@ -14,7 +14,7 @@ neoHookeanElasticMisesPlastic
 The formulation is the multiplicative one of Simo and Hughes (1998), with the
 isochoric elastic left Cauchy-Green tensor `bEbar` carried as history. The
 dictionary layout common to all laws is described in the
-[material models page](../../../materialModels/README.md).
+[material models page](../README.md).
 
 ---
 
