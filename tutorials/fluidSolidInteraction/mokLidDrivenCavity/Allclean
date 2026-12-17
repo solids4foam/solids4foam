@@ -18,9 +18,13 @@ fi
 rm -rf case.foam residuals deflection.pdf postProcessing dynamicCode
 (cd src && wclean libso)
 
-# Restore the default variants that Allrun relinks
+# Undo the monolithic variant links, then restore the default variants that
+# Allrun relinks
+solids4Foam::restoreCaseVariant .
 ln -nsf fsiProperties.iqnils constant/fsiProperties
 ln -nsf solidProperties.highOrder constant/solid/solidProperties
+ln -nsf solidProperties.monolithicStandard \
+    constant/solid/solidProperties.monolithic
 ln -nsf fvSolution.relaxed system/fluid/fvSolution
 ln -nsf dynamicMeshDict.displacementLaplacian constant/fluid/dynamicMeshDict
 

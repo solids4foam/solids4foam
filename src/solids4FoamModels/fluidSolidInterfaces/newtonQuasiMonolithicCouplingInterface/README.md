@@ -106,10 +106,10 @@ On the fluid interface patch:
   `snGrad` of the adjacent fluid cell velocity; the matrix-free residual
   contains the full form.
 
-On the solid interface patch, use a `solidTraction` condition, as for the
-partitioned couplings, with a zero `pressure`: the coupling sets the complete
-interface traction, and a nonzero pressure, which the solid would apply in
-addition to it, stops the run.
+On the solid interface patch of `D`, use a `solidTraction` condition, as for the
+partitioned couplings, with a zero `pressure`; `U` is `zeroGradient` there. The
+coupling sets the complete interface traction, and a nonzero pressure, which the
+solid would apply in addition to it, stops the run.
 
 ## Fluid Mesh Motion
 
@@ -468,7 +468,9 @@ monolithic variant are:
   `meshMotionTotalDisplacement` fluid mesh motion stiffened near the plate and
   the cylinder;
 - `womersleyTube`, against the exact Womersley solution;
-- `3dTube`, a 3-D pressure wave in an elastic tube.
+- `3dTube`, a 3-D pressure wave in an elastic tube;
+- `mokLidDrivenCavity`, a very thin, very flexible membrane under a
+  lid-driven cavity flow.
 
 The verification drivers of `womersleyTube` (`Allverify --monolithic`),
 `TurekHron2006` (`Allverify --coupling monolithic`) and `3dTube`
