@@ -50,6 +50,7 @@ RUN apt-get update && \
 RUN git clone --depth 1 -b v${PETSC_VERSION} \
         https://gitlab.com/petsc/petsc.git /opt/petsc-src && \
     cd /opt/petsc-src && \
+    OPENBLAS_LIB="/usr/lib/$(gcc -print-multiarch)/libopenblas.so" && \
     ./configure \
       --prefix=/opt/petsc \
       --with-debugging=0 \
@@ -57,8 +58,8 @@ RUN git clone --depth 1 -b v${PETSC_VERSION} \
       --with-64-bit-indices=0 \
       --with-mpi=1 \
       --with-openmp=0 \
-      --with-blas-lib=/usr/lib/x86_64-linux-gnu/libopenblas.so \
-      --with-lapack-lib=/usr/lib/x86_64-linux-gnu/libopenblas.so \
+      --with-blas-lib="${OPENBLAS_LIB}" \
+      --with-lapack-lib="${OPENBLAS_LIB}" \
       --with-mumps=1 --download-mumps \
       --with-hypre=1 --download-hypre \
       --download-scalapack \

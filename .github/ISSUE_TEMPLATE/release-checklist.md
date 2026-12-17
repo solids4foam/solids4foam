@@ -36,9 +36,9 @@ assignees: ""
 ## Docker images
 
 - [ ] Run `docker-release.yml` (workflow_dispatch) with the new version tag
-- [ ] Pull each pushed image (`openfoam-v2512`, `openfoam-v2412`,
-      `openfoam-v2312`, `openfoam-9`, `foam-extend-4.1`) and sanity-check it
-      runs a tutorial
+- [ ] Pull each pushed image (`openfoam-v2612`, `openfoam-v2512`,
+      `openfoam-v2412`, `openfoam-v2312`, `openfoam-9`, `foam-extend-4.1`) and
+      sanity-check it runs a tutorial
 - [ ] Run `docker-promote-latest.yml` (workflow_dispatch) for the validated
       primary image
 
