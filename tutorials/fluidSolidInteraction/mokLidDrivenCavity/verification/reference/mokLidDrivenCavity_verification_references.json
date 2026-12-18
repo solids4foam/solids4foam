@@ -47,12 +47,29 @@
         {"name": "standard_ny8", "nx": 64, "solid_ny": 8, "delta_t": 0.1, "solid": "standard"},
         {"name": "highOrder_ny8", "nx": 64, "solid_ny": 8, "delta_t": 0.1, "solid": "highOrder"}
       ]
+    },
+    "monolithicMesh": {
+      "members": [
+        {"name": "mesh16", "nx": 16, "solid_ny": 8, "delta_t": 0.2, "solid": "velocity", "coupling": "monolithic"},
+        {"name": "mesh32", "nx": 32, "solid_ny": 8, "delta_t": 0.1, "solid": "velocity", "coupling": "monolithic"},
+        {"name": "mesh64", "nx": 64, "solid_ny": 8, "delta_t": 0.05, "solid": "velocity", "coupling": "monolithic"},
+        {"name": "mesh96", "nx": 96, "solid_ny": 8, "delta_t": 0.025, "solid": "velocity", "coupling": "monolithic"}
+      ]
+    },
+    "monolithicTimestep": {
+      "members": [
+        {"name": "dt0.1", "nx": 64, "solid_ny": 8, "delta_t": 0.1, "solid": "velocity", "coupling": "monolithic"},
+        {"name": "dt0.05", "nx": 64, "solid_ny": 8, "delta_t": 0.05, "solid": "velocity", "coupling": "monolithic"},
+        {"name": "dt0.025", "nx": 64, "solid_ny": 8, "delta_t": 0.025, "solid": "velocity", "coupling": "monolithic"}
+      ]
     }
   },
   "acceptance": {
     "envelope_tolerance": 0.05,
     "band_tolerance": 0.10,
     "converged_change_fraction": 0.01,
-    "noise_floor_fraction": 0.001
+    "noise_floor_fraction": 0.001,
+    "period_change_fraction": 0.005,
+    "mesh_non_orthogonality_deg": 70
   }
 }

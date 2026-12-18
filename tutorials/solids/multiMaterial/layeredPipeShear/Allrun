@@ -59,7 +59,8 @@ esac
 
 if [[ "${APPROACH}" == "petscSnes" ]]
 then
-    solids4Foam::requirePetscOrExitSilently
+    # fvSolution.petscSnes uses the hypre preconditioner
+    solids4Foam::requirePetscWithHypreOrExitSilently
 fi
 
 # Compile the case-local utility that writes the traction on the outer surface

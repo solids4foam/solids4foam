@@ -262,6 +262,10 @@ private:
         //  analogous to rAUf in pressure-velocity coupling
         mutable autoPtr<surfaceScalarField> rAUfPtr_;
 
+        //- Scale of the pressure unknown and pressure rows of the mixed
+        //  PETSc system (setMixedPressureScale)
+        scalar mixedPressureScale_;
+
         //- Write frequency for residuals information
         const int infoFrequency_;
 
@@ -702,6 +706,22 @@ protected:
             const tangentRequest req,
             const word& fieldName = "impK"
         ) const;
+
+        //- Set the scale s of the mixed displacement-pressure PETSc system
+        //  (solvePressure) to the volume average of the implicit stiffness
+        //  impK, the laws' deviatoric scalar tangent. The PETSc pressure
+        //  unknown is p/s and the pressure rows are multiplied by s, which
+        //  leaves the roots unchanged. Set once, at construction, because
+        //  the PETSc solution vector keeps p/s between time steps
+        void setMixedPressureScale(const volScalarField& impK);
+
+        //- Scale of the mixed PETSc system: p = mixedPressureScale()*pHat,
+        //  with pHat the PETSc pressure unknown; the pressure rows of the
+        //  residual and Jacobian are multiplied by it
+        scalar mixedPressureScale() const
+        {
+            return mixedPressureScale_;
+        }
 
         //- Deformation gradient at the quadrature points, F = I + gradD.T(),
         //  from a total displacement gradient there. Sized and offset to

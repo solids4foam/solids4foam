@@ -10,12 +10,17 @@ then
     echo "Please source the OpenFOAM/FOAM bashrc first!"
     exit 1
 else
-    allowed_ver=(
-        "v2606" "v2512" "v2506" "v2412" "v2406" "v2312" "4.1" "9"
-    )
-    if ! [[ " ${allowed_ver[*]} " == *" $WM_PROJECT_VERSION "* ]]; then
+    # Of the June (v**06) releases of OpenFOAM.com, only the latest release is
+    # tested; the older ones are accepted but not tested
+    tested_ver=("v2612" "v2512" "v2412" "v2312" "4.1" "9")
+    untested_ver=("v2606" "v2506" "v2406")
+    if [[ " ${untested_ver[*]} " == *" $WM_PROJECT_VERSION "* ]]; then
+        echo "Note: solids4foam is not tested with OpenFOAM-$WM_PROJECT_VERSION"
+        echo "The tested versions are: ${tested_ver[*]}"
+    elif ! [[ " ${tested_ver[*]} " == *" $WM_PROJECT_VERSION "* ]]; then
         echo "Unsupported OpenFOAM version sourced: $WM_PROJECT_VERSION"
-        echo "The supported versions are: ${allowed_ver[*]}"
+        echo "The supported versions are: ${tested_ver[*]}"
+        echo "Accepted but not tested: ${untested_ver[*]}"
         exit 1
     fi
 fi

@@ -48,9 +48,10 @@ done
 if [[ "${coupling}" == "monolithic" ]]; then
     # The quasi-monolithic Newton approach requires PETSc and is only
     # implemented for OpenFOAM.com; its files are stored as *.monolithic
-    # variants
+    # variants, which use the hypre preconditioner
     solids4Foam::caseDoesNotRunWithFoamExtend
     solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+    solids4Foam::requirePetscWithHypreOrExitSilently
 fi
 
 # Start from the stored case

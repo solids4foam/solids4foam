@@ -46,7 +46,8 @@ do
     esac
 done
 
-solids4Foam::requirePetscOrExitSilently
+# PETSc, built with hypre for petscOptions.hypre, is required
+solids4Foam::requirePetscWithHypreOrExitSilently
 solids4Foam::caseDoesNotRunWithFoamExtend
 
 if [ ! -d constant/polyMesh ]
