@@ -74,6 +74,15 @@ then
         "GeometricField.C" \
         "$FOAM_SRC/foam/fields/GeometricFields/GeometricField" \
         "$FOAM_SRC/foam"
+
+    # Added overflow() handler for single-character writes
+    # (Codex).
+    replaceFile \
+        "foam-extend-4.1" \
+        "OSHA1stream.H" \
+        "$FOAM_SRC/foam/db/IOstreams/hashes" \
+        "$FOAM_SRC/foam"
+
 elif [[ $WM_PROJECT_VERSION == v* ]]
 then
     # Fix time index storage in the storeOldTimes function

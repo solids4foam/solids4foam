@@ -24,6 +24,8 @@ License
 #include <vector>
 #include "FieldSumOp.H"
 
+#include "primitivePatchInterpolation.H"
+
 using namespace Foam;
 
 defineTypeNameAndDebug(RBFMeshMotionSolver, 0);
@@ -53,6 +55,7 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
     motionSolver(mesh),
 #endif
     motionCenters(mesh.boundaryMesh().size(), vectorField(0)),
+    pointMotion_(mesh.boundaryMesh().size(), vectorField(0)), // ZT, FSB Zagreb
     accumulatedMotionCentersField_
     (
         IOobject
@@ -92,6 +95,7 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
     nbPoints(0),
     faceCellCenters(true),
     cpu(false),
+    motionCentersSet_(false),
     corrector(false),
     k(0)
 {
@@ -209,12 +213,31 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
     assert(rbfFunction);
 
     bool polynomialTerm = dict.lookupOrDefault("polynomial", false);
-    bool cpu = dict.lookupOrDefault("cpu", false);
-    this->cpu = dict.lookupOrDefault("fullCPU", false);
-    std::shared_ptr<rbf::RBFInterpolation> rbfInterpolator(new rbf::RBFInterpolation(rbfFunction, polynomialTerm, cpu));
 
-    if (this->cpu == true)
-        assert(cpu == true);
+    // The "cpu" option selects the memory-lean formulation, where the
+    // factorisation of the interpolation matrix is stored and back-substituted
+    // at each interpolation, instead of storing the explicit (dense)
+    // interpolation matrix.
+    // The "fullCPU" option additionally discards the factorisation after every
+    // mesh motion update, forcing the control point positions and the
+    // factorisation to be recomputed from the current (deformed) mesh. This is
+    // only meaningful for the "cpu" formulation, hence "fullCPU" implies "cpu".
+    this->cpu = dict.lookupOrDefault("fullCPU", false);
+    bool cpu = dict.lookupOrDefault("cpu", false);
+
+    if (this->cpu && !cpu)
+    {
+        if (dict.found("cpu"))
+        {
+            WarningInFunction
+                << "cpu is disabled but fullCPU is enabled: "
+                << "enabling cpu, as required by fullCPU" << endl;
+        }
+
+        cpu = true;
+    }
+
+    std::shared_ptr<rbf::RBFInterpolation> rbfInterpolator(new rbf::RBFInterpolation(rbfFunction, polynomialTerm, cpu));
 
     const bool coarsening =
         readBool(coeffDict.subDict("coarsening").lookup("enabled"));
@@ -291,6 +314,7 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
     Info << "    interpolation function = " << function << endl;
     Info << "    interpolation polynomial term = " << polynomialTerm << endl;
     Info << "    interpolation cpu formulation = " << cpu << endl;
+    Info << "    interpolation full cpu formulation = " << this->cpu << endl;
     Info << "    coarsening = " << coarsening << endl;
     Info << "        coarsening tolerance = " << tol << endl;
     Info << "        coarsening reselection tolerance = " << tolLivePointSelection << endl;
@@ -323,11 +347,66 @@ tmp<pointField> RBFMeshMotionSolver::curPoints() const
 }
 
 // As a first step, the motion is defined in the
-void RBFMeshMotionSolver::setMotion(const Field<vectorField> & motion)
+void RBFMeshMotionSolver::setMotion(const Field<vectorField> & pointMotion)
 {
     // Input checking
 
-    assert(motion.size() == mesh().boundaryMesh().size());
+    // ZT, FSB Zagreb
+    assert(pointMotion.size() == mesh().boundaryMesh().size());
+    // assert(motion.size() == mesh().boundaryMesh().size());
+
+    // Check if pointMotion is point field
+    forAll(pointMotion, ipatch)
+    {
+        const vectorField & pmpatch = pointMotion[ipatch];
+
+        // Check whether the size of patch pointMotion is equal
+	// to number of points in patch
+	assert(pmpatch.size() == mesh().boundaryMesh()[ipatch].meshPoints().size());
+    }
+
+    // Store point motion (ZT, FSB Zagreb)
+    this->pointMotion_ = pointMotion;
+
+    Field<vectorField> motion(mesh().boundaryMesh().size());
+    if (faceCellCenters)
+    {
+	// ZT, FSB Zagreb: Calculate face-center displacements
+	// by interpolating face-points
+	forAll(mesh().boundaryMesh(), patchI)
+	{
+	    motion[patchI] = vectorField
+	    (
+		mesh().boundaryMesh()[patchI].size(),
+		vector::zero
+	    );
+
+	    bool isMovingPatch = false;
+	    forAll(movingPatchIDs, j)
+	    {
+		if (patchI == movingPatchIDs[j])
+		    isMovingPatch = true;
+	    }
+
+	    if (isMovingPatch)
+	    {
+		// Create interpolator
+		primitivePatchInterpolation interp
+		(
+		    mesh().boundaryMesh()[patchI]
+		);
+
+		// Set motion of FSI interface
+		motion[patchI] =
+		    interp.pointToFaceInterpolate(pointMotion[patchI]);
+	    }
+	}
+    }
+    else
+    {
+	// Use sepecified point motion field
+	motion = this->pointMotion_;
+    }
 
     forAll(motion, ipatch)
     {
@@ -340,7 +419,8 @@ void RBFMeshMotionSolver::setMotion(const Field<vectorField> & motion)
         if (not faceCellCenters && mpatch.size() > 0)
             assert(mpatch.size() == mesh().boundaryMesh()[ipatch].meshPoints().size());
 
-        // Check whether the size of a moving patch is equal to the number of face centers in the patch
+        // Check whether the size of a moving patch is equal
+	// to the number of face centers in the patch
         // First check if patchid is a moving patch
         bool movingPatch = false;
         forAll(movingPatchIDs, movingPatchI)
@@ -355,7 +435,8 @@ void RBFMeshMotionSolver::setMotion(const Field<vectorField> & motion)
         if (not faceCellCenters && movingPatch)
             assert(mpatch.size() == mesh().boundaryMesh()[ipatch].meshPoints().size());
 
-        // Set values on motionCentersField boundary
+        // ZT, FSB Zagreb: This boundary assignment is incorrect because
+        // motion can be either a point field or a face field.
 #ifdef OPENFOAM_NOT_EXTEND
         accumulatedMotionCentersField_.boundaryFieldRef()[ipatch] = motion[ipatch];
 #else
@@ -364,6 +445,7 @@ void RBFMeshMotionSolver::setMotion(const Field<vectorField> & motion)
     }
 
     motionCenters = motion;
+    motionCentersSet_ = true;
 }
 
 void RBFMeshMotionSolver::updateMesh(const mapPolyMesh &)
@@ -375,16 +457,25 @@ void RBFMeshMotionSolver::solve()
 {
     assert(motionCenters.size() == mesh().boundaryMesh().size());
 
-    // Copy motionCentersField to motionCenters
-    forAll(accumulatedMotionCentersField_.boundaryField(), patchI)
+    if (!motionCentersSet_)
     {
-        motionCenters[patchI] =
-            accumulatedMotionCentersField_.boundaryField()[patchI]
-          - accumulatedMotionCentersField_.prevIter().boundaryField()[patchI];
+        // ZT, FSB Zagreb: This is also incorrect because accumulatedMotionCentersField_
+        // is a volVectorField, while motionCenters can be either a point field or a
+        // face field, depending on faceCellCenters.
+        forAll(accumulatedMotionCentersField_.boundaryField(), patchI)
+        {
+            motionCenters[patchI] =
+                accumulatedMotionCentersField_.boundaryField()[patchI]
+              - accumulatedMotionCentersField_.prevIter().boundaryField()
+                [
+                    patchI
+                ];
+        }
     }
 
     // Update previous field
     accumulatedMotionCentersField_.storePrevIter();
+    motionCentersSet_ = false;
 
 
     /*
@@ -956,6 +1047,32 @@ void RBFMeshMotionSolver::solve()
                 valuesInterpolationField[meshPoints[j]] = Foam::vector::zero;
         }
     }
+
+
+    // ZT, FSB Zagreb
+    // Apply the prescribed displacement to the moving patches and
+    // exclude them from RBF interpolation. Necessary only if faceCellCentres is true.
+    if (faceCellCenters)
+    {
+	forAll(mesh().boundaryMesh(), i)
+	{
+	    const labelList & meshPoints = mesh().boundaryMesh()[i].meshPoints();
+
+	    bool isMovingPatch = false;
+	    forAll(movingPatchIDs, j)
+	    {
+		if (i == movingPatchIDs[j])
+		    isMovingPatch = true;
+	    }
+
+	    if (isMovingPatch)
+	    {
+		for (int j = 0; j < meshPoints.size(); j++)
+		    valuesInterpolationField[meshPoints[j]] = this->pointMotion_[i][j];
+	    }
+	}
+    }
+
 
     /*
      * Step 6: Set the motion of the mesh vertices

@@ -90,6 +90,15 @@ then
         "GeometricField.C" \
         "$FOAM_SRC/foam/fields/GeometricFields/GeometricField" \
         "$FOAM_SRC/foam"
+
+    # Added overflow() handler for single-character writes
+    # (Codex).
+    checkAndReport \
+        "foam-extend-4.1" \
+        "OSHA1stream.H" \
+        "$FOAM_SRC/foam/db/IOstreams/hashes" \
+        "$FOAM_SRC/foam"
+
     if [ $? -ne 0 ]; then result=1; fi
 elif [[ $WM_PROJECT_VERSION == v* ]]
 then

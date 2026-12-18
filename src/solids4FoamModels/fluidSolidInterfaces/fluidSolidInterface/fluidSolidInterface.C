@@ -1168,7 +1168,7 @@ void Foam::fluidSolidInterface::moveFluidMesh()
             {
                 motion[patchI] = vectorField
                 (
-                    fluidMesh().boundaryMesh()[patchI].size(), vector::zero
+                    fluidMesh().boundaryMesh()[patchI].nPoints(), vector::zero
                 );
             }
 
@@ -1189,8 +1189,9 @@ void Foam::fluidSolidInterface::moveFluidMesh()
                 );
 
                 // Set motion of FSI interface
-                motion[fluidPatchIndices()[interfaceI]] =
-                    interp.pointToFaceInterpolate(interfacePatchMotion);
+                motion[fluidPatchIndices()[interfaceI]] = interfacePatchMotion;
+                // motion[fluidPatchIndices()[interfaceI]] =
+                //     interp.pointToFaceInterpolate(interfacePatchMotion);
             }
 
             // Set motion field in RBF motion solver
