@@ -65,7 +65,7 @@ from the cell, and a zero-gradient pressure) makes the gradient of the
 displacement error, and so the pressure, first order in about three cell
 layers next to the boundary, while the displacement stays second order
 overall. The displacement-only `petscSnes` approach, with the pressure
-reconstructed as $-K \operatorname{tr}(\nabla \boldsymbol{u})$, gives the same
+reconstructed as $$-K \operatorname{tr}(\nabla \boldsymbol{u})$$, gives the same
 orders (1.50 and 0.90). The largest errors are at the corners and edges;
 excluding the cells within 0.05 m of the boundary gives second-order pressure
 convergence (2.2 and 2.1), whereas excluding only the cells that own a

@@ -957,7 +957,10 @@ nonLinGeomUpdatedLagSolid::nonLinGeomUpdatedLagSolid
             "for example:\n\n"
             "    rTol    1e-06;\n"
             "    aTol    1e-50;\n"
-            "    sTol    1e-10;\n";
+            "    sTol    1e-10;\n\n"
+            "For criteria close to those of the removed entries, set aTol to "
+            "the\nvalue of solutionTolerance and sTol to that of "
+            "alternativeTolerance.\n";
 
         if (solutionAlg() == solutionAlgorithm::PETSC_SNES)
         {
