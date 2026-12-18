@@ -510,6 +510,25 @@ void leastSquaresStencil::calcFaceRegion() const
     {
         faceRegion[faceI] = region[own[faceI]];
     }
+
+    // Local option (materialInterfaceReconstruction jointFit):
+    // a face between two materials takes cells of both materials (-1: no
+    // filter), on the owner side here and on the neighbour side below, so
+    // both sides hold the same two-material reconstruction. With
+    // interfaceTractionWeighting softer this is the earlier local scheme
+    // (one stencil over the interface, evaluated by the softer material); it
+    // keeps the high-order Jacobian consistent with the residual
+    if (jointFitMaterialInterface(mesh_))
+    {
+        const boolList& interfaceFace = materialInterfaceFace();
+        forAll(interfaceFace, faceI)
+        {
+            if (interfaceFace[faceI])
+            {
+                faceRegion[faceI] = -1;
+            }
+        }
+    }
 }
 
 
@@ -1099,6 +1118,7 @@ void leastSquaresStencil::calcFacesStencil() const
         const labelList& region = cellRegion();
         const labelUList& own = mesh_.faceOwner();
         const labelUList& nei = mesh_.faceNeighbour();
+        const bool combinedInterface = jointFitMaterialInterface(mesh_);
 
         for (label faceI = 0; faceI < mesh_.nInternalFaces(); ++faceI)
         {
@@ -1106,8 +1126,12 @@ void leastSquaresStencil::calcFacesStencil() const
 
             if (neiRegion != region[own[faceI]])
             {
+                // Combined option: the neighbour side takes the same
+                // two-material stencil as the owner side
                 interfaceNeighbourStencil[faceI] =
-                    buildFacesStencil
+                    combinedInterface
+                  ? facesStencil[faceI]
+                  : buildFacesStencil
                     (
                         faceI,
                         remoteCells,

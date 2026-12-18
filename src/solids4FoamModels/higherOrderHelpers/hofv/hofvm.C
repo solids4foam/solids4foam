@@ -420,6 +420,46 @@ static label hofvmLaplacianPETSc
     const label nCoeffCmpts = blockSize*blockSize;
     List<PetscScalar> values(nCoeffCmpts, 0.0);
 
+    // Local change (#708 branch): faces between two materials. The residual
+    // takes the face traction as ownWeight*(owner side) + (1 - ownWeight)*
+    // (neighbour side), each side reconstructed from its own stencil and
+    // evaluated by its own material (solidModel::combineInterfaceTraction).
+    // Assemble the same combination here: the owner-side coefficients with
+    // the owner cell's coefficient, the neighbour-side coefficients
+    // (interfaceNeighbourFacesStencil) with the neighbour cell's, weighted by
+    // the registered materialInterfaceOwnerWeight. Scalar-coefficient path
+    // and internal faces only; processor interface faces keep the owner side.
+    // The neighbour-side accessors may be collective, so every rank calls
+    // them, including a rank with no faces, whose interface face list is
+    // empty
+    const boolList& interfaceFaceFlags =
+        reconstruction.stencil().materialInterfaceFace();
+    const CompactListList<label>* neiStencilsPtr =
+        diffusivityPtr
+      ? reconstruction.interfaceNeighbourFaceGradStencilPtr()
+      : nullptr;
+#ifdef FOAMEXTEND
+    List<CompactListList<vector>>* neiGradCoeffsPtr =
+        neiStencilsPtr
+      ? const_cast<List<CompactListList<vector>>*>
+        (
+            reconstruction.interfaceNeighbourFaceGradCoeffsPtr()
+        )
+      : nullptr;
+#else
+    const List<CompactListList<vector>>* neiGradCoeffsPtr =
+        neiStencilsPtr
+      ? reconstruction.interfaceNeighbourFaceGradCoeffsPtr()
+      : nullptr;
+#endif
+    const surfaceScalarField* ownWeightPtr =
+        mesh.foundObject<surfaceScalarField>("materialInterfaceOwnerWeight")
+      ? &mesh.lookupObject<surfaceScalarField>
+        (
+            "materialInterfaceOwnerWeight"
+        )
+      : nullptr;
+
     // Loop over internal faces
     forAll(owner, faceI)
     {
@@ -435,6 +475,82 @@ static label hofvmLaplacianPETSc
         const PetscInt globalNeiRow =
             petscSnesHelper.globalCells().toGlobal(neiCellID);
         const labelUList stencil = stencils[faceI];
+
+        if (neiGradCoeffsPtr && interfaceFaceFlags[faceI])
+        {
+            const scalar wOwn =
+                ownWeightPtr
+              ? Foam::primitiveField(*ownWeightPtr)[faceI]
+              : 0.5;
+            const scalarField& gammaCells = *diffusivityPtr;
+            auto& neiStencils = compactListListCRef(*neiStencilsPtr);
+            const labelUList neiStencil = neiStencils[faceI];
+
+            for (label sideI = 0; sideI < 2; ++sideI)
+            {
+                const scalar w = (sideI == 0 ? wOwn : 1.0 - wOwn);
+                if (w == 0)
+                {
+                    continue;
+                }
+                const scalar gSide =
+                    gammaCells[sideI == 0 ? ownCellID : neiCellID];
+                const labelUList sideStencil =
+                    (sideI == 0 ? stencil : neiStencil);
+#ifdef FOAMEXTEND
+                CompactListList<vector>& sideCoeffs =
+#else
+                const CompactListList<vector>& sideCoeffs =
+#endif
+                (
+                    sideI == 0 ? gradCoeffs[faceI] : (*neiGradCoeffsPtr)[faceI]
+                );
+
+                forAll(faceQuadWeights[faceI], qpI)
+                {
+                    const scalar quadPointW = faceQuadWeights[faceI][qpI];
+
+                    forAll(sideStencil, cI)
+                    {
+                        const tensor coeff =
+                            w*calcCoeff
+                            (
+                                gSide,
+                                quadPointW,
+                                sideCoeffs[qpI][cI],
+                                faceNormal
+                            );
+
+                        addTensorCoeff
+                        (
+                            matrix,
+                            values,
+                            coeff,
+                            globalOwnRow,
+                            sideStencil[cI],
+                            blockSize,
+                            nScalarEqns,
+                            rowOffset,
+                            colOffset
+                        );
+                        addTensorCoeff
+                        (
+                            matrix,
+                            values,
+                            -coeff,
+                            globalNeiRow,
+                            sideStencil[cI],
+                            blockSize,
+                            nScalarEqns,
+                            rowOffset,
+                            colOffset
+                        );
+                    }
+                }
+            }
+
+            continue;
+        }
 
         forAll(faceQuadWeights[faceI], qpI)
         {
@@ -902,6 +1018,10 @@ label Foam::hofvm::initialiseJacobian
         );
     }
 
+    // Collective: called on every rank, including one with no faces
+    const CompactListList<label>* initNeiStencilsPtr =
+        reconstruction.interfaceNeighbourFaceGradStencilPtr();
+
     forAll(owner, faceI)
     {
         const label ownCellID = owner[faceI];
@@ -913,6 +1033,23 @@ label Foam::hofvm::initialiseJacobian
             const label globalCellID = faceStencil[cI];
             rowCols[ownCellID].insert(globalCellID);
             rowCols[neiCellID].insert(globalCellID);
+        }
+
+        // Local change (#708 branch): the neighbour-side stencil of a face
+        // between two materials enters the high-order Jacobian too
+        if
+        (
+            initNeiStencilsPtr
+         && reconstruction.stencil().materialInterfaceFace()[faceI]
+        )
+        {
+            auto& neiStencils = compactListListCRef(*initNeiStencilsPtr);
+            const labelUList neiStencil = neiStencils[faceI];
+            forAll(neiStencil, cI)
+            {
+                rowCols[ownCellID].insert(neiStencil[cI]);
+                rowCols[neiCellID].insert(neiStencil[cI]);
+            }
         }
 
         // Here we will insert cells that are being used by stabilisation
@@ -1367,10 +1504,30 @@ void Foam::hofvm::insertAlphaStabIntoPETScMatrix
         }
     };
 
+    // Local change: on faces between two materials the residual scales the
+    // stabilisation by interfaceStabilisationScaleFactor/scaleFactor
+    // (solidModel::addInterfaceStabilisation, PR #708); apply the same
+    // factor here (registered as materialInterfaceStabMultiplier)
+    const surfaceScalarField* interfaceMultPtr =
+        mesh.foundObject<surfaceScalarField>("materialInterfaceStabMultiplier")
+      ? &mesh.lookupObject<surfaceScalarField>
+        (
+            "materialInterfaceStabMultiplier"
+        )
+      : nullptr;
+
     // Internal-face stabilisation is added to the owner cell and subtracted
     // from the neighbour cell.
     forAll(owner, faceI)
     {
+        const scalar interfaceMult =
+            interfaceMultPtr
+          ? Foam::primitiveField(*interfaceMultPtr)[faceI]
+          : 1.0;
+        if (interfaceMult == 0)
+        {
+            continue;
+        }
         const label ownCellID = owner[faceI];
         const label neiCellID = neighbour[faceI];
         const PetscInt globalOwnRow =
@@ -1378,7 +1535,7 @@ void Foam::hofvm::insertAlphaStabIntoPETScMatrix
         const PetscInt globalNeiRow =
             petscSnesHelper.globalCells().toGlobal(neiCellID);
         const scalar faceScale =
-            scaleFactor*diffusivityI[faceI]*magSfI[faceI]
+            interfaceMult*scaleFactor*diffusivityI[faceI]*magSfI[faceI]
            /max(mag(nI[faceI] & deltaI[faceI]), VSMALL);
 
         // Insert owner side

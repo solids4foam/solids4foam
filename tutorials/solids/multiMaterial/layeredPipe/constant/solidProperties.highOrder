@@ -29,10 +29,18 @@ linearGeometryTotalDisplacementCoeffs
     // The residual is high order and is solved matrix-free with PETSc SNES
     solutionAlgorithm    PETScSNES;
 
+    // Reconstruction on the faces between the two materials:
+    // twoSided (default): one stencil per side, each within its own material
+    // jointFit: one stencil over both materials, shared by the two sides;
+    // movingLeastSquares only, and much less accurate, as the displacement
+    // gradient jumps at the interface (6.5e-3 against 5.1e-5 here)
+    // materialInterfaceReconstruction twoSided;
+
     highOrderCoeffs
     {
-        // The high-order Jacobian is not supported with more than one
-        // material
+        // The high-order Jacobian also works with more than one material:
+        // each side of an interface face enters with its own stencil and
+        // stiffness
         highOrderJacobian false;
         highOrderResidual true;
 

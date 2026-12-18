@@ -124,6 +124,12 @@ class cellLeastSquares
         //- Face-gradient reconstruction coefficients
         mutable autoPtr<List<CompactListList<vector>>> faceGradCoeffsPtr_;
 
+        //- Addressing for interfaceNeighbourFaceGradCoeffsPtr_: neighbour
+        //  cell's stencil followed by the neighbour cell itself; empty for
+        //  other faces
+        mutable autoPtr<CompactListList<label>>
+            interfaceNeighbourFaceGradStencilPtr_;
+
         //- Gradient coefficients at the face quadrature points of the
         //  neighbour side of the material interfaces: the neighbour cell's
         //  polynomial, over its cell stencil followed by the cell itself;
@@ -253,8 +259,8 @@ class cellLeastSquares
         //  weighted coefficients for fixed-value boundary faces
         void calcFaceGradCoeffs() const;
 
-        //- Calculate the gradient coefficients at the face quadrature points
-        //  of the neighbour side of the material interfaces
+        //- Calculate the stencil and gradient coefficients at the face
+        //  quadrature points of the neighbour side of the material interfaces
         void calcInterfaceNeighbourFaceGradCoeffs() const;
 
         //- Return prescribed boundary quadrature-point addressing
@@ -405,6 +411,14 @@ public:
 
         //- Return face-gradient reconstruction coefficients
         virtual const List<CompactListList<vector>>& faceGradCoeffs() const;
+
+        //- Neighbour-side interface face-gradient stencil (local change)
+        virtual const CompactListList<label>*
+        interfaceNeighbourFaceGradStencilPtr() const;
+
+        //- Neighbour-side interface face-gradient coefficients (local change)
+        virtual const List<CompactListList<vector>>*
+        interfaceNeighbourFaceGradCoeffsPtr() const;
 
         //- Clear owned geometry-dependent data and coefficients
         virtual void clear() const;

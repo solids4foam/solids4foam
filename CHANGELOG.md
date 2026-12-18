@@ -8,6 +8,27 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- The high-order Jacobian (`highOrderJacobian true`) with more than one
+  material: on an internal material interface face both sides' reconstruction
+  coefficients are assembled, each with its own cell's stiffness, weighted
+  like the interface traction in the residual, with the stabilisation scaled
+  by `interfaceStabilisationScaleFactor`. `kExactLeastSquares` and
+  `pointLeastSquares` (through `cellLeastSquares`) now support the per-side
+  material interface reconstruction and processor interfaces, as
+  `movingLeastSquares` does. On `layeredPipe` the high-order Jacobian takes
+  the linear iterations from 22-24 to 2 (`movingLeastSquares`) and 6
+  (`kExactLeastSquares`, `pointLeastSquares`), up to a stiffness ratio of
+  20 000, with the same answer.
+- `materialInterfaceReconstruction twoSided | jointFit` in the solid model
+  coefficients. `twoSided` (default) reconstructs each side of a material
+  interface face from its own material. `jointFit` shares one stencil over
+  both materials, with `movingLeastSquares` only; it is much less accurate, as
+  the displacement gradient jumps at the interface, and is kept as an option.
+  `layeredPipe/testInterfaceOptions.sh` tests both.
+- Optional traction stiffness damping in `linGeomTotalDispSolid` and
+  `nonLinGeomTotalLagTotalDispSolid`: `tractionStiffnessDamping` (s) adds
+  `beta*(t - t0)/dt` to the face traction, and `tractionDampingInJacobian`
+  scales the stiffness of the Jacobian by `1 + beta/dt`. Off by default.
 - `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
   with the RBF mesh motion solver and its default boundary error blending. On
   the coarse mesh it runs to t = 1 s with a valid mesh, while without the
@@ -1883,6 +1904,13 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `leastSquaresS4fVectors` in parallel multi-material cases: every rank now
+  initialises the communication schedule before any material-dependent work,
+  also a rank with no cells of one material. The cells left with too few
+  effective samples once traction faces and material interfaces are excluded
+  are reported (`sparseCells=`), and get the wide stencil, as rank-deficient
+  cells already do, with `wideStencilForSparseSamples true` in the solid model
+  coefficients (default off, as it changes their gradient).
 - `leastSquaresS4f`: the test that decides whether a cell's face stencil is
   rank-deficient, and so takes the wider point-cell stencil, no longer uses
   `eigenValues(symmTensor)` (#863). Its errors depend on the variant. On

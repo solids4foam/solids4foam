@@ -372,6 +372,14 @@ private:
         //- Return the face quadrature points gradient coefficients
         virtual const List<CompactListList<vector>>& faceGradCoeffs() const;
 
+        //- Neighbour-side interface face-gradient stencil (local change)
+        virtual const CompactListList<label>*
+        interfaceNeighbourFaceGradStencilPtr() const;
+
+        //- Neighbour-side interface face-gradient coefficients (local change)
+        virtual const List<CompactListList<vector>>*
+        interfaceNeighbourFaceGradCoeffsPtr() const;
+
         // Read-only access to the cell-centre coefficient tables. These allow
         // a solver to assemble its own high-order operators directly, rather
         // than going through the evaluation functions below. Row cellI is

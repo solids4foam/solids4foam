@@ -18,6 +18,7 @@ License
 \*---------------------------------------------------------------------------*/
 
 #include "cellZoneInterface.H"
+#include "Switch.H"
 #include "fvMesh.H"
 #include "IOdictionary.H"
 #include "volFields.H"
@@ -250,6 +251,132 @@ namespace Foam
 
         return interface;
     }
+
+    // The solid model coefficients sub-dictionary holding the material
+    // interface options, or nullptr when there is none
+    static const dictionary* solidModelCoeffsDict(const fvMesh& mesh)
+    {
+        const objectRegistry& db = mesh.time();
+
+        if (!db.foundObject<IOdictionary>("solidProperties"))
+        {
+            return nullptr;
+        }
+
+        const IOdictionary& props =
+            db.lookupObject<IOdictionary>("solidProperties");
+
+        if (!props.found("solidModel"))
+        {
+            return nullptr;
+        }
+
+        const word model(props.lookup("solidModel"));
+        const word coeffs(model + "Coeffs");
+
+        if (props.found(coeffs))
+        {
+            return &props.subDict(coeffs);
+        }
+
+        // Derived solidModels (e.g. thermalTotalLagRestart,
+        // thermalNonLinGeomTotalLagTotalDispSolid) inherit their base-class
+        // Coeffs sub-dictionary rather than defining <model>Coeffs.
+        static const char* const baseCoeffs[] =
+        {
+            "nonLinearGeometryTotalLagrangianTotalDisplacementCoeffs",
+            "nonLinearGeometryUpdatedLagrangianCoeffs",
+            "linearGeometryTotalDisplacementCoeffs"
+        };
+
+        for (const char* const fb : baseCoeffs)
+        {
+            if (props.found(fb))
+            {
+                return &props.subDict(fb);
+            }
+        }
+
+        return nullptr;
+    }
+
+
+    // materialInterfaceReconstruction in the solid model coeffs:
+    //  - twoSided (default): #708's reconstruction, one stencil per side,
+    //    each within its own material
+    //  - jointFit: one least-squares stencil over both materials, shared by
+    //    the two sides of a material interface face
+    word materialInterfaceReconstruction(const fvMesh& mesh)
+    {
+        const dictionary* dictPtr = solidModelCoeffsDict(mesh);
+
+        if (!dictPtr)
+        {
+            return word("twoSided");
+        }
+
+        const dictionary& dict = *dictPtr;
+
+        // The earlier switch of this branch read backwards (true meant one
+        // shared stencil); stop rather than silently use the default
+        if (dict.found("twoSidedMaterialInterface"))
+        {
+            FatalIOErrorInFunction(dict)
+                << "twoSidedMaterialInterface has been replaced by "
+                << "materialInterfaceReconstruction." << nl
+                << "    twoSidedMaterialInterface true  ->  "
+                << "materialInterfaceReconstruction jointFit;" << nl
+                << "    twoSidedMaterialInterface false ->  "
+                << "materialInterfaceReconstruction twoSided;"
+                << exit(FatalIOError);
+        }
+
+        const word reconstruction
+        (
+            dict.lookupOrDefault<word>
+            (
+                "materialInterfaceReconstruction",
+                "twoSided"
+            )
+        );
+
+        if (reconstruction != "twoSided" && reconstruction != "jointFit")
+        {
+            FatalIOErrorInFunction(dict)
+                << "Unknown materialInterfaceReconstruction '"
+                << reconstruction << "'." << nl
+                << "    Valid reconstructions are twoSided and jointFit"
+                << exit(FatalIOError);
+        }
+
+        return reconstruction;
+    }
+
+
+    bool jointFitMaterialInterface(const fvMesh& mesh)
+    {
+        return materialInterfaceReconstruction(mesh) == "jointFit";
+    }
+
+
+    // wideStencilForSparseSamples in the solid model coeffs, default false:
+    // in leastSquaresS4fVectors, give a cell the wide stencil when too few
+    // samples are left once traction faces and material interfaces are
+    // excluded. Off by default, as it changes the gradient of such cells
+    // (for example the corner cells of a 2-D mesh with two traction faces)
+    bool wideStencilForSparseSamples(const fvMesh& mesh)
+    {
+        const dictionary* dictPtr = solidModelCoeffsDict(mesh);
+
+        return
+            dictPtr
+         && dictPtr->lookupOrDefault<Switch>
+            (
+                "wideStencilForSparseSamples",
+                false
+            );
+    }
+
 
 } // End namespace Foam
 
