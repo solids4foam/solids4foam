@@ -918,12 +918,35 @@ run_high_order_processor_interface_arm() {
     fi
 
     ( cd "${dir}" && ./Allclean > /dev/null 2>&1 ) || true
-    ( cd "${dir}" && run_bounded ./Allrun parallel interface \
-        > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+    (
+        cd "${dir}" || exit 1
+        if [[ "${variant}" == emptyProcessor ]]
+        then
+            # Open MPI refuses to start more processes than cores, and a
+            # GitHub runner has two cores; the empty processor does no work,
+            # so oversubscribing costs nothing. Open MPI 4 reads
+            # OMPI_MCA_rmaps_base_oversubscribe; Open MPI 5 launches through
+            # PRRTE, which reads PRTE_MCA_rmaps_default_mapping_policy
+            : "${OMPI_MCA_rmaps_base_oversubscribe:=1}"
+            : "${PRTE_MCA_rmaps_default_mapping_policy:=:oversubscribe}"
+            export OMPI_MCA_rmaps_base_oversubscribe
+            export PRTE_MCA_rmaps_default_mapping_policy
+        fi
+        run_bounded ./Allrun parallel interface > "${ALLRUN_LOGFILE}" 2>&1
+    ) || true
 
     if solids4Foam::regressionCaseSkipped "${dir}/${ALLRUN_LOGFILE}"
     then
         echo "SKIP: ${arm} does not run in this environment"
+        return
+    fi
+
+    if grep -q "not enough slots available" \
+        "${dir}/${SOLVER_LOGFILE}" 2>/dev/null
+    then
+        echo "FAIL: ${arm}: mpirun refused to start the processes;" \
+            "see ${dir}/${SOLVER_LOGFILE}"
+        failures=$((failures + 1))
         return
     fi
 
