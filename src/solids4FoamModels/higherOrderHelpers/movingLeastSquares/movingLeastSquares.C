@@ -107,7 +107,10 @@ movingLeastSquares::cellThirdGradCoeffs() const
 const CompactListList<label>*
 movingLeastSquares::interfaceNeighbourFaceGradStencilPtr() const
 {
-    if (stencil().materialInterfaceFace().empty())
+    // Collective: the neighbour-side stencil and coefficients exchange halo
+    // data, so a rank with no faces, whose interface face list is empty, takes
+    // part as long as any rank has an interface
+    if (!returnReduce(!stencil().materialInterfaceFace().empty(), orOp<bool>()))
     {
         return nullptr;
     }
@@ -119,7 +122,10 @@ movingLeastSquares::interfaceNeighbourFaceGradStencilPtr() const
 const List<CompactListList<vector>>*
 movingLeastSquares::interfaceNeighbourFaceGradCoeffsPtr() const
 {
-    if (stencil().materialInterfaceFace().empty())
+    // Collective: the neighbour-side stencil and coefficients exchange halo
+    // data, so a rank with no faces, whose interface face list is empty, takes
+    // part as long as any rank has an interface
+    if (!returnReduce(!stencil().materialInterfaceFace().empty(), orOp<bool>()))
     {
         return nullptr;
     }

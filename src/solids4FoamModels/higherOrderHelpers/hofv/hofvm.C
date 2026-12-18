@@ -428,11 +428,14 @@ static label hofvmLaplacianPETSc
     // the owner cell's coefficient, the neighbour-side coefficients
     // (interfaceNeighbourFacesStencil) with the neighbour cell's, weighted by
     // the registered materialInterfaceOwnerWeight. Scalar-coefficient path
-    // and internal faces only; processor interface faces keep the owner side
+    // and internal faces only; processor interface faces keep the owner side.
+    // The neighbour-side accessors may be collective, so every rank calls
+    // them, including a rank with no faces, whose interface face list is
+    // empty
     const boolList& interfaceFaceFlags =
         reconstruction.stencil().materialInterfaceFace();
     const CompactListList<label>* neiStencilsPtr =
-        (diffusivityPtr && interfaceFaceFlags.size())
+        diffusivityPtr
       ? reconstruction.interfaceNeighbourFaceGradStencilPtr()
       : nullptr;
 #ifdef FOAMEXTEND
@@ -1015,10 +1018,9 @@ label Foam::hofvm::initialiseJacobian
         );
     }
 
+    // Collective: called on every rank, including one with no faces
     const CompactListList<label>* initNeiStencilsPtr =
-        reconstruction.stencil().materialInterfaceFace().size()
-      ? reconstruction.interfaceNeighbourFaceGradStencilPtr()
-      : nullptr;
+        reconstruction.interfaceNeighbourFaceGradStencilPtr();
 
     forAll(owner, faceI)
     {
