@@ -243,7 +243,7 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
 
   where $$\mathbf{n}_f$$ is outward unit normal vector, $$\boldsymbol{\sigma}$$
   is Cauchy stress and $$N_f$$ is number of faces on specified patch. Subscript
-  $f$ is used to denote face centre value. In the case of TL formulation, the
+  $$f$$ is used to denote face centre value. In the case of TL formulation, the
   current boundary unit normal vector $$\mathbf{n}_f$$ is calculated using total
   deformation gradient and its Jacobian
   $$J \: \mathbf{F}_{inv}^T \cdot \mathbf{n}_f$$.
@@ -310,7 +310,7 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
   $$
 
   where $$\mathbf{n}_f$$ is outward unit normal vector, $$\boldsymbol{\sigma}$$
-  is Cauchy stress, $\mathbf{u}$ is displacement vector and $$N_f$$ is number of
+  is Cauchy stress, $$\mathbf{u}$$ is displacement vector and $$N_f$$ is number of
   faces on specified patch. Subscript $$f$$ is used to denote face centre value.
   In the case of TL formulation, the current boundary unit normal vector
   $$\mathbf{n}_f$$ is calculated using total deformation gradient and its
@@ -367,7 +367,7 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
 ## `solidKineticEnergy`
 
 - **Function object purpose**
-  Reports the kinetic energy $E_k$ of a solid:
+  Reports the kinetic energy $$E_k$$ of a solid:
 
   $$
   E_k = \displaystyle{\frac{1}{2} \sum_{N_P} \rho_P \;( \mathbf{v}_P
@@ -736,7 +736,7 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
   - `referencePoint` is a coordinate at which the potential energy is zero.
 
   ```note
-  The value for the uniform gravity field $g$ is specified at `constant/g`!
+  The value for the uniform gravity field $$g$$ is specified at `constant/g`!
   ```
 
 - **Optional arguments**

@@ -28,7 +28,7 @@ The problem is 1-D axisymmetric in nature, but for demonstration purposes one
 eighth of the vessel is modelled here and symmetry planes are used. The outer
 surface of the vessel is stress/traction free and the heat flux is given by
 Newton’s law of cooling (a simplified convection boundary condition). The
-internal pressure and temperature are a function of time $t$:
+internal pressure and temperature are a function of time $$t$$:
 
 $$
 \begin{align}

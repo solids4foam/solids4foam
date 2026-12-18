@@ -24,13 +24,13 @@ $$
 \sin(4\pi x)\sin(2\pi y)\sin(\pi z),
 $$
 
-where $a_x=2\times10^{-6}$ m, $a_y=4\times10^{-6}$ m, and
-$a_z=6\times10^{-6}$ m. The tutorial-local library supplies the corresponding
+where $$a_x=2\times10^{-6}$$ m, $$a_y=4\times10^{-6}$$ m, and
+$$a_z=6\times10^{-6}$$ m. The tutorial-local library supplies the corresponding
 body force, displacement boundary condition, analytical stress, and error
 function object.
 
 The default case uses the segregated solution procedure and a regular
-$5\times5\times5$ hexahedral mesh, so it runs quickly:
+$$5\times5\times5$$ hexahedral mesh, so it runs quickly:
 
 ```bash
 ./Allrun
@@ -89,7 +89,7 @@ solution procedure:
 
 The pressure is compression positive, $\boldsymbol\sigma =
 \tilde{\boldsymbol\sigma} - p\mathbf{I}$, and the pressure equation is
-$-p/K - \nabla\cdot\boldsymbol{u} = 0$ plus stabilisation. For this linear
+$$-p/K - \nabla\cdot\boldsymbol{u} = 0$$ plus stabilisation. For this linear
 elastic solution the analytical pressure is
 
 $$
@@ -119,17 +119,17 @@ Writing pDifference field
 
 As for the displacement and stress (whose second column is labelled
 "mean L2"), the cell RMS is the root mean square over cells, unweighted. The
-volume-weighted RMS, $\sqrt{\sum_P V_P e_P^2 / \sum_P V_P}$, is the
-continuous $L^2$ norm of the cell-wise constant error divided by the square
+volume-weighted RMS, $$\sqrt{\sum_P V_P e_P^2 / \sum_P V_P}$$, is the
+continuous $$L^2$$ norm of the cell-wise constant error divided by the square
 root of the domain volume; on this uniform mesh the two coincide. The values
-above are those of the default $5^3$ mesh. Displacement-only approaches are unaffected.
+above are those of the default $$5^3$$ mesh. Displacement-only approaches are unaffected.
 
 The solver always scales the mixed PETSc system: the pressure unknown is
-stored as $p/s$ and the pressure rows are multiplied by $s$, the volume
-average of the implicit stiffness (here $\tfrac{4}{3}\mu$). The converged
-solution is unchanged. Without it, the first Krylov solve on the $10^3$ to
-$20^3$ and finer meshes fails, because the matrix-free differencing step,
-scaled by the unknowns, is too small for pressures of order $10^6$ Pa. With
+stored as $$p/s$$ and the pressure rows are multiplied by $$s$$, the volume
+average of the implicit stiffness (here $$\tfrac{4}{3}\mu$$). The converged
+solution is unchanged. Without it, the first Krylov solve on the $$10^3$$ to
+$$20^3$$ and finer meshes fails, because the matrix-free differencing step,
+scaled by the unknowns, is too small for pressures of order $$10^6$$ Pa. With
 the scaling no linear solve fails, so the case keeps PETSc's default limit of
 one failed linear solve per Newton solve. The tests require nonlinear
 convergence and report any failed linear solves with their PETSc reasons
