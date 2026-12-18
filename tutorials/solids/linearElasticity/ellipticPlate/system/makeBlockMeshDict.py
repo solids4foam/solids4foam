@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 #*--------------------------------*- C++ -*----------------------------------*#
 # solids4foam: solid mechanics and fluid-solid interaction simulations        #
-# Version:     v2.3                                                           #
+# Version:     v3.0                                                           #
 # Web:         https://solids4foam.github.io                                  #
 # Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  #
 #              producer and distributor of the OpenFOAM software via          #
