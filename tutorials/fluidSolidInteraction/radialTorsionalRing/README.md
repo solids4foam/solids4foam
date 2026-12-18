@@ -44,8 +44,12 @@ The fields depend on $$r$$ and $$t$$ only (the rotationally invariant
 $$n = 0$$ branch). The reference solution (`verification/scripts/
 rt_reference.py`) solves the reduced 1-D problem with Gauss-Lobatto-Legendre
 modes in the solid and Chebyshev collocation in the fluid. It has been checked
-against an independently coded coupled solver, symbolic derivations and
-several limiting cases.
+against a separately coded coupled solver, symbolic derivations and several
+limiting cases, all by the same author and AI-assisted tooling. Its numerical
+evaluation error is about 3e-8 of the peak, set by its spatial resolution
+(`verification/referenceChecks/`). It is a provisional category A reference:
+the reduction to the $$n = 0$$ branch is exact for this loading, but the
+stability of $$n \neq 0$$ modes has not been examined.
 
 ### Table 1: Problem Parameters
 
@@ -212,8 +216,11 @@ each M3 run 45-70 minutes.
   max|reference| on M1, M2 and M3. The transmitted viscous normal wall
   stress is 0.90, 0.96 and 0.98 of the reference on M1, M2 and M3 (combined
   drive), so its deficit also halves with each refinement.
-- **Combined:** the wall torque and shear traction converge at orders
-  1.7-1.9 and the drive torque at 2.2-2.3. The rotation, wall velocity and
+- **Combined:** the errors of the wall torque, shear traction and drive
+  torque decrease monotonically, with nominal orders 1.7-2.3, but their M3
+  errors (0.9-2.0e-3) are of the size of the run-to-run variation (see
+  Verification Status), so no order is claimed for them. The rotation, wall
+  velocity and
   angular momenta converge at orders 1.5-1.8 between M1 and M2 but at 1.3-1.4
   between M2 and M3, although their self-convergence orders stay at 1.7-2.0.
   On M3, these errors are 1.3-2.3e-3 of max|reference|. Halving the time
@@ -233,3 +240,49 @@ fall further. The rotational quantities of the torsion drive show no such
 drop: most stay at orders of 1.85-2.0, and the fluid angular momentum at 1.7.
 
 The time step is the same on all meshes, so no temporal order is claimed.
+
+### Verification Status
+
+<!-- markdownlint-disable MD013 -->
+
+| Quantity | Torsion | Combined | Radial |
+| :-- | :-- | :-- | :-- |
+| $$\alpha_B$$, wall velocity, $$H_f$$, $$H_s$$ | core | supplementary (order falls to 1.26-1.40) | not applicable |
+| $$T_B$$, $$\sigma_{r\theta}$$, $$T_A$$ | core | supplementary (monotone; M2-M3 order not established) | not applicable |
+| $$u_B$$, $$\sigma_{rr}$$, $$p_b$$ | supplementary (low order) | supplementary (first order) | supplementary (first order) |
+| viscous normal stress $$\sigma_{nv}$$ | not verified (first order; 63% error on M3) | supplementary (first order) | supplementary (first order) |
+| temporal order | not established | not established | not established |
+
+<!-- markdownlint-enable MD013 -->
+
+Core: monotone convergence to the reference at orders close to two on both
+mesh pairs. Supplementary: monotone convergence at a lower or falling order,
+or an order that the run-to-run variation does not allow to be established;
+"first order" means convergence below the nominal second order, not an
+unsuitable quantity. Not verified: an error that is not small against the
+quantity. All entries rest on one time step and one partition per mesh.
+
+- **Run-to-run variation.** Most steps were accepted on one relative residual
+  measure (the legacy minimum test, tolerance 1e-6), and M3 ran on 4 ranks
+  but M1 and M2 serially. The variation was not measured for these runs. With
+  an earlier solids4foam version it was about 2.4e-4 of the peak for the
+  torque-type quantities in the torsion drive (repeated M3 runs, same
+  partition) and 1.3e-3 in the combined drive (serial against 4-rank M2).
+  Under the torsion value the torsion torque orders remain consistent with
+  second order (M2-M3 order uncertain by about -0.24/+0.27, excluding the
+  partition change); under the combined value no combined torque order can
+  be established. The fall of the combined rotation and fluid angular
+  momentum orders is robust to both.
+- **Torsion viscous normal stress.** Its reference is at most 4.1 Pa, about
+  1% of the wall shear stress. Its maximum error (10.3, 5.1 and 2.6 Pa on
+  M1-M3) halves with each refinement but is still 63% of the reference on
+  M3; it equals 1.05-1.06 $$\mu w_{max} \Delta\theta / b$$ on all three
+  meshes, a dimensional indication of a first-order error of the azimuthal
+  velocity gradient, not a demonstrated scaling.
+- **Pressure solver.** GAMG with tolerance 1e-12, `relTol 0` and
+  `maxIter 1000` reaches its iteration limit in the radial and combined runs
+  (never in the torsion runs): at start-up, where the pressure is at
+  round-off level, and later in at most 2.1% of the steps (17 steps of the
+  radial M3 run at most), ending at residuals of at most 8.1e-12. Every step
+  passed the coupling test, and the observed orders show no sign of these
+  events, but their effect on the solution was not measured.

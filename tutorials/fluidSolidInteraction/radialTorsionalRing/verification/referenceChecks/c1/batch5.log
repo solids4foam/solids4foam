@@ -1,0 +1,2 @@
+_Ns48_Nf32 torsion ld mp=1 nsub=8 h=3.125e-04: wall 62.9s, mean Newton it 6.39 max 12
+_Ns64_Nf32 torsion ld mp=1 nsub=8 h=3.125e-04: wall 97.7s, mean Newton it 6.18 max 11

@@ -1,0 +1,16 @@
+Source revisions
+solids4foam radialTorsionalRing tutorial (PR #637):
+  96b468e5c  1 Nov 2026 (SairamPV94): reference, stokes_rigid_ring_check.py and its stored output (original_1nov/)
+  c54acb87c  10 Dec 2026 (P. Cardiff): commit used for Philip's 17 Dec runs and copied as ./rt_reference.py
+  683113e1b  merge commit of PR #637 into solids4foam development (17 Dec 2026); case files equal c54acb87c
+paper-fsi-verification PR #25 branch feature/rotational-fsi-benchmark head 1a577f6 (text that cites these checks)
+PR #25 comments: 4 Nov claims issuecomment-6641912314; 17 Dec response issuecomment-7815559364
+
+sha256 of model files
+72f9bea6a596e911ef70efd4115ddf41d5dcdef129f44dfd04233beaf4dd05cf  rt_reference.py
+f464e35ebd5a1da87fcb52966cfe7868811e7521d2a615a4b16fa7e9e3193ba3  rt_reference_1nov.py
+8a7d8982bee77241153052bcb14c0ab0d2f69a745c32347522977f38dc07bae1  original_1nov/make_reference_c54acb87c.py
+f464e35ebd5a1da87fcb52966cfe7868811e7521d2a615a4b16fa7e9e3193ba3  original_1nov/rt_reference.py
+9c7383af64f2e8c96291f25214d3d941d0b5f210832786e73b89ce6628e77f0b  original_1nov/stokes_rigid_ring_check.output_E2e8.txt
+08c8a92d607879814d690c2f61a5505cf1f1a1d38702487d5d299e7899a92388  original_1nov/stokes_rigid_ring_check.py
+git blob of rt_reference.py at c54acb87c: b2ce9789bd27f1a3610a5a3aefa9ea61941ea199; blob of ./rt_reference.py: b2ce9789bd27f1a3610a5a3aefa9ea61941ea199

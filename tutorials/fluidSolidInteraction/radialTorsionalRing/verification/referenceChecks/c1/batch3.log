@@ -1,0 +1,2 @@
+_Ns48_Nf32 combined f64 mp=1 nsub=16 h=1.563e-04: wall 105.1s, mean Newton it 6.21 max 12
+_Ns64_Nf32 combined f64 mp=1 nsub=16 h=1.563e-04: wall 169.2s, mean Newton it 6.46 max 12

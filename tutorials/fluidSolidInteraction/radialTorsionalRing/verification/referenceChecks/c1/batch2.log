@@ -1,0 +1,10 @@
+_Ns48_Nf32 combined rtol 1e-11 atol orig: wall 147.0s nfev 79542 njev 2555 nlu 12360
+_Ns48_Nf32 combined f64 mp=1 nsub=4 h=6.250e-04: wall 26.2s, mean Newton it 6.06 max 9
+_Ns48_Nf32 combined f64 mp=1 nsub=8 h=3.125e-04: wall 62.9s, mean Newton it 6.30 max 11
+_Ns64_Nf32 combined rtol 1e-11 atol orig: wall 1035.0s nfev 287070 njev 9321 nlu 58588
+_Ns64_Nf32 combined f64 mp=1 nsub=4 h=6.250e-04: wall 49.8s, mean Newton it 6.05 max 8
+_Ns64_Nf32 combined f64 mp=1 nsub=8 h=3.125e-04: wall 100.2s, mean Newton it 6.08 max 9
+_Ns48_Nf32 torsion rtol 1e-11 atol orig: wall 173.8s nfev 80604 njev 3589 nlu 11946
+_Ns48_Nf32 torsion f64 mp=1 nsub=4 h=6.250e-04: wall 31.1s, mean Newton it 6.10 max 10
+_Ns64_Nf32 torsion rtol 1e-11 atol orig: wall 793.3s nfev 211025 njev 8890 nlu 38606
+_Ns64_Nf32 torsion f64 mp=1 nsub=4 h=6.250e-04: wall 49.8s, mean Newton it 6.05 max 8

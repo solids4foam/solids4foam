@@ -1,0 +1,45 @@
+torsion rtol 1e-12 atol orig: wall 4.3s nfev 30268 njev 49 nlu 146
+torsion rtol 1e-13 atol orig: wall 4.1s nfev 30728 njev 16 nlu 90
+torsion rtol 1e-11 atol tight: wall 5.7s nfev 28844 njev 183 nlu 420
+torsion rtol 1e-12 atol tight: wall 7.0s nfev 47225 njev 85 nlu 214
+torsion rtol 1e-13 atol tight: wall 10.1s nfev 77747 njev 30 nlu 138
+torsion f64 mp=0 nsub=1 h=2.500e-03: wall 2.7s, mean Newton it 6.15 max 10
+torsion f64 mp=0 nsub=2 h=1.250e-03: wall 6.5s, mean Newton it 6.17 max 9
+torsion f64 mp=0 nsub=4 h=6.250e-04: wall 10.1s, mean Newton it 5.75 max 8
+torsion f64 mp=0 nsub=8 h=3.125e-04: wall 19.8s, mean Newton it 5.68 max 8
+torsion f64 mp=1 nsub=2 h=1.250e-03: wall 5.3s, mean Newton it 6.16 max 9
+torsion ld mp=1 nsub=2 h=1.250e-03: wall 6.8s, mean Newton it 6.56 max 10
+torsion f64 mp=1 nsub=4 h=6.250e-04: wall 10.2s, mean Newton it 5.77 max 9
+torsion ld mp=1 nsub=4 h=6.250e-04: wall 12.6s, mean Newton it 5.99 max 8
+torsion f64 mp=1 nsub=8 h=3.125e-04: wall 20.2s, mean Newton it 5.68 max 8
+torsion ld mp=1 nsub=8 h=3.125e-04: wall 27.7s, mean Newton it 5.78 max 9
+radial rtol 1e-12 atol orig: wall 1.9s nfev 16310 njev 2 nlu 40
+radial rtol 1e-13 atol orig: wall 2.0s nfev 16584 njev 2 nlu 36
+radial rtol 1e-11 atol tight: wall 2.1s nfev 13983 njev 3 nlu 70
+radial rtol 1e-12 atol tight: wall 2.9s nfev 24534 njev 2 nlu 74
+radial rtol 1e-13 atol tight: wall 5.2s nfev 43587 njev 2 nlu 74
+radial f64 mp=0 nsub=1 h=2.500e-03: wall 2.3s, mean Newton it 6.03 max 8
+radial f64 mp=0 nsub=2 h=1.250e-03: wall 4.7s, mean Newton it 6.49 max 11
+radial f64 mp=0 nsub=4 h=6.250e-04: wall 9.1s, mean Newton it 5.96 max 8
+radial f64 mp=0 nsub=8 h=3.125e-04: wall 19.9s, mean Newton it 5.24 max 8
+radial f64 mp=1 nsub=2 h=1.250e-03: wall 4.9s, mean Newton it 6.47 max 12
+radial ld mp=1 nsub=2 h=1.250e-03: wall 6.2s, mean Newton it 6.89 max 12
+radial f64 mp=1 nsub=4 h=6.250e-04: wall 9.0s, mean Newton it 5.96 max 9
+radial ld mp=1 nsub=4 h=6.250e-04: wall 12.0s, mean Newton it 6.52 max 10
+radial f64 mp=1 nsub=8 h=3.125e-04: wall 18.4s, mean Newton it 5.25 max 8
+ radial ld mp=1 nsub=8 h=3.125e-04: wall 25.0s, mean Newton it 5.53 max 8
+ combined rtol 1e-12 atol orig: wall 2.8s nfev 20939 njev 9 nlu 56
+ combined rtol 1e-13 atol orig: wall 2.9s nfev 21581 njev 4 nlu 48
+ combined rtol 1e-11 atol tight: wall 3.0s nfev 19263 njev 45 nlu 148
+ combined rtol 1e-12 atol tight: wall 4.3s nfev 32044 njev 13 nlu 70
+ combined rtol 1e-13 atol tight: wall 7.1s nfev 54597 njev 3 nlu 52
+ combined f64 mp=0 nsub=1 h=2.500e-03: wall 2.7s, mean Newton it 6.09 max 9
+ combined f64 mp=0 nsub=2 h=1.250e-03: wall 5.4s, mean Newton it 6.14 max 10
+ combined f64 mp=0 nsub=4 h=6.250e-04: wall 10.3s, mean Newton it 5.84 max 8
+ combined f64 mp=0 nsub=8 h=3.125e-04: wall 22.3s, mean Newton it 5.68 max 8
+ combined f64 mp=1 nsub=2 h=1.250e-03: wall 6.6s, mean Newton it 6.17 max 9
+ combined ld mp=1 nsub=2 h=1.250e-03: wall 7.9s, mean Newton it 6.83 max 10
+ combined f64 mp=1 nsub=4 h=6.250e-04: wall 10.6s, mean Newton it 5.84 max 8
+ combined ld mp=1 nsub=4 h=6.250e-04: wall 13.0s, mean Newton it 6.07 max 9
+ combined f64 mp=1 nsub=8 h=3.125e-04: wall 24.6s, mean Newton it 5.68 max 8
+ combined ld mp=1 nsub=8 h=3.125e-04: wall 30.1s, mean Newton it 5.80 max 9

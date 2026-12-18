@@ -63,6 +63,16 @@ geometric correction, $$O(n_\theta^{-2})$$.
 
 Errors are $$E = \max_t |q - q_{ref}| / \max_t |q_{ref}|$$ over
 $$t > 2\Delta t$$, and observed orders $$\log_2(E_1/E_2)$$ are reported only
-when the errors decrease monotonically. The full study (numerical acceptance
-driver, thresholds, time-step and strict-coupling checks, and the independent
-checks of the reference) is kept with the verification paper.
+when the errors decrease monotonically.
+
+## Checks of the reference
+
+`referenceChecks/` holds the scripts, logs and findings of the checks of
+`rt_reference.py` itself: integrator error against round-off (including
+extended-precision runs) and the rigid-ring Stokes-layer limit. They were
+made by the same author and AI-assisted tooling as the reference; see its
+README.
+
+The full analysis of the mesh study of December 2026 (time-step and coupling
+checks, order sensitivity) is on the branch of the closed draft
+philipcardiff/paper-fsi-verification#25, which is kept.
