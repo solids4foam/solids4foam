@@ -40,6 +40,12 @@ esac
 SOLIDS4FOAM_SED="${SOLIDS4FOAM_SED:-}"
 export SOLIDS4FOAM_SED
 
+# Scotch 7 maps the graph with one thread per core by default, which does not
+# give a repeatable decomposition: the processor of each cell, and hence the
+# parallel results, can change from run to run. Use one thread unless
+# SCOTCH_PTHREAD_NUMBER is already set.
+export SCOTCH_PTHREAD_NUMBER="${SCOTCH_PTHREAD_NUMBER:-1}"
+
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # Case format
 #
@@ -69,6 +75,23 @@ function solids4Foam::foamFlavour()
         echo "com"
     else
         echo "org"
+    fi
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# createPatchOptions
+#     Echoes the option that makes createPatch change the mesh only, for use as
+#     createPatch $(solids4Foam::createPatchOptions) -overwrite
+#     From OpenFOAM.com v2612, createPatch also reads and writes the fields in
+#     the time directory. It then fails if they have no entries for the patches
+#     it is about to remove. In the other variants, it does not change them, and
+#     it does not have the option.
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::createPatchOptions()
+{
+    if [[ $(solids4Foam::foamFlavour) == "com" && ${FOAM_API:-0} -ge 2612 ]]
+    then
+        echo "-no-fields"
     fi
 }
 
@@ -763,6 +786,192 @@ function solids4Foam::useForceDat()
     done
 }
 
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# selectCaseVariant
+#     Selects a variant of a case, e.g. a monolithic FSI setup stored alongside
+#     the default partitioned setup. Every file named <file>.<VARIANT> in the
+#     initial field, constant and system directories is linked to <file>. A
+#     <file> or link that is replaced is kept as <file>.default, and the links
+#     made are recorded so that restoreCaseVariant can undo them.
+# Arguments:
+#     1: CASE_DIR
+#     2: VARIANT
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::selectCaseVariant()
+{
+    # Check number of input parameters is correct
+    if [[ $# -ne 2 ]]
+    then
+        solids4Foam::err "selectCaseVariant: incorrect number of parameters"
+    fi
+
+    local CASE_DIR="$1"
+    local VARIANT="$2"
+    local RECORD="${CASE_DIR}/.solids4FoamCaseVariant"
+    local FILE
+    local BASE
+    local DIR
+    local KEPT
+
+    # Start from the stored case
+    solids4Foam::restoreCaseVariant "${CASE_DIR}"
+
+    while IFS= read -r DIR
+    do
+        while IFS= read -r -d '' FILE
+        do
+            BASE="${FILE%."${VARIANT}"}"
+
+            # A <file>.default left by an interrupted selection holds the
+            # original file, so it is never overwritten: <file> may then only
+            # be missing, or a link to the variant or to <file>.default
+            if [[ -e ${BASE}.default || -L ${BASE}.default ]]
+            then
+                if [[ -e ${BASE} || -L ${BASE} ]] \
+                && [[ "$(readlink "${BASE}")" != "${FILE##*/}" ]] \
+                && [[ "$(readlink "${BASE}")" != "${BASE##*/}.default" ]]
+                then
+                    solids4Foam::err "$(printf '%s ' \
+                        "selectCaseVariant: both ${BASE} and" \
+                        "${BASE}.default exist: keep the original as" \
+                        "${BASE} and remove the other")"
+                fi
+            fi
+
+            # Record the path relative to the case, so that the case can be
+            # restored from any directory, or after it has been copied, the
+            # link target, and whether an original is kept as
+            # <file>.default. It is recorded before the case is changed, so
+            # that restoreCaseVariant can undo an interrupted selection
+            KEPT=0
+            if [[ -e ${BASE}.default || -L ${BASE}.default \
+               || -e ${BASE} || -L ${BASE} ]]
+            then
+                KEPT=1
+            fi
+            printf '%s\t%s\t%s\n' \
+                "${BASE#"${CASE_DIR}"/}" "${FILE##*/}" "${KEPT}" \
+                >> "${RECORD}"
+
+            # Keep the file or link being replaced
+            if [[ -e ${BASE}.default || -L ${BASE}.default ]]
+            then
+                rm -f "${BASE}"
+            elif [[ -e ${BASE} || -L ${BASE} ]]
+            then
+                \mv "${BASE}" "${BASE}.default"
+            fi
+
+            echo "Using ${FILE##*/} for ${BASE#"${CASE_DIR}"/}"
+            ln -nsf "${FILE##*/}" "${BASE}"
+        done < <(find "${DIR}" -name "*.${VARIANT}" -print0)
+    done < <(
+        solids4Foam::fieldDirs "${CASE_DIR}"
+        echo "${CASE_DIR}/constant"
+        echo "${CASE_DIR}/system"
+    )
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# restoreCaseVariant
+#     Undoes selectCaseVariant: removes the links it made and restores the
+#     files it replaced. The operation is idempotent.
+# Arguments:
+#     1: CASE_DIR
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::restoreCaseVariant()
+{
+    # Check number of input parameters is correct
+    if [[ $# -ne 1 ]]
+    then
+        solids4Foam::err "restoreCaseVariant: incorrect number of parameters"
+    fi
+
+    local CASE_DIR="$1"
+    local RECORD="${CASE_DIR}/.solids4FoamCaseVariant"
+    local BASE
+    local TARGET
+    local KEPT
+    local LINK
+
+    if [[ ! -f ${RECORD} ]]
+    then
+        return 0
+    fi
+
+    while IFS=$'\t' read -r BASE TARGET KEPT
+    do
+        BASE="${CASE_DIR}/${BASE}"
+
+        # An original that is not kept as <file>.default is in place: the
+        # selection was interrupted before it was moved, or an interrupted
+        # restoration has already put it back
+        if [[ ${KEPT} == 1 && ! -e ${BASE}.default && ! -L ${BASE}.default ]]
+        then
+            continue
+        fi
+
+        # Remove the link made by selectCaseVariant, or a link to the kept
+        # original
+        if [[ -L ${BASE} ]]
+        then
+            LINK="$(readlink "${BASE}")"
+
+            if [[ -z ${TARGET} || ${LINK} == "${TARGET}" \
+               || ${LINK} == "${BASE##*/}.default" ]]
+            then
+                rm -f "${BASE}"
+            fi
+        fi
+
+        # Never overwrite a file: it is not a link made by selectCaseVariant
+        if [[ -e "${BASE}.default" || -L "${BASE}.default" ]]
+        then
+            if [[ -e ${BASE} || -L ${BASE} ]]
+            then
+                solids4Foam::err "$(printf '%s ' \
+                    "restoreCaseVariant: both ${BASE} and" \
+                    "${BASE}.default exist: keep the original as" \
+                    "${BASE} and remove the other")"
+            fi
+
+            \mv "${BASE}.default" "${BASE}"
+        fi
+    done < "${RECORD}"
+
+    rm -f "${RECORD}"
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# restoreCaseVariantInCopy
+#     Restores the stored case in a copy of a case in which a variant may be
+#     selected. A copy made with "<case>"/* misses the hidden record of the
+#     variant, so the copy would hold the variant links and the kept
+#     <file>.default originals with nothing to undo them. The record is copied,
+#     if there is one, and the variant is undone in the copy, before a script
+#     edits the copy's dictionaries: editing a variant link in place would
+#     replace it with a regular file that restoreCaseVariant refuses to
+#     overwrite.
+# Arguments:
+#     1: SOURCE_CASE_DIR
+#     2: TARGET_CASE_DIR
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::restoreCaseVariantInCopy()
+{
+    # Check number of input parameters is correct
+    if [[ $# -ne 2 ]]
+    then
+        solids4Foam::err \
+            "restoreCaseVariantInCopy: incorrect number of parameters"
+    fi
+
+    if [[ -f "$1/.solids4FoamCaseVariant" ]]
+    then
+        \cp -a "$1/.solids4FoamCaseVariant" "$2/"
+        solids4Foam::restoreCaseVariant "$2"
+    fi
+}
+
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # Print error message to stderr
 # Arguments:
@@ -870,6 +1079,73 @@ function solids4Foam::requirePetscOrExitSilently()
 
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# petscHasHypre
+#     Return success if PETSc is available (PETSC_DIR is set) and built with
+#     hypre, which cases using the hypre (BoomerAMG) preconditioner need, and
+#     failure otherwise. hypre is detected from PETSC_HAVE_HYPRE in
+#     petscconf.h, under $PETSC_DIR/$PETSC_ARCH (an in-place build) or
+#     $PETSC_DIR (an installed build). If petscconf.h is not found, a warning
+#     is printed and hypre is assumed to be available, so that PETSc reports
+#     a missing hypre itself. Regression scripts use it to skip the arms that
+#     need hypre
+# Arguments:
+#     None
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::petscHasHypre()
+{
+    if [[ -z "${PETSC_DIR:-}" ]]
+    then
+        return 1
+    fi
+
+    local conf=""
+    local dir
+    for dir in "${PETSC_DIR}/${PETSC_ARCH:-}" "${PETSC_DIR}"
+    do
+        if [[ -f "${dir}/include/petscconf.h" ]]
+        then
+            conf="${dir}/include/petscconf.h"
+            break
+        fi
+    done
+
+    if [[ -z "${conf}" ]]
+    then
+        echo "Warning: petscconf.h not found under PETSC_DIR, so hypre is"
+        echo "assumed to be available"
+        return 0
+    fi
+
+    grep -Eq "^#define PETSC_HAVE_HYPRE 1" "${conf}"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# requirePetscWithHypreOrExitSilently
+#     Exit cleanly (exit 0) if PETSc is not available, as
+#     requirePetscOrExitSilently does, or if it was built without hypre (see
+#     petscHasHypre), which cases using the hypre (BoomerAMG) preconditioner
+#     need
+# Arguments:
+#     None
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::requirePetscWithHypreOrExitSilently()
+{
+    solids4Foam::requirePetscOrExitSilently
+
+    if ! solids4Foam::petscHasHypre
+    then
+        echo
+        echo "Skipping this case as PETSc is not built with hypre"
+        echo "If you would like to run this case, rebuild PETSc with hypre"
+        echo "(e.g. configure it with --download-hypre)"
+        echo
+        exit 0
+    fi
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # downloadFile
 #     Download a file once, e.g. a tutorial's mesh archive from the solids4foam
 #     website, and check its SHA-256 sum. A file already present with the right
@@ -952,7 +1228,7 @@ function solids4Foam::regressionCaseSkipped()
         return 1
     fi
 
-    if grep -Eq "This case currently only runs in foam-extend|This case currently does not run with foam-extend|This case currently does not run with OpenFOAM.org|Skipping this case as it does not currently (working|run) with OpenFOAM.org|OpenFOAM-v[0-9]+ or a newer version is required|Skipping this case as PETSc is not installed|command not found, which is required for this case" "${LOG_FILE}"
+    if grep -Eq "This case currently only runs in foam-extend|This case currently does not run with foam-extend|This case currently does not run with OpenFOAM.org|Skipping this case as it does not currently (working|run) with OpenFOAM.org|OpenFOAM-v[0-9]+ or a newer version is required|Skipping this case as PETSc is not installed|Skipping this case as PETSc is not built with hypre|command not found, which is required for this case" "${LOG_FILE}"
     then
         return 0
     fi
@@ -1153,6 +1429,367 @@ function solids4Foam::checkFieldNorms()
     return 1
 }
 
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# setDictEntry
+#     Set the value of the first "KEY value;" entry of a dictionary file,
+#     keeping its indentation, whatever spaces or tabs separate the key from
+#     the value. When there is no such entry and AFTER_KEY is given, the entry
+#     is added after the first AFTER_KEY entry, at the same indentation. Only
+#     entries on one line are matched. Returns 1, with a message, when there
+#     is nothing to set or add, so a failed edit is never silent
+# Arguments:
+#     1: FILE
+#     2: KEY
+#     3: VALUE
+#     4: AFTER_KEY (optional)
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::setDictEntry()
+{
+    local FILE=$1
+    local KEY=$2
+    local VALUE=$3
+    local AFTER_KEY=${4:-}
+    local TMP
+
+    if [[ ! -f "${FILE}" ]]
+    then
+        echo "setDictEntry: no file ${FILE}"
+        return 1
+    fi
+
+    # Edit the file in place, through a symbolic link if it is one
+    TMP=$(mktemp) || return 1
+
+    if ! awk -v key="${KEY}" -v value="${VALUE}" -v after="${AFTER_KEY}" '
+        # The first word of an entry on one line, or "" if the line is not one
+        function entryKey(line,    rest, w)
+        {
+            rest = line
+            sub(/^[ \t]*/, "", rest)
+            if (index(rest, ";") == 0) return ""
+            split(rest, w, /[ \t;]+/)
+            return w[1]
+        }
+        function indent(line)
+        {
+            match(line, /^[ \t]*/)
+            return substr(line, 1, RLENGTH)
+        }
+        {
+            lines[NR] = $0
+        }
+        END {
+            set = 0
+            for (i = 1; i <= NR && !set; i++) {
+                if (entryKey(lines[i]) == key) {
+                    lines[i] = indent(lines[i]) key " " value ";"
+                    set = i
+                }
+            }
+            for (i = 1; i <= NR && !set && after != ""; i++) {
+                if (entryKey(lines[i]) == after) {
+                    lines[i] = lines[i] "\n" indent(lines[i]) key " " value ";"
+                    set = i
+                }
+            }
+            for (i = 1; i <= NR; i++) {
+                print lines[i]
+            }
+            exit !set
+        }
+    ' "${FILE}" > "${TMP}"
+    then
+        rm -f "${TMP}"
+        echo "setDictEntry: could not set ${KEY} in ${FILE}"
+        return 1
+    fi
+
+    cat "${TMP}" > "${FILE}" && rm -f "${TMP}"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# solverTimes
+#     Print the time of every step a solver log reports, one per line, in the
+#     order run
+# Arguments:
+#     1: LOG_FILE
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::solverTimes()
+{
+    awk '$1 == "Time" && $2 == "=" && NF == 3 {print $3}' "$1"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# firstSnesNorm
+#     Print the initial PETSc SNES residual norm of the step at the given time
+#     in a solver log, or nothing if there is none
+# Arguments:
+#     1: LOG_FILE
+#     2: TIME
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::firstSnesNorm()
+{
+    awk -v t="$2" '
+        $1 == "Time" && $2 == "=" && NF == 3 {
+            d = $3 - t
+            found = (d*d <= 1e-18*(1 + t*t))
+        }
+        found && /SNES Function norm/ {print $NF; exit}
+    ' "$1"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# restartCase
+#     Copy a case that has run to its end time and continue the copy from an
+#     earlier written time: the later times, the solver log and the
+#     postProcessing output are removed, startFrom is set to latestTime, and
+#     the solver is run, in parallel if NPROCS is given, the result then being
+#     reconstructed. Checks that the time continued from is the latest left.
+#     The case must have been run with "restart yes". Prints a FAIL message and
+#     returns 1 on failure
+# Arguments:
+#     1: FULL_CASE_DIR
+#     2: RESTART_CASE_DIR
+#     3: RESTART_TIME
+#     4: NPROCS (optional)
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::restartCase()
+{
+    local FULL=$1
+    local REST=$2
+    local RESTART_TIME=$3
+    local NPROCS=${4:-}
+    local dir name latest
+
+    rm -rf "${REST}" && cp -a "${FULL}" "${REST}" || return 1
+    rm -rf "${REST}/postProcessing" "${REST}"/log.solids4Foam* \
+        "${REST}"/log.reconstructPar* || return 1
+
+    # The times after the restart time, in the case and in every processor
+    # directory
+    for dir in "${REST}"/* "${REST}"/processor*/*
+    do
+        [[ -d "${dir}" ]] || continue
+        name="${dir##*/}"
+        [[ "${name}" =~ ^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$ ]] \
+            || continue
+        if awk "BEGIN {exit !(${name} > ${RESTART_TIME} + 1e-9)}"
+        then
+            rm -rf "${dir}" || return 1
+        fi
+    done
+
+    if [[ -n "${NPROCS}" ]]
+    then
+        latest=$(solids4Foam::latestTime "${REST}/processor0")
+    else
+        latest=$(solids4Foam::latestTime "${REST}")
+    fi
+
+    if [[ -z "${latest}" ]] \
+        || ! awk "BEGIN {d = ${latest} - ${RESTART_TIME}; exit !(d*d < 1e-18)}"
+    then
+        echo "FAIL: restart: the latest time left is '${latest}', not" \
+            "${RESTART_TIME}"
+        return 1
+    fi
+
+    if ! solids4Foam::setDictEntry "${REST}/system/controlDict" \
+        startFrom latestTime
+    then
+        echo "FAIL: restart: could not set startFrom"
+        return 1
+    fi
+
+    if [[ -n "${NPROCS}" ]]
+    then
+        (
+            cd "${REST}" || exit 1
+            set +u
+            solids4Foam::runParallel -o -n "${NPROCS}" solids4Foam \
+                > /dev/null || exit 1
+            grep -q "^End" log.solids4Foam || exit 1
+            solids4Foam::runApplication -o reconstructPar > /dev/null
+        )
+    else
+        ( cd "${REST}" && solids4Foam > log.solids4Foam 2>&1 )
+    fi || {
+        echo "FAIL: restart: the restarted run failed (see ${REST})"
+        return 1
+    }
+
+    return 0
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# compareFieldFiles
+#     Compare the internal values of two files of the same field, component by
+#     component: the largest difference must be at most TOL times the largest
+#     magnitude of the first, which must not be zero. Every value must be a
+#     finite number. Prints PASS or FAIL and returns 0 or 1
+# Arguments:
+#     1: LABEL
+#     2: FIELD_FILE_A
+#     3: FIELD_FILE_B
+#     4: TOL
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::compareFieldFiles()
+{
+    local LABEL=$1
+    local A=$2
+    local B=$3
+    local TOL=$4
+    local VA VB RESULT
+
+    if [[ ! -f "${A}" || ! -f "${B}" ]] \
+        || ! VA=$(solids4Foam::internalFieldValues "${A}") \
+        || ! VB=$(solids4Foam::internalFieldValues "${B}")
+    then
+        echo "FAIL: ${LABEL}: a field file is missing or unreadable"
+        return 1
+    fi
+
+    # Prints "max|a| max|a - b|", or nothing if the lengths differ or a value
+    # is not a finite number (nan, inf or empty)
+    RESULT=$(
+        paste <(echo "${VA}") <(echo "${VB}") \
+            | awk -F '\t' '
+                function isNumber(v)
+                {
+                    return v ~ /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/
+                }
+                NF != 2 || !isNumber($1) || !isNumber($2) {bad = 1}
+                {
+                    a = ($1 < 0 ? -$1 : $1); if (a > m) m = a
+                    d = $1 - $2; if (d < 0) d = -d; if (d > e) e = d
+                }
+                END {if (!bad && NR > 0) printf "%.6g %.6g\n", m, e}
+            '
+    )
+
+    if [[ -z "${RESULT}" ]]
+    then
+        echo "FAIL: ${LABEL}: the fields differ in size or hold a value" \
+            "that is not a finite number"
+        return 1
+    fi
+
+    local MAX ERR
+    IFS=" " read -r MAX ERR <<< "${RESULT}"
+
+    if awk "BEGIN {exit !(${MAX} > 0 && ${ERR} <= ${TOL}*${MAX})}"
+    then
+        echo "PASS: ${LABEL}: largest difference ${ERR}, largest value ${MAX}"
+        return 0
+    fi
+
+    echo "FAIL: ${LABEL}: largest difference ${ERR}, largest value ${MAX}," \
+        "tolerance ${TOL} relative"
+    return 1
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# checkSnesRestart
+#     Check a PETSc SNES run continued by restartCase against the run it was
+#     copied from:
+#     - the continued run resumes at FIRST_STEP and runs no step at or before
+#       RESTART_TIME;
+#     - the initial SNES residual of its first step matches that of the
+#       uninterrupted run to NORM_TOL relative. The SNES solution vector is
+#       seeded from the fields read at the restart time, so the two differ
+#       only through the precision they were written with, whereas a vector
+#       left at zero gives a residual of the size of the whole solution;
+#     - each named field at END_TIME matches to FIELD_TOL relative.
+#     Prints PASS or FAIL for each and returns the number of failures
+# Arguments:
+#     1: LABEL
+#     2: FULL_CASE_DIR
+#     3: RESTART_CASE_DIR
+#     4: RESTART_TIME
+#     5: FIRST_STEP
+#     6: END_TIME
+#     7: NORM_TOL
+#     8: FIELD_TOL
+#     9...: FIELDS
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::checkSnesRestart()
+{
+    local LABEL=$1
+    local FULL=$2
+    local REST=$3
+    local RESTART_TIME=$4
+    local FIRST_STEP=$5
+    local END_TIME=$6
+    local NORM_TOL=$7
+    local FIELD_TOL=$8
+    shift 8
+    local FIELD a b times first nFailed=0
+    local FULL_LOG="${FULL}/log.solids4Foam"
+    local REST_LOG="${REST}/log.solids4Foam"
+    local RE='^[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+)?$'
+
+    if [[ ! -f "${FULL_LOG}" || ! -f "${REST_LOG}" ]]
+    then
+        echo "FAIL: ${LABEL}: the solver logs are missing"
+        return 1
+    fi
+
+    times=$(solids4Foam::solverTimes "${REST_LOG}")
+    first=$(head -n 1 <<< "${times}")
+
+    if [[ -z "${first}" ]]
+    then
+        echo "FAIL: ${LABEL}: the restarted run ran no step"
+        nFailed=$((nFailed + 1))
+    elif ! awk -v a="${first}" -v b="${FIRST_STEP}" \
+        'BEGIN {exit !((a - b)^2 <= 1e-18*(1 + b*b))}'
+    then
+        echo "FAIL: ${LABEL}: the restarted run began at ${first}, not" \
+            "${FIRST_STEP}"
+        nFailed=$((nFailed + 1))
+    elif awk -v t="${RESTART_TIME}" '$1 <= t + 1e-9 {found = 1}
+        END {exit !found}' <<< "${times}"
+    then
+        echo "FAIL: ${LABEL}: the restarted run repeated a step at or" \
+            "before ${RESTART_TIME}"
+        nFailed=$((nFailed + 1))
+    else
+        echo "PASS: ${LABEL}: resumed at ${first}, after ${RESTART_TIME}"
+    fi
+
+    a=$(solids4Foam::firstSnesNorm "${FULL_LOG}" "${FIRST_STEP}")
+    b=$(solids4Foam::firstSnesNorm "${REST_LOG}" "${FIRST_STEP}")
+
+    # The pattern rejects empty values, nan and inf
+    if [[ ! "${a}" =~ ${RE} || ! "${b}" =~ ${RE} ]]
+    then
+        echo "FAIL: ${LABEL}: no valid initial SNES residual: '${b}' vs" \
+            "'${a}'"
+        nFailed=$((nFailed + 1))
+    elif awk -v a="${a}" -v b="${b}" -v tol="${NORM_TOL}" \
+        'BEGIN {exit !(a > 0 && (a - b)^2 <= (tol*a)^2)}'
+    then
+        echo "PASS: ${LABEL}: initial SNES residual ${b} vs ${a}"
+    else
+        echo "FAIL: ${LABEL}: initial SNES residual ${b} vs ${a}"
+        nFailed=$((nFailed + 1))
+    fi
+
+    for FIELD in "$@"
+    do
+        solids4Foam::compareFieldFiles "${LABEL}: ${FIELD} at ${END_TIME}" \
+            "${FULL}/${END_TIME}/${FIELD}" "${REST}/${END_TIME}/${FIELD}" \
+            "${FIELD_TOL}" || nFailed=$((nFailed + 1))
+    done
+
+    return "${nFailed}"
+}
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # removeEmptyDirs
@@ -1447,8 +2084,7 @@ function solids4Foam::runSolidModel()
 
     # Other checks - to-do
     # 1. solidModel may use D, DD, pointD or other
-    # 2. Specify forms of boundary condition, e.g. solidTraction vs
-    #    blockSolidTraction
+    # 2. Specify forms of boundary condition, e.g. solidTraction
 
     # Run the case
     if [ ! -f "${CASE_DIR}/Allrun" ]; then

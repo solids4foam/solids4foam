@@ -23,6 +23,7 @@ License
 #include "fvMatrices.H"
 #include "addToRunTimeSelectionTable.H"
 #include "thermalRobinFvPatchScalarField.H"
+#include "IOmanip.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -38,154 +39,6 @@ namespace solidModels
 
 defineTypeNameAndDebug(thermalLinGeomSolid, 0);
 addToRunTimeSelectionTable(solidModel, thermalLinGeomSolid, dictionary);
-
-
-// * * * * * * * * * * *  Private Member Functions * * * * * * * * * * * * * //
-
-bool thermalLinGeomSolid::converged
-(
-    const int iCorr,
-#ifdef OPENFOAM_NOT_EXTEND
-    const SolverPerformance<vector>& solverPerfD,
-    const SolverPerformance<scalar>& solverPerfT,
-#else
-    const lduSolverPerformance& solverPerfD,
-    const lduSolverPerformance& solverPerfT,
-#endif
-    const volVectorField& D,
-    const volScalarField& T
-)
-{
-    // We will check a number of different residuals for convergence
-    bool converged = false;
-
-    // Calculate relative residuals
-    const scalar absResidualT =
-        gMax
-        (
-#ifdef OPENFOAM_NOT_EXTEND
-            DimensionedField<double, volMesh>
-            (
-                mag(T.internalField() - T.prevIter().internalField())
-            )
-#else
-            mag(T.internalField() - T.prevIter().internalField())
-#endif
-        );
-    const scalar residualT =
-        absResidualT
-       /max
-        (
-            gMax
-            (
-#ifdef OPENFOAM_NOT_EXTEND
-                DimensionedField<double, volMesh>
-                (
-                    mag(T.internalField() - T.oldTime().internalField())
-                )
-#else
-                    mag(T.internalField() - T.oldTime().internalField())
-#endif
-            ),
-            SMALL
-        );
-
-    const scalar residualD =
-        gMax
-        (
-#ifdef OPENFOAM_NOT_EXTEND
-            DimensionedField<double, volMesh>
-#endif
-            (
-                mag(D.internalField() - D.prevIter().internalField())
-               /max
-                (
-                    gMax
-                    (
-#ifdef OPENFOAM_NOT_EXTEND
-                        DimensionedField<double, volMesh>
-#endif
-                        (
-                            mag(D.internalField() - D.oldTime().internalField())
-                        )
-                    ),
-                    SMALL
-                )
-            )
-        );
-
-    // If one of the residuals has converged to an order of magnitude
-    // less than the tolerance then consider the solution converged
-    // force at least 1 outer iteration
-    if (iCorr > 1)
-    {
-        bool convergedD = false;
-        bool convergedT = false;
-
-        if
-        (
-            (
-                mag(solverPerfD.initialResidual()) < solutionTol()
-             && residualD < solutionTol()
-            )
-         || mag(solverPerfD.initialResidual()) < alternativeTol()
-         || residualD < alternativeTol()
-        )
-        {
-            convergedD = true;
-        }
-
-        if
-        (
-            (
-                solverPerfT.initialResidual() < solutionTol()
-             && residualT < solutionTol()
-            )
-         || solverPerfT.initialResidual() < alternativeTol()
-         || residualT < alternativeTol()
-         || absResidualT < absTTol_
-        )
-        {
-            convergedT = true;
-        }
-
-
-        if (convergedD && convergedT)
-        {
-            Info<< "    The residuals have converged" << endl;
-            converged = true;
-        }
-    }
-
-    // Print residual information
-    if (iCorr == 0)
-    {
-        Info<< "    Corr, res (T & D), relRes (T & D), iters (T & D)" << endl;
-    }
-    else if (iCorr % infoFrequency() == 0 || converged)
-    {
-        Info<< "    " << iCorr
-            << ", " << solverPerfT.initialResidual()
-            << ", " << mag(solverPerfD.initialResidual())
-            << ", " << residualT
-            << ", " << residualD
-            << ", " << solverPerfT.nIterations()
-            << ", " << solverPerfD.nIterations() << endl;
-
-        if (converged)
-        {
-            Info<< endl;
-        }
-    }
-    else if (iCorr == nCorr() - 1)
-    {
-        maxIterReached()++;
-        Warning
-            << "Max iterations reached within the enery-momentum loop" << endl;
-    }
-
-    return converged;
-}
 
 
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
@@ -236,14 +89,6 @@ thermalLinGeomSolid::thermalLinGeomSolid
         mesh(),
         dimensionedVector("0", dimTemperature/dimLength, vector::zero)
     ),
-    absTTol_
-    (
-        solidModelDict().lookupOrDefault<scalar>
-        (
-            "absoluteTemperatureTolerance",
-            1e-06
-        )
-    ),
     impK_(makeImpK()),
     impKf_(makeImpKf()),
     rImpK_(1.0/impK_)
@@ -252,6 +97,26 @@ thermalLinGeomSolid::thermalLinGeomSolid
 
     // A multi-material run needs a material-aware gradient
     checkFrameworkGradScheme(D().name());
+
+    // Stop rather than silently run with the default tolerances
+    if
+    (
+        solidModelDict().found("solutionTolerance")
+     || solidModelDict().found("alternativeTolerance")
+     || solidModelDict().found("absoluteTemperatureTolerance")
+    )
+    {
+        FatalIOErrorInFunction(solidModelDict())
+            << "solutionTolerance, alternativeTolerance and "
+            << "absoluteTemperatureTolerance are no longer used by "
+            << typeName << "." << nl
+            << "Set the convergence tolerances with rTol, aTol and sTol "
+            << "instead, for example:" << nl << nl
+            << "    rTol    1e-06;" << nl
+            << "    aTol    1e-50;" << nl
+            << "    sTol    1e-10;" << nl
+            << exit(FatalIOError);
+    }
 
     // Store T old time
     T_.oldTime();
@@ -300,14 +165,27 @@ bool thermalLinGeomSolid::evolve()
     D().correctBoundaryConditions();
 
     int iCorr = 0;
+    bool stop = false;
+    scalar residualNormT = 0;
+    scalar initialResidualNormT = 0;
+    scalar deltaXNormT = 0;
+    scalar xNormT = 0;
+    scalar residualNormD = 0;
+    scalar initialResidualNormD = 0;
+    scalar deltaXNormD = 0;
+    scalar xNormD = 0;
+    const convergenceParameters convParam =
+        readConvergenceParameters(solidModelDict());
+
+    // T and D are checked separately and silently; the residuals of both are
+    // written together below
+    convergenceParameters fieldConvParam = convParam;
+    fieldConvParam.writeResidualFrequency_ = 0;
+    fieldConvParam.writeConvergedReason_ = false;
 #ifdef OPENFOAM_NOT_EXTEND
-    SolverPerformance<vector> solverPerfD;
-    SolverPerformance<scalar> solverPerfT;
     SolverPerformance<scalar>::debug = 0;
     SolverPerformance<vector>::debug = 0;
 #else
-    lduSolverPerformance solverPerfD;
-    lduSolverPerformance solverPerfT;
     blockLduMatrix::debug = 0;
 #endif
 
@@ -331,14 +209,41 @@ bool thermalLinGeomSolid::evolve()
         // Under-relaxation the linear system
         TEqn.relax();
 
-        // Solve the linear system
-        solverPerfT = TEqn.solve();
+        // Solve the linear system and store the residual
+        residualNormT = mag(TEqn.solve().initialResidual());
+
+        // Norms of the T correction and of T
+        deltaXNormT =
+            sqrt
+            (
+                gSum
+                (
+                    magSqr
+                    (
+#ifdef OPENFOAM_NOT_EXTEND
+                        T_.primitiveField() - T_.prevIter().primitiveField()
+#else
+                        T_.internalField() - T_.prevIter().internalField()
+#endif
+                    )
+                )
+            );
+#ifdef OPENFOAM_NOT_EXTEND
+        xNormT = sqrt(gSum(magSqr(T_.primitiveField())));
+#else
+        xNormT = sqrt(gSum(magSqr(T_.internalField())));
+#endif
 
         // Under-relax the field
         T_.relax();
 
         // Update gradient of temperature
         gradT_ = fvc::grad(T_);
+
+        // Update the stress with the new temperature, so that the momentum
+        // equation sees the thermal load in this iteration rather than in the
+        // next; otherwise the first iteration may see no load at all
+        correctStress();
 
         // Store fields for under-relaxation and residual calculation
         D().storePrevIter();
@@ -377,8 +282,41 @@ bool thermalLinGeomSolid::evolve()
         // Enforce any cell displacements
         solidModel::setCellDisps(DEqn);
 
-        // Solve the linear system
-        solverPerfD = DEqn.solve();
+        // Solve the linear system and store the residual
+        residualNormD = mag(DEqn.solve().initialResidual());
+
+        // Norms of the D correction and of D
+        deltaXNormD =
+            sqrt
+            (
+                gSum
+                (
+                    magSqr
+                    (
+#ifdef OPENFOAM_NOT_EXTEND
+                        D().primitiveField() - D().prevIter().primitiveField()
+#else
+                        D().internalField() - D().prevIter().internalField()
+#endif
+                    )
+                )
+            );
+#ifdef OPENFOAM_NOT_EXTEND
+        xNormD = sqrt(gSum(magSqr(D().primitiveField())));
+#else
+        xNormD = sqrt(gSum(magSqr(D().internalField())));
+#endif
+
+        // Store the initial residuals
+        if (iCorr == 0)
+        {
+            initialResidualNormT = residualNormT;
+            initialResidualNormD = residualNormD;
+            Info<< "Initial Residual Norm (T, D) = " << initialResidualNormT
+                << ", " << initialResidualNormD << nl
+                << "Initial Solution Norm (T, D) = " << xNormT
+                << ", " << xNormD << endl;
+        }
 
         // Under-relax the field
         relaxField(D(), iCorr);
@@ -405,12 +343,66 @@ bool thermalLinGeomSolid::evolve()
         {
             impKf_ = makeImpKf();
         }
+
+        ++iCorr;
+
+        if (convParam.writeResidualFrequency_ > 0)
+        {
+            if (iCorr == 1)
+            {
+                Info<< setw(10) << "Iteration"
+                    << setw(20) << "Residual Norm (T)"
+                    << setw(20) << "Step Norm (T)"
+                    << setw(20) << "Residual Norm (D)"
+                    << setw(20) << "Step Norm (D)" << endl;
+            }
+
+            if (iCorr % convParam.writeResidualFrequency_ == 0)
+            {
+                Info<< setw(10) << iCorr
+                    << setw(20) << residualNormT
+                    << setw(20) << deltaXNormT
+                    << setw(20) << residualNormD
+                    << setw(20) << deltaXNormD << endl;
+            }
+        }
+
+        // Evaluate both checks, so that either field can stop the run on
+        // divergence or at nCorrectors
+        const bool stopT =
+            checkConvergence
+            (
+                residualNormT,
+                initialResidualNormT,
+                deltaXNormT,
+                xNormT,
+                iCorr,
+                fieldConvParam
+            );
+        const bool stopD =
+            checkConvergence
+            (
+                residualNormD,
+                initialResidualNormD,
+                deltaXNormD,
+                xNormD,
+                iCorr,
+                fieldConvParam
+            );
+        stop = stopT && stopD;
+
+        if
+        (
+            stop
+         && convParam.writeConvergedReason_
+         && iCorr < convParam.maxIterations_
+        )
+        {
+            Info<< setw(10) << iCorr
+                << ": Converged - T and D tolerances met." << endl;
+        }
     }
-    while
-    (
-        !converged(iCorr, solverPerfD, solverPerfT, D(), T_)
-     && ++iCorr < nCorr()
-    );
+    while (!stop);
 
     // Interpolate cell displacements to vertices
     interpolatePointDisplacement(D(), gradD(), pointD());

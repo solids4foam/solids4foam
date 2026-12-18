@@ -21,6 +21,7 @@ License
 #include "lookupSolidModel.H"
 #include "leastSquaresScheme.H"
 #include "compatibilityFunctions.H"
+#include "fvcDdt.H"
 #ifdef OPENFOAM_ORG
     #include "fvSchemes.H"
 #endif
@@ -252,14 +253,67 @@ tmp<surfaceVectorField> hofvc::surfaceIntegrate
 }
 
 
+namespace
+{
+    // Cell averages of a time derivative. The field is returned as it is
+    // when it already holds cell averages (cell-average unknowns), and when
+    // it is zero, e.g. from a steadyState scheme, so that a steady run does
+    // not build the averaging weights
+    tmp<volVectorField> cellAverageTimeDerivative
+    (
+        const leastSquaresScheme& ls,
+        const tmp<volVectorField>& tdDdt
+    )
+    {
+        if
+        (
+            ls.cellAverageUnknowns()
+         || gMax(mag(Foam::primitiveField(tdDdt()))()) < VSMALL
+        )
+        {
+            return tdDdt;
+        }
+
+        return ls.cellAverageValues(tdDdt());
+    }
+}
+
+
+tmp<volVectorField> hofvc::d2dt2
+(
+    const leastSquaresScheme& ls,
+    const volVectorField& D
+)
+{
+    return cellAverageTimeDerivative(ls, fvcD2dt2Compat(D));
+}
+
+
 tmp<volVectorField> hofvc::d2dt2
 (
     const volVectorField& D
 )
 {
-    // Default to second-order method for now
-    // In the future, a consistent, higher-order scheme will be added
-    return fvcD2dt2Compat(D);
+    return d2dt2(lookupSolidModel(D.mesh()).displacementLeastSquares(), D);
+}
+
+
+tmp<volVectorField> hofvc::ddt
+(
+    const leastSquaresScheme& ls,
+    const volVectorField& D
+)
+{
+    return cellAverageTimeDerivative(ls, fvc::ddt(D));
+}
+
+
+tmp<volVectorField> hofvc::ddt
+(
+    const volVectorField& D
+)
+{
+    return ddt(lookupSolidModel(D.mesh()).displacementLeastSquares(), D);
 }
 
 // ************************************************************************* //

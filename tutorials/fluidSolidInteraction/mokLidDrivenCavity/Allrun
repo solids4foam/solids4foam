@@ -7,17 +7,21 @@
 source solids4FoamScripts.sh
 
 # Example usage
-# ./Allrun                      # default: IQNILS coupling, high-order solid
-# ./Allrun standard             # standard second-order solid
-# ./Allrun aitken               # Aitken coupling
+# ./Allrun                      # default: quasi-monolithic Newton coupling on
+#                               # OpenFOAM.com, with its own velocity-based
+#                               # standard solid; IQNILS on the other forks
+# ./Allrun monolithic highOrder # quasi-monolithic, high-order solid
+# ./Allrun iqnils               # partitioned IQNILS, high-order solid
+# ./Allrun standard             # partitioned IQNILS, standard solid
+# ./Allrun aitken               # partitioned Aitken, high-order solid
 # ./Allrun parallel             # run in parallel
 # ./Allrun aitken standard parallel
 
 # PETSc is required for this case
 solids4Foam::requirePetscOrExitSilently
 
-coupling=iqnils
-solid=highOrder
+coupling=
+solid=
 runMode=serial
 
 for arg in "$@"
@@ -28,6 +32,9 @@ do
             ;;
         iqnils|IQNILS)
             coupling=iqnils
+            ;;
+        monolithic|Monolithic)
+            coupling=monolithic
             ;;
         highOrder)
             solid=highOrder
@@ -40,16 +47,71 @@ do
             ;;
         *)
             echo "Unknown option: $arg"
-            echo "Usage: ./Allrun [iqnils|aitken] [highOrder|standard] [parallel]"
+            echo "Usage: ./Allrun [monolithic|iqnils|aitken]" \
+                 "[highOrder|standard] [parallel]"
             exit 1
             ;;
     esac
 done
 
-echo "Using ${coupling} coupling and the ${solid} solid discretisation"
+# The quasi-monolithic coupling is the default where it is available. Selecting
+# only a solid discretisation selects the partitioned case
+if [[ -z "${coupling}" ]]; then
+    if [[ -z "${solid}" && "$(solids4Foam::foamFlavour)" == "com" ]]; then
+        coupling=monolithic
+    else
+        coupling=iqnils
+    fi
+fi
 
-ln -vnsf "fsiProperties.${coupling}" constant/fsiProperties
+if [[ "${coupling}" == "monolithic" ]]; then
+    # The quasi-monolithic Newton approach is only implemented for
+    # OpenFOAM.com; its files are stored as *.monolithic variants, which use
+    # the hypre preconditioner
+    solids4Foam::requirePetscWithHypreOrExitSilently
+    solids4Foam::caseDoesNotRunWithFoamExtend
+    solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+    solid=${solid:-standard}
+    echo "Using ${coupling} coupling and the velocity-based ${solid} solid"
+else
+    solid=${solid:-highOrder}
+    echo "Using ${coupling} coupling and the ${solid} solid discretisation"
+fi
+
+# Start from the stored case
+solids4Foam::restoreCaseVariant .
+
+if [[ "${coupling}" != "monolithic" ]]; then
+    ln -vnsf "fsiProperties.${coupling}" constant/fsiProperties
+fi
 ln -vnsf "solidProperties.${solid}" constant/solid/solidProperties
+
+# foam-extend keeps the unrelaxed PIMPLE outer correctors until pimpleFluid
+# there selects the pFinal and UFinal relaxation factors (#795), and the
+# velocity-based mesh motion, as displacement-based motion is not supported in
+# FSI there
+if [[ "$(solids4Foam::foamFlavour)" == "foamextend" ]]; then
+    ln -vnsf fvSolution.unrelaxed system/fluid/fvSolution
+    ln -vnsf dynamicMeshDict.velocityLaplacian \
+        constant/fluid/dynamicMeshDict
+else
+    ln -vnsf fvSolution.relaxed system/fluid/fvSolution
+    ln -vnsf dynamicMeshDict.displacementLaplacian \
+        constant/fluid/dynamicMeshDict
+fi
+
+if [[ "${coupling}" == "monolithic" ]]; then
+    if [[ "${solid}" == "highOrder" ]]; then
+        ln -vnsf solidProperties.monolithicHighOrder \
+            constant/solid/solidProperties.monolithic
+    else
+        ln -vnsf solidProperties.monolithicStandard \
+            constant/solid/solidProperties.monolithic
+    fi
+
+    # Replaces the fsiProperties, solid and fluid solver settings links
+    solids4Foam::selectCaseVariant . monolithic
+fi
 
 # Build the lid and inlet velocity boundary condition
 (cd src && ./Allwmake) || exit 1
