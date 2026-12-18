@@ -62,12 +62,32 @@ tests/precice/
   Alltest-precice          driver
   generateReferences.sh    prints the values the checks compare against
   versions.txt             pinned preCICE, adapter and tutorials versions
-  <case>/caseSetup         which tutorial and participants this case runs
+  <case>/caseSetup         which tutorial and participants this case runs, and
+                           any changes the upstream case needs
   <case>/regressionTest.sh the checks, with reference values and tolerances
 ```
 
 Every immediate subdirectory containing a `caseSetup` is a registered case, so
 the driver needs no central list.
+
+## Adapting an upstream case
+
+The pinned upstream case may contain entries that the solids4foam version under
+test does not accept. A `caseSetup` can define an `adaptCase` function, which
+the driver calls with the path of the tutorial directory before it starts the
+participants. The changes are made in the clone only.
+
+`perpendicular-flap` uses this to replace `solutionTolerance` and
+`alternativeTolerance` in `solid-solids4foam/constant/solidProperties`, which
+`linearGeometryTotalDisplacement` rejects, with `rTol 1e-06`, `aTol 1e-50` and
+`sTol 1e-10`. These are the defaults of the model, written out so that the
+reference values do not depend on the defaults.
+
+An `adaptCase` function should fail, with a message, when the entries it
+replaces are missing. Upstream changes arrive only when `TUTORIALS_REF` is
+bumped, so this shows at that point that the function is out of date and has to
+be removed or updated. If upstream sets its own tolerances by then, check
+whether the reference values still apply.
 
 ## Adding a case
 

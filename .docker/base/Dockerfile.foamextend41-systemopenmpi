@@ -1,0 +1,41 @@
+################################################################################
+# Base image layer: foam-extend-4.1 rebuilt with the OpenMPI of Ubuntu
+#
+# PETSc and foam-extend must use the same MPI library, so this layer goes
+# between the foam-extend image and Dockerfile.petsc. It has no published tag
+# of its own.
+#
+# Not built by a workflow; see .docker/base/README.md
+################################################################################
+
+ARG BASE=philippic/foam-extend-4.1-ubuntu20.04:latest
+FROM ${BASE}
+
+LABEL maintainer="Philip Cardiff <philip.cardiff@ucd.ie>"
+
+SHELL ["/bin/bash", "-c"]
+
+# Number of parallel make jobs; empty uses every CPU the build can see
+ARG BUILD_JOBS=
+
+USER root
+
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        build-essential \
+        cmake \
+        gfortran \
+        libopenmpi-dev \
+        openmpi-bin \
+        libhwloc-dev && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN cd /home/dockeruser/foam/foam-extend-4.1 && \
+    sed -i 's/: ${WM_MPLIB:=OPENMPI}/: ${WM_MPLIB:=SYSTEMOPENMPI}/' \
+        etc/bashrc && \
+    export WM_NCOMPPROCS="${BUILD_JOBS:-$(nproc)}" && \
+    source etc/bashrc && \
+    wcleanMachine linux64GccDPInt32Opt && \
+    ./Allwmake
+
+USER dockeruser

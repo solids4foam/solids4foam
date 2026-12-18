@@ -276,8 +276,8 @@ failures=0
 run_and_check partitioned "" \
     "${REF_DISP_T1}" "${REF_DISP_END}" "${REF_FORCE_END}"
 
-# The quasi-monolithic coupling needs OpenFOAM.com and PETSc
-if [[ "${WM_PROJECT_VERSION:-}" == v* && -n "${PETSC_DIR:-}" ]]; then
+# The quasi-monolithic coupling needs OpenFOAM.com and PETSc with hypre
+if [[ "${WM_PROJECT_VERSION:-}" == v* ]] && solids4Foam::petscHasHypre; then
     run_and_check monolithic monolithic \
         "${MONO_REF_DISP_T1}" "${MONO_REF_DISP_END}" "${MONO_REF_FORCE_END}"
     run_and_check monolithicVelocityLaplacian \
@@ -286,7 +286,7 @@ if [[ "${WM_PROJECT_VERSION:-}" == v* && -n "${PETSC_DIR:-}" ]]; then
         "${MONO_VL_REF_FORCE_END}" \
         "The fluid mesh is moved by the velocityLaplacian motion solver"
 else
-    echo "Skipping the monolithic arms: they need OpenFOAM.com and PETSc"
+    echo "Skipping the monolithic arms: they need OpenFOAM.com, PETSc, hypre"
 fi
 
 echo

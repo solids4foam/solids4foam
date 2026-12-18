@@ -21,6 +21,7 @@ License
 
 #include "foamPetscMeshAssembly.H"
 #include "processorFvPatch.H"
+#include "compatibilityFunctions.H"
 
 namespace Foam
 {
@@ -219,8 +220,8 @@ label foamPetscMeshAssembly::InsertFvMatrixIntoPETScMatrix
         const fvPatch& fp = mesh.boundary()[patchI];
         if (fp.type() == "processor")
         {
-            const Field<Type>& intCoeffs = fvM.internalCoeffs()[patchI];
-            const Field<Type>& neiCoeffs = fvM.boundaryCoeffs()[patchI];
+            const SubField<Type> intCoeffs(patchInternalCoeffs(fvM, patchI));
+            const SubField<Type> neiCoeffs(patchBoundaryCoeffs(fvM, patchI));
             const labelUList& faceCells = mesh.boundary()[patchI].faceCells();
             const labelList& neiGlobalFaceCells = neiProcGlobalIDs[patchI];
 

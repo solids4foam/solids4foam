@@ -57,8 +57,38 @@ uses it, so the two can be varied independently:
   returns the stress, and on request its tangent, for a given deformation, at
   small or finite strain. Multiple materials are supported, each cellZone
   taking its own law.
-- `materialModels/thermalModel` does the same for thermal properties, reading
-  `constant/thermalProperties` and creating `thermalLaw` objects.
+- `thermalModel` does the same for thermal properties, reading
+  `constant/thermalProperties` and creating `thermalLaw` objects; see
+  [thermal properties](#thermal-properties) below.
+
+The mechanical laws, the `constant/mechanicalProperties` dictionary and
+multi-material cases are described on the
+[material models](mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/README.md)
+page.
+
+### Thermal properties
+
+Solid models that solve the heat equation, such as `thermalSolid` and
+`thermalLinearGeometry`, also create a `thermalModel`. It reads
+`constant/thermalProperties`, whose `thermal` sub-dictionary selects a
+`thermalLaw` by its `type`:
+
+```text
+thermal
+{
+    type            constant;
+    C               C [0 2 -2 -1 0 0 0] 486;
+    k               k [1 1 -3 -1 0 0 0] 20;
+}
+```
+
+`constant` is the only law: it gives a uniform specific heat capacity `C` and
+thermal conductivity `k`. The density that multiplies `C` in the heat
+equation comes from the mechanical law in `constant/mechanicalProperties`,
+not from `thermalProperties`, so a thermal case needs both dictionaries. The
+thermal expansion of the solid belongs to the mechanical model as well, through
+the `thermoMechanicalLaw` wrapper. The thermoelasticity tutorials, e.g.
+`solids/thermoelasticity/hotSphere`, show complete cases.
 
 ### Supporting components
 

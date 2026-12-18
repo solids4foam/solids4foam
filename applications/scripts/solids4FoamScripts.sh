@@ -79,6 +79,23 @@ function solids4Foam::foamFlavour()
 }
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# createPatchOptions
+#     Echoes the option that makes createPatch change the mesh only, for use as
+#     createPatch $(solids4Foam::createPatchOptions) -overwrite
+#     From OpenFOAM.com v2612, createPatch also reads and writes the fields in
+#     the time directory. It then fails if they have no entries for the patches
+#     it is about to remove. In the other variants, it does not change them, and
+#     it does not have the option.
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::createPatchOptions()
+{
+    if [[ $(solids4Foam::foamFlavour) == "com" && ${FOAM_API:-0} -ge 2612 ]]
+    then
+        echo "-no-fields"
+    fi
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # blockMeshDictDir
 #     Echoes the directory blockMesh reads blockMeshDict from, for the loaded
 #     OpenFOAM flavour. Intended for cases that generate their blockMeshDict,
@@ -1062,19 +1079,24 @@ function solids4Foam::requirePetscOrExitSilently()
 
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
-# requirePetscWithHypreOrExitSilently
-#     Exit cleanly (exit 0) if PETSc is not available, as
-#     requirePetscOrExitSilently does, or if it was built without hypre, which
-#     cases using the hypre (BoomerAMG) preconditioner need. hypre is detected
-#     from PETSC_HAVE_HYPRE in petscconf.h, under $PETSC_DIR/$PETSC_ARCH (an
-#     in-place build) or $PETSC_DIR (an installed build). If petscconf.h is
-#     not found, the case runs, and PETSc reports a missing hypre itself
+# petscHasHypre
+#     Return success if PETSc is available (PETSC_DIR is set) and built with
+#     hypre, which cases using the hypre (BoomerAMG) preconditioner need, and
+#     failure otherwise. hypre is detected from PETSC_HAVE_HYPRE in
+#     petscconf.h, under $PETSC_DIR/$PETSC_ARCH (an in-place build) or
+#     $PETSC_DIR (an installed build). If petscconf.h is not found, a warning
+#     is printed and hypre is assumed to be available, so that PETSc reports
+#     a missing hypre itself. Regression scripts use it to skip the arms that
+#     need hypre
 # Arguments:
 #     None
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
-function solids4Foam::requirePetscWithHypreOrExitSilently()
+function solids4Foam::petscHasHypre()
 {
-    solids4Foam::requirePetscOrExitSilently
+    if [[ -z "${PETSC_DIR:-}" ]]
+    then
+        return 1
+    fi
 
     local conf=""
     local dir
@@ -1094,7 +1116,24 @@ function solids4Foam::requirePetscWithHypreOrExitSilently()
         return 0
     fi
 
-    if ! grep -Eq "^#define PETSC_HAVE_HYPRE 1" "${conf}"
+    grep -Eq "^#define PETSC_HAVE_HYPRE 1" "${conf}"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# requirePetscWithHypreOrExitSilently
+#     Exit cleanly (exit 0) if PETSc is not available, as
+#     requirePetscOrExitSilently does, or if it was built without hypre (see
+#     petscHasHypre), which cases using the hypre (BoomerAMG) preconditioner
+#     need
+# Arguments:
+#     None
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::requirePetscWithHypreOrExitSilently()
+{
+    solids4Foam::requirePetscOrExitSilently
+
+    if ! solids4Foam::petscHasHypre
     then
         echo
         echo "Skipping this case as PETSc is not built with hypre"

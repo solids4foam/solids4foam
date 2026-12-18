@@ -410,6 +410,7 @@ test('path floors cover core numerics, agents, build scripts, renamed and omitte
     'src/solids4FoamModels/fluidSolidInterfaces/interface.C',
     'src/solids4FoamModels/solidModels/nonlinear/solver.C',
     'src/solids4FoamModels/numerics/operator.C', 'src/blockCoupledSolids4FoamTools/solver.H',
+    'src/solids4FoamModels/thermalModel/thermalLaws/constantThermal/constantThermal.C',
     '.claude/settings.json', '.agents/skills/test.md', '.gitmodules', '.mcp.json',
     'src/solids4FoamModels/Make/options',
     '.docker/build', 'Allwmake', 'applications/scripts/check.sh', 'tests/check.sh']) {

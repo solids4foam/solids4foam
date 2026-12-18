@@ -46,11 +46,11 @@ ref_final_ur() {
 
 VARIANTS=(iqnils robin)
 
-# The quasi-monolithic coupling needs OpenFOAM.com and PETSc
-if [[ "${WM_PROJECT_VERSION:-}" == v* && -n "${PETSC_DIR:-}" ]]; then
+# The quasi-monolithic coupling needs OpenFOAM.com and PETSc with hypre
+if [[ "${WM_PROJECT_VERSION:-}" == v* ]] && solids4Foam::petscHasHypre; then
     VARIANTS+=(monolithic)
 else
-    echo "Skipping the monolithic arm: it needs OpenFOAM.com and PETSc"
+    echo "Skipping the monolithic arm: it needs OpenFOAM.com, PETSc, hypre"
 fi
 
 ALLRUN_LOGFILE="log.Allrun"
