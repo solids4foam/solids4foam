@@ -84,10 +84,12 @@ PR at least MEDIUM. A partial report, one whose prompt left out a file's patch
 (no patch, or over the prompt budget), is at least MEDIUM unless every file left
 out is documentation (Markdown, images, PDFs) or tutorial data (meshes, fields,
 CSV and similar under `tutorials/`): the components describe only the files the
-model saw. Scripts and sources are never data, even in a `0/` or `polyMesh/`
-directory, and a renamed file counts by its old name too. Everything else
-floors at LOW. The report shows each component, the evidence, and whether a
-floor raised the level.
+model saw. Tutorial data is a file with a data extension (`.csv`, `.dat`,
+`.vtk`, `.stl` and similar) or a file without an extension (or with `.gz`) in
+a `0/`, `0.orig/` or `polyMesh/` directory, and never an `All*` script, so
+scripts and sources are not data. A renamed file counts by its old name too.
+Everything else floors at LOW. The report shows each component, the evidence,
+and whether a floor raised the level.
 
 The label is advisory input to the approval policy in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#2-approvals): a medium- or high-risk

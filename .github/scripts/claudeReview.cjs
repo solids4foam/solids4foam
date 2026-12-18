@@ -432,14 +432,18 @@ function riskFloor(files) {
 // about the files left out. Unless each of them is documentation (Markdown,
 // images, PDFs) or tutorial data (meshes, fields, CSV and similar under
 // tutorials/), the risk is at least MEDIUM, whatever the reviewed files give.
-// Scripts and sources are never data, even inside a 0/ or polyMesh/
-// directory. A renamed file counts by both its names. The collector records
-// the result as `unreviewed_code` in the coverage, as it alone has the old
-// names; the paths in the coverage are checked as well.
+// Tutorial data is a file with a data extension, or a field or mesh file in
+// a 0/, 0.orig/ or polyMesh/ directory (no extension, or .gz), and never an
+// All* script. A script or source is not data, whatever its directory.
+// A renamed file counts by both its names. The collector records the result
+// as `unreviewed_code` in the coverage, as it alone has the old names; the
+// paths in the coverage are checked as well.
 const documentationFile = /\.(md|png|jpe?g|gif|svg|webp|eps|pdf)$/i;
-const scriptOrSource = /(^|\/)All[^/]*$|\.(sh|bash|py|pl|rb|js|m|c|h|cc|cpp|cxx|hpp|hxx)$/i;
+const dataExtension = /\.(csv|dat|xy|vtk|vtu|vtp|stl|obj|msh)$/i;
+const fieldOrMeshFile = /(^|\/)(polyMesh|0|0\.orig)\/(.+\/)?[^/.]+(\.gz)?$/;
 const isDocumentationOrData = path => documentationFile.test(path) ||
-  (path.startsWith('tutorials/') && dataFile.test(path) && !scriptOrSource.test(path));
+  (path.startsWith('tutorials/') && !/(^|\/)All[^/]*$/.test(path) &&
+    (dataExtension.test(path) || fieldOrMeshFile.test(path)));
 const omitsCode = paths => paths.some(path => !isDocumentationOrData(path));
 function unreviewedCode(coverage) {
   return coverage?.status === 'partial' && (coverage.unreviewed_code === true ||

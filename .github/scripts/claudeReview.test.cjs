@@ -717,12 +717,15 @@ test('a partial report is at least MEDIUM unless every omitted file is documenta
   }
   for (const path of ['README.md', 'src/x/README.md', 'docs/figure.png', 'tutorials/case/plot.pdf',
     'tutorials/case/constant/polyMesh/points', 'tutorials/case/0/D', 'tutorials/case/ref.csv',
-    'tutorials/case/geometry.stl']) {
+    'tutorials/case/geometry.stl', 'tutorials/case/0/include/initialConditions',
+    'tutorials/case/constant/polyMesh/points.gz', 'tutorials/case/0.orig/T']) {
     assert.equal(coverageRisk(partial(path)), 'LOW', path);
   }
   // Scripts and sources are not data, even in a field or mesh directory.
   for (const path of ['tutorials/case/0/generate.py', 'tutorials/case/constant/polyMesh/Allrun',
-    'tutorials/case/0/setFields.sh', 'tutorials/case/0.orig/code.C']) {
+    'tutorials/case/0/setFields.sh', 'tutorials/case/0.orig/code.C', 'tutorials/case/0/setup.csh',
+    'tutorials/case/constant/polyMesh/generate.f90', 'tutorials/case/0/helper.c++',
+    'tutorials/case/0/Allclean', 'tutorials/case/system/controlDict', 'tutorials/case/Allrun.dat']) {
     assert.equal(coverageRisk(partial(path)), 'MEDIUM', path);
   }
   assert.equal(coverageRisk({status: 'complete', omitted: []}), 'LOW');
