@@ -428,6 +428,24 @@ function riskFloor(files) {
   return files.reduce((floor, file) => [file.filename, file.previous_filename].filter(Boolean)
     .reduce((risk, path) => classifyRisk(pathRisk(path), risk), floor), referenceRisk(files));
 }
+// A partial report did not see every patch, so its components say nothing
+// about the files left out. Unless each of them is documentation (Markdown,
+// images, PDFs) or tutorial data (meshes, fields, CSV and similar under
+// tutorials/), the risk is at least MEDIUM, whatever the reviewed files give.
+const documentationFile = /\.(md|png|jpe?g|gif|svg|webp|eps|pdf)$/i;
+const omissionIsData = path => documentationFile.test(path) ||
+  (path.startsWith('tutorials/') && dataFile.test(path));
+const riskyOmissions = coverage => coverage?.status !== 'partial' ? [] :
+  coverage.omitted.map(item => item.path).filter(path => !omissionIsData(path));
+function coverageRisk(coverage) {
+  return riskyOmissions(coverage).length ? 'MEDIUM' : 'LOW';
+}
+// The floor a report applies: the path floor raised by coverageRisk. A
+// missing or invalid path floor is passed on unchanged, so the report still
+// shows it as unavailable (and classifyRisk treats it as HIGH).
+function reportFloor(pathFloor, coverage) {
+  return risks.includes(pathFloor) ? classifyRisk(pathFloor, coverageRisk(coverage)) : pathFloor;
+}
 
 // Deterministic domain checks. Each fires on a pattern in the changed lines
 // of C/C++ sources (or Make lists), or on a file name, and adds one required
@@ -759,6 +777,70 @@ const disputedLabel = 'ai-risk: disputed';
 const humanRiskLabels = {LOW: 'risk: low', MEDIUM: 'risk: medium', HIGH: 'risk: high'};
 const humanLabelList = Object.values(humanRiskLabels).map(name => `\`${name}\``)
   .join(', ').replace(/, ([^,]*)$/, ' or $1');
+// The report shows each `risk:` label with who set it, when, and the PR head
+// at that time, and warns when the label does not hold up: set by someone who
+// is not a core developer (anyone with triage access can add a label), or
+// below this report's risk (for example after later pushes to src/ or CI
+// files). The label still decides; this review never changes it.
+// Who and when come from the issue events: the last `labeled` event of the
+// label. The head at that time is the commit of the newest `pull_request`
+// workflow run on the PR branch created no later than the event, if that
+// commit is in the PR. Each part is null when it cannot be read.
+async function humanLabelHistory(github, context, pr, names) {
+  const present = risks.filter(level => names.includes(humanRiskLabels[level]));
+  if (!present.length) return [];
+  let events = null, commits = null;
+  try {
+    events = await github.paginate(github.rest.issues.listEvents,
+      {...context.repo, issue_number: pr.number, per_page: 100});
+  } catch { /* Reported as unknown. */ }
+  try {
+    commits = new Set((await github.paginate(github.rest.pulls.listCommits,
+      {...context.repo, pull_number: pr.number, per_page: 100})).map(commit => commit.sha));
+  } catch { /* Reported as unknown. */ }
+  const history = [];
+  for (const level of present) {
+    const name = humanRiskLabels[level];
+    const event = (events || []).filter(item => item.event === 'labeled' && item.label?.name === name &&
+        typeof item.created_at === 'string')
+      .sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1);
+    let head = null;
+    if (event && commits) {
+      try {
+        const {data} = await github.rest.actions.listWorkflowRunsForRepo({...context.repo,
+          event: 'pull_request', branch: pr.head.ref, created: `<=${event.created_at}`, per_page: 20});
+        head = data.workflow_runs.map(run => run.head_sha).find(sha => commits.has(sha)) || null;
+      } catch { /* Reported as unknown. */ }
+    }
+    history.push({level, name, actor: event?.actor?.login || null, at: event?.created_at || null,
+      head});
+  }
+  return history;
+}
+function formatHumanLabels(history, risk, coreDevelopers, headSha) {
+  if (!history.length) return '';
+  const logins = coreDevelopers?.core_developers.map(person => person.login.toLowerCase());
+  const lines = history.map(({name, actor, at, head}) => {
+    const who = actor ? `set by ${plain(actor)}` : 'set by an unknown account';
+    const when = at ? ` on ${plain(at.replace('T', ' ').replace(/Z$/, ' UTC'))}` : '';
+    const commit = !at ? '' : !head ? ', at a head commit that could not be determined' :
+      head === headSha ? ', at the reviewed commit' :
+        `, when the head was \`${head.slice(0, 10)}\`: the PR has changed since`;
+    const warning = !actor ? ' **Warning:** who set it is unknown, so it may not come from a ' +
+      'core developer.' : logins && !logins.includes(actor.toLowerCase()) ?
+      ` **Warning:** ${plain(actor)} is not a core developer, so the label does not meet the ` +
+        'approval policy.' : '';
+    return `- \`${name}\`, ${who}${when}${commit}.${warning}`;
+  });
+  const decides = history[history.length - 1].level;
+  const below = risks.includes(risk) && risks.indexOf(decides) < risks.indexOf(risk);
+  return '\n\n### Risk label set by core developers\n\n' + lines.join('\n') +
+    (logins ? '' : `\n\n${coreDevelopersPath} is missing or invalid, so whether the label comes ` +
+      'from a core developer cannot be checked.') +
+    (below ? `\n\n**Warning:** the label that decides, \`${humanRiskLabels[decides]}\`, is below ` +
+      `this report's risk, ${risk}. Check that it still holds for the reviewed commit.` : '') +
+    '\n\nThe label decides the approvals; this review never changes it.';
+}
 async function setRiskLabels(github, context, number, risk, {failed = false, disputed = false} = {}) {
   const managed = failed ? [] : [...Object.values(riskLabels), incompleteLabel, disputedLabel];
   const wanted = failed ? [incompleteLabel] :
@@ -809,7 +891,12 @@ function formatCoverage(coverage, max = Infinity, listed = Infinity) {
       '\n\n' : '') +
     (omitted.length ? 'Not reviewed:\n' + omitted.map(item =>
       `- ${plain(item.path, max)} (${item.reason === 'no_patch' ? 'no patch available' : 'prompt budget'})`)
-      .join('\n') + (more ? `\n- and ${more} more files` : '') + '\n\n' : '');
+      .join('\n') + (more ? `\n- and ${more} more files` : '') + '\n\n' +
+      (riskyOmissions(coverage).length ?
+        '_The risk is at least MEDIUM: files that are not documentation or tutorial data ' +
+          'were not reviewed, and the components below do not cover them._\n\n' :
+        '_The files not reviewed are documentation or tutorial data, so they do not raise ' +
+          'the risk._\n\n') : '');
 }
 
 // GitHub rejects comments over 65,536 characters, and escaping can expand
@@ -1077,6 +1164,15 @@ async function publish({github, context, core}, env = process.env, read = readCh
   if (!coreDevelopers) core.warning(`${coreDevelopersPath} is missing or invalid; the report ` +
     'states only the general approval policy.');
   const requirement = approvalRequirement(coreDevelopers, pr.user?.login);
+  // A failure to read the label history must not hide the report.
+  let history = [];
+  try {
+    history = await humanLabelHistory(github, context, pr,
+      (current.labels || []).map(label => label.name));
+  } catch {
+    core.warning('Could not read the history of the risk labels.');
+  }
+  const humanLabels = own => formatHumanLabels(history, own, coreDevelopers, pr.head.sha);
   let body, coverage, risk = null;
   let failed = false;
   try {
@@ -1095,9 +1191,10 @@ async function publish({github, context, core}, env = process.env, read = readCh
       triggered = triggeredChecks(await github.paginate(github.rest.pulls.listFiles,
         {...args, per_page: 100}));
     } catch { /* Reported in the checklist. */ }
-    risk = reportRisk(data, env.RISK_FLOOR);
+    const floor = reportFloor(env.RISK_FLOOR, coverage);
+    risk = reportRisk(data, floor);
     body = fitComment((max, listed) => heading + formatCoverage(coverage, max, listed) +
-      formatAssessment(data, env.RISK_FLOOR, triggered, max) +
+      formatAssessment(data, floor, triggered, max) + humanLabels(risk) +
       reviewProcessNotice(pr.number, guide, risk, seconds, requirement));
   } catch {
     failed = true;
@@ -1110,7 +1207,7 @@ async function publish({github, context, core}, env = process.env, read = readCh
     body = heading + '**Status: INCOMPLETE — no successful AI review.**\n\n' +
       '**Risk: not assessed.** Any `ai-risk` label on this PR is from an earlier commit.\n\n' +
       `Reason: ${reason}. Human review is required. See the workflow run for details.` +
-      reviewProcessNotice(pr.number, guide, null, seconds, requirement);
+      humanLabels(null) + reviewProcessNotice(pr.number, guide, null, seconds, requirement);
   }
   const previous = comments.find(comment => comment.user?.login === 'github-actions[bot]' &&
     comment.body?.startsWith(marker));
@@ -1129,10 +1226,11 @@ async function publish({github, context, core}, env = process.env, read = readCh
 }
 module.exports = {promptBudget, maxFullFiles, maxFullFileBytes, fullFileCandidates, fileText,
   numberLines, fetchFullFiles, buildReviewPrompt, riskLabels, incompleteLabel,
-  disputedLabel, humanRiskLabels, setRiskLabels, secondMarker, secondReviewRisks, isDisputed, risks, schema, apiSchema, analyse,
+  disputedLabel, humanRiskLabels, humanLabelHistory, formatHumanLabels, setRiskLabels, secondMarker, secondReviewRisks, isDisputed, risks, schema, apiSchema, analyse,
   inputFile, replayContent, addUsage, retryDelay, clientOptions, maxRequests, analysisReasons,
   httpStatus, limits, maxReportChars, maxReportBytes, commentLimit, fitComment, validate,
-  classifyRisk, componentRisk, reportRisk, pathRisk, referenceRisk, riskFloor, changedLines,
+  classifyRisk, componentRisk, reportRisk, pathRisk, referenceRisk, riskFloor, coverageRisk, reportFloor,
+  changedLines,
   triggeredChecks, domainChecks, keptCheck, checkRoute, formatChecklist, buildPrompt, formatAssessment,
   formatCoverage, reviewProcessNotice, plain, prepare, publish, coreDevelopersPath,
   maxCoreDevelopers, parseCoreDevelopers, readCoreDevelopers, approvalPolicy, approvalRequirement,

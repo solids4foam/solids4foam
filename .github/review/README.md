@@ -80,8 +80,12 @@ publisher computes the label from them in code (`componentRisk` in
 rule, but is never LOW: missing evidence must not give a lower label than cited
 evidence would. The automatic floors then apply: the trust boundary (below) is
 HIGH by path, and changed regression references in two or more tutorials make a
-PR at least MEDIUM. Everything else floors at LOW. The report shows each
-component, the evidence, and whether a floor raised the level.
+PR at least MEDIUM. A partial report, one whose prompt left out a file's patch
+(no patch, or over the prompt budget), is at least MEDIUM unless every file left
+out is documentation (Markdown, images, PDFs) or tutorial data (meshes, fields,
+CSV and similar under `tutorials/`): the components describe only the files the
+model saw. Everything else floors at LOW. The report shows each component, the
+evidence, and whether a floor raised the level.
 
 The label is advisory input to the approval policy in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#2-approvals): a medium- or high-risk
@@ -126,6 +130,16 @@ disagreement with the report is the `risk:` and `ai-risk:` labels differing, so
 it needs no label of its own, and comparing the two on merged PRs shows how
 well the computed level is calibrated. `ai-risk: disputed` concerns second AI
 reviews only.
+
+The `risk:` label survives later pushes, and anyone with triage access can add
+a label, so the report shows each `risk:` label with who set it, when, and
+the PR head at that time. Who and when come from the PR's label events; the head
+is the commit of the newest `pull_request` workflow run on the PR branch at that
+time, and is reported as unknown if no such run is found. The report warns when
+the account that set the label is not in `core-developers.json`, or when the
+highest `risk:` label is below the report's risk, for example after the author
+pushed changes to `src/` or CI files. The warnings are for the core developers:
+the label still decides, and the publisher does not change it.
 
 The publisher reads the labels just before updating them and touches only the
 labels it manages. A suppressed (stale) run leaves them unchanged. A label
@@ -349,16 +363,18 @@ counts and fixed reason codes, never prompt, model, or API error text, and SDK
 logging is off. The runner is GitHub-hosted and ephemeral. The analysis job has
 a read-only GitHub token and no publishing token. The publisher uses a fresh
 runner, has no Anthropic secret, validates the report again, and escapes model
-text before creating a comment. Automatic floors cover all changed and renamed paths,
-including omitted files. CI, agent configuration (`.github/`, `.claude/`,
+text before creating a comment. The path floors cover all changed and renamed
+paths, including omitted files. CI, agent configuration (`.github/`, `.claude/`,
 `.agents/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.claude.json`), `.docker/`,
 `.dockerignore`, `.gitmodules`, `CODEOWNERS`, `SECURITY.md` and
 `CONTRIBUTING.md` force HIGH, because a PR there could steer the model or
 change the review process. Every other path floors at LOW, wherever it is
 (`src/`, tutorial-local `Allwmake` scripts, READMEs). A PR that changes
 existing reference values or tolerances in the `regressionTest.sh` of two or
-more tutorials is at least MEDIUM, since it changes existing results. Otherwise
-the components decide. These floors are heuristics, not an exhaustive
+more tutorials is at least MEDIUM, since it changes existing results. A partial
+report is at least MEDIUM if any file it left out is not documentation or
+tutorial data, and says so under the list of files not reviewed. Otherwise the
+components decide. These floors are heuristics, not an exhaustive
 semantic classifier.
 
 If the model declines a request for safety reasons, the API's server-side
@@ -405,8 +421,9 @@ temporary directory for the analysis step; it is never passed through
 environment variables, which Actions prints in the step log. Source files
 precede application code, other text, and tutorial mesh/field/CSV data. Missing
 patches (binary, empty files, renames) and budget-excluded files are listed as
-not reviewed in the prompt and report. Their paths still contribute to the risk
-floor.
+not reviewed in the prompt and report. Their paths still contribute to the path
+floor, and any that is not documentation or tutorial data makes the report at
+least MEDIUM.
 
 Patches always come first. Whatever budget they leave is filled with the full
 post-change text of changed files, so the reviewer sees the rest of a

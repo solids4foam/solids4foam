@@ -2,7 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {prepare, publish, validate, classifyRisk, componentRisk, reportRisk, formatAssessment,
-  pathRisk, referenceRisk, riskFloor, buildPrompt, schema, changedLines, triggeredChecks, keptCheck,
+  pathRisk, referenceRisk, riskFloor, coverageRisk, reportFloor, buildPrompt, schema, changedLines, triggeredChecks, keptCheck,
   limits, maxReportBytes, commentLimit, promptBudget, humanRiskLabels, setRiskLabels, secondReviewRisks, isDisputed,
   secondMarker, fullFileCandidates, fileText, fetchFullFiles, buildReviewPrompt, formatCoverage,
   numberLines, maxFullFiles, maxFullFileBytes, fitComment, checkRoute, domainChecks, coreDevelopersPath,
@@ -15,32 +15,40 @@ const {inputFile} = require('./claudeReview.cjs');
 const input = () => JSON.parse(fs.readFileSync(inputFile(process.env), 'utf8'));
 
 function fixture(filename = 'README.md', patch = '@@ -1 +1 @@\n-old\n+new') {
-  const pr = {number: 42, head: {sha: 'a'.repeat(40)}, base: {sha: 'b'.repeat(40)},
+  const pr = {number: 42, head: {sha: 'a'.repeat(40), ref: 'feature/x'}, base: {sha: 'b'.repeat(40)},
     title: 'Change', body: 'Evidence', state: 'open', draft: false};
   const comments = [], existingComments = [], outputs = {}, failures = [], labels = [], warnings = [];
   const current = structuredClone(pr);
   const files = [{filename, patch, status: 'modified'}];
-  const contents = {}, fetched = [];
+  const contents = {}, fetched = [], events = [], commits = [{sha: pr.head.sha}], runs = [],
+    runQueries = [];
   const github = {
     rest: {repos: {getContent: async args => {
       fetched.push(args);
       if (!(args.path in contents)) throw Object.assign(new Error('Not Found'), {status: 404});
       return {data: contentsResponse(contents[args.path])};
     }},
-      pulls: {get: async () => ({data: current}), listFiles: {}},
-      issues: {listComments: {}, listLabelsOnIssue: {}, createComment: async args => comments.push(args),
+      pulls: {get: async () => ({data: current}), listFiles: {}, listCommits: {}},
+      actions: {listWorkflowRunsForRepo: async args => {
+        runQueries.push(args);
+        return {data: {workflow_runs: runs.filter(run => run.created_at <= args.created.slice(2))
+          .sort((a, b) => b.created_at.localeCompare(a.created_at))}};
+      }},
+      issues: {listComments: {}, listLabelsOnIssue: {}, listEvents: {}, createComment: async args => comments.push(args),
         updateComment: async args => comments.push(args),
         addLabels: async args => labels.push(['add', ...args.labels]),
         removeLabel: async args => labels.push(['remove', args.name])}},
     paginate: async endpoint => endpoint === github.rest.issues.listComments ? existingComments :
-      endpoint === github.rest.issues.listLabelsOnIssue ? current.labels || [] : files
+      endpoint === github.rest.issues.listLabelsOnIssue ? current.labels || [] :
+      endpoint === github.rest.issues.listEvents ? events :
+      endpoint === github.rest.pulls.listCommits ? commits : files
   };
   const context = {repo: {owner: 'example', repo: 'test'},
     payload: {pull_request: pr}, serverUrl: 'https://github.com', runId: 123};
   const core = {setOutput: (key, value) => {outputs[key] = String(value);},
     setFailed: value => failures.push(value), notice: () => {}, warning: value => warnings.push(value)};
   return {github, context, core, comments, outputs, failures, current, files, existingComments,
-    labels, warnings, contents, fetched};
+    labels, warnings, contents, fetched, events, commits, runs, runQueries};
 }
 // A contents-API file response, as GitHub sends it for files under 1 MB.
 function contentsResponse(text) {
@@ -471,6 +479,89 @@ test('the level set by core developers is never changed, whatever the report say
   }
 });
 
+test('the report shows who set a risk label and when, and warns when it does not hold up', async () => {
+  const old = 'c'.repeat(40);
+  const labelled = (name, login, at) => ({event: 'labeled', label: {name}, actor: {login},
+    created_at: at});
+  const team = JSON.stringify({core_developers: [{login: 'alice'}, {login: 'bob'}]});
+  const read = path => path === coreDevelopersPath ? team : fs.readFileSync(path, 'utf8');
+  const setUp = () => {
+    const f = fixture();
+    f.current.labels = [{name: 'risk: low'}, {name: 'ai-risk: high'}];
+    f.commits.unshift({sha: old});
+    f.runs.push({head_sha: old, created_at: '2026-12-01T09:00:00Z'},
+      {head_sha: 'f'.repeat(40), created_at: '2026-12-01T09:30:00Z'},
+      {head_sha: f.current.head.sha, created_at: '2026-12-02T09:00:00Z'});
+    return f;
+  };
+
+  // Set by a core developer on an earlier commit, below this report's risk.
+  let f = setUp();
+  f.events.push(labelled('risk: low', 'Alice', '2026-12-01T10:00:00Z'),
+    labelled('ai-risk: low', 'github-actions[bot]', '2026-12-01T10:05:00Z'));
+  await publish(f, env({REVIEW_JSON: response('MEDIUM')}), read);
+  let body = f.comments[0].body;
+  assert.match(body, /### Risk label set by core developers/);
+  assert.ok(body.includes('`risk: low`, set by Alice on 2026\\-12\\-01 10:00:00 UTC, when the head ' +
+    `was \`${old.slice(0, 10)}\`: the PR has changed since.`), body);
+  assert.ok(!body.includes('is not a core developer'));
+  assert.match(body, /\*\*Warning:\*\* the label that decides, `risk: low`, is below this report's risk, MEDIUM/);
+  // The branch's own runs, up to the label event; a run on another fork's
+  // branch of the same name (commit not in the PR) is skipped.
+  assert.deepEqual(f.runQueries.map(q => [q.event, q.branch, q.created]),
+    [['pull_request', 'feature/x', '<=2026-12-01T10:00:00Z']]);
+  // The bot never changes it.
+  assert.ok(!f.labels.some(([, ...names]) => names.includes('risk: low')));
+
+  // Set by someone outside the core developers, at the reviewed commit; the
+  // report agrees with the label, so no level warning.
+  f = setUp();
+  f.events.push(labelled('risk: low', 'mallory', '2026-12-03T10:00:00Z'));
+  await publish(f, env({REVIEW_JSON: response('LOW')}), read);
+  body = f.comments[0].body;
+  assert.ok(body.includes('set by mallory on 2026\\-12\\-03 10:00:00 UTC, at the reviewed commit.'), body);
+  assert.match(body, /\*\*Warning:\*\* mallory is not a core developer/);
+  assert.ok(!body.includes('is below this report'));
+
+  // The highest label decides; a failed run compares with no risk.
+  f = setUp();
+  f.current.labels.push({name: 'risk: high'});
+  f.events.push(labelled('risk: low', 'bob', '2026-12-03T10:00:00Z'),
+    labelled('risk: high', 'bob', '2026-12-03T11:00:00Z'));
+  await publish(f, env({REVIEW_RESULT: 'failure'}), read);
+  body = f.comments[0].body;
+  assert.match(body, /Risk: not assessed/);
+  assert.match(body, /`risk: high`, set by bob/);
+  assert.ok(!body.includes('Warning'));
+
+  // No history: unknown account, and no core-developer record to check against.
+  f = setUp();
+  await publish(f, env({REVIEW_JSON: response('LOW')}), () => { throw new Error('missing'); });
+  body = f.comments[0].body;
+  assert.match(body, /set by an unknown account\. \*\*Warning:\*\* who set it is unknown/);
+  assert.match(body, /core\-developers\.json is missing or invalid/);
+
+  // Unreadable events or runs never hide the report.
+  f = setUp();
+  f.github.paginate = async endpoint => {
+    if (endpoint === f.github.rest.issues.listEvents) throw new Error('denied');
+    return endpoint === f.github.rest.issues.listComments ? [] :
+      endpoint === f.github.rest.issues.listLabelsOnIssue ? f.current.labels : f.files;
+  };
+  assert.deepEqual(await publish(f, env(), read), {status: 'completed', coverage: 'complete'});
+  assert.match(f.comments[0].body, /set by an unknown account/);
+  f = setUp();
+  f.events.push(labelled('risk: low', 'alice', '2026-12-03T10:00:00Z'));
+  f.github.rest.actions.listWorkflowRunsForRepo = async () => { throw new Error('denied'); };
+  await publish(f, env(), read);
+  assert.match(f.comments[0].body, /set by alice on .*, at a head commit that could not be determined\./);
+
+  // No risk label: no section.
+  f = fixture();
+  await publish(f, env(), read);
+  assert.ok(!f.comments[0].body.includes('Risk label set by core developers'));
+});
+
 test('a failed run sets no risk label: incomplete only, existing labels untouched', async () => {
   for (const present of [[], [{name: 'ai-risk: low'}, {name: 'ai-risk: disputed'}]]) {
     const f = fixture();
@@ -601,6 +692,45 @@ test('changed regression references in two or more tutorials force at least MEDI
   assert.equal(referenceRisk([reference('solids/a', value), reference('solids/b', undefined)]),
     'MEDIUM');
   assert.equal(riskFloor([reference('solids/a', value)]), 'LOW');
+});
+
+test('a partial report is at least MEDIUM unless every omitted file is documentation or tutorial data', async () => {
+  const partial = (...paths) => ({status: 'partial',
+    omitted: paths.map(path => ({path, reason: 'budget'}))});
+  for (const path of ['src/solids4FoamModels/numerics/operator.C', 'applications/solvers/x/x.C',
+    'Allwmake', 'tutorials/case/system/fvSolution', 'tutorials/case/Allrun', 'tests/check.sh',
+    'src/data/table.csv']) {
+    assert.equal(coverageRisk(partial('README.md', path)), 'MEDIUM', path);
+  }
+  for (const path of ['README.md', 'src/x/README.md', 'docs/figure.png', 'tutorials/case/plot.pdf',
+    'tutorials/case/constant/polyMesh/points', 'tutorials/case/0/D', 'tutorials/case/ref.csv',
+    'tutorials/case/geometry.stl']) {
+    assert.equal(coverageRisk(partial(path)), 'LOW', path);
+  }
+  assert.equal(coverageRisk({status: 'complete', omitted: []}), 'LOW');
+  assert.equal(reportFloor('LOW', partial('src/a.C')), 'MEDIUM');
+  assert.equal(reportFloor('HIGH', partial('src/a.C')), 'HIGH');
+  assert.equal(reportFloor('LOW', partial('docs/a.png')), 'LOW');
+  // A missing path floor stays missing, so the report shows it as unavailable.
+  assert.equal(reportFloor('', partial('src/a.C')), '');
+
+  // Published: the components give LOW, but a src/ patch was left out.
+  const f = fixture('README.md');
+  await publish(f, env({RISK_FLOOR: 'LOW', REVIEW_COVERAGE: JSON.stringify(
+    partial('src/solids4FoamModels/numerics/operator.C'))}));
+  let body = f.comments[0].body;
+  assert.match(body, /\*\*Risk: MEDIUM\*\* \(components give LOW; automatic floor MEDIUM applies\)/);
+  assert.match(body, /at least MEDIUM: files that are not documentation or tutorial data were not reviewed/);
+  assert.deepEqual(f.labels, [['add', 'ai-risk: medium']]);
+
+  // Only tutorial data was left out: the components decide.
+  const g = fixture('README.md');
+  await publish(g, env({RISK_FLOOR: 'LOW', REVIEW_COVERAGE: JSON.stringify(
+    partial('tutorials/case/constant/polyMesh/points', 'tutorials/case/result.png'))}));
+  body = g.comments[0].body;
+  assert.match(body, /\*\*Risk: LOW\*\*/);
+  assert.match(body, /documentation or tutorial data, so they do not raise the risk/);
+  assert.deepEqual(g.labels, [['add', 'ai-risk: low']]);
 });
 
 test('decisions: mechanical items move to the agent checks, process and CI text is left out', () => {

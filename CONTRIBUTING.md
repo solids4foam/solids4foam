@@ -137,10 +137,13 @@ gives the rules. The label is advisory input to the approval policy below.
 
 **If you disagree with the level,** a core developer adds `risk: low`,
 `risk: medium` or `risk: high`. That label decides the approvals, and the
-automated review never changes it, so it survives later pushes. Do not edit the
-`ai-risk` labels by hand: the next push replaces them. Where the two labels
-differ, they record a disagreement we can learn from, so a short comment with
-the reason helps.
+automated review never changes it, so it survives later pushes. The report
+shows who set it and at which commit, and warns if that person is not a core
+developer or if the label is below the report's level, for example after later
+pushes to `src/` or CI files: check that the label still holds before
+approving. Do not edit the `ai-risk` labels by hand: the next push replaces
+them. Where the two labels differ, they record a disagreement we can learn
+from, so a short comment with the reason helps.
 
 The report lists at most four **decisions for human reviewers**: design
 choices only a core developer can make, such as a changed interface, keyword or

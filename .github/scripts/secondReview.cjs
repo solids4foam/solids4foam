@@ -86,7 +86,7 @@ async function collect(number, api = githubApi, trustedRef = null) {
   if (changed(pr, api.json(`repos/${repo}/pulls/${number}`))) {
     throw new Error('PR changed during collection; rerun');
   }
-  return {pr, prompt, system, data, coverage, triggered, floor: review.riskFloor(files)};
+  return {pr, prompt, system, data, coverage, triggered, floor: review.reportFloor(review.riskFloor(files), coverage)};
 }
 
 // Like CI, a report only applies to the PR as collected: same head and base
