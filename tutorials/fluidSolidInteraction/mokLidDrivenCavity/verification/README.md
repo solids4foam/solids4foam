@@ -211,14 +211,14 @@ the end of the run, around the midpoint peaks at 14.4 and 19.5 s, and valid in
 between. The same two faces invert in earlier `velocityLaplacian` runs on the
 96 x 96 and 128 x 128 meshes (checked at $$t = 70$$ s), so the 96 x 96 member of
 the mesh study, recorded with that mesh motion, may be affected too; it was not
-rechecked. The fluid mesh of the 64 x 64 level stays valid (see below). Keeping
-these faces valid needs a different mesh motion next to the openings.
+rechecked. In the two 64 x 64 runs with the current mesh motion below, the fluid
+mesh passes `checkMesh` at every written time. Keeping these faces valid needs a
+different mesh motion next to the openings.
 
-Before the non-final PIMPLE outer correctors were relaxed, the 128 x 128 level
-could not be completed: with both solids, with $$\Delta t = 0.1$$ and 0.025 s,
-with an initial relaxation factor of 0.02 and with eight unrelaxed outer
-correctors, the coupled iteration diverged within a single time step and the
-solid PETSc SNES solve then failed.
+With unrelaxed non-final PIMPLE outer correctors the 128 x 128 level does not
+complete: with both solids, with $$\Delta t = 0.1$$ and 0.025 s, with an initial
+relaxation factor of 0.02 and with eight outer correctors, the coupled iteration
+diverges within a single time step and the solid PETSc SNES solve then fails.
 
 ### Rank count (64 mesh, current mesh motion)
 
@@ -239,16 +239,18 @@ coupling settings of the 128 x 128 run (`requireAllResidualMeasures yes` and
 
 The two midpoint histories differ by at most $$2 \times 10^{-6}$$ m at any time
 and $$1 \times 10^{-6}$$ m after $$t = 20$$ s, the resolution of the written
-history, against changes of 0.6-1.6% of the peak between mesh levels. At this
-level the rank count therefore does not affect the refinement series; the 96 and
-128 levels were not repeated on a second rank count. In both runs the fluid
-mesh, written every 0.25 s, passes `checkMesh` at every written time, with a
-non-orthogonality of at most 60 degrees. The same level in the series behind the
-current-motion 128 x 128 result above, run on four ranks on UCD Sonic with an
-earlier development build, gave a peak, trough and mean lower by
-$$2.3 \times 10^{-5}$$, $$1.2 \times 10^{-4}$$ and $$4.9 \times 10^{-5}$$ m (at
-most 0.06% of the peak); with the same rank count, that difference comes from
-the build or the machine.
+history, against changes of 0.6-1.6% of the peak between mesh levels. For these
+two runs the sensitivity of the midpoint displacement to the rank count is
+therefore negligible; the 96 and 128 levels, and the recorded
+`velocityLaplacian` members, were not repeated on a second rank count. In both
+runs the fluid mesh, written every 0.25 s, passes `checkMesh` at every written
+time, with a non-orthogonality of at most 60 degrees. The same level in the
+series behind the current-motion 128 x 128 result above, run on four ranks on
+UCD Sonic with an earlier development build, gave a peak, trough and mean lower
+by $$2.3 \times 10^{-5}$$, $$1.2 \times 10^{-4}$$ and $$4.9 \times 10^{-5}$$ m
+(at most 0.06% of the peak). The rank count was the same, so the difference is
+not due to it; the build and the machine differ, but their effects were not
+separated.
 
 ### Time-step study (64 mesh, high-order solid, 2 ranks)
 
