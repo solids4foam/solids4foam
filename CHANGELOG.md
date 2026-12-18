@@ -1712,7 +1712,8 @@ release. For complete commit-level details and contributor information, see the
   `movingLeastSquares.C` came before `symmTensor3rdOrder.C` gave "explicit
   specialization of 'zero' after instantiation" with Clang. GCC accepts this
   code, so CI did not see the error. A new CI job, `buildClang.yml`, builds
-  with Clang on OpenFOAM-v2512 on every pull request (#784, #456).
+  with Clang on OpenFOAM-v2512 for pull requests that change code, both
+  conventionally and as a unity build, with PETSc (#784, #456).
 - The high-order Jacobian (`highOrderJacobian true`) with
   `kExactLeastSquares` or `pointLeastSquares` assembles symmetry-plane faces
   with the coefficient layout of these schemes: the physical neighbours, the
