@@ -27,10 +27,11 @@
 #     buckets is fixed, so that a failure does not depend on the number of
 #     cores of the runner. #784 appeared with any number of buckets from 1 to
 #     12.
-# Both builds use Ubuntu's PETSc package (petsc-dev), so the code inside
-# USE_PETSC (the SNES solid and fluid models, foamPetscSnesHelper and the
-# solvers that use them) is compiled with Clang too. Ubuntu's PETSc is not
-# checked for MUMPS and HYPRE, which only matter at run time.
+# Both builds use Ubuntu's PETSc package (petsc-dev, PETSc 3.19 with MUMPS and
+# HYPRE on Ubuntu 24.04), so the code inside USE_PETSC (the SNES solid and
+# fluid models, foamPetscSnesHelper and the solvers that use them) is compiled
+# with Clang too. The conventional job takes about 15 minutes and the unity
+# job about 6.
 #
 # Not covered: Apple clang itself (this is LLVM Clang, which may differ in
 # defaults and warnings), other OpenFOAM versions and forks, and the macOS-only
@@ -111,7 +112,6 @@ jobs:
           echo "WM_OPTIONS = ${WM_OPTIONS}, compiler = $(wmake -show-cxx)"
           [[ "${WM_COMPILER}" == Clang ]]
           export PETSC_DIR=/usr/lib/petsc
-          export S4F_ALLOW_INCOMPLETE_PETSC=1
           export S4F_NO_FILE_FIXES=1
           export S4F_UNITY_BUILD=${{ matrix.unity }}
           export S4F_UNITY_NBUCKETS=8
