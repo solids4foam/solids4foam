@@ -329,6 +329,26 @@ release. For complete commit-level details and contributor information, see the
   `Test-highOrderGrad` use it instead of checking the scheme type. The
   high-order regression suites and the manufactured-solution tutorials run
   the new scheme as `highOrder-pointLeastSquares`.
+- More than one material with the high-order face-quadrature discretisation,
+  in `linearGeometryTotalDisplacement` and
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` (other solid models,
+  and `highOrderJacobian`, still refuse it). The least-squares stencils
+  (`movingLeastSquares`, `kExactLeastSquares` and `pointLeastSquares`) keep
+  to one connected region of one material. Each material interface face is
+  evaluated from both sides: each side has its own reconstruction, its own
+  law and history and, at finite strain, its own F and J. The face traction
+  is the weighted mean of the two sides' tractions, chosen by
+  `interfaceTractionWeighting` in `highOrderCoeffs`: `average` (default),
+  `harmonic`, `stiffnessWeighted`, `stiffer` or `softer`. The momentum
+  stabilisation holds the two sides together, with the series stiffness of
+  the two materials and its own scale factor,
+  `interfaceStabilisationScaleFactor` in `highOrderCoeffs` (default 1); a
+  weaker penalty can stall the Krylov solver. The result does not depend on
+  the order of the materials, and an interface on a processor boundary gives
+  the serial result; interfaces on cyclic and processorCyclic patches are
+  still refused. The `layeredPipe` tutorial gets high-order regression arms
+  that check all three schemes against the analytical solution, with the
+  materials in both orders and in parallel. Contributed in part by Li Chen.
 - `linearElasticMisesPlasticLemaitreDamage` mechanical constitutive law:
   J2 plasticity coupled to local Lemaitre ductile damage, ported from the
   damage laws of Andrew Whelan. Classic, Malcher and the triaxiality-dependent

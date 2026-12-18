@@ -50,6 +50,21 @@ POINT_D_REF_REL_MAX=3e-3
 # tracked in #470; this bound holds it where it is
 PARALLEL_REL_MAX=5e-4
 
+# High-order arms: the largest displacement error against the analytical
+# solution, relative to the largest displacement, taken against the cell
+# averages for kExactLeastSquares, whose unknowns they are, and against the
+# cell-centre values for the other schemes. The second-order discretisation
+# gives 1.6e-3 on this mesh, the high-order one about 5e-5 with each scheme.
+# Listing the materials in the other order must give the same field
+HIGH_ORDER_D_ERR_MAX=1e-4
+HIGH_ORDER_ORDER_REL_MAX=1e-10
+# Krylov iterations of the whole high-order solve: about 20 with the default
+# interface stabilisation, thousands (or a stall) when it is too weak
+HIGH_ORDER_KSP_MAX=200
+# Parallel against serial, with the material interface on the processor
+# boundary: equal to the solver tolerance (about 1e-9 here)
+HIGH_ORDER_PARALLEL_REL_MAX=1e-7
+
 R1=0.05
 R2=0.07
 R3=0.1
@@ -488,10 +503,519 @@ SETEOF
     fi
 }
 
+# ------------------------------------------------------------
+# High order with two materials
+# ------------------------------------------------------------
+# The high-order face quadrature evaluates a face between the two materials
+# from each side, each reconstructed from, and evaluated by, its own material,
+# and takes the face traction as the weighted mean of the two sides'. The
+# displacement is held to a bound well below the second-order error, and the
+# answer must not depend on the order in which the materials are listed
+copy_case_to() {
+    local dir="$1"
+    local item
+
+    rm -rf "${dir}"; mkdir -p "${dir}"
+    for item in "${SCRIPT_DIR}"/*; do
+        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
+        cp -a "${item}" "${dir}/"
+    done
+
+    cp "${dir}/constant/solidProperties.highOrder" \
+        "${dir}/constant/solidProperties"
+    cp "${dir}/system/fvSchemes.highOrder" "${dir}/system/fvSchemes"
+    cp "${dir}/system/fvSolution.highOrder" "${dir}/system/fvSolution"
+
+    # Enough digits for the material-order comparison
+    sed -i.bak "s/^writePrecision .*/writePrecision  15;/" \
+        "${dir}/system/controlDict"
+    rm -f "${dir}/system/controlDict.bak"
+}
+
+# The analytical (plane-stress Lame) displacement of every cell, as
+# "x<TAB>y" per cell in cell order. By default it is the value at the cell
+# centre. With "average", it is the cell average: each cell's face on the
+# front of the mesh, a quadrilateral, is split into two triangles and the
+# displacement is integrated over each with the degree-5, 7-point rule of
+# Dunavant. kExactLeastSquares stores cell averages, the other schemes cell
+# centre values, and on this mesh the two differ by about as much as the
+# high-order error itself
+analytical_displacement() {
+    local dir="$1"
+    local mode="${2:-centre}"
+    local t mesh="${dir}/constant/polyMesh"
+
+    if [[ "${mode}" != average ]]
+    then
+        t="$(solids4Foam::latestTime "${dir}")"
+        solids4Foam::internalFieldValues "${dir}/${t}/C" \
+            | awk '{ c[(NR - 1) % 3] = $1 }
+                NR % 3 == 0 { print c[0] "\t" c[1] }' \
+            | awk -v r1="${R1}" -v r2="${R2}" -v r3="${R3}" \
+                -v e1="${E1}" -v e2="${E2}" -v nu1="${NU1}" -v nu2="${NU2}" \
+                -v p="${PLOAD}" -v mode=centre "${ANALYTICAL_DISPLACEMENT_AWK}"
+        return
+    fi
+
+    awk -v r1="${R1}" -v r2="${R2}" -v r3="${R3}" \
+        -v e1="${E1}" -v e2="${E2}" -v nu1="${NU1}" -v nu2="${NU2}" \
+        -v p="${PLOAD}" -v mode=average "${ANALYTICAL_DISPLACEMENT_AWK}" \
+        "${mesh}/boundary" "${mesh}/points" "${mesh}/faces" "${mesh}/owner"
+}
+
+# The awk program of analytical_displacement. With mode=centre it reads
+# "x<TAB>y" cell centres; with mode=average the boundary, points, faces and
+# owner files of the mesh
+ANALYTICAL_DISPLACEMENT_AWK='
+    BEGIN {
+        pint = (2*r1*r1*p/(e1*(r2*r2-r1*r1))) / (((1.0/e2)*(((r3*r3+r2*r2)/(r3*r3-r2*r2))+nu2)) + ((1.0/e1)*(((r2*r2+r1*r1)/(r2*r2-r1*r1))-nu1)))
+        a1 = (r1*r1*p - r2*r2*pint)/(r2*r2 - r1*r1)
+        b1 = -(pint - p)*r1*r1*r2*r2/(r2*r2 - r1*r1)
+        a2 = r2*r2*pint/(r3*r3 - r2*r2)
+        b2 = pint*r2*r2*r3*r3/(r3*r3 - r2*r2)
+
+        # Dunavant degree 5: barycentric coordinates and weights
+        nq = 7
+        qa[1] = 1/3; qb[1] = 1/3; qw[1] = 0.225
+        s = 0.059715871789770; t = 0.470142064105115; w = 0.132394152788506
+        qa[2] = s; qb[2] = t; qw[2] = w
+        qa[3] = t; qb[3] = s; qw[3] = w
+        qa[4] = t; qb[4] = t; qw[4] = w
+        s = 0.797426985353087; t = 0.101286507323456; w = 0.125939180544827
+        qa[5] = s; qb[5] = t; qw[5] = w
+        qa[6] = t; qb[6] = s; qw[6] = w
+        qa[7] = t; qb[7] = t; qw[7] = w
+    }
+
+    # The displacement divided by the position vector, at radius r of a cell
+    # whose material is given by its centre radius rc
+    function scale(r, rc) {
+        if (rc < r2) {
+            return ((1 - nu1)*a1 + (1 + nu1)*b1/(r*r))/e1
+        }
+        return ((1 - nu2)*a2 + (1 + nu2)*b2/(r*r))/e2
+    }
+
+    mode == "centre" {
+        r = sqrt($1*$1 + $2*$2)
+        f = scale(r, r)
+        printf "%.15g\t%.15g\n", f*$1, f*$2
+        next
+    }
+
+    FNR == 1 { fileNo++; state = 0 }
+
+    # boundary: the start and size of the frontAndBack patch
+    fileNo == 1 {
+        if ($1 == "frontAndBack") inPatch = 1
+        if (inPatch && $1 == "startFace") startFace = $2 + 0
+        if (inPatch && $1 == "nFaces") nFaces = $2 + 0
+        if (inPatch && $1 == "}") inPatch = 0
+        next
+    }
+
+    # points, faces and owner: a count, "(", one entry per line, ")"
+    state == 0 { if ($0 ~ /^[0-9]+$/) state = 1; next }
+    state == 1 { if ($0 == "(") { state = 2; i = 0 }; next }
+    state == 2 && $0 == ")" { state = 3; next }
+    state != 2 { next }
+
+    fileNo == 2 {
+        gsub(/[()]/, "")
+        px[i] = $1; py[i] = $2; pz[i] = $3
+        i++
+        next
+    }
+
+    fileNo == 3 {
+        if (i >= startFace && i < startFace + nFaces) {
+            line = $0
+            sub(/^[0-9]+\(/, "", line)
+            sub(/\)$/, "", line)
+            nfp[i] = split(line, lbl, " ")
+            for (k = 1; k <= nfp[i]; k++) fp[i, k] = lbl[k]
+        }
+        i++
+        next
+    }
+
+    fileNo == 4 {
+        if (i >= startFace && i < startFace + nFaces) own[i] = $1 + 0
+        i++
+        next
+    }
+
+    END {
+        if (mode == "centre") exit 0
+
+        if (nFaces == 0) {
+            print "no frontAndBack patch" > "/dev/stderr"
+            exit 1
+        }
+
+        zMin = 1e300
+        for (f = startFace; f < startFace + nFaces; f++) {
+            for (k = 1; k <= nfp[f]; k++) {
+                if (pz[fp[f, k]] < zMin) zMin = pz[fp[f, k]]
+            }
+        }
+
+        nCells = 0
+        for (f = startFace; f < startFace + nFaces; f++) {
+            # The front face only: every point on the lowest plane
+            front = 1
+            for (k = 1; k <= nfp[f]; k++) {
+                if (pz[fp[f, k]] > zMin + 1e-12) front = 0
+            }
+            if (!front) continue
+
+            if (nfp[f] != 4) {
+                print "face " f " is not a quadrilateral" > "/dev/stderr"
+                exit 1
+            }
+
+            c = own[f]
+            if (c in seen) {
+                print "cell " c " has two front faces" > "/dev/stderr"
+                exit 1
+            }
+            seen[c] = 1
+            nCells++
+
+            xc = 0; yc = 0
+            for (k = 1; k <= 4; k++) {
+                xv[k] = px[fp[f, k]]; yv[k] = py[fp[f, k]]
+                xc += xv[k]/4; yc += yv[k]/4
+            }
+            rc = sqrt(xc*xc + yc*yc)
+
+            area = 0; sx = 0; sy = 0
+            for (tri = 0; tri < 2; tri++) {
+                # Triangles (1, 2, 3) and (1, 3, 4)
+                ia = 1; ib = 2 + tri; ic = 3 + tri
+                at = ((xv[ib] - xv[ia])*(yv[ic] - yv[ia]) \
+                    - (xv[ic] - xv[ia])*(yv[ib] - yv[ia]))/2
+                if (at < 0) at = -at
+                for (q = 1; q <= nq; q++) {
+                    l1 = qa[q]; l2 = qb[q]; l3 = 1 - l1 - l2
+                    x = l1*xv[ia] + l2*xv[ib] + l3*xv[ic]
+                    y = l1*yv[ia] + l2*yv[ib] + l3*yv[ic]
+                    fq = scale(sqrt(x*x + y*y), rc)
+                    sx += qw[q]*at*fq*x
+                    sy += qw[q]*at*fq*y
+                }
+                area += at
+            }
+            ux[c] = sx/area
+            uy[c] = sy/area
+        }
+
+        for (c = 0; c < nCells; c++) {
+            if (!(c in seen)) {
+                print "cell " c " has no front face" > "/dev/stderr"
+                exit 1
+            }
+            printf "%.15g\t%.15g\n", ux[c], uy[c]
+        }
+    }'
+
+# The largest displacement error of a case against the analytical solution,
+# relative to the largest displacement: against the cell-centre values, or
+# with "average" against the cell averages
+compute_displacement_err() {
+    local dir="$1"
+    local mode="${2:-centre}"
+    local t d ref
+
+    t="$(solids4Foam::latestTime "${dir}")"
+    d=$(solids4Foam::internalFieldValues "${dir}/${t}/D" \
+        | awk '{ c[(NR - 1) % 3] = $1 } NR % 3 == 0 { print c[0] "\t" c[1] }') \
+        || return 1
+    ref=$(analytical_displacement "${dir}" "${mode}") || return 1
+
+    paste <(echo "${d}") <(echo "${ref}") | awk '
+    NF != 4 {
+        print "different numbers of cells" > "/dev/stderr"
+        bad = 1
+        exit 1
+    }
+    {
+        ex = $1 - $3
+        ey = $2 - $4
+        e = sqrt(ex*ex + ey*ey)
+        if (e > maxErr) maxErr = e
+        u = sqrt($3*$3 + $4*$4)
+        if (u > maxU) maxU = u
+    }
+    END {
+        if (bad || NR == 0) exit 1
+        printf "%.6g\n", maxErr/maxU
+    }'
+}
+
+run_high_order_arm() {
+    local scheme="$1"
+    local arm="highOrder-${scheme}"
+    local dir="${REGRESSION_ROOT}/${arm}"
+    local swapped="${REGRESSION_ROOT}/${arm}-swapped"
+    local d
+
+    copy_case_to "${dir}"
+    copy_case_to "${swapped}"
+
+    for d in "${dir}" "${swapped}"; do
+        sed -i.bak \
+            "s/type movingLeastSquares;/type ${scheme};/" \
+            "${d}/constant/solidProperties"
+        rm -f "${d}/constant/solidProperties.bak"
+    done
+
+    # The same materials, listed in the other order
+    sed -i.bak \
+        -e '/^    outer$/,/^    }$/{H;d;}' \
+        -e '/^);$/{x;s/^\n//;p;x;}' \
+        "${swapped}/constant/mechanicalProperties"
+    rm -f "${swapped}/constant/mechanicalProperties.bak"
+
+    for d in "${dir}" "${swapped}"; do
+        ( cd "${d}" && ./Allclean > /dev/null 2>&1 ) || true
+        ( cd "${d}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+    done
+
+    if solids4Foam::regressionCaseSkipped "${dir}/${ALLRUN_LOGFILE}"
+    then
+        echo "SKIP: ${arm} does not run in this environment"
+        return
+    fi
+
+    for d in "${dir}" "${swapped}"; do
+        if ! grep -q "^End" "${d}/${SOLVER_LOGFILE}" 2>/dev/null
+        then
+            echo "FAIL: ${arm}: $(basename "${d}") did not run to completion"
+            failures=$((failures + 1))
+            return
+        fi
+
+        ( cd "${d}" && postProcess -func writeCellCentres -latestTime \
+            > log.writeCellCentres 2>&1 ) || true
+    done
+
+    local nKsp
+    nKsp=$(awk '/Linear solve converged/ {n += $NF} END {print n + 0}' \
+        "${dir}/${SOLVER_LOGFILE}")
+
+    if grep -q "Linear solve did not converge" "${dir}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: ${arm}: a linear solve did not converge"
+        failures=$((failures + 1))
+    elif [[ "${nKsp}" -gt 0 && "${nKsp}" -le "${HIGH_ORDER_KSP_MAX}" ]]
+    then
+        echo "PASS: ${arm}: ${nKsp} Krylov iterations in all"
+    else
+        echo "FAIL: ${arm}: ${nKsp} Krylov iterations in all" \
+            "(at most ${HIGH_ORDER_KSP_MAX})"
+        failures=$((failures + 1))
+    fi
+
+    # kExactLeastSquares stores cell averages, the others cell-centre values
+    local err mode=centre what="cell-centre values"
+    if [[ "${scheme}" == kExactLeastSquares ]]
+    then
+        mode=average
+        what="cell averages"
+    fi
+    err="$(compute_displacement_err "${dir}" "${mode}")" || err=""
+
+    if [[ -z "${err}" ]]
+    then
+        echo "FAIL: ${arm}: could not compute the displacement error"
+        failures=$((failures + 1))
+    elif awk "BEGIN {exit !(${err} < ${HIGH_ORDER_D_ERR_MAX})}"
+    then
+        printf "PASS: %s: max displacement error = %.4g, against %s\n" \
+            "${arm}" "${err}" "${what}"
+    else
+        printf "FAIL: %s: max displacement error = %.4g, against %s\n" \
+            "${arm}" "${err}" "${what}"
+        failures=$((failures + 1))
+    fi
+
+    local t cmp rel max1 max2
+    t="$(solids4Foam::latestTime "${dir}")"
+
+    if ! cmp=$(compare_internal_vector_fields \
+        "${dir}/${t}/D" "${swapped}/${t}/D")
+    then
+        echo "FAIL: ${arm}: could not compare the two material orders"
+        failures=$((failures + 1))
+        return
+    fi
+
+    read -r rel max1 max2 <<< "${cmp}"
+
+    if awk "BEGIN {exit !(${rel} < ${HIGH_ORDER_ORDER_REL_MAX})}"
+    then
+        printf "PASS: %s: material order changes D by %.4g\n" "${arm}" "${rel}"
+    else
+        printf "FAIL: %s: material order changes D by %.4g\n" "${arm}" "${rel}"
+        failures=$((failures + 1))
+    fi
+}
+
+# A hang in a parallel arm fails the arm instead of blocking the suite (where
+# timeout exists, e.g. Linux and macOS with coreutils). A run that ignores the
+# TERM signal is killed a minute later
+HIGH_ORDER_PARALLEL_TIMEOUT=600
+
+run_bounded() {
+    if command -v timeout > /dev/null 2>&1; then
+        timeout --kill-after=60 "${HIGH_ORDER_PARALLEL_TIMEOUT}" "$@"
+    elif command -v gtimeout > /dev/null 2>&1; then
+        gtimeout --kill-after=60 "${HIGH_ORDER_PARALLEL_TIMEOUT}" "$@"
+    else
+        "$@"
+    fi
+}
+
+# With the high-order face quadrature, a material interface on a processor
+# boundary is evaluated by each processor from its own side, and the two
+# sides' tractions are exchanged. The interface decomposition puts all of the
+# interface there; the answer must match the serial run of the same scheme.
+# With "emptyProcessor", the decomposition has a third processor that holds
+# no cells, which must still take part in every collective exchange
+run_high_order_processor_interface_arm() {
+    local scheme="$1"
+    local variant="${2:-}"
+    local arm="highOrder-${scheme}-parallel-interface"
+    local dir serial="${REGRESSION_ROOT}/highOrder-${scheme}"
+
+    if [[ "${variant}" == emptyProcessor ]]
+    then
+        arm="highOrder-${scheme}-parallel-emptyProcessor"
+    fi
+    dir="${REGRESSION_ROOT}/${arm}"
+
+    copy_case_to "${dir}"
+    sed -i.bak "s/type movingLeastSquares;/type ${scheme};/" \
+        "${dir}/constant/solidProperties"
+    rm -f "${dir}/constant/solidProperties.bak"
+
+    if [[ "${variant}" == emptyProcessor ]]
+    then
+        # The cell decomposition written by Allrun uses processors 0 and 1
+        # only, so processor 2 is left with no cells
+        sed -i.bak "s/^numberOfSubdomains 2;/numberOfSubdomains 3;/" \
+            "${dir}/system/decomposeParDict.interface"
+        rm -f "${dir}/system/decomposeParDict.interface.bak"
+
+        if ! grep -q "^numberOfSubdomains 3;" \
+            "${dir}/system/decomposeParDict.interface"
+        then
+            echo "FAIL: ${arm}: could not add the empty processor"
+            failures=$((failures + 1))
+            return
+        fi
+    fi
+
+    ( cd "${dir}" && ./Allclean > /dev/null 2>&1 ) || true
+    (
+        cd "${dir}" || exit 1
+        if [[ "${variant}" == emptyProcessor ]]
+        then
+            # Open MPI refuses to start more processes than cores, and a
+            # GitHub runner has two cores; the empty processor does no work,
+            # so oversubscribing costs nothing. Open MPI 4 reads
+            # OMPI_MCA_rmaps_base_oversubscribe; Open MPI 5 launches through
+            # PRRTE, which reads PRTE_MCA_rmaps_default_mapping_policy
+            : "${OMPI_MCA_rmaps_base_oversubscribe:=1}"
+            : "${PRTE_MCA_rmaps_default_mapping_policy:=:oversubscribe}"
+            export OMPI_MCA_rmaps_base_oversubscribe
+            export PRTE_MCA_rmaps_default_mapping_policy
+        fi
+        run_bounded ./Allrun parallel interface > "${ALLRUN_LOGFILE}" 2>&1
+    ) || true
+
+    if solids4Foam::regressionCaseSkipped "${dir}/${ALLRUN_LOGFILE}"
+    then
+        echo "SKIP: ${arm} does not run in this environment"
+        return
+    fi
+
+    if grep -q "not enough slots available" \
+        "${dir}/${SOLVER_LOGFILE}" 2>/dev/null
+    then
+        echo "FAIL: ${arm}: mpirun refused to start the processes;" \
+            "see ${dir}/${SOLVER_LOGFILE}"
+        failures=$((failures + 1))
+        return
+    fi
+
+    if ! grep -q "^End" "${dir}/${SOLVER_LOGFILE}" 2>/dev/null
+    then
+        echo "FAIL: ${arm}: did not run to completion"
+        failures=$((failures + 1))
+        return
+    fi
+
+    if [[ "${variant}" == emptyProcessor ]]
+    then
+        local nProc2
+        nProc2=$(grep -o 'nCells:[ ]*[0-9]*' \
+            "${dir}/processor2/constant/polyMesh/owner" 2>/dev/null \
+            | grep -o '[0-9]*$') || nProc2=""
+        if [[ "${nProc2}" != 0 ]]
+        then
+            echo "FAIL: ${arm}: processor 2 holds '${nProc2}' cells, not 0"
+            failures=$((failures + 1))
+            return
+        fi
+    fi
+
+    local t cmp rel max1 max2
+    t="$(solids4Foam::latestTime "${serial}")"
+
+    if ! cmp=$(compare_internal_vector_fields \
+        "${serial}/${t}/D" "${dir}/${t}/D")
+    then
+        echo "FAIL: ${arm}: could not compare with the serial run"
+        failures=$((failures + 1))
+        return
+    fi
+
+    read -r rel max1 max2 <<< "${cmp}"
+
+    if awk "BEGIN {exit !(${rel} < ${HIGH_ORDER_PARALLEL_REL_MAX})}"
+    then
+        printf "PASS: %s: differs from serial by %.4g\n" "${arm}" "${rel}"
+    else
+        printf "FAIL: %s: differs from serial by %.4g\n" "${arm}" "${rel}"
+        failures=$((failures + 1))
+    fi
+}
+
 if [ "$CHECK_ONLY" = false ]; then
     run_parallel_arm interface
     run_parallel_arm simple
     run_one_cell_thick_arm
+
+    # The high-order face quadrature does not exist on foam-extend, and is
+    # solved with PETSc
+    if [[ "$(solids4Foam::foamFlavour)" == foamextend ]]; then
+        echo "SKIP: the high-order arms: no high order on foam-extend"
+    elif [[ -z "${PETSC_DIR:-}" ]]; then
+        echo "SKIP: the high-order arms: PETSc is not installed"
+    else
+        run_high_order_arm movingLeastSquares
+        run_high_order_arm kExactLeastSquares
+        run_high_order_arm pointLeastSquares
+        run_high_order_processor_interface_arm movingLeastSquares
+        run_high_order_processor_interface_arm kExactLeastSquares
+        run_high_order_processor_interface_arm pointLeastSquares
+        run_high_order_processor_interface_arm movingLeastSquares \
+            emptyProcessor
+        run_high_order_processor_interface_arm kExactLeastSquares \
+            emptyProcessor
+    fi
 fi
 
 if [ "$CHECK_ONLY" = false ]; then
