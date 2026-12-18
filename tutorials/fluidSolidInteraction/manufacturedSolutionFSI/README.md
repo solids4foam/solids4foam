@@ -183,7 +183,10 @@ Aitken relaxation, and the n128 errors are 7.2e-4 (`U`), 1.1e-3 (`p`) and
 3.8e-5 (`D`). The exceptions are the fluid interface pressure `intP`, of
 order 1.3 between n = 64 and 128 with both couplings, and the Robin `p`, of
 order 1.7: the interface pressure gradient that `elasticWallPressure`
-imposes omits the viscous and body-force terms. See the verification README
+imposed omitted the viscous and body-force terms. Since #777 it includes
+them, which lowers the coarse-mesh Robin errors (at n = 16, t = 0.4, `p`
+from 8.7e-2 to 6.7e-2 and `intTrac` from 1.14e-1 to 1.03e-1); the Robin
+orders and tables have not been remeasured. See the verification README
 for the tables.
 
 ---

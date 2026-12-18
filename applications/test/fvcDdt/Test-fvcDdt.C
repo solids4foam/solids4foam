@@ -24,11 +24,21 @@ Description
 
     - Start-up and exactness: from a fresh start the order ramps 1, 2, ...,
       q. On a step of order m, fvc::ddt is exact for a time polynomial of
-      degree m but not m + 1.
+      degree m but not m + 1. Checked with a constant step and with steps
+      that vary between 0.6 and 1.4 times the mean.
     - Convergence: dy/dt = lambda y, integrated with fvm::ddt from a supplied
-      history, has an observed order of q as the step is halved.
+      history, has an observed order of q as the step is halved, with a
+      constant step and on a smooth non-uniform grid.
     - Restart: stopping, writing and reading back the old-time fields
-      reproduces an uninterrupted run.
+      reproduces an uninterrupted run, also when the run is restarted
+      again from a time written after the first restart.
+    - Restart with a variable step: BDF 6 restarted in a new Time and mesh,
+      with a changed deltaT, from the old-time fields and the time steps
+      written by the stopped run, keeps the exact steps and reproduces an
+      uninterrupted run. Checked with an ASCII and a binary writeFormat,
+      and with a binary writeFormat at a writePrecision of 3, at which
+      uniform/time rounds the steps. The time steps are written exactly at
+      a write precision of 6.
     - A rho without stored history: fvc::ddt(rho, U) is exact for a rho
       linear in time, rather than weighting its copied levels.
     - Fluxes without stored history: the ddtCorr flux corrections keep the
@@ -41,6 +51,7 @@ Description
 
 #ifdef OPENFOAM_COM
     #include "fvCFD.H"
+    #include "bdfDdtTimeSteps.H"
 #else
     #include "IOstreams.H"
 #endif
@@ -181,15 +192,65 @@ void prescribeDecay
 }
 
 
+//- The size of step i of a non-uniform sequence, which cycles through 0.6 to
+//  1.4 times dt in steps of 0.1, so that the times stay round decimals and
+//  Time does not raise the precision of their names
+scalar variableStep(const label i, const scalar dt)
+{
+    return dt*(1 + 0.1*((4*i) % 9 - 4));
+}
+
+
+//- The time of point s of a smooth non-uniform grid, whose steps vary by
+//  +-20% over each unit of time, so that the ratio of two consecutive steps
+//  tends to one as the grid is refined
+scalar gridTime(const scalar s)
+{
+    const scalar twoPi = constant::mathematical::twoPi;
+
+    return s + 0.2*Foam::sin(twoPi*s)/twoPi;
+}
+
+
+//- Advance by one step to time t, solving dy/dt = lambda y with fvm::ddt
+void stepDecay
+(
+    Time& runTime,
+    volScalarField& y,
+    fv::ddtScheme<scalar>& scheme,
+    const scalar lambda,
+    const scalar t
+)
+{
+    const dimensionedScalar lambdaDim(inv(dimTime), lambda);
+
+    runTime.setDeltaT(t - runTime.value(), false);
+    ++runTime;
+
+    fvScalarMatrix eqn(scheme.fvmDdt(y));
+    eqn -= fvm::Sp(lambdaDim, y);
+
+    y.primitiveFieldRef() = eqn.source()/eqn.diag();
+    y.correctBoundaryConditions();
+}
+
+
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-void testStartUpAndExactness(Time& runTime, const fvMesh& mesh)
+void testStartUpAndExactness
+(
+    Time& runTime,
+    const fvMesh& mesh,
+    const bool variable
+)
 {
-    Info<< nl << "Start-up and exactness" << endl;
+    Info<< nl << "Start-up and exactness, "
+        << (variable ? "variable" : "constant") << " time step" << endl;
 
     const scalarField magC(mag(mesh.C().primitiveField()));
     const scalarField f(1 + 0.5*magC/gMax(magC));
     const scalar dt = 0.1;
+    const word stepName(variable ? " with a variable step" : "");
 
     for (label q = 1; q <= 6; ++q)
     {
@@ -209,7 +270,8 @@ void testStartUpAndExactness(Time& runTime, const fvMesh& mesh)
                     scalarField0
                     (
                         mesh,
-                        "yq" + Foam::name(q) + "d" + Foam::name(i + 1)
+                        word(variable ? "yv" : "y") + "q" + Foam::name(q)
+                      + "d" + Foam::name(i + 1)
                     )
                 )
             );
@@ -221,6 +283,11 @@ void testStartUpAndExactness(Time& runTime, const fvMesh& mesh)
 
         for (label step = 1; step <= q + 2; ++step)
         {
+            if (variable)
+            {
+                runTime.setDeltaT(variableStep(step, dt), false);
+            }
+
             ++runTime;
             const scalar t = runTime.value();
 
@@ -263,13 +330,13 @@ void testStartUpAndExactness(Time& runTime, const fvMesh& mesh)
         (
             rampOk,
             "BDF " + Foam::name(q) + " start-up ramps the order 1 to "
-          + Foam::name(q)
+          + Foam::name(q) + stepName
         );
         check
         (
             exactOk,
             "BDF " + Foam::name(q) + " is exact for degree " + Foam::name(q)
-          + " polynomials"
+          + " polynomials" + stepName
         );
     }
 }
@@ -330,6 +397,75 @@ void testConvergence(Time& runTime, const fvMesh& mesh)
 }
 
 
+void testVariableStepConvergence(Time& runTime, const fvMesh& mesh)
+{
+    Info<< nl << "Convergence of dy/dt = lambda y, lambda = -1, to t = 1, on a"
+        << " smooth non-uniform grid" << endl;
+
+    const scalar lambda = -1;
+    const scalarList dss({0.05, 0.025, 0.0125});
+
+    for (label q = 1; q <= 6; ++q)
+    {
+        tmp<fv::ddtScheme<scalar>> scheme(bdf<scalar>(mesh, q));
+
+        scalarList errors(dss.size());
+
+        forAll(dss, j)
+        {
+            const scalar ds = dss[j];
+            const label nSteps = label(std::round(1/ds));
+
+            startRun(runTime, gridTime(-(q - 1)*ds), ds);
+
+            volScalarField y
+            (
+                scalarField0(mesh, "yGrid" + Foam::name(q) + Foam::name(j))
+            );
+
+            // The exact solution up to t = 0, so that the scheme has a full
+            // history there
+            setDecay(y, lambda);
+
+            for (label i = -(q - 2); i <= 0; ++i)
+            {
+                runTime.setDeltaT(gridTime(i*ds) - runTime.value(), false);
+                ++runTime;
+                setDecay(y, lambda);
+                scheme.ref().fvcDdt(y);
+            }
+
+            for (label i = 1; i <= nSteps; ++i)
+            {
+                stepDecay(runTime, y, scheme.ref(), lambda, gridTime(i*ds));
+            }
+
+            errors[j] = gMax
+            (
+                mag
+                (
+                    y.primitiveField()
+                  - Foam::exp(lambda*runTime.value())
+                )
+            );
+        }
+
+        const scalar observed =
+            Foam::log(errors[1]/errors[2])/Foam::log(dss[1]/dss[2]);
+
+        Info<< "    BDF " << q << ": errors " << errors
+            << ", observed order " << observed << endl;
+
+        check
+        (
+            mag(observed - q) < 0.2,
+            "BDF " + Foam::name(q) + " observed order "
+          + Foam::name(observed) + " on a non-uniform grid"
+        );
+    }
+}
+
+
 void testRestart(Time& runTime, const fvMesh& mesh)
 {
     Info<< nl << "Restart" << endl;
@@ -348,9 +484,12 @@ void testRestart(Time& runTime, const fvMesh& mesh)
     prescribeDecay(runTime, yCont, scheme.ref(), lambda, q);
     advanceDecay(runTime, yCont, scheme.ref(), lambda, t0 + 1);
 
+    // Write to full precision, so that the restarts can be exact
+    IOstream::defaultPrecision(17);
+
     // Stopped and written half way
     startRun(runTime, t0 - (q - 1)*dt, dt);
-    fileName writeDir;
+    fileName writeDir1;
     {
         volScalarField y
         (
@@ -368,13 +507,34 @@ void testRestart(Time& runTime, const fvMesh& mesh)
         prescribeDecay(runTime, y, scheme.ref(), lambda, q);
         advanceDecay(runTime, y, scheme.ref(), lambda, t0 + 0.5);
 
-        // Write to full precision, so that the restart can be exact
-        IOstream::defaultPrecision(17);
         runTime.writeNow();
-        writeDir = runTime.timePath();
+        writeDir1 = runTime.timePath();
     }
 
-    // Read back, with the old-time fields, and continue
+    // Read back, with the old-time fields, continued and written again. The
+    // old levels read back must be written again too, for a restart from
+    // this later time to be exact as well.
+    fileName writeDir2;
+    {
+        volScalarField y
+        (
+            IOobject
+            (
+                "yRestart",
+                runTime.timeName(),
+                mesh,
+                IOobject::MUST_READ,
+                IOobject::AUTO_WRITE
+            ),
+            mesh
+        );
+        advanceDecay(runTime, y, scheme.ref(), lambda, t0 + 0.75);
+
+        runTime.writeNow();
+        writeDir2 = runTime.timePath();
+    }
+
+    // Read back from the second write time and continue
     volScalarField y
     (
         IOobject
@@ -391,8 +551,14 @@ void testRestart(Time& runTime, const fvMesh& mesh)
 
     check
     (
-        isFile(writeDir/"yRestart_0") && isFile(writeDir/"yRestart_0_0"),
+        isFile(writeDir1/"yRestart_0") && isFile(writeDir1/"yRestart_0_0"),
         "BDF 3 writes the old-time fields yRestart_0 and yRestart_0_0"
+    );
+
+    check
+    (
+        isFile(writeDir2/"yRestart_0") && isFile(writeDir2/"yRestart_0_0"),
+        "BDF 3 writes them again after a restart"
     );
 
     const scalar error =
@@ -400,9 +566,253 @@ void testRestart(Time& runTime, const fvMesh& mesh)
     check
     (
         error < 1e-12,
-        "BDF 3 restart reproduces the uninterrupted run, relative "
+        "BDF 3 restarted twice reproduces the uninterrupted run, relative "
         "difference " + Foam::name(error)
     );
+
+    rmDir(writeDir1);
+    rmDir(writeDir2);
+}
+
+
+void testVariableStepRestart
+(
+    Time& runTime,
+    const fvMesh& mesh,
+    const argList& args,
+    const IOstreamOption::streamFormat format,
+    const unsigned int precision
+)
+{
+    const string formatName
+    (
+        "writeFormat " + word(IOstreamOption::formatNames[format])
+      + ", writePrecision " + Foam::name(label(precision))
+    );
+
+    Info<< nl << "Restart with a variable time step, " << formatName.c_str()
+        << endl;
+
+    // Away from the times of the case, so as not to overwrite its results.
+    // The steps, of 0.6 to 1.4 dt, have three decimals, so that the times
+    // keep exact names. The last step before the stop, 1.4 dt = 1.722, has
+    // four digits, so that a writePrecision of 3 rounds it in uniform/time.
+    const scalar t0 = 200;
+    const scalar lambda = -0.04;
+    const scalar dt = 1.23;
+    const label q = 6;
+    const label nStop = 11;
+    const label nEnd = 20;
+
+    tmp<fv::ddtScheme<scalar>> scheme(bdf<scalar>(mesh, q));
+
+    // Uninterrupted. Step i ends at t0 + sum of variableStep(1..i); the
+    // first q - 1 steps prescribe the exact solution as the history.
+    startRun(runTime, t0, dt);
+    volScalarField yCont(scalarField0(mesh, "yVarCont"));
+    setDecay(yCont, lambda);
+
+    for (label i = 1; i <= nEnd; ++i)
+    {
+        const scalar t = runTime.value() + variableStep(i, dt);
+
+        if (i < q)
+        {
+            runTime.setDeltaT(t - runTime.value(), false);
+            ++runTime;
+            setDecay(yCont, lambda);
+            scheme.ref().fvcDdt(yCont);
+        }
+        else
+        {
+            stepDecay(runTime, yCont, scheme.ref(), lambda, t);
+        }
+    }
+
+    // The same run stopped and written after step nStop, in the given
+    // format and precision. The old-time fields read back are exact if they
+    // are binary or written to 17 digits. The time steps are written in
+    // ASCII and to full precision whatever the format and precision.
+    const unsigned int oldPrecision = IOstream::defaultPrecision(precision);
+    const IOstreamOption::streamFormat oldFormat = runTime.writeFormat(format);
+
+    startRun(runTime, t0, dt);
+    fileName writeDir;
+    {
+        volScalarField y
+        (
+            IOobject
+            (
+                "yVarRestart",
+                runTime.timeName(),
+                mesh,
+                IOobject::NO_READ,
+                IOobject::AUTO_WRITE
+            ),
+            mesh,
+            dimensionedScalar(dimless, Zero)
+        );
+        setDecay(y, lambda);
+
+        for (label i = 1; i <= nStop; ++i)
+        {
+            const scalar t = runTime.value() + variableStep(i, dt);
+
+            if (i < q)
+            {
+                runTime.setDeltaT(t - runTime.value(), false);
+                ++runTime;
+                setDecay(y, lambda);
+                scheme.ref().fvcDdt(y);
+            }
+            else
+            {
+                stepDecay(runTime, y, scheme.ref(), lambda, t);
+            }
+        }
+
+        runTime.writeNow();
+        writeDir = runTime.timePath();
+    }
+
+    const fileName historyFile(writeDir/"uniform"/"bdfDdtTimeSteps");
+
+    check
+    (
+        isFile(historyFile),
+        "the time steps are written to uniform/bdfDdtTimeSteps, " + formatName
+    );
+
+    // The steps up to the stop, newest first
+    const scalarList stepsAtStop(fv::bdfDdtTimeSteps::New(runTime).deltaTs());
+
+    // Restart from the written time, as a new run would: a new Time, whose
+    // controlDict deltaT differs from the steps of the history, and a new
+    // mesh, with the field and its old levels read back
+    scalar error = GREAT;
+    bool stepsKept = false;
+    {
+        // dictionary::set writes a scalar at the default precision, so the
+        // start time is set at full precision
+        IOstream::defaultPrecision(17);
+
+        dictionary controlDict(runTime.controlDict());
+        controlDict.set("startFrom", "startTime");
+        controlDict.set("startTime", runTime.value());
+        controlDict.set("deltaT", 0.3*dt);
+        controlDict.set("adjustTimeStep", false);
+
+        Time restartTime
+        (
+            controlDict,
+            args.rootPath(),
+            args.caseName(),
+            false,
+            false
+        );
+
+        fvMesh restartMesh
+        (
+            IOobject
+            (
+                polyMesh::defaultRegion,
+                restartTime.timeName(),
+                restartTime,
+                IOobject::MUST_READ
+            )
+        );
+
+        tmp<fv::ddtScheme<scalar>> restartScheme
+        (
+            bdf<scalar>(restartMesh, q)
+        );
+
+        volScalarField y
+        (
+            IOobject
+            (
+                "yVarRestart",
+                restartTime.timeName(),
+                restartMesh,
+                IOobject::MUST_READ,
+                IOobject::NO_WRITE
+            ),
+            restartMesh
+        );
+
+        for (label i = nStop + 1; i <= nEnd; ++i)
+        {
+            stepDecay
+            (
+                restartTime,
+                y,
+                restartScheme.ref(),
+                lambda,
+                restartTime.value() + variableStep(i, dt)
+            );
+
+            if (i == nStop + 1)
+            {
+                const scalarList& h =
+                    fv::bdfDdtTimeSteps::New(restartTime).deltaTs();
+
+                stepsKept = (h.size() == stepsAtStop.size());
+
+                for (label k = 1; k < h.size(); ++k)
+                {
+                    stepsKept = stepsKept && h[k] == stepsAtStop[k - 1];
+                }
+            }
+        }
+
+        error = relativeError(y.primitiveField(), yCont.primitiveField());
+    }
+
+    check
+    (
+        stepsKept,
+        "the first step after the restart keeps the exact earlier steps, "
+      + formatName
+    );
+
+    check
+    (
+        error < 1e-12,
+        "BDF 6 restarted with a variable step reproduces the uninterrupted"
+        " run, " + formatName + ", relative difference " + Foam::name(error)
+    );
+
+    // The history keeps the exact steps when the fields are written with
+    // the default precision of 6 digits
+    IOstream::defaultPrecision(6);
+    {
+        const fv::bdfDdtTimeSteps& steps = fv::bdfDdtTimeSteps::New(runTime);
+        steps.write();
+
+        const fv::bdfDdtTimeSteps stepsRead
+        (
+            IOobject
+            (
+                fv::bdfDdtTimeSteps::typeName,
+                runTime.timeName(),
+                "uniform",
+                runTime,
+                IOobject::MUST_READ,
+                IOobject::NO_WRITE,
+                IOobject::NO_REGISTER
+            )
+        );
+
+        check
+        (
+            stepsRead.timeIndex() == steps.timeIndex()
+         && stepsRead.deltaTs() == steps.deltaTs(),
+            "the time steps are read back exactly at a write precision of 6,"
+            " after a run with " + formatName
+        );
+    }
+    IOstream::defaultPrecision(oldPrecision);
+    runTime.writeFormat(oldFormat);
 
     rmDir(writeDir);
 }
@@ -630,9 +1040,14 @@ int main(int argc, char *argv[])
     #include "createTime.H"
     #include "createMesh.H"
 
-    testStartUpAndExactness(runTime, mesh);
+    testStartUpAndExactness(runTime, mesh, false);
+    testStartUpAndExactness(runTime, mesh, true);
     testConvergence(runTime, mesh);
+    testVariableStepConvergence(runTime, mesh);
     testRestart(runTime, mesh);
+    testVariableStepRestart(runTime, mesh, args, IOstreamOption::ASCII, 17);
+    testVariableStepRestart(runTime, mesh, args, IOstreamOption::BINARY, 17);
+    testVariableStepRestart(runTime, mesh, args, IOstreamOption::BINARY, 3);
     testRhoWithoutHistory(runTime, mesh);
     testFluxWithoutHistory(runTime, mesh);
 

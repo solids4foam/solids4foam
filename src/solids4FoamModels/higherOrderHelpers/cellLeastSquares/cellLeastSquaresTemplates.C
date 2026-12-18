@@ -220,28 +220,39 @@ void cellLeastSquares::fGrad
         }
     }
 
-    // Loop for internal faces
+    // Loop for internal faces. The stencil values are gathered once per face
+    // and reused for all quadrature points of the face
+    DynamicList<Type> stencilValues;
+
     for (label faceI = 0; faceI < mesh.nInternalFaces(); ++faceI)
     {
         const UList<label>& stencil = stencils[faceI];
         auto& faceCoeffs = coeffs[faceI];
 
+        stencilValues.clear();
+        forAll(stencil, stencilI)
+        {
+            stencilValues.append
+            (
+                fieldValue
+                (
+                    stencil[stencilI],
+                    globalCells,
+                    remoteLoc,
+                    vfI,
+                    remoteField
+                )
+            );
+        }
+
         forAll(faceQuadPoints[faceI], qpI)
         {
             const UList<vector>& qpCoeffs = faceCoeffs[qpI];
+            GradType& qpGrad = result[faceI][qpI];
 
             forAll(stencil, stencilI)
             {
-                result[faceI][qpI] +=
-                    qpCoeffs[stencilI]
-                  * fieldValue
-                    (
-                        stencil[stencilI],
-                        globalCells,
-                        remoteLoc,
-                        vfI,
-                        remoteField
-                    );
+                qpGrad += qpCoeffs[stencilI]*stencilValues[stencilI];
             }
         }
     }

@@ -130,8 +130,49 @@ It does not run with foam-extend.
 ```bash
 ./Allrun                    # coarse fluid mesh, serial
 ./Allrun medium parallel    # medium fluid mesh, using the decomposeParDicts
+./Allrun rbf                # coarse fluid mesh, RBF fluid mesh motion
 ./Allclean
 ```
+
+The fluid mesh moves with the finite volume `velocityLaplacian` mesh motion
+solver. With `rbf`, which can be combined with the other options on
+OpenFOAM.com, it moves with the radial basis function `RBFMeshMotionSolver`
+instead: `Allrun` copies `constant/fluid/dynamicMeshDict.rbf` to
+`constant/fluid/dynamicMeshDict`, and restores it when it exits, or `Allclean`
+does after an interrupted run. The `interface` patch points follow the solid
+interface, and the inlets, the outlet and the walls are fixed, so the flap
+root on the wall stays fixed. The validation results below use
+`velocityLaplacian`. The solver settings are described in
+`src/RBFMeshMotionSolver/README.md`.
+
+The `rbf` option uses the coarsening settings of the other RBF examples
+(at most 200 control points, tolerance 0.05) and the solver's default
+boundary error blending. The coarsened interpolation does not reproduce the
+prescribed motion of the flap and the walls between its control points.
+Without the blending (`errorBlending no;`), the thin cells at the edges of the
+flap tip (about 0.2 mm) and at the outlet pipe wall (about 0.4 mm) fold at
+t = 0.6-0.7 s, as the flap bends. The blending adds the error at the points of
+the flap and of the fixed patches (walls, inlets and outlet) to the points
+within about 9 mm of them (twenty times the mean flap face size), in full
+within about 0.9 mm (twice the mean flap face size). `Allrun` restores the
+`velocityLaplacian` setup when it exits, so to restart an `rbf` run, copy
+`constant/fluid/dynamicMeshDict.rbf` to `dynamicMeshDict` by hand first.
+
+Coarse mesh, `./Allrun coarse parallel [rbf]` with 16 processes, OpenFOAM
+v2512, to t = 1 s, with `checkMesh -region fluid` every 0.1 s. `./Allrun rbf`
+uses the automatic blending distances, here 0.93 mm and 9.3 mm. The last
+column is for four runs with the distances set to 1 mm and 10 mm in
+`errorBlending`:
+
+| | `velocityLaplacian` | `rbf` | `rbf`, 1 mm / 10 mm |
+| --- | --- | --- | --- |
+| Coupling iterations per time step | 3.30 | 3.30 | 3.30-3.32 |
+| Maximum non-orthogonality | 61.6-63.4° | 61.6-62.1° | 61.6-62.3° |
+| Failed `checkMesh` | one inverted face at t = 0.8 s | none | none |
+| Solver time per time step, t = 0-0.2 s | 2.16 s | 2.8 s | 2.72 s |
+
+With `rbf`, the first time step takes a further 24-30 s, to set up the
+interpolation.
 
 The case is expensive: the default 10 s of simulated time (5000 time steps)
 took 4.7 h on 24 cores for the coarse mesh and 5.8 h on 32 cores for the

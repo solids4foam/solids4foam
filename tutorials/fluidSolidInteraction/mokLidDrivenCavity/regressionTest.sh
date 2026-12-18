@@ -6,6 +6,7 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "${SCRIPT_DIR}/../../../applications/scripts/solids4FoamScripts.sh"
 REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
 CASE_DIR="${REGRESSION_ROOT}/main"
+DRIFT_CASE_DIR="${REGRESSION_ROOT}/meshDrift"
 
 # ============================================================
 # Mok lid-driven cavity with a flexible bottom regression test
@@ -18,31 +19,45 @@ REG_END_TIME=5
 # Reference values at REG_END_TIME and tolerances for each fork. The force
 # reference is the total vertical force on the interface.
 #
-# OpenFOAM.com: v2412 and v2512 agree to 5e-5 in Uy and 1.4e-6 in Fy; the
+# These are for the partitioned IQN-ILS coupling with the high-order solid
+# (./Allrun iqnils).
+#
+# OpenFOAM.com: v2412 and v2512 give the same values to six digits; the
 # references are the v2512 values.
-REF_MID_UY=0.136377
-REF_FY=1.69653e-04
+REF_MID_UY=0.136209
+REF_FY=1.75938e-04
 DISP_TOL=2e-4
 FY_TOL=1e-5
 
 if [[ "${WM_PROJECT:-}" == "foam" ]]; then
     # foam-extend 4.1: the pressure next to the membrane is lower than on the
     # other forks, so the vertical force is about a tenth and the midpoint
-    # displacement 3% smaller. The references are one local run; the wider
+    # displacement 3% smaller. foam-extend runs with unrelaxed PIMPLE outer
+    # correctors (fvSolution.unrelaxed), as pimpleFluid there does not select
+    # pFinal and UFinal (#795). The references are from one local run, so the
     # tolerances allow for the machine dependence seen on OpenFOAM.org
     REF_MID_UY=0.132567
     REF_FY=1.81995e-05
     DISP_TOL=1e-3
     FY_TOL=1.5e-5
 elif [[ "${WM_PROJECT_VERSION:-}" != v* ]]; then
-    # OpenFOAM.org: the result depends on the machine. OpenFOAM-9 gave
-    # Uy = 0.137318 and Fy = 1.768e-4 locally but 0.136042 and 1.589e-4 in CI,
-    # so the references are the midpoints, with tolerances that cover both
-    REF_MID_UY=0.13668
-    REF_FY=1.679e-04
+    # OpenFOAM.org: the result depends on the machine. With unrelaxed outer
+    # correctors (fvSolution.unrelaxed), a local run and CI differ by 1.3e-3 m
+    # in Uy and 1.8e-5 in Fy. The references are from a CI run with the relaxed
+    # correctors
+    REF_MID_UY=0.135819
+    REF_FY=1.5009e-04
     DISP_TOL=1e-3
     FY_TOL=1.5e-5
 fi
+
+# Mesh drift check: in the periodic state the fluid mesh must return to the same
+# position at the same phase of the 5 s lid period. The largest distance
+# between the mesh points at the last two periods is about 3 mm with
+# velocityLaplacian mesh motion, which accumulates the motion of each time step
+# (#891)
+DRIFT_TIMES=(35 40)
+DRIFT_TOL=1e-3
 
 ALLRUN_LOGFILE="log.Allrun"
 DISP_FILE="postProcessing/0/solidPointDisplacement_midpoint.dat"
@@ -52,12 +67,15 @@ echo "Mok lid-driven cavity regression test"
 echo "Regression end time         = ${REG_END_TIME}"
 echo "Midpoint Uy tolerance       < ${DISP_TOL}"
 echo "Final Fy tolerance          < ${FY_TOL}"
+echo "Fluid mesh drift tolerance  < ${DRIFT_TOL}"
 echo "============================================================"
 echo
 
 prepare_case() {
-    rm -rf "${CASE_DIR}"
-    mkdir -p "${CASE_DIR}"
+    local case_dir="$1"
+
+    rm -rf "${case_dir}"
+    mkdir -p "${case_dir}"
 
     for item in "${SCRIPT_DIR}"/*; do
         base_item=$(basename "${item}")
@@ -65,19 +83,62 @@ prepare_case() {
            || "${base_item}" == "verification" ]]; then
             continue
         fi
-        cp -a "${item}" "${CASE_DIR}/"
+        cp -a "${item}" "${case_dir}/"
     done
+    solids4Foam::restoreCaseVariantInCopy "${SCRIPT_DIR}" "${case_dir}"
 
     solids4Foam::requireGnuSed
-    "${SOLIDS4FOAM_SED}" -i "s/^\(endTime[[:space:]]*\).*/\1${REG_END_TIME};/" "${CASE_DIR}/system/controlDict"
+}
+
+set_control() {
+    "${SOLIDS4FOAM_SED}" -i "s/^\($2[[:space:]]*\).*/\1$3;/" \
+        "$1/system/controlDict"
 }
 
 run_case() {
+    local case_dir="$1"
+    shift
     (
-        cd "${CASE_DIR}"
+        cd "${case_dir}"
         ./Allclean > /dev/null 2>&1 || true
-        ./Allrun > "${ALLRUN_LOGFILE}" 2>&1
+        ./Allrun "$@" > "${ALLRUN_LOGFILE}" 2>&1
     )
+}
+
+# The coarsest mesh of the verification study, with the standard solid
+prepare_drift_case() {
+    prepare_case "${DRIFT_CASE_DIR}"
+    set_control "${DRIFT_CASE_DIR}" endTime "${DRIFT_TIMES[1]}"
+    set_control "${DRIFT_CASE_DIR}" deltaT 0.2
+    set_control "${DRIFT_CASE_DIR}" writeInterval 25
+    set_control "${DRIFT_CASE_DIR}" writePrecision 10
+    "${SOLIDS4FOAM_SED}" -i \
+        -e "s/(32 28 1)/(16 14 1)/" \
+        -e "s/(32 4 1)/(16 2 1)/" \
+        "${DRIFT_CASE_DIR}/system/fluid/blockMeshDict"
+    "${SOLIDS4FOAM_SED}" -i "s/(32 8 1)/(16 8 1)/" \
+        "${DRIFT_CASE_DIR}/system/solid/blockMeshDict"
+}
+
+# Largest distance between the points of two point files with the same topology
+max_point_distance() {
+    awk '
+    /^\([-+0-9.eE]+ [-+0-9.eE]+ [-+0-9.eE]+\)$/ {
+        gsub(/[()]/, "")
+        if (NR == FNR)
+        {
+            x[++n] = $1; y[n] = $2; z[n] = $3
+        }
+        else
+        {
+            ++m
+            d = sqrt(($1 - x[m])^2 + ($2 - y[m])^2 + ($3 - z[m])^2)
+            if (d > max) max = d
+        }
+    }
+    END {
+        if (n > 0 && n == m) printf "%.6g\n", max
+    }' "$1" "$2"
 }
 
 abs() {
@@ -150,8 +211,9 @@ find_force_file() {
     return 1
 }
 
-prepare_case
-run_case
+prepare_case "${CASE_DIR}"
+set_control "${CASE_DIR}" endTime "${REG_END_TIME}"
+run_case "${CASE_DIR}" iqnils
 
 # A skip is only valid if the tutorial declared one in the Allrun log. Anything
 # else that leaves the expected output missing or incomplete is a failure.
@@ -229,6 +291,116 @@ if awk "BEGIN {exit !(${final_fy_diff_abs} < ${FY_TOL})}"; then
 else
     printf "FAIL: final Fy = %.6g\n" "${final_fy}"
     failures=$((failures + 1))
+fi
+
+# foam-extend does not support displacement-based mesh motion in FSI, so its
+# mesh drifts
+if [[ "${WM_PROJECT:-}" == "foam" ]]; then
+    echo "SKIP: fluid mesh drift (velocity-based mesh motion on foam-extend)"
+else
+    prepare_drift_case
+    run_case "${DRIFT_CASE_DIR}" iqnils standard
+
+    drift=""
+    points0="${DRIFT_CASE_DIR}/${DRIFT_TIMES[0]}/fluid/polyMesh/points"
+    points1="${DRIFT_CASE_DIR}/${DRIFT_TIMES[1]}/fluid/polyMesh/points"
+    if [[ -f "${points0}" && -f "${points1}" ]]; then
+        drift=$(max_point_distance "${points0}" "${points1}")
+    fi
+
+    if [[ -z "${drift}" ]]; then
+        echo "FAIL: the mesh drift case did not complete"
+        echo "      (see ${DRIFT_CASE_DIR}/${ALLRUN_LOGFILE})"
+        failures=$((failures + 1))
+    elif awk "BEGIN {exit !(${drift} < ${DRIFT_TOL})}"; then
+        printf "PASS: fluid mesh drift in one lid period = %.3g m\n" "${drift}"
+    else
+        printf "FAIL: fluid mesh drift in one lid period = %.3g m\n" "${drift}"
+        failures=$((failures + 1))
+    fi
+fi
+
+# ------------------------------------------------------------
+# Quasi-monolithic coupling
+# ------------------------------------------------------------
+# The same horizon run with the quasi-monolithic coupling (the default on
+# OpenFOAM.com) and each solid discretisation: the midpoint displacement must
+# match the reference, recorded with OpenFOAM v2512, and the mean number of
+# Krylov iterations per Newton iteration of the coupled system must stay small
+# (about 17 with the standard solid and 40 with the high-order solid)
+run_monolithic()
+{
+    local solid="$1"
+    local QM_REF_MID_UY="$2"
+    local QM_DISP_TOL="$3"
+    local QM_MAX_KRYLOV="$4"
+    local QM_CASE_DIR="${REGRESSION_ROOT}/monolithic_${solid}"
+
+    echo "Quasi-monolithic coupling, ${solid} solid"
+
+    prepare_case "${QM_CASE_DIR}"
+    set_control "${QM_CASE_DIR}" endTime "${REG_END_TIME}"
+    run_case "${QM_CASE_DIR}" monolithic "${solid}" || true
+
+    if solids4Foam::regressionCaseSkipped "${QM_CASE_DIR}/${ALLRUN_LOGFILE}"; then
+        echo "Skipping the quasi-monolithic checks: the tutorial skipped in" \
+             "this environment"
+    elif ! grep -q "^End[[:space:]]*$" "${QM_CASE_DIR}/log.solids4Foam" \
+        2>/dev/null; then
+        echo "FAIL: quasi-monolithic solids4Foam did not finish" \
+             "(see ${QM_CASE_DIR}/log.solids4Foam)"
+        failures=$((failures + 1))
+    else
+        awk \
+            -v endTime="${REG_END_TIME}" \
+            -v ref="${QM_REF_MID_UY}" \
+            -v tol="${QM_DISP_TOL}" '
+        /^#/ { next }
+        { t = $1; v = $3 }
+        END {
+            d = v - ref; if (d < 0) d = -d
+            if ((t - endTime)^2 > 1e-12 || d >= tol) {
+                printf "FAIL: QM final midpoint Uy at t = %g s = %.6g", t, v
+                printf " (reference %.6g)\n", ref
+                exit 1
+            }
+            printf "PASS: QM final midpoint Uy = %.6g", v
+            printf " (reference %.6g, diff %.3g)\n", ref, d
+        }' "${QM_CASE_DIR}/${DISP_FILE}" || failures=$((failures + 1))
+
+        awk -v maxK="${QM_MAX_KRYLOV}" '
+        /Solving the monolithic momentum-continuity system/ { coupled = 1; next }
+        # The end of the coupled solve, so that the iterations of the mesh-motion
+        # solve, which has its own header, are never counted
+        /^Time = / { coupled = 0 }
+        /Nonlinear .*solve (converged|did not converge) due to/ { coupled = 0 }
+        coupled && /Linear solve (converged|did not converge) due to/ {
+            sum += $NF; n++
+        }
+        END {
+            if (n == 0) { print "FAIL: no coupled linear solves found"; exit 1 }
+            mean = sum/n
+            if (mean > maxK) {
+                printf "FAIL: mean Krylov iterations per Newton iteration"
+                printf " %.1f > %g\n", mean, maxK
+                exit 1
+            }
+            printf "PASS: mean Krylov iterations per Newton iteration"
+            printf " %.1f (limit %g)\n", mean, maxK
+        }' "${QM_CASE_DIR}/log.solids4Foam" || failures=$((failures + 1))
+    fi
+}
+
+# Solid discretisation, midpoint Uy reference and tolerance, and limit of the
+# mean number of Krylov iterations. With the high-order solid, the result on 4
+# ranks differs from the serial one by 1.1e-5 m, hence the wider tolerance.
+# The coupling needs OpenFOAM.com and a PETSc build with hypre
+if [[ "${WM_PROJECT_VERSION:-}" == v* ]] && solids4Foam::petscHasHypre; then
+    run_monolithic standard 0.142635 1e-5 40
+    run_monolithic highOrder 0.130803 1e-4 80
+else
+    echo "Skipping the quasi-monolithic checks: they need OpenFOAM.com and a" \
+         "PETSc build with hypre"
 fi
 
 echo

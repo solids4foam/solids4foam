@@ -11,8 +11,8 @@ source solids4FoamScripts.sh
 solids4Foam::caseDoesNotRunWithFoamExtend
 solids4Foam::caseDoesNotRunWithOpenFOAMOrg
 
-# PETSc is required for the solid solver
-solids4Foam::requirePetscOrExitSilently
+# PETSc, built with hypre, is required for the solid solver
+solids4Foam::requirePetscWithHypreOrExitSilently
 
 # Check case version is correct
 solids4Foam::convertCaseFormat .

@@ -22,9 +22,56 @@ License
 #include <unordered_map>
 #include <memory>
 #include <vector>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include "FieldSumOp.H"
 
+#include "primitivePatchInterpolation.H"
+#include "syncTools.H"
+#include "ListListOps.H"
+
 using namespace Foam;
+
+namespace
+{
+    //- Combine operator that keeps the larger of two vectors, ordered by
+    //  their magnitude and then by their components. This is a total order,
+    //  so the result does not depend on the order in which the processors
+    //  combine their values: every copy of a shared point gets the same
+    //  value, even when two processors prescribe different motions of the
+    //  same magnitude
+    class maxMagSqrEqOpRBF
+    {
+    public:
+
+        void operator()(vector& x, const vector& y) const
+        {
+            const scalar magSqrX = magSqr(x);
+            const scalar magSqrY = magSqr(y);
+
+            if (magSqrY > magSqrX)
+            {
+                x = y;
+            }
+            else if (magSqrY == magSqrX)
+            {
+                for (direction cmpt = 0; cmpt < vector::nComponents; ++cmpt)
+                {
+                    if (y[cmpt] > x[cmpt])
+                    {
+                        x = y;
+                        break;
+                    }
+                    else if (y[cmpt] < x[cmpt])
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+    };
+}
 
 defineTypeNameAndDebug(RBFMeshMotionSolver, 0);
 
@@ -34,6 +81,7 @@ addToRunTimeSelectionTable
     RBFMeshMotionSolver,
     dictionary
 );
+
 
 RBFMeshMotionSolver::RBFMeshMotionSolver
 (
@@ -53,6 +101,7 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
     motionSolver(mesh),
 #endif
     motionCenters(mesh.boundaryMesh().size(), vectorField(0)),
+    pointMotion_(mesh.boundaryMesh().size(), vectorField(0)),
     accumulatedMotionCentersField_
     (
         IOobject
@@ -102,6 +151,19 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
     faceCellCenters(true),
     cpu(false),
     motionCentersSet_(false),
+    fixedMovingPointsWarned_(false),
+    blending_(true),
+    blendingExplicit_(false),
+    blendingInnerDistance_(-1),
+    blendingOuterDistance_(-1),
+    blendingNeighbours_(12),
+    blendingReady_(false),
+    blendingWarned_(false),
+    blendingOwnedPoints_(),
+    blendingPoints_(),
+    blendingFactors_(),
+    blendingStencils_(),
+    blendingWeights_(),
     corrector(false),
     k(0)
 {
@@ -341,6 +403,59 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
 
     faceCellCenters = coeffDict.lookupOrDefault("faceCellCenters", true);
 
+    // Blending of the interpolation error at the moving and fixed patch
+    // points into the nearby points (see blendBoundaryError). It is on by
+    // default, with distances derived from the moving patch face size;
+    // "errorBlending no;" switches it off, and a dictionary can set the
+    // distances
+    blending_ = true;
+
+    if (coeffDict.found("errorBlending"))
+    {
+        if (coeffDict.isDict("errorBlending"))
+        {
+            const dictionary& blendingDict =
+                coeffDict.subDict("errorBlending");
+
+            blending_ = blendingDict.lookupOrDefault("enabled", true);
+            blendingInnerDistance_ =
+                blendingDict.lookupOrDefault<scalar>("innerDistance", -1);
+            blendingOuterDistance_ =
+                blendingDict.lookupOrDefault<scalar>("outerDistance", -1);
+            blendingNeighbours_ =
+                blendingDict.lookupOrDefault<label>("neighbours", 12);
+        }
+        else
+        {
+            blending_ = Switch(coeffDict.lookup("errorBlending"));
+        }
+
+        blendingExplicit_ = blending_;
+    }
+
+    if (blending_)
+    {
+        const bool innerSet = blendingInnerDistance_ >= 0;
+        const bool outerSet = blendingOuterDistance_ >= 0;
+
+        if
+        (
+            (innerSet && outerSet
+             && blendingOuterDistance_ <= blendingInnerDistance_)
+         || (outerSet && blendingOuterDistance_ <= 0)
+         || blendingNeighbours_ < 2
+        )
+        {
+            FatalErrorInFunction
+                << "errorBlending requires 0 <= innerDistance"
+                << " < outerDistance and neighbours >= 2, but"
+                << " innerDistance = " << blendingInnerDistance_
+                << ", outerDistance = " << blendingOuterDistance_
+                << " and neighbours = " << blendingNeighbours_
+                << abort(FatalError);
+        }
+    }
+
     Info<< "RBF mesh deformation settings:" << endl;
     Info<< "    interpolation function = " << function << endl;
     Info<< "    interpolation polynomial term = " << polynomialTerm << endl;
@@ -352,10 +467,38 @@ RBFMeshMotionSolver::RBFMeshMotionSolver
         << tolLivePointSelection << endl;
     Info<< "        coarsening two-point selection = "
         << twoPointSelection << endl;
+    Info<< "    boundary error blending = " << Switch(blending_) << endl;
+
+    if (blending_)
+    {
+        Info<< "        inner distance = ";
+        if (blendingInnerDistance_ >= 0)
+        {
+            Info<< blendingInnerDistance_ << endl;
+        }
+        else
+        {
+            Info<< "automatic" << endl;
+        }
+
+        Info<< "        outer distance = ";
+        if (blendingOuterDistance_ >= 0)
+        {
+            Info<< blendingOuterDistance_ << endl;
+        }
+        else
+        {
+            Info<< "automatic" << endl;
+        }
+
+        Info<< "        neighbours = " << blendingNeighbours_ << endl;
+    }
 }
+
 
 RBFMeshMotionSolver::~RBFMeshMotionSolver()
 {}
+
 
 tmp<pointField> RBFMeshMotionSolver::curPoints() const
 {
@@ -379,74 +522,749 @@ tmp<pointField> RBFMeshMotionSolver::curPoints() const
     return tnewPoints;
 }
 
-// As a first step, the motion is defined in the
-void RBFMeshMotionSolver::setMotion(const Field<vectorField>& motion)
+
+bool RBFMeshMotionSolver::isMovingPatch(const label patchI) const
+{
+    forAll(movingPatchIDs, i)
+    {
+        if (movingPatchIDs[i] == patchI)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+
+void RBFMeshMotionSolver::setMotion(const Field<vectorField>& pointMotion)
 {
     // Input checking
 
-    assert(motion.size() == mesh().boundaryMesh().size());
+    assert(pointMotion.size() == mesh().boundaryMesh().size());
 
-    forAll(motion, ipatch)
+    // The motion of each moving patch is given at the patch points
+    forAll(movingPatchIDs, i)
     {
-        const vectorField& mpatch = motion[ipatch];
+        assert
+        (
+            pointMotion[movingPatchIDs[i]].size()
+         == mesh().boundaryMesh()[movingPatchIDs[i]].meshPoints().size()
+        );
+    }
 
-        // Check whether the size of patch motion is equal to number of face
-        // centers in patch
-        if (faceCellCenters && mpatch.size() > 0)
-            assert
-            (
-                mpatch.size()
-             == mesh().boundaryMesh()[ipatch].faceCentres().size()
-            );
+    // Store the point motion: solve() imposes it on the points of the moving
+    // patches, so that they follow the prescribed motion exactly rather than
+    // the RBF interpolation of it
+    pointMotion_ = pointMotion;
 
-        if (not faceCellCenters && mpatch.size() > 0)
-            assert
-            (
-                mpatch.size()
-             == mesh().boundaryMesh()[ipatch].meshPoints().size()
-            );
+    // The face-centre motion: interpolated from the point motion on the
+    // moving patches and zero on the others
+    Field<vectorField> faceMotion(mesh().boundaryMesh().size());
 
-        // Check whether the size of a moving patch is equal to the number of
-        // face centers in the patch
-        // First check if patchid is a moving patch
-        bool movingPatch = false;
-        forAll(movingPatchIDs, movingPatchI)
+    forAll(mesh().boundaryMesh(), patchI)
+    {
+        const polyPatch& ppatch = mesh().boundaryMesh()[patchI];
+
+        if (isMovingPatch(patchI))
         {
-            if (movingPatchIDs[movingPatchI] == ipatch)
-                movingPatch = true;
+            primitivePatchInterpolation interp(ppatch);
+
+            faceMotion[patchI] =
+                interp.pointToFaceInterpolate(pointMotion[patchI]);
         }
-
-        if (faceCellCenters && movingPatch)
-            assert
-            (
-                mpatch.size()
-             == mesh().boundaryMesh()[ipatch].faceCentres().size()
-            );
-
-        if (not faceCellCenters && movingPatch)
-            assert
-            (
-                mpatch.size()
-             == mesh().boundaryMesh()[ipatch].meshPoints().size()
-            );
+        else
+        {
+            faceMotion[patchI] = vectorField(ppatch.size(), vector::zero);
+        }
 
         // Set values on motionCentersField boundary
 #ifdef OPENFOAM_NOT_EXTEND
-        accumulatedMotionCentersField_.boundaryFieldRef()[ipatch] =
-            motion[ipatch];
+        accumulatedMotionCentersField_.boundaryFieldRef()[patchI] =
+            faceMotion[patchI];
 #else
-        accumulatedMotionCentersField_.boundaryField()[ipatch] = motion[ipatch];
+        accumulatedMotionCentersField_.boundaryField()[patchI] =
+            faceMotion[patchI];
 #endif
     }
 
-    motionCenters = motion;
+    // The control points are the face centres or the points of the patches
+    if (faceCellCenters)
+    {
+        motionCenters = faceMotion;
+    }
+    else
+    {
+        motionCenters = pointMotion;
+    }
+
     motionCentersSet_ = true;
 }
+
 
 void RBFMeshMotionSolver::updateMesh(const mapPolyMesh &)
 {
     assert(false);
 }
+
+
+void RBFMeshMotionSolver::collectPatchPointMotion
+(
+    labelList& pointType,
+    vectorField& movingPointMotion
+) const
+{
+    // Mark the points of the moving patches (1) and of the fixed patches (2),
+    // and collect the motion of the moving patch points.
+    //
+    // A point on both a moving and a fixed patch stays fixed: the fixed
+    // patches win. This keeps the "fixedPatches" contract of the
+    // dictionary: the mesh there must not move, e.g. at an inlet or outlet.
+    // Such points are where a structure is attached to a fixed boundary,
+    // e.g. a flap clamped to a wall, where the solid displacement is zero
+    // anyway. The larger type wins in the synchronisation below, so a point
+    // that is fixed on any processor is fixed on all of them
+    pointType.setSize(mesh().nPoints());
+    pointType = 0;
+    movingPointMotion.setSize(mesh().nPoints());
+    movingPointMotion = vector::zero;
+
+    forAll(movingPatchIDs, i)
+    {
+        const label patchI = movingPatchIDs[i];
+        const labelList& meshPoints =
+            mesh().boundaryMesh()[patchI].meshPoints();
+        const vectorField& patchMotion = pointMotion_[patchI];
+
+        forAll(meshPoints, pI)
+        {
+            const label pointI = meshPoints[pI];
+
+            // A point on two moving patches takes the motion that the
+            // processor synchronisation below would also choose, so that the
+            // result depends neither on the patch order nor on the
+            // decomposition
+            if (pointType[pointI] == 1)
+            {
+                maxMagSqrEqOpRBF()(movingPointMotion[pointI], patchMotion[pI]);
+            }
+            else
+            {
+                pointType[pointI] = 1;
+                movingPointMotion[pointI] = patchMotion[pI];
+            }
+        }
+    }
+
+    forAll(fixedPatchIDs, i)
+    {
+        const labelList& meshPoints =
+            mesh().boundaryMesh()[fixedPatchIDs[i]].meshPoints();
+
+        forAll(meshPoints, pI)
+        {
+            pointType[meshPoints[pI]] = 2;
+        }
+    }
+
+    // A point on a processor boundary may belong to a moving or fixed patch
+    // on one processor but not on another: share the point types and the
+    // prescribed motion, so that every processor moves the point in the
+    // same way
+#ifdef OPENFOAM_NOT_EXTEND
+    syncTools::syncPointList
+    (
+        mesh(), pointType, maxEqOp<label>(), label(0)
+    );
+    syncTools::syncPointList
+    (
+        mesh(), movingPointMotion, maxMagSqrEqOpRBF(), vector::zero
+    );
+#else
+    syncTools::syncPointList
+    (
+        mesh(), pointType, maxEqOp<label>(), label(0), false
+    );
+    syncTools::syncPointList
+    (
+        mesh(), movingPointMotion, maxMagSqrEqOpRBF(), vector::zero, false
+    );
+#endif
+}
+
+
+void RBFMeshMotionSolver::imposeMovingPatchMotion
+(
+    vectorField& pointDisplacement
+) const
+{
+    labelList pointType;
+    vectorField movingPointMotion;
+    collectPatchPointMotion(pointType, movingPointMotion);
+
+    // A moving patch point on a fixed patch is held fixed. That is right
+    // where the structure is clamped to the boundary, where the prescribed
+    // motion is zero. Where the prescribed motion is not small, e.g. where
+    // the interface slides along the fixed patch, the fluid interface cannot
+    // follow the solid interface there, and the coupling may stall: warn
+    // once. After the synchronisation, movingPointMotion holds the
+    // prescribed motion of every moving patch point, also where the moving
+    // and the fixed patch are on different processors
+    if (!fixedMovingPointsWarned_)
+    {
+        scalar maxMovingMotion = 0;
+        scalar maxHeldMotion = 0;
+
+        forAll(pointType, pointI)
+        {
+            const scalar magMotion = mag(movingPointMotion[pointI]);
+
+            if (pointType[pointI] == 1)
+            {
+                maxMovingMotion = max(maxMovingMotion, magMotion);
+            }
+            else if (pointType[pointI] == 2)
+            {
+                maxHeldMotion = max(maxHeldMotion, magMotion);
+            }
+        }
+
+        reduce(maxMovingMotion, maxOp<scalar>());
+        reduce(maxHeldMotion, maxOp<scalar>());
+
+        if (maxHeldMotion > 1e-3*maxMovingMotion && maxHeldMotion > VSMALL)
+        {
+            fixedMovingPointsWarned_ = true;
+
+            WarningInFunction
+                << "Points of the moving patches " << movingPatches
+                << " that are also on the fixed patches " << fixedPatches
+                << " are held fixed, although their prescribed motion is up"
+                << " to " << maxHeldMotion << " (the largest prescribed"
+                << " motion is " << maxMovingMotion << ")." << nl
+                << "    The fluid interface cannot follow the solid there."
+                << " A patch that the interface slides along, e.g. a"
+                << " symmetry plane, belongs in staticPatches, not in"
+                << " fixedPatches." << endl;
+        }
+    }
+
+    // In 2-D, keep the motion in the plane of the mesh, as the interpolation
+    // does
+    const Vector<label>& geometricD = mesh().geometricD();
+
+    forAll(pointType, pointI)
+    {
+        if (pointType[pointI] == 2)
+        {
+            // Fixed patch point, possibly also on a moving patch: fixed wins
+            pointDisplacement[pointI] = vector::zero;
+        }
+        else if (pointType[pointI] == 1)
+        {
+            vector motion = movingPointMotion[pointI];
+
+            for (direction cmpt = 0; cmpt < vector::nComponents; ++cmpt)
+            {
+                if (geometricD[cmpt] < 0)
+                {
+                    motion[cmpt] = 0;
+                }
+            }
+
+            pointDisplacement[pointI] = motion;
+        }
+    }
+}
+
+
+void RBFMeshMotionSolver::calcBlending()
+{
+    const pointField& points = mesh().points();
+    const label nPoints = mesh().nPoints();
+
+    // Automatic distances: multiples of the mean face size of the moving
+    // patches, i.e. of the cell size next to the structure. In 2-D and
+    // axisymmetric cases, the size of a face is its longest edge projected
+    // onto the geometric directions of the mesh
+    if (blendingInnerDistance_ < 0 || blendingOuterDistance_ < 0)
+    {
+        const Vector<label>& geometricD = mesh().geometricD();
+        scalar sumSize = 0;
+        label nFaces = 0;
+
+        forAll(movingPatchIDs, i)
+        {
+            const polyPatch& ppatch = mesh().boundaryMesh()[movingPatchIDs[i]];
+
+            forAll(ppatch, faceI)
+            {
+                if (mesh().nGeometricD() == 3)
+                {
+                    sumSize += Foam::sqrt(mag(ppatch.faceAreas()[faceI]));
+                }
+                else
+                {
+                    const face& f = ppatch[faceI];
+                    scalar size = 0;
+
+                    forAll(f, fp)
+                    {
+                        vector e = points[f.nextLabel(fp)] - points[f[fp]];
+
+                        for
+                        (
+                            direction cmpt = 0;
+                            cmpt < vector::nComponents;
+                            ++cmpt
+                        )
+                        {
+                            if (geometricD[cmpt] < 0)
+                            {
+                                e[cmpt] = 0;
+                            }
+                        }
+
+                        size = max(size, mag(e));
+                    }
+
+                    sumSize += size;
+                }
+
+                ++nFaces;
+            }
+        }
+
+        reduce(sumSize, sumOp<scalar>());
+        reduce(nFaces, sumOp<label>());
+
+        if (nFaces == 0)
+        {
+            // No moving patch faces: nothing to blend
+            Info<< "RBF boundary error blending: no moving patch faces"
+                << endl;
+
+            blending_ = false;
+            blendingReady_ = true;
+            return;
+        }
+
+        const scalar h = sumSize/nFaces;
+
+        if (blendingInnerDistance_ < 0)
+        {
+            blendingInnerDistance_ =
+                (blendingOuterDistance_ > 0)
+              ? blendingOuterDistance_/10
+              : 2*h;
+        }
+
+        if (blendingOuterDistance_ < 0)
+        {
+            blendingOuterDistance_ =
+                (blendingInnerDistance_ > 0)
+              ? 10*blendingInnerDistance_
+              : 20*h;
+        }
+
+        Info<< "RBF boundary error blending: mean moving patch face size "
+            << h << ", inner distance " << blendingInnerDistance_
+            << ", outer distance " << blendingOuterDistance_ << endl;
+    }
+
+    // Mark the points of the moving and fixed patches, whose motion is
+    // prescribed, on every processor that holds them
+    labelList isPrescribed(nPoints, 0);
+
+    forAll(movingPatchIDs, i)
+    {
+        const labelList& meshPoints =
+            mesh().boundaryMesh()[movingPatchIDs[i]].meshPoints();
+
+        forAll(meshPoints, pI)
+        {
+            isPrescribed[meshPoints[pI]] = 1;
+        }
+    }
+
+    forAll(fixedPatchIDs, i)
+    {
+        const labelList& meshPoints =
+            mesh().boundaryMesh()[fixedPatchIDs[i]].meshPoints();
+
+        forAll(meshPoints, pI)
+        {
+            isPrescribed[meshPoints[pI]] = 1;
+        }
+    }
+
+    // The lowest-numbered processor that holds a prescribed point puts it in
+    // the global list, so that the list has each point once, whatever the
+    // decomposition
+    labelList holder(nPoints, labelMax);
+
+    forAll(isPrescribed, pointI)
+    {
+        if (isPrescribed[pointI])
+        {
+            holder[pointI] = Pstream::myProcNo();
+        }
+    }
+
+#ifdef OPENFOAM_NOT_EXTEND
+    syncTools::syncPointList
+    (
+        mesh(), isPrescribed, maxEqOp<label>(), label(0)
+    );
+    syncTools::syncPointList(mesh(), holder, minEqOp<label>(), labelMax);
+#else
+    syncTools::syncPointList
+    (
+        mesh(), isPrescribed, maxEqOp<label>(), label(0), false
+    );
+    syncTools::syncPointList
+    (
+        mesh(), holder, minEqOp<label>(), labelMax, false
+    );
+#endif
+
+    DynamicList<label> ownedPoints;
+
+    forAll(isPrescribed, pointI)
+    {
+        if (isPrescribed[pointI] && holder[pointI] == Pstream::myProcNo())
+        {
+            ownedPoints.append(pointI);
+        }
+    }
+
+    blendingOwnedPoints_.transfer(ownedPoints);
+
+    // The positions of all prescribed points, on every processor
+    List<pointField> procPoints(Pstream::nProcs());
+    procPoints[Pstream::myProcNo()] = pointField(points, blendingOwnedPoints_);
+    Pstream::gatherList(procPoints);
+    Pstream::scatterList(procPoints);
+
+    const pointField globalPoints
+    (
+        ListListOps::combine<pointField>(procPoints, accessOp<pointField>())
+    );
+
+    const label nGlobal = globalPoints.size();
+
+    DynamicList<label> blendingPoints;
+    DynamicList<scalar> blendingFactors;
+    DynamicList<labelList> blendingStencils;
+    DynamicList<scalarField> blendingWeights;
+
+    if (nGlobal > 0)
+    {
+        // Sort the prescribed points into cubic buckets of the size of the
+        // outer distance: the prescribed points within the outer distance of
+        // a point are in the 27 buckets around it
+        const scalar h = blendingOuterDistance_;
+        const point origin = min(globalPoints);
+        const vector span = max(globalPoints) - origin;
+        // Guard against a bucket grid too fine for a label
+        if (cmptMax(span)/h > 1e6)
+        {
+            FatalErrorInFunction
+                << "errorBlending: outerDistance " << h
+                << " is too small for the extent " << cmptMax(span)
+                << " of the moving and fixed patches"
+                << abort(FatalError);
+        }
+
+        const label nx = label(span.x()/h) + 1;
+        const label ny = label(span.y()/h) + 1;
+        const label nz = label(span.z()/h) + 1;
+
+        std::unordered_map<int64_t, std::vector<label>> buckets;
+
+        forAll(globalPoints, j)
+        {
+            const vector r = globalPoints[j] - origin;
+            const label ix = min(label(r.x()/h), nx - 1);
+            const label iy = min(label(r.y()/h), ny - 1);
+            const label iz = min(label(r.z()/h), nz - 1);
+            buckets[ix + int64_t(nx)*(iy + int64_t(ny)*iz)].push_back(j);
+        }
+
+        std::vector<label> candidates;
+        std::vector<scalar> dist;
+        std::vector<label> order;
+
+        forAll(points, pointI)
+        {
+            // The prescribed points take the prescribed motion anyway
+            if (isPrescribed[pointI])
+            {
+                continue;
+            }
+
+            // Points beyond the outer distance of the bounding box of the
+            // patch points are not corrected, and their bucket indices
+            // could overflow
+            const vector r = points[pointI] - origin;
+
+            if
+            (
+                r.x() < -h || r.x() > span.x() + h
+             || r.y() < -h || r.y() > span.y() + h
+             || r.z() < -h || r.z() > span.z() + h
+            )
+            {
+                continue;
+            }
+
+            const label ix = label(std::floor(r.x()/h));
+            const label iy = label(std::floor(r.y()/h));
+            const label iz = label(std::floor(r.z()/h));
+
+            candidates.clear();
+
+            const label kxMin = max(ix - 1, label(0));
+            const label kxMax = min(ix + 1, nx - 1);
+            const label kyMin = max(iy - 1, label(0));
+            const label kyMax = min(iy + 1, ny - 1);
+            const label kzMin = max(iz - 1, label(0));
+            const label kzMax = min(iz + 1, nz - 1);
+
+            for (label kz = kzMin; kz <= kzMax; ++kz)
+            {
+                for (label ky = kyMin; ky <= kyMax; ++ky)
+                {
+                    for (label kx = kxMin; kx <= kxMax; ++kx)
+                    {
+                        const int64_t key =
+                            kx + int64_t(nx)*(ky + int64_t(ny)*kz);
+                        const auto iter = buckets.find(key);
+
+                        if (iter != buckets.end())
+                        {
+                            candidates.insert
+                            (
+                                candidates.end(),
+                                iter->second.begin(),
+                                iter->second.end()
+                            );
+                        }
+                    }
+                }
+            }
+
+            const label nCand = candidates.size();
+
+            if (nCand == 0)
+            {
+                continue;
+            }
+
+            dist.resize(nCand);
+            order.resize(nCand);
+
+            for (label c = 0; c < nCand; ++c)
+            {
+                dist[c] = mag(globalPoints[candidates[c]] - points[pointI]);
+                order[c] = c;
+            }
+
+            // The nNei nearest prescribed points, and one more, whose
+            // distance is the radius of the weights
+            const label nNei = min(blendingNeighbours_, nCand);
+            const label nSort = min(nNei + 1, nCand);
+
+            std::partial_sort
+            (
+                order.begin(),
+                order.begin() + nSort,
+                order.end(),
+                [&dist](const label a, const label b)
+                {
+                    return dist[a] < dist[b];
+                }
+            );
+
+            const scalar dMin = dist[order[0]];
+
+            if (dMin >= blendingOuterDistance_)
+            {
+                continue;
+            }
+
+            // Blending factor: one within the inner distance, then a smooth
+            // step down to zero at the outer distance
+            scalar factor = 1;
+
+            if (dMin > blendingInnerDistance_)
+            {
+                const scalar s =
+                    (dMin - blendingInnerDistance_)
+                   /(blendingOuterDistance_ - blendingInnerDistance_);
+
+                factor = 1 - sqr(s)*(3 - 2*s);
+            }
+
+            // Modified Shepard (Franke-Nielson) weights: the radius is the
+            // distance of the first point outside the stencil, so that a
+            // point entering or leaving the stencil has zero weight, and the
+            // nearest points dominate close to the boundary
+            const scalar radius =
+                (nCand > nNei)
+              ? dist[order[nNei]]
+              : 1.01*dist[order[nCand - 1]] + VSMALL;
+
+            labelList stencil(nNei);
+            scalarField weights(nNei, 0);
+            scalar sumWeights = 0;
+
+            for (label k = 0; k < nNei; ++k)
+            {
+                const label c = order[k];
+                const scalar d = max(dist[c], SMALL*radius + VSMALL);
+
+                stencil[k] = candidates[c];
+                weights[k] = sqr(max(radius - dist[c], scalar(0))/(radius*d));
+                sumWeights += weights[k];
+            }
+
+            if (sumWeights > VSMALL)
+            {
+                weights /= sumWeights;
+            }
+            else
+            {
+                // All stencil points at the distance of the radius, i.e. the
+                // nearest points are tied: average all candidates at the
+                // nearest distance with equal weights, so that the result
+                // does not depend on the order of the candidates, which
+                // depends on the decomposition
+                DynamicList<label> tied;
+
+                for (label c = 0; c < nCand; ++c)
+                {
+                    if (dist[c] <= dMin)
+                    {
+                        tied.append(candidates[c]);
+                    }
+                }
+
+                stencil.transfer(tied);
+                weights.setSize(stencil.size());
+                weights = 1.0/stencil.size();
+            }
+
+            blendingPoints.append(pointI);
+            blendingFactors.append(factor);
+            blendingStencils.append(stencil);
+            blendingWeights.append(weights);
+        }
+    }
+
+    blendingPoints_.transfer(blendingPoints);
+    blendingFactors_.transfer(blendingFactors);
+    blendingStencils_.transfer(blendingStencils);
+    blendingWeights_.transfer(blendingWeights);
+
+    Info<< "RBF boundary error blending: "
+        << returnReduce(blendingPoints_.size(), sumOp<label>())
+        << " points within " << blendingOuterDistance_ << " of "
+        << nGlobal << " moving and fixed patch points" << endl;
+
+    blendingReady_ = true;
+}
+
+
+void RBFMeshMotionSolver::blendBoundaryError
+(
+    vectorField& pointDisplacement
+)
+{
+    // The interpolation reproduces the prescribed motion only at the control
+    // points. The moving and fixed patch points are then set to their
+    // prescribed motion, but the points next to them keep the interpolated
+    // motion. Where the cells next to these patches are thinner than the
+    // interpolation error, e.g. at the sharp edges of a thin structure or at
+    // a wall, they fold. Add the error at the moving and fixed patch points,
+    // i.e. the prescribed minus the interpolated motion, to the nearby
+    // points: in full within the inner distance, so that the cells there
+    // follow the patch, and fading out to zero at the outer distance. The
+    // error is the inverse-distance weighted average of the errors at the
+    // nearest patch points, so the correction is continuous and equals the
+    // error at each patch point. Each update corrects the error of its own
+    // motion increment, so the accumulated correction is that of the
+    // accumulated motion
+
+    if (!blendingReady_)
+    {
+        calcBlending();
+
+        if (!blending_)
+        {
+            return;
+        }
+    }
+
+    labelList pointType;
+    vectorField movingPointMotion;
+    collectPatchPointMotion(pointType, movingPointMotion);
+
+    const Vector<label>& geometricD = mesh().geometricD();
+
+    // The error at the prescribed points held by this processor: a moving
+    // patch point takes the prescribed motion, and a fixed patch point,
+    // including one also on a moving patch, does not move
+    List<vectorField> procErrors(Pstream::nProcs());
+    vectorField& ownedErrors = procErrors[Pstream::myProcNo()];
+    ownedErrors.setSize(blendingOwnedPoints_.size());
+
+    forAll(blendingOwnedPoints_, i)
+    {
+        const label pointI = blendingOwnedPoints_[i];
+
+        vector error = -pointDisplacement[pointI];
+
+        if (pointType[pointI] == 1)
+        {
+            error += movingPointMotion[pointI];
+        }
+
+        for (direction cmpt = 0; cmpt < vector::nComponents; ++cmpt)
+        {
+            if (geometricD[cmpt] < 0)
+            {
+                error[cmpt] = 0;
+            }
+        }
+
+        ownedErrors[i] = error;
+    }
+
+    Pstream::gatherList(procErrors);
+    Pstream::scatterList(procErrors);
+
+    const vectorField globalErrors
+    (
+        ListListOps::combine<vectorField>(procErrors, accessOp<vectorField>())
+    );
+
+    forAll(blendingPoints_, i)
+    {
+        const labelList& stencil = blendingStencils_[i];
+        const scalarField& weights = blendingWeights_[i];
+
+        vector error = vector::zero;
+
+        forAll(stencil, k)
+        {
+            error += weights[k]*globalErrors[stencil[k]];
+        }
+
+        pointDisplacement[blendingPoints_[i]] += blendingFactors_[i]*error;
+    }
+}
+
 
 void RBFMeshMotionSolver::solve()
 {
@@ -454,17 +1272,65 @@ void RBFMeshMotionSolver::solve()
 
     if (!motionCentersSet_)
     {
-        // Copy motionCentersField to motionCenters
+        // Copy the change of motionCentersField to motionCenters. The field
+        // holds the face-centre motion. Without faceCellCenters, the control
+        // points are the patch points, and the face motion cannot be turned
+        // into point motion that is independent of the decomposition: a point
+        // on a processor boundary would see only the faces of its own
+        // processor. An update without setMotion is then accepted only when
+        // the face motion is zero, e.g. a mesh update that moves nothing
+        scalar maxFaceMotion = 0;
+
         forAll(accumulatedMotionCentersField_.boundaryField(), patchI)
         {
-            motionCenters[patchI] =
+            const vectorField faceMotion
+            (
                 accumulatedMotionCentersField_.boundaryField()[patchI]
               - accumulatedMotionCentersField_.prevIter().boundaryField()
                 [
                     patchI
-                ];
+                ]
+            );
+
+            if (faceCellCenters)
+            {
+                motionCenters[patchI] = faceMotion;
+            }
+            else
+            {
+                if (isMovingPatch(patchI) && faceMotion.size())
+                {
+                    maxFaceMotion =
+                        max(maxFaceMotion, max(mag(faceMotion)));
+                }
+
+                motionCenters[patchI] = vectorField
+                (
+                    mesh().boundaryMesh()[patchI].nPoints(),
+                    vector::zero
+                );
+            }
+        }
+
+        if (!faceCellCenters)
+        {
+            reduce(maxFaceMotion, maxOp<scalar>());
+
+            if (maxFaceMotion > 0)
+            {
+                FatalErrorInFunction
+                    << "With faceCellCenters no, the motion must be given"
+                    << " with setMotion, e.g. by the RBF fluid mesh motion"
+                    << " coupler: the face motion of rbfMotionCentersField"
+                    << " (max " << maxFaceMotion << ") cannot be used"
+                    << abort(FatalError);
+            }
         }
     }
+
+    // Whether setMotion has supplied the point motion of the moving patches
+    // for this update
+    const bool pointMotionSet = motionCentersSet_;
 
     // Update previous field
     accumulatedMotionCentersField_.storePrevIter();
@@ -1180,6 +2046,27 @@ void RBFMeshMotionSolver::solve()
     twoDCorrector.setShadowSide(valuesInterpolationField);
 
     /*
+     * Step 4b: Optionally blend the interpolation error at the moving and
+     * fixed patch points into the nearby points, before these patch points
+     * are set below
+     */
+
+    if (blending_ && pointMotionSet)
+    {
+        blendBoundaryError(valuesInterpolationField);
+    }
+    else if (blendingExplicit_ && !blendingWarned_)
+    {
+        // The blending needs the prescribed point motion of setMotion
+        WarningInFunction
+            << "errorBlending is applied only to motion given with"
+            << " setMotion, e.g. by the RBF fluid mesh motion coupler:"
+            << " it is skipped for this update" << endl;
+
+        blendingWarned_ = true;
+    }
+
+    /*
      * Step 5: Correct the mesh vertices of the fixed patches. Set these
      * displacements to zero.
      */
@@ -1202,6 +2089,22 @@ void RBFMeshMotionSolver::solve()
             for (int j = 0; j < meshPoints.size(); j++)
                 valuesInterpolationField[meshPoints[j]] = Foam::vector::zero;
         }
+    }
+
+
+    /*
+     * Step 5b: Impose the prescribed point motion on the moving patches.
+     * The RBF interpolation reproduces the motion of the control points only,
+     * i.e. of the face centres (faceCellCenters) or of the points selected by
+     * the coarsening, so the other moving patch points would not follow the
+     * prescribed motion. In a fluid-solid interaction, the fluid interface
+     * would then not match the solid interface, and the coupling iterations
+     * would not converge.
+     */
+
+    if (pointMotionSet)
+    {
+        imposeMovingPatchMotion(valuesInterpolationField);
     }
 
     /*

@@ -350,8 +350,12 @@ bool linGeomTotalDispSolid::evolveImplicitSegregated()
 
         // Velocity
         U() = fvc::ddt(D());
+
+        // A mesh owned by another model, e.g. the fluid mesh that this model
+        // moves through the solids4foamSolidModel motion solver, is not
+        // updated here: its update would solve this model again
     }
-    while (solidModel::mesh().update());
+    while (!sharedMesh() && solidModel::mesh().update());
 
 #ifdef OPENFOAM_NOT_EXTEND
     SolverPerformance<vector>::debug = 1;
@@ -375,20 +379,35 @@ bool linGeomTotalDispSolid::evolveSnes()
     if (predictor_ && newTimeStep())
     {
         predict();
+    }
 
-        // Map the D field to the SNES solution vector
-        foamPetscSnesHelper::InsertFieldComponents<vector>
-        (
+    // Seed the SNES solution vector from the current fields on every time
+    // step, so that initial conditions, restarts and externally set fields
+    // (e.g. FSI mesh motion) are not overwritten by a stale solution vector
+    foamPetscSnesHelper::InsertFieldComponents<vector>
+    (
 #ifdef OPENFOAM_NOT_EXTEND
-            D().primitiveFieldRef(),
+        D().primitiveFieldRef(),
 #else
-            D().internalField(),
+        D().internalField(),
 #endif
+        foamPetscSnesHelper::solution(),
+        0, // Location of first component
+        solidModel::twoD()
+      ? makeList<label>({0,1})
+      : makeList<label>({0,1,2})
+    );
+
+    if (solvePressure())
+    {
+        // The PETSc vector holds the scaled unknown
+        // pHat = p/mixedPressureScale
+        const scalarField pHat(Foam::primitiveField(p())/mixedPressureScale());
+        foamPetscSnesHelper::InsertFieldComponents<scalar>
+        (
+            pHat,
             foamPetscSnesHelper::solution(),
-            0, // Location of first component
-            solidModel::twoD()
-          ? makeList<label>({0,1})
-          : makeList<label>({0,1,2})
+            blockSize_ - 1 // Location of p component
         );
     }
 
@@ -421,6 +440,10 @@ bool linGeomTotalDispSolid::evolveSnes()
             pI,
             blockSize_ - 1 // Location of p component
         );
+
+        // The PETSc vector holds the scaled unknown
+        // pHat = p/mixedPressureScale
+        pI *= mixedPressureScale();
 
         p().correctBoundaryConditions();
     }
@@ -761,7 +784,8 @@ linGeomTotalDispSolid::linGeomTotalDispSolid
         mesh(),
         solutionLocation::CELLS,
         solidModelDict().lookupOrDefault<Switch>("stopOnPetscError", true),
-        bool(solutionAlg() == solutionAlgorithm::PETSC_SNES)
+        bool(solutionAlg() == solutionAlgorithm::PETSC_SNES),
+        solidModelDict()
     ),
     impK_(makeImpK()),
     impKf_(fvc::interpolate(impK_)),
@@ -806,6 +830,41 @@ linGeomTotalDispSolid::linGeomTotalDispSolid
     // A multi-material run needs a material-aware gradient
     checkFrameworkGradScheme(D().name());
 
+    // Stop rather than silently run with the default tolerances
+    if
+    (
+        solidModelDict().found("solutionTolerance")
+     || solidModelDict().found("alternativeTolerance")
+    )
+    {
+        // What controls convergence depends on the solution algorithm
+        const char* advice =
+            "Set the convergence tolerances with rTol, aTol and sTol, "
+            "for example:\n\n"
+            "    rTol    1e-06;\n"
+            "    aTol    1e-50;\n"
+            "    sTol    1e-10;\n";
+
+        if (solutionAlg() == solutionAlgorithm::PETSC_SNES)
+        {
+            advice =
+                "With PETScSNES, convergence is controlled by the PETSc "
+                "options, for example -snes_rtol and -snes_atol.\n";
+        }
+        else if (solutionAlg() == solutionAlgorithm::EXPLICIT)
+        {
+            advice =
+                "The explicit solution algorithm has no convergence "
+                "tolerances.\n";
+        }
+
+        FatalIOErrorInFunction(solidModelDict())
+            << "solutionTolerance and alternativeTolerance are no longer used "
+            << "by " << typeName << ". Remove them." << nl
+            << advice
+            << exit(FatalIOError);
+    }
+
     // Force all required old-time fields to be created
     fvm::d2dt2(D());
 
@@ -813,6 +872,23 @@ linGeomTotalDispSolid::linGeomTotalDispSolid
     D().correctBoundaryConditions();
     D().storePrevIter();
     gradD() = fvc::grad(D());
+
+    // In 2-D, the SNES unknowns are the x and y components of D (and p), so
+    // the empty direction must be z
+    if
+    (
+        solutionAlg() == solutionAlgorithm::PETSC_SNES
+     && solidModel::twoD()
+     && mesh().geometricD()[vector::Z] >= 0
+    )
+    {
+        FatalErrorInFunction
+            << "With solutionAlgorithm PETScSNES, the " << type()
+            << " solid model solves the x and y components of D on a 2-D "
+            << "mesh, so z must be the empty direction; the geometric "
+            << "directions of this mesh are " << mesh().geometricD()
+            << " (-1 = empty)" << exit(FatalError);
+    }
 
     Info<< "solvePressure = " << solvePressure() << endl;
 
@@ -831,6 +907,9 @@ linGeomTotalDispSolid::linGeomTotalDispSolid
 
         // Ensure p is created
         p();
+
+        // Scale of the mixed PETSc system, from the implicit stiffness
+        setMixedPressureScale(impK_);
     }
 
     if (predictor_)
@@ -1060,6 +1139,25 @@ label linGeomTotalDispSolid::formResidual
                 << abort(FatalError);
     }
 
+    // As in nonLinGeomTotalLagTotalDispSolid: the high-order Jacobian
+    // recovers the shear modulus from the implicit stiffness by
+    // mu = (3/4)*(impK - K), which inverts impK = (4/3)*mu + K, the value a
+    // displacement formulation asks for. A mixed formulation asks for
+    // (4/3)*mu, so the same expression returns a negative shear modulus for
+    // any compressible law with K > (4/3)*mu, and assembles a preconditioner
+    // of negative stiffness
+    if (solvePressure() && highOrderJacobian())
+    {
+        FatalErrorInFunction
+            << "solvePressure must be disabled when using the high order "
+            << "Jacobian." << nl
+            << "The high order Jacobian recovers the shear modulus from the "
+            << "implicit stiffness, assuming impK = (4/3)*mu + K. With a "
+            << "pressure solved separately impK is (4/3)*mu, and "
+            << "that assumption returns a negative shear modulus."
+            << abort(FatalError);
+    }
+
     // Unit normal vectors at the faces
     const surfaceVectorField n(mesh.Sf()/mesh.magSf());
 
@@ -1114,6 +1212,9 @@ label linGeomTotalDispSolid::formResidual
             x, pI, blockSize_ - 1
         );
 
+        // x holds the scaled unknown pHat = p/mixedPressureScale
+        pI *= mixedPressureScale();
+
         // Enforce the boundary conditions
         p.correctBoundaryConditions();
 
@@ -1153,8 +1254,8 @@ label linGeomTotalDispSolid::formResidual
           - tr(gradD())
         );
 
-        // Make residual extensive
-        pressureResidual *= mesh.V();
+        // Make residual extensive, and scale the pressure equation rows
+        pressureResidual *= mixedPressureScale()*mesh.V();
 
         // Copy the pressureResidual into the f field as the 4th equation
         foamPetscSnesHelper::InsertFieldComponents<scalar>
@@ -1193,22 +1294,29 @@ label linGeomTotalDispSolid::formResidual
     // F = div(sigma) + rho*g
     //     - rho*d2dt2(D) - dampingCoeff*rho*ddt(D) + stabilisationTerm
     // where, here, we roll the stabilisationTerm into the div(sigma)
-    vectorField residual
-    (
-        fvc::div(mesh.magSf()*traction)
-      + rho()
-       *(
-            g() - dampingCoeff()*fvc::ddt(D)
-        )
-    );
+    vectorField residual(fvc::div(mesh.magSf()*traction));
 
     if (highOrderResidual())
     {
-        residual -= rho()*hofvc::d2dt2(D);
+        // Inertia and damping: the cell averages of the reconstructed
+        // acceleration and velocity (unchanged for cell-average unknowns).
+        // The damping term is evaluated only if there is damping
+        residual += rho()*(g() - hofvc::d2dt2(D));
+
+        if (dampingCoeff().value() > SMALL)
+        {
+            residual -= dampingCoeff()*rho()*hofvc::ddt(D);
+        }
     }
     else
     {
-        residual -= rho()*fvcD2dt2Compat(D);
+        residual +=
+            rho()
+           *(
+                g()
+              - fvcD2dt2Compat(D)
+              - dampingCoeff()*fvc::ddt(D)
+            );
     }
 
     // Make residual extensive as fvc operators are intensive (per unit volume)
@@ -1283,6 +1391,9 @@ label linGeomTotalDispSolid::formJacobian
             x, pI, blockSize_ - 1
         );
 
+        // x holds the scaled unknown pHat = p/mixedPressureScale
+        pI *= mixedPressureScale();
+
         // Enforce the boundary conditions
         p.correctBoundaryConditions();
 
@@ -1312,6 +1423,15 @@ label linGeomTotalDispSolid::formJacobian
               + one*pressureStabilisation().scalarJacobian(p, &rAUf())
             );
 
+            // The pressure rows and the pressure columns (d/dpHat) are both
+            // scaled by mixedPressureScale
+            approxPressureJ *= dimensionedScalar
+            (
+                "pressureScale",
+                dimless,
+                mixedPressureScale()*mixedPressureScale()
+            );
+
             // Insert the pressure equation
             foamPetscSnesHelper::InsertFvMatrixIntoPETScMatrix<scalar>
             (
@@ -1327,7 +1447,8 @@ label linGeomTotalDispSolid::formJacobian
             jac,
             blockSize_ - 1,            // row offset
             0,                         // column offset
-            solidModel::twoD() ? 2 : 3 // number of scalar components of D
+            solidModel::twoD() ? 2 : 3, // number of scalar components of D
+            mixedPressureScale()        // scale of the pressure rows
         );
 
         // Insert p-in-D term
@@ -1338,7 +1459,8 @@ label linGeomTotalDispSolid::formJacobian
             jac,
             0,                         // row offset
             blockSize_ - 1,            // column offset
-            solidModel::twoD() ? 2 : 3 // number of scalar equations to insert
+            solidModel::twoD() ? 2 : 3, // number of scalar equations to insert
+            -mixedPressureScale()       // -grad(p), with p = scale*pHat
         );
     }
 

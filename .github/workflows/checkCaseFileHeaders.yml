@@ -1,0 +1,38 @@
+name: Check Case File Header Version
+
+# Every tracked case file with the solids4foam banner must give the version
+# set by solids4foamVersion in solids4FoamUpdateCaseFileHeader.sh. The whole
+# tree is checked, which takes a few seconds, so that a file added with an
+# old header is caught, as is a file left behind when the version changes at
+# a release
+
+on:
+  push:
+    branches: [development, master]
+  pull_request:
+  workflow_dispatch:
+
+# A new push to a pull request cancels the run for the previous push
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event.pull_request.number
+    || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The GITHUB_TOKEN is only needed to read the repository
+permissions:
+  contents: read
+
+jobs:
+  check-case-file-headers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check the version in the case file headers
+        run: ./applications/scripts/solids4FoamCheckCaseFileHeaders.sh

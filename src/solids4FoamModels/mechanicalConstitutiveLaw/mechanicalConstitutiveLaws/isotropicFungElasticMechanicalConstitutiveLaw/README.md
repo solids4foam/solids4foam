@@ -134,7 +134,7 @@ far from that is anisotropic, and this law will fit it less well.
 
 ### Differences from the legacy law
 
-The legacy `isotropicFungElastic` law in `materialModels` is a different
+The legacy `isotropicFungElastic` law, since removed, is a different
 material: its energy, `(c1/c2)*(exp(0.5*c2*(I1bar - 3)) - 1)`, is the Demiray
 law, whose exponent is linear in strain rather than quadratic.
 

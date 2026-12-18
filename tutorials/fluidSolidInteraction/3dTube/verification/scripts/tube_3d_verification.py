@@ -44,6 +44,9 @@ COUPLINGS = {
     "aitken": {"allrun": ["dirichletNeumann"],
                "fsiProperties": "constant/fsiProperties.pimpleFluid",
                "interface": "Aitken", "predictor": False},
+    "monolithic": {"allrun": ["monolithic"],
+                   "fsiProperties": "constant/fsiProperties.monolithic",
+                   "interface": None},
 }
 
 
@@ -145,6 +148,24 @@ def configure_time_scheme(case: Path, scheme: str) -> None:
             if count != 1:
                 fail(f"Expected one {section}/default entry in {path}")
         path.write_text(text)
+    # The quasi-monolithic variant: newtonIcoFluid names its ddt schemes, and
+    # the solid has its own fvSchemes
+    fluid = case / "system/fluid/fvSchemes.monolithic"
+    if fluid.is_file():
+        text, count = re.subn(r"^(\s*ddt\((?:U|dU|p)\)\s+)\w+;",
+                              rf"\g<1>{scheme};", fluid.read_text(),
+                              flags=re.MULTILINE)
+        if count != 3:
+            fail(f"Expected the ddt(U), ddt(dU) and ddt(p) schemes in {fluid}")
+        fluid.write_text(text)
+        solid = case / "system/solid/fvSchemes.monolithic"
+        text = solid.read_text()
+        for section in ("d2dt2Schemes", "ddtSchemes"):
+            text, count = re.subn(rf"({section}\s*\{{\s*default\s+)[^;]+;",
+                                  rf"\g<1>{scheme};", text, count=1)
+            if count != 1:
+                fail(f"Expected one {section}/default entry in {solid}")
+        solid.write_text(text)
 
 
 def configure_solid_preconditioner(case: Path, preconditioner: str) -> None:
@@ -168,6 +189,8 @@ def configure_solid_preconditioner(case: Path, preconditioner: str) -> None:
     if count != 1:
         fail(f"Expected one block-Jacobi LU preconditioner in {path}")
     path.write_text(text)
+    # The quasi-monolithic variant already preconditions its solid block with
+    # BoomerAMG (system/fvSolution.monolithic)
 
 
 def configure_tight_tolerances(case: Path, coupling: str) -> None:
@@ -314,9 +337,33 @@ def configure_parallel(case: Path, cores: int) -> None:
     ))
 
 
+def check_time_scheme(coupling: str, scheme: str) -> None:
+    """Refuse a time scheme that the coupling's solid model cannot use.
+
+    The quasi-monolithic variant solves the solid for its velocity
+    (linearGeometryVelocity). The model applies the second-order backward
+    (BDF2) scheme itself, to the acceleration and to the displacement update,
+    and stops unless the ddt(U) scheme is backward, so that every other
+    evaluation of ddt(U) agrees with it.
+    """
+    if coupling == "monolithic" and scheme != "backward":
+        fail(f"the monolithic coupling needs the backward (BDF2) time scheme, "
+             f"not {scheme}: its velocity solid requires backward for ddt(U)")
+
+
 def prepare_case(name: str, coupling: str, factor: int, delta_t: float,
                  end_time: float, args: argparse.Namespace,
                  reference: dict, cores: int) -> Path:
+    check_time_scheme(coupling, args.time_scheme)
+    if coupling == "monolithic":
+        # The quasi-monolithic variant keeps its own PETSc settings in
+        # system/fvSolution.monolithic, with BoomerAMG on the solid block
+        if args.solid_preconditioner != "hypre":
+            fail("--solid-preconditioner applies to the partitioned "
+                 "couplings only")
+        if args.tight_tolerances:
+            fail("--tight-tolerances applies to the partitioned couplings "
+                 "only")
     case = copy_case(name)
     refine_mesh(block_mesh_dict(case, "fluid"), factor)
     refine_mesh(block_mesh_dict(case, "solid"), factor)
@@ -444,6 +491,39 @@ def dictionary_scalar(path: Path, key: str) -> float | None:
     return float(match.group(1)) if match else None
 
 
+def case_delta_t(case: Path) -> float:
+    """Return the fixed time step from the case's controlDict."""
+    delta_t = dictionary_scalar(case / "system/controlDict", "deltaT")
+    if delta_t is None or delta_t <= 0.0:
+        fail(f"Could not read deltaT for {case}")
+    return delta_t
+
+
+def time_steps(path: Path, times: list[float], delta_t: float) -> list[int]:
+    """Return the time-step index of each time written in a history.
+
+    The function objects write the time with the case's timePrecision
+    (6 significant digits, a relative rounding error of at most 5e-6),
+    which does not resolve dt = 6.25e-6 s beyond t = 10 ms. Each time must
+    therefore lie within twice that rounding error of a multiple of dt;
+    the check is only meaningful while this bound is well below dt/2,
+    so it is required to stay below dt/4.
+    """
+    def tolerance(time: float) -> float:
+        return 1e-5 * abs(time) + 1e-3 * delta_t
+
+    if times and tolerance(max(times, key=abs)) >= 0.25 * delta_t:
+        fail(f"{path}: the written time precision cannot resolve "
+             f"dt = {delta_t:g} up to t = {max(times, key=abs):g}")
+    steps = [round(time / delta_t) for time in times]
+    for time, step in zip(times, steps):
+        if abs(time - step * delta_t) > tolerance(time):
+            fail(f"{path}: t = {time:.10g} is not a multiple of "
+                 f"dt = {delta_t:g} (nearest step {step}, "
+                 f"t = {step * delta_t:.10g})")
+    return steps
+
+
 def require_complete(path: Path, rows: list[list[float]], end_time: float,
                      columns: int) -> None:
     """Require one complete, finite row per time step up to the end time.
@@ -458,9 +538,7 @@ def require_complete(path: Path, rows: list[list[float]], end_time: float,
     control = path
     while control.name != "postProcessing":
         control = control.parent
-    delta_t = dictionary_scalar(control.parent / "system/controlDict", "deltaT")
-    if delta_t is None or delta_t <= 0.0:
-        fail(f"Could not read deltaT for {path}")
+    delta_t = case_delta_t(control.parent)
     expected = round(end_time / delta_t)
     times = [row[0] for row in rows]
     if not times or not math.isclose(
@@ -469,20 +547,19 @@ def require_complete(path: Path, rows: list[list[float]], end_time: float,
         reached = times[-1] if times else 0.0
         fail(f"{path} ends at t={reached:g}, not at the end time "
              f"t={end_time:g}")
-    # The function objects write the time with the case's timePrecision
-    # (6 significant digits), which does not resolve dt = 6.25e-6 s beyond
-    # t = 10 ms; each time must therefore round to the next multiple of dt,
-    # and is then replaced by that exact multiple, so that the histories
-    # are equally spaced for the peak and arrival interpolation.
-    steps = [round(time / delta_t) for time in times]
-    if len(times) != expected or steps != list(
-        range(steps[0], steps[0] + expected)
-    ) or any(
-        abs(time - step * delta_t) > 1e-5 * abs(time) + 1e-3 * delta_t
-        for time, step in zip(times, steps)
-    ):
+    # Each time is snapped to its exact multiple of dt, so that the
+    # histories are equally spaced for the peak and arrival interpolation.
+    steps = time_steps(path, times, delta_t)
+    if len(times) != expected:
         fail(f"{path} has {len(times)} time levels, expected {expected} "
              f"at dt = {delta_t:g}")
+    for (earlier, earlier_step), (later, later_step) in zip(
+        zip(times, steps), zip(times[1:], steps[1:])
+    ):
+        if later_step != earlier_step + 1:
+            fail(f"{path} does not have one row per time step: "
+                 f"t = {earlier:.10g} (step {earlier_step}) is followed by "
+                 f"t = {later:.10g} (step {later_step})")
     for row, step in zip(rows, steps):
         row[0] = step * delta_t
     if any(not math.isfinite(value) for row in rows for value in row):
@@ -759,18 +836,44 @@ def dirichlet_neumann_summary(case: Path, coupling: str, end_time: float
     }
 
 
+def monolithic_summary(case: Path) -> dict[str, float]:
+    """Newton iterations of the coupled solve in each time step.
+
+    A step whose Newton solve fails stops the run (adjustTimeStep is off), so
+    a completed run has converged every step.
+    """
+    counts = [int(n) for n in re.findall(
+        r"^Solving the monolithic momentum-continuity system.*?"
+        r"Nonlinear solve \w+ due to \w+ iterations (\d+)",
+        (case / "log.solids4Foam").read_text(errors="replace"),
+        re.MULTILINE | re.DOTALL)]
+    if not counts:
+        fail(f"No monolithic time steps found in {case / 'log.solids4Foam'}")
+    return {
+        "time_steps": len(counts),
+        "total_fsi_iterations": sum(counts),
+        "mean_fsi_iterations": sum(counts) / len(counts),
+        "maximum_fsi_iterations": max(counts),
+        "unconverged_steps": 0,
+    }
+
+
 def coupling_summary(case: Path, coupling: str, end_time: float
                      ) -> dict[str, float]:
+    if coupling == "monolithic":
+        return monolithic_summary(case)
     summary = iteration_summary(case, end_time)
     # The residual evaluated for each step must be that of its last
     # FSI iteration, as recorded independently in fsiConvergenceData.dat.
     _, residuals = residual_rows(case, end_time)
-    delta_t = dictionary_scalar(case / "system/controlDict", "deltaT")
-    iterations = {
-        round(row[0] / delta_t): row[1] for row in last_per_time(numeric_rows(
-            next(case.glob("postProcessing/**/fsiConvergenceData.dat"))
-        ))
-    }
+    delta_t = case_delta_t(case)
+    path = next(case.glob("postProcessing/**/fsiConvergenceData.dat"))
+    rows = last_per_time(numeric_rows(path))
+    steps = time_steps(path, [row[0] for row in rows], delta_t)
+    if len(set(steps)) != len(steps):
+        fail(f"{path} has rows at distinct times that map to the same "
+             "time step")
+    iterations = dict(zip(steps, (row[1] for row in rows)))
     mismatched = [row[0] for row in residuals
                   if iterations.get(round(row[0] / delta_t)) != row[1]]
     if mismatched:
@@ -1076,6 +1179,7 @@ def run_sweep(args: argparse.Namespace, reference: dict) -> bool:
         # The published finite element results use first-order implicit
         # Euler with dt = 1e-4 s, which damps the pulse appreciably.
         args.time_scheme = reference["literature"]["time_scheme"]
+    check_time_scheme(args.coupling, args.time_scheme)
     end_time = float(reference["quick"]["end_time_s"] if args.quick
                      else reference["end_time_s"])
     suffix = run_suffix(args)
@@ -1264,6 +1368,8 @@ def run_coupling_study(args: argparse.Namespace, reference: dict) -> bool:
     couplings = args.couplings or list(spec["default_couplings"])
     if "robin" not in couplings or "iqnils" not in couplings:
         fail("the coupling study needs at least the robin and iqnils couplings")
+    for coupling in couplings:
+        check_time_scheme(coupling, args.time_scheme)
     suffix = run_suffix(args)
     rows, history_files, results = [], [], {}
     for coupling in couplings:
@@ -1413,7 +1519,9 @@ def main() -> int:
     parser.add_argument(
         "--time-scheme", choices=("backward", "Euler"), default="backward",
         help="time scheme of the fluid and solid (default: backward; the "
-             "tutorial uses Euler)",
+             "tutorial uses Euler). The monolithic coupling needs backward "
+             "(BDF2), as its velocity solid requires it for ddt(U), so it "
+             "refuses Euler and the literature study, which uses Euler",
     )
     parser.add_argument(
         "--solid-preconditioner", choices=("hypre", "lu"), default="hypre",

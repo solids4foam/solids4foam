@@ -23,7 +23,9 @@ solids4Foam::requireGnuSed
 # Regression tolerances
 # ------------------------------------------------------------
 
-N_FSI_CORRECTORS=7
+# The number of FSI correctors. It is the same at every solid rTol from 1e-6 to
+# 1e-10, so it does not depend on how tightly the solid is converged
+N_FSI_CORRECTORS=8
 
 # Log files
 SOLVER_LOGFILE="log.solids4Foam"
