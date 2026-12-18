@@ -202,11 +202,12 @@ echo
 # Run the cases
 #------------------------------------------------------------------------------
 
-# Reset the per-case variables, so that a value left over from a previous
-# caseSetup cannot silently leak into one that does not set it
+# Reset the per-case variables and function, so that one left over from a
+# previous caseSetup cannot silently leak into one that does not set it
 resetCaseVariables()
 {
     unset TUTORIAL PARTICIPANTS MAX_TIME TIMEOUT
+    unset -f adaptCase
 }
 
 # Rewrite <max-time value="..."/> in a preCICE configuration, so that the case
@@ -259,6 +260,14 @@ runCase()
     then
         echo "  Truncating the run to max-time = ${MAX_TIME}"
         setMaxTime "${tutorialDir}/precice-config.xml" "${MAX_TIME}" || return 1
+    fi
+
+    # Optional changes that the upstream case needs to run with this version of
+    # solids4foam. Like the truncation, they are undone by the git checkout at
+    # the start of the next run
+    if declare -F adaptCase > /dev/null
+    then
+        adaptCase "${tutorialDir}" || return 1
     fi
 
     # Launch the participants concurrently. The tutorial run.sh scripts source

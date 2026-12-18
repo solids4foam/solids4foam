@@ -2,21 +2,26 @@
 """Run the mokLidDrivenCavity verification studies.
 
 The lid-driven cavity with a flexible bottom (Mok 2001, as defined by Valdes
-2007) is run on copies of the tutorial under verification/work. Three studies
+2007) is run on copies of the tutorial under verification/work. Five studies
 are available:
 
 - mesh:     the fluid and solid meshes are refined together;
 - timestep: the time step is refined on a fixed mesh;
 - solid:    the standard and the high-order solid discretisations are compared
-            on the same meshes, including a through-thickness refinement.
+            on the same meshes, including a through-thickness refinement;
+- monolithicMesh, monolithicTimestep: the mesh and timestep studies with the
+            quasi-monolithic coupling, the default on OpenFOAM.com. They also
+            check the quality of the moving fluid mesh over the whole run.
 
 The midpoint displacement history of each run is compared with the group B
 references, whose boundary conditions are fully specified: Valdes (2007),
-Kratos (Zorrilla) and the scalar values of Tiba et al. (2026). The late-time
-peak, trough and mean of the periodic response must lie within a tolerance of
-the envelope spanned by these references, and the history must stay close to
-the band between the Valdes and Kratos curves. The curves of Mok (2001), Wall
-(1999), Gerbeau and Vidrascu (2003) and Kassiotis et al. (2011) are reported
+an independent Kratos solution with the openings fixed (Taran 2026, 128x128)
+and the scalar values of Tiba et al. (2026). The late-time peak, trough and
+mean of the periodic response must lie within a tolerance of the envelope
+spanned by these references, and the history must stay close to the band
+between the Valdes and fixed-opening Kratos curves. The curves of Mok (2001),
+Wall (1999), Gerbeau and Vidrascu (2003), Kassiotis et al. (2011) and the
+Kratos example (Zorrilla), whose openings move with the mesh, are reported
 for context only: their openings are defined differently.
 """
 
@@ -27,6 +32,7 @@ import csv
 import hashlib
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -41,7 +47,10 @@ WORK_DIR = VERIFY_DIR / "work"
 POST_DIR = VERIFY_DIR / "postProcessing"
 REFERENCE_DIR = VERIFY_DIR / "reference"
 REFERENCE_FILE = REFERENCE_DIR / "mokLidDrivenCavity_verification_references.json"
-STUDIES = ("mesh", "timestep", "solid")
+STUDIES = ("mesh", "timestep", "solid", "monolithicMesh", "monolithicTimestep")
+# The fields of the monolithic members are written at this interval (s), which
+# samples five phases of the lid period, to check the moving mesh
+MESH_CHECK_INTERVAL = 2.0
 
 
 # --------------------------------------------------------------------------- #
@@ -55,7 +64,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--study",
         default="all",
-        help="comma-separated studies from: mesh, timestep, solid, all",
+        help=f"comma-separated studies from: {', '.join(STUDIES)}, all",
     )
     parser.add_argument(
         "--quick",
@@ -111,6 +120,10 @@ def ignored(directory: str, names: list[str]) -> set[str]:
     if directory_path.name == "Make":
         ignored_names.update(name for name in names if name not in {"files", "options"})
     return ignored_names.intersection(names)
+
+
+def is_monolithic(member: dict) -> bool:
+    return member.get("coupling") == "monolithic"
 
 
 def set_blocks(path: Path, divisions: list[tuple[int, int]]) -> None:
@@ -176,8 +189,10 @@ def prepare_case(run_dir: Path, member: dict, end_time: float, cores: int) -> No
     delta_t = float(member["delta_t"])
     set_entry(control, "deltaT", f"{delta_t:.10g}")
     set_entry(control, "endTime", f"{end_time:.10g}")
-    # Write fields only at the end: the studies use function-object data
-    set_entry(control, "writeInterval", str(int(round(end_time / delta_t))))
+    # Write fields only at the end: the studies use function-object data. The
+    # monolithic members also check the moving fluid mesh during the run
+    interval = MESH_CHECK_INTERVAL if is_monolithic(member) else end_time
+    set_entry(control, "writeInterval", str(int(round(interval / delta_t))))
     if cores > 1:
         set_decomposition(run_dir, cores)
 
@@ -249,6 +264,47 @@ def read_iterations(run_dir: Path) -> list[int]:
         if len(row) >= 3:
             last[row[0]] = int(row[1])
     return list(last.values())
+
+
+def read_newton_iterations(solver_log: Path) -> list[int]:
+    """Newton iterations of the coupled system in each time step; those of the
+    mesh-motion solve are not counted."""
+    iterations, coupled = [], False
+    for line in solver_log.read_text(errors="replace").splitlines():
+        if "Solving the monolithic momentum-continuity system" in line:
+            coupled = True
+        elif coupled:
+            match = re.search(
+                r"Nonlinear .*solve converged due to \S+ iterations (\d+)", line
+            )
+            if match:
+                iterations.append(int(match.group(1)))
+                coupled = False
+    return iterations
+
+
+def check_fluid_mesh(run_dir: Path, label: str) -> dict:
+    """Worst quality of the moving fluid mesh over the written times."""
+    log = run_dir / "log.checkMesh.fluid"
+    with log.open("w") as stream:
+        completed = subprocess.run(
+            ["checkMesh", "-region", "fluid"], cwd=run_dir, stdout=stream,
+            stderr=subprocess.STDOUT, check=False,
+        )
+    text = log.read_text(errors="replace")
+    angles = [float(value) for value in
+              re.findall(r"non-orthogonality Max: ([0-9.eE+-]+)", text)]
+    skewness = [float(value) for value in
+                re.findall(r"Max skewness = ([0-9.eE+-]+)", text)]
+    if completed.returncode or not angles or len(angles) != len(skewness):
+        raise RuntimeError(f"{label}: checkMesh failed; see {log}")
+    return {
+        "mesh_times_checked": len(angles),
+        "mesh_times_failed": len(re.findall(r"^Failed \d+ mesh checks", text,
+                                            re.MULTILINE)),
+        "mesh_non_orthogonality_max": max(angles),
+        "mesh_skewness_max": max(skewness),
+    }
 
 
 def check_solver_log(solver_log: Path, end_time: float, label: str) -> None:
@@ -331,7 +387,9 @@ def run_member(
         print(f"Reusing {label} in {run_dir}", flush=True)
     else:
         prepare_case(run_dir, member, end_time, cores)
-        arguments = ["./Allrun", member.get("coupling", "iqnils"), member["solid"]]
+        arguments = ["./Allrun", member.get("coupling", "iqnils")]
+        if not is_monolithic(member):
+            arguments.append(member["solid"])
         if cores > 1:
             arguments.append("parallel")
         print(
@@ -361,8 +419,14 @@ def run_member(
     check_solver_log(solver_log, end_time, label)
     log_text = solver_log.read_text(errors="replace")
     clock = re.findall(r"ClockTime\s*=\s*([0-9.eE+-]+)", log_text)
-    iterations = read_iterations(run_dir)
+    if is_monolithic(member):
+        iterations = read_newton_iterations(solver_log)
+        mesh_quality = check_fluid_mesh(run_dir, label)
+    else:
+        iterations = read_iterations(run_dir)
+        mesh_quality = {}
     return {
+        **mesh_quality,
         "study": study,
         "name": member["name"],
         "nx": int(member["nx"]),
@@ -440,6 +504,10 @@ def periodic_stats(
         "mean": sum(samples) / len(samples),
         "peak_phase": sum(peak_phases) / len(peak_phases),
         "cycles": len(peaks),
+        # Largest change of the peak or the trough between lid periods
+        "period_change": max(
+            max(peaks) - min(peaks), max(troughs) - min(troughs)
+        ),
     }
 
 
@@ -585,7 +653,7 @@ def check_study(study: str, rows: list[dict], config: dict,
         if len(rows) < 2:
             return checks
 
-    if study in {"mesh", "timestep"}:
+    if study != "solid":
         # The change in the periodic response (the larger of the peak and the
         # trough changes) between successive members must shrink, unless it is
         # already below the noise floor set by the FSI and solver tolerances,
@@ -641,6 +709,31 @@ def check_study(study: str, rows: list[dict], config: dict,
             ))
         compared = [row for row in rows if row.get("compare", True)]
 
+    for row in rows:
+        if "mesh_times_checked" not in row:
+            continue
+        # A deteriorating mesh shows up as a failed checkMesh or as a response
+        # that is no longer periodic, before the solver stops
+        limit = float(acceptance["mesh_non_orthogonality_deg"])
+        checks.append((
+            f"{study}/{row['name']}: fluid mesh passes checkMesh at every "
+            f"written time, with non-orthogonality below {limit:g} degrees",
+            row["mesh_times_failed"] == 0
+            and row["mesh_non_orthogonality_max"] < limit,
+            f"{row['mesh_times_checked']} times, "
+            f"{row['mesh_times_failed']} failed, at most "
+            f"{row['mesh_non_orthogonality_max']:.1f} degrees, skewness "
+            f"{row['mesh_skewness_max']:.2f}",
+        ))
+        limit = float(acceptance["period_change_fraction"])
+        change = row["period_change"] / abs(row["peak_m"])
+        checks.append((
+            f"{study}/{row['name']}: peak and trough repeat from period to "
+            f"period within {100.0 * limit:g}% of the peak",
+            change < limit,
+            f"{100.0 * change:.2f}%",
+        ))
+
     envelope_tolerance = float(acceptance["envelope_tolerance"])
     band_tolerance = float(acceptance["band_tolerance"])
     for row in compared:
@@ -680,7 +773,9 @@ SUMMARY_COLUMNS = [
     "cores", "peak_m", "trough_m", "mean_m", "peak_phase", "cycles",
     "fsi_iterations_mean", "fsi_iterations_max", "clock_time_s",
     "peak_envelope_deviation", "trough_envelope_deviation",
-    "mean_envelope_deviation", "band_distance",
+    "mean_envelope_deviation", "band_distance", "period_change",
+    "mesh_times_checked", "mesh_times_failed", "mesh_non_orthogonality_max",
+    "mesh_skewness_max",
 ]
 
 
@@ -738,7 +833,7 @@ def summary_table(rows: list[dict]) -> list[str]:
     header = (
         "| Member | Solid | nx | Solid ny | dt (s) | Peak (m) | Trough (m) | "
         "Mean (m) | Peak dev. | Trough dev. | Mean dev. | Band dist. | "
-        "FSI its (mean/max) | Clock (s) |"
+        "Coupling its (mean/max) | Clock (s) |"
     )
     lines = [header, "|" + "---|" * (header.count("|") - 1)]
     for row in rows:
@@ -769,6 +864,11 @@ def main() -> int:
         list(STUDIES) if args.study == "all"
         else [value.strip() for value in args.study.split(",")]
     )
+    if args.study == "all" and not os.environ.get(
+        "WM_PROJECT_VERSION", ""
+    ).startswith("v"):
+        studies = [study for study in studies if not study.startswith("monolithic")]
+        print("Skipping the monolithic studies: they need OpenFOAM.com")
     invalid = [study for study in studies if study not in STUDIES]
     if invalid or not studies:
         raise SystemExit(f"--study must be a selection from: {', '.join(STUDIES)}, all")

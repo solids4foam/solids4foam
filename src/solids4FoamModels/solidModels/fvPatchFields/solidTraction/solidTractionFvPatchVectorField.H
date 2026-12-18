@@ -231,6 +231,21 @@ public:
                 return useUndeformedArea_;
             }
 
+            //- Are the traction or the pressure set from a time series or a
+            //  field, which updateCoeffs applies every time-step?
+            bool prescribedLoad() const
+            {
+                return
+                    tractionSeries_.size() || pressureSeries_.size()
+                 || tractionFieldPtr_.valid() || pressureFieldPtr_.valid();
+            }
+
+            //- Under-relaxation factor of the patch gradient
+            scalar relaxationFactor() const
+            {
+                return relaxFac_;
+            }
+
         // Mapping functions
 
             //- Map (and resize as needed) from self given a mapping object

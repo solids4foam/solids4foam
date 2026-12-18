@@ -4,8 +4,13 @@
 source solids4FoamScripts.sh
 
 wclean lib src
+wclean src/initialiseNeoHookeanManufacturedSolution
 rm -rf src/lnInclude
 cleanCase
+# Fields written by initialiseNeoHookeanManufacturedSolution
+rm -f 0/D_0* 0/Newmark*
+# Schemes written by Allrun for the BDF time schemes
+rm -f system/fvSchemes.BDF[0-9]
 rm -rf 0.tmp gmsh/*.msh
 solids4Foam::restoreCaseFormat .
 

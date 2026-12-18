@@ -14,7 +14,7 @@ anisotropicBiotElastic
 ```
 
 The dictionary layout common to all laws is described in the
-[material models page](../../../materialModels/README.md).
+[material models page](../README.md).
 
 ---
 

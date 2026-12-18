@@ -93,9 +93,19 @@ returnMap
     {
         // The effective equivalent stress returns by 3 mu dLambda/(1 - D):
         //     qTrial - 3 mu DLambda/(1 - D) - sigmaY(r0 + DLambda) = 0
-        if (nonLinearPlasticity_)
+        if (!nonLinearPlasticity_)
         {
-            scalar f = fTrial;
+            DLambda = fTrial/(3.0*mu/omega + Hp_);
+        }
+
+        scalar f =
+            qTrial - 3.0*mu*DLambda/omega - yieldStress(epsilonPEq0 + DLambda);
+
+        // The closed form for linear hardening does not hold outside the
+        // range of the table, where the yield stress is as outOfBounds sets
+        // it. The residual is then not zero, and the Newton loop is used
+        if (nonLinearPlasticity_ || mag(f) > 1e-10*sigmaY0)
+        {
             label iter = 0;
 
             do
@@ -126,10 +136,6 @@ returnMap
                 WarningInFunction
                     << "Plasticity Newton loop not converging" << endl;
             }
-        }
-        else
-        {
-            DLambda = fTrial/(3.0*mu/omega + Hp_);
         }
 
         sigmaY = yieldStress(epsilonPEq0 + DLambda);
@@ -226,12 +232,13 @@ damageIncrement
     const scalar epsilonPEq0
 ) const
 {
-    // No plastic flow, or not yet past the damage threshold
-    if
-    (
-        result.DLambda <= 0
-     || epsilonPEq0 + result.DLambda <= epsilonD_
-    )
+    // The part of the plastic multiplier increment past the damage threshold.
+    // In a step that crosses the threshold, only this part drives the damage,
+    // so that the increment is a continuous function of the trial damage
+    const scalar DLambdaD =
+        min(result.DLambda, epsilonPEq0 + result.DLambda - epsilonD_);
+
+    if (DLambdaD <= 0)
     {
         return 0;
     }
@@ -249,12 +256,9 @@ damageIncrement
     // stress, since (1 - D) scales both parts alike
     const scalar eta = tr(sigma)/(3.0*sigmaEq);
 
-    if (triaxialityCutOff_ && eta <= -1.0/3.0)
-    {
-        return 0;
-    }
-
-    scalar S = S0_;
+    // The reciprocal of the damage denominator S, which is zero, unlike S,
+    // where there is no damage
+    scalar rS = 0;
 
     if (lemaitreType_ == lemaitreType::Malcher)
     {
@@ -262,20 +266,22 @@ damageIncrement
         const scalar xi =
             max(min((27.0/2.0)*det(s)/pow3(sigmaEq), 1.0), -1.0);
 
-        S =
-            S0Tension_
-           /(3.0*mag(eta) + (S0Tension_/S0Shear_)*(1.0 - sqr(xi)));
+        rS = 3.0*mag(eta)/S0Tension_ + (1.0 - sqr(xi))/S0Shear_;
     }
     else if (lemaitreType_ == lemaitreType::triaxiality)
     {
-        // Positive, since the cut-off has removed eta <= -1/3
-        S = 2.0*S0_/(1.0 + 3.0*eta);
+        // Zero at the cut-off, eta = -1/3, and below it
+        rS = max(1.0 + 3.0*eta, 0.0)/(2.0*S0_);
+    }
+    else
+    {
+        rS = 1.0/S0_;
     }
 
     const scalar Y = energyReleaseRate(sigma, result.DStress);
 
     return
-        result.DLambda/(1.0 - result.DStress)*pow(max(-Y, 0.0)/S, b_);
+        DLambdaD/(1.0 - result.DStress)*pow(max(-Y, 0.0)*rS, b_);
 }
 
 
@@ -305,6 +311,19 @@ localUpdate
     const scalar DD0 = damageIncrement(result, epsilonPEq0);
 
     if (DD0 <= 0)
+    {
+        return;
+    }
+
+    // The triaxiality cut-off is also decided here, for the whole step: the
+    // triaxiality depends on the trial damage through the hardening, and a
+    // damage increment that dropped to zero at a trial damage could leave the
+    // residual below without a root
+    if
+    (
+        triaxialityCutOff_
+     && tr(result.sigma) <= -sqrt(3.0/2.0)*mag(dev(result.sigma))
+    )
     {
         return;
     }
@@ -396,10 +415,15 @@ nonLocalUpdate
 
     returnMap(epsilonETrial, epsilonPEq0, DEff, maxMagDEpsilon, result);
 
-    // Explicit in the local damage, which the stress does not depend on
+    // Explicit in the local damage, which the stress does not depend on.
+    // There is no damage below the triaxiality cut-off
     scalar D = D0;
 
-    if (nonLocal_ == nonLocalType::classic || DEff < Dc_)
+    const bool cutOff =
+        triaxialityCutOff_
+     && tr(result.sigma) <= -sqrt(3.0/2.0)*mag(dev(result.sigma));
+
+    if (!cutOff && (nonLocal_ == nonLocalType::classic || DEff < Dc_))
     {
         D += damageIncrement(result, epsilonPEq0);
     }

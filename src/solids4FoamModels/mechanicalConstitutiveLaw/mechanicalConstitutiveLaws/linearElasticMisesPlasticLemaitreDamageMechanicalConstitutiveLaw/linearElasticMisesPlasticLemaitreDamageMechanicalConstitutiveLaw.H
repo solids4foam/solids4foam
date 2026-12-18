@@ -46,6 +46,11 @@ Description
     last is the form proposed by Whelan et al. (2025) for wire drawing, and
     needs the cut-off, being singular at eta = -1/3.
 
+    In a step that crosses epsilonD, dr is the part of the increment past it.
+    The condition on eta is checked once per step, with the stress returned at
+    the damage the step started with. With a continuous hardening curve, both
+    keep the discrete dD a continuous function of the damage.
+
     Y is the classic
 
         Y = -[(1 + nu) sigma:sigma - nu tr(sigma)^2]/(2 E (1 - D)^2)
@@ -213,7 +218,8 @@ private:
         //- True if the hardening is nonlinear (table of more than 2 points)
         const bool nonLinearPlasticity_;
 
-        //- Linear hardening modulus (used only for linear hardening)
+        //- Linear hardening modulus (used only for linear hardening, within
+        //  the range of the table)
         scalar Hp_;
 
         //- Form of the damage denominator

@@ -22,7 +22,6 @@ log.Allwmake
 log.Allcheck
 
 # Library files which are replaced by links
-src/blockCoupledSolids4FoamTools/Make/files
 src/solids4FoamModels/Make/files
 
 # Generated unity build sources

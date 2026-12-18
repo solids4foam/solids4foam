@@ -14,7 +14,7 @@ neoHookeanElastic
 It is the usual choice for large-strain rubber-like materials in solids4foam,
 and the elastic part of `neoHookeanElasticMisesPlastic`. The dictionary layout
 common to all laws is described in the
-[material models page](../../../materialModels/README.md).
+[material models page](../README.md).
 
 ---
 

@@ -143,6 +143,15 @@ iteration of the solid model; that
 scheme converges to the same solution, but this one does not depend on how
 many times the law has been evaluated, as a law in this framework must not.
 
+In a step that crosses the threshold `epsilonD`, only the plastic strain past
+it drives the damage. The triaxiality cut-off is checked once per step, with
+the stress returned at the damage the step started with. Both keep `dD(D)`
+continuous, so that the equation has a root.
+
+This needs a continuous hardening curve, so `outOfBounds repeat` should not be
+used with a path that leaves the table. Softening must be less steep than
+`3 mu`, where `mu` is the shear modulus, for the return to be unique.
+
 ### Model options
 
 | Entry | Required | Default | Description |
@@ -164,9 +173,11 @@ many times the law has been evaluated, as a law in this framework must not.
 | `characteristicLength` | non-local | - | Length `l` of the non-local damage |
 
 `S0`, `S0Tension` and `S0Shear` have dimensions of stress. A table of two
-points gives linear hardening, returned in closed form; more points give
-nonlinear hardening, returned by a Newton loop whose tolerance and iteration
-limit are `NewtonLoopTol` (`1e-8`) and `NewtonMaxIter` (`200`). The coupled
+points gives linear hardening, returned in closed form within the range of the
+table; more points give nonlinear hardening. Nonlinear hardening, and linear
+hardening past the end of the table, are returned by a Newton loop whose
+tolerance and iteration limit are `NewtonLoopTol` (`1e-8`) and `NewtonMaxIter`
+(`200`). The coupled
 damage solution stops at `damageTol` (`1e-12`) or `damageMaxIter` (`100`).
 Plane stress is not supported.
 
@@ -246,6 +257,12 @@ a material point and checks that:
 - crack closure has no effect when every principal stress is tensile and
   reduces the damage when one is compressive;
 - the cut-off keeps the damage at zero under compressive triaxiality;
+- the damage equation also holds in steps that cross the damage threshold, and
+  in steps whose triaxiality is close to the cut-off;
+- `Malcher` gives no damage, without a division by zero, at `eta = 0` and
+  `xi = 1`;
+- past the end of a two-point hardening table, the stress is on the yield
+  surface of the clamped yield stress;
 - a point whose damage passes `Dc` fails and stays failed;
 - under `logStrain`, on a path whose principal directions stay fixed, the
   Kirchhoff stress equals the small-strain law's at the logarithmic strain;
