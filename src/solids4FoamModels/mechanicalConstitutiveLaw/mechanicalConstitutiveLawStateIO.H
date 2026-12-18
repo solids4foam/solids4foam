@@ -140,6 +140,12 @@ public:
         //  sits when a decomposed run has to go looking for it
         static fileName globalCasePath(const fvMesh& mesh);
 
+        //- The time a restart reads the state from: the time the run started
+        //  at. A topology is created the first time something asks for it,
+        //  which can be after the run has taken its first step, when the
+        //  current time has no state to read
+        static word restartTimeName(const fvMesh& mesh);
+
         //- The serial cell count recorded in a serial file's header note,
         //  or -1 if the note was not written by a serial run
         static label serialCellCount(const string& note);
