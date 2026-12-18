@@ -6,13 +6,14 @@ release. For complete commit-level details and contributor information, see the
 
 ## [v3.0] - 2027-01-XX
 
-solids4foam v3.0 is a major release, and it breaks compatibility with v2.4:
-read the upgrade notes below before moving a case or a library to it.
+solids4foam v3.0 is a major release, and it breaks compatibility with v2.4,
+including changed defaults such as the FSI `predictor`: read the upgrade notes
+below before moving a case or a library to it.
 
 - **Mechanical constitutive law framework (breaking).** The
   `mechanicalConstitutiveLaw` framework replaces the legacy `mechanicalModel`,
-  with per-law documentation, multi-material support, history restart files
-  and new laws such as `logStrain`, `viscousHolzapfelOgden` and
+  with per-law documentation, materials defined per cell zone, history
+  restart files and new laws such as `logStrain`, `viscousHolzapfelOgden` and
   `isotropicFungElastic`. The legacy laws and `abaqusUMATs` are removed.
 - **Quasi-monolithic Newton FSI coupling.** The `NewtonQuasiMonolithic`
   coupling (OpenFOAM.com with PETSc) solves the fluid (`newtonIcoFluid`) and
@@ -20,8 +21,8 @@ read the upgrade notes below before moving a case or a library to it.
   step, with no partitioned sub-iterations, and several FSI tutorials have
   monolithic variants.
 - **Time integration.** The `BDF` ddt and d2dt2 schemes, of order 1 to 6
-  (the ddt scheme also on moving meshes), the `NewmarkBeta` scheme and the
-  `solidSpringDashpot` (Robin) boundary condition.
+  (the ddt scheme OpenFOAM.com only, also on moving meshes), and the
+  `NewmarkBeta` d2dt2 scheme.
 - **High-order schemes.** The `pointLeastSquares` reconstruction and a
   high-order `newtonIcoFluid` residual with convection.
 - **Circulation models and the immersed boundary method.** The
@@ -29,10 +30,10 @@ read the upgrade notes below before moving a case or a library to it.
   fluid-solid interfaces (both OpenFOAM.com only).
 - **Tutorials and verification.** New FSI and solid tutorials, among them
   `channelLeaflet`, `pulmonaryArteries`, `membraneRoof`, `hessenthalerFsi`,
-  `collapsibleChannel`, `ringAddedMass` and `womersleyTube`, and opt-in
-  verification studies, including manufactured solutions for ALE FSI and
-  finite strain, the TurekHron2006 benchmarks and the cardiac benchmarks of
-  Aróstica et al. (2025).
+  `collapsibleChannel`, `ringAddedMass`, `womersleyTube` and the cardiac
+  benchmarks of Aróstica et al. (2025), and opt-in verification studies,
+  including manufactured solutions for ALE FSI and finite strain and the
+  TurekHron2006 FSI3 study.
 - **OpenFOAM versions.** OpenFOAM.com v2612 is supported. v3.0 is tested with
   OpenFOAM.com v2312, v2412, v2512 and v2612, OpenFOAM-9 and foam-extend-4.1;
   the June releases v2406, v2506 and v2606 are accepted but not tested, and
