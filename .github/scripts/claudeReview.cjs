@@ -432,13 +432,21 @@ function riskFloor(files) {
 // about the files left out. Unless each of them is documentation (Markdown,
 // images, PDFs) or tutorial data (meshes, fields, CSV and similar under
 // tutorials/), the risk is at least MEDIUM, whatever the reviewed files give.
+// Scripts and sources are never data, even inside a 0/ or polyMesh/
+// directory. A renamed file counts by both its names. The collector records
+// the result as `unreviewed_code` in the coverage, as it alone has the old
+// names; the paths in the coverage are checked as well.
 const documentationFile = /\.(md|png|jpe?g|gif|svg|webp|eps|pdf)$/i;
-const omissionIsData = path => documentationFile.test(path) ||
-  (path.startsWith('tutorials/') && dataFile.test(path));
-const riskyOmissions = coverage => coverage?.status !== 'partial' ? [] :
-  coverage.omitted.map(item => item.path).filter(path => !omissionIsData(path));
+const scriptOrSource = /(^|\/)All[^/]*$|\.(sh|bash|py|pl|rb|js|m|c|h|cc|cpp|cxx|hpp|hxx)$/i;
+const isDocumentationOrData = path => documentationFile.test(path) ||
+  (path.startsWith('tutorials/') && dataFile.test(path) && !scriptOrSource.test(path));
+const omitsCode = paths => paths.some(path => !isDocumentationOrData(path));
+function unreviewedCode(coverage) {
+  return coverage?.status === 'partial' && (coverage.unreviewed_code === true ||
+    omitsCode(coverage.omitted.map(item => item.path)));
+}
 function coverageRisk(coverage) {
-  return riskyOmissions(coverage).length ? 'MEDIUM' : 'LOW';
+  return unreviewedCode(coverage) ? 'MEDIUM' : 'LOW';
 }
 // The floor a report applies: the path floor raised by coverageRisk. A
 // missing or invalid path floor is passed on unchanged, so the report still
@@ -784,12 +792,15 @@ const humanLabelList = Object.values(humanRiskLabels).map(name => `\`${name}\``)
 // files). The label still decides; this review never changes it.
 // Who and when come from the issue events: the last `labeled` event of the
 // label. The head at that time is the commit of the newest `pull_request`
-// workflow run on the PR branch created no later than the event, if that
-// commit is in the PR. Each part is null when it cannot be read.
+// workflow run on the PR branch created no later than the event, if that run
+// belongs to this PR: GitHub lists the PR on the run (same-repository
+// branches), or the commit is among the PR's commits (forks; at most 250 are
+// listed). Otherwise the head is unknown, never an older run's commit. Each
+// part is null when it cannot be read.
 async function humanLabelHistory(github, context, pr, names) {
   const present = risks.filter(level => names.includes(humanRiskLabels[level]));
   if (!present.length) return [];
-  let events = null, commits = null;
+  let events = null, commits = new Set();
   try {
     events = await github.paginate(github.rest.issues.listEvents,
       {...context.repo, issue_number: pr.number, per_page: 100});
@@ -805,11 +816,15 @@ async function humanLabelHistory(github, context, pr, names) {
         typeof item.created_at === 'string')
       .sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1);
     let head = null;
-    if (event && commits) {
+    if (event) {
       try {
         const {data} = await github.rest.actions.listWorkflowRunsForRepo({...context.repo,
-          event: 'pull_request', branch: pr.head.ref, created: `<=${event.created_at}`, per_page: 20});
-        head = data.workflow_runs.map(run => run.head_sha).find(sha => commits.has(sha)) || null;
+          event: 'pull_request', branch: pr.head.ref, created: `<=${event.created_at}`, per_page: 1});
+        const run = data.workflow_runs[0];
+        if (run && /^[0-9a-f]{40}$/.test(run.head_sha) &&
+            (run.pull_requests?.some(item => item.number === pr.number) || commits.has(run.head_sha))) {
+          head = run.head_sha;
+        }
       } catch { /* Reported as unknown. */ }
     }
     history.push({level, name, actor: event?.actor?.login || null, at: event?.created_at || null,
@@ -892,7 +907,7 @@ function formatCoverage(coverage, max = Infinity, listed = Infinity) {
     (omitted.length ? 'Not reviewed:\n' + omitted.map(item =>
       `- ${plain(item.path, max)} (${item.reason === 'no_patch' ? 'no patch available' : 'prompt budget'})`)
       .join('\n') + (more ? `\n- and ${more} more files` : '') + '\n\n' +
-      (riskyOmissions(coverage).length ?
+      (unreviewedCode(coverage) ?
         '_The risk is at least MEDIUM: files that are not documentation or tutorial data ' +
           'were not reviewed, and the components below do not cover them._\n\n' :
         '_The files not reviewed are documentation or tutorial data, so they do not raise ' +
@@ -990,8 +1005,11 @@ function buildPrompt(pr, files, read = readCheckout, fullFiles = []) {
     full.push({path: file.path, ref: pr.head.sha, content: file.content});
     if (Buffer.byteLength(JSON.stringify(prompt())) > promptBudget) full.pop();
   }
+  const left = new Set(omitted.map(entry => entry.path));
   return {prompt: prompt(), system, data: data(), room, triggered,
     coverage: {status: omitted.length ? 'partial' : 'complete', omitted,
+      unreviewed_code: omitsCode(files.filter(file => left.has(file.filename))
+        .flatMap(file => [file.filename, file.previous_filename].filter(Boolean))),
       full_files: full.map(item => item.path)}};
 }
 
@@ -1182,6 +1200,7 @@ async function publish({github, context, core}, env = process.env, read = readCh
     if (!['complete', 'partial'].includes(coverage.status) || !Array.isArray(coverage.omitted) ||
         (coverage.full_files !== undefined && (!Array.isArray(coverage.full_files) ||
           coverage.full_files.some(path => typeof path !== 'string'))) ||
+        (coverage.unreviewed_code !== undefined && typeof coverage.unreviewed_code !== 'boolean') ||
         Buffer.byteLength(env.REVIEW_COVERAGE) > 30000) throw new Error('Invalid coverage');
     // The deterministic checks, recomputed from the same head SHA's file list
     // (checked above), so the workflow file on master needs no new output.

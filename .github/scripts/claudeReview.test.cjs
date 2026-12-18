@@ -489,9 +489,8 @@ test('the report shows who set a risk label and when, and warns when it does not
     const f = fixture();
     f.current.labels = [{name: 'risk: low'}, {name: 'ai-risk: high'}];
     f.commits.unshift({sha: old});
-    f.runs.push({head_sha: old, created_at: '2026-12-01T09:00:00Z'},
-      {head_sha: 'f'.repeat(40), created_at: '2026-12-01T09:30:00Z'},
-      {head_sha: f.current.head.sha, created_at: '2026-12-02T09:00:00Z'});
+    f.runs.push({head_sha: old, created_at: '2026-12-01T09:00:00Z', pull_requests: []},
+      {head_sha: f.current.head.sha, created_at: '2026-12-02T09:00:00Z', pull_requests: []});
     return f;
   };
 
@@ -506,10 +505,9 @@ test('the report shows who set a risk label and when, and warns when it does not
     `was \`${old.slice(0, 10)}\`: the PR has changed since.`), body);
   assert.ok(!body.includes('is not a core developer'));
   assert.match(body, /\*\*Warning:\*\* the label that decides, `risk: low`, is below this report's risk, MEDIUM/);
-  // The branch's own runs, up to the label event; a run on another fork's
-  // branch of the same name (commit not in the PR) is skipped.
-  assert.deepEqual(f.runQueries.map(q => [q.event, q.branch, q.created]),
-    [['pull_request', 'feature/x', '<=2026-12-01T10:00:00Z']]);
+  // The newest run of the branch up to the label event.
+  assert.deepEqual(f.runQueries.map(q => [q.event, q.branch, q.created, q.per_page]),
+    [['pull_request', 'feature/x', '<=2026-12-01T10:00:00Z', 1]]);
   // The bot never changes it.
   assert.ok(!f.labels.some(([, ...names]) => names.includes('risk: low')));
 
@@ -555,6 +553,21 @@ test('the report shows who set a risk label and when, and warns when it does not
   f.github.rest.actions.listWorkflowRunsForRepo = async () => { throw new Error('denied'); };
   await publish(f, env(), read);
   assert.match(f.comments[0].body, /set by alice on .*, at a head commit that could not be determined\./);
+
+  // The newest run before the label decides. A commit no longer in the PR
+  // (force-pushed away) counts if GitHub lists the PR on the run; a run on
+  // another fork's branch of the same name does not, and gives an unknown
+  // head rather than an older run's commit.
+  for (const [extra, shown] of [
+    [{pull_requests: [{number: 42}]}, `when the head was \`${'e'.repeat(10)}\``],
+    [{pull_requests: []}, 'at a head commit that could not be determined'],
+    [{pull_requests: [{number: 7}]}, 'at a head commit that could not be determined']]) {
+    f = setUp();
+    f.runs.push({head_sha: 'e'.repeat(40), created_at: '2026-12-01T09:30:00Z', ...extra});
+    f.events.push(labelled('risk: low', 'alice', '2026-12-01T10:00:00Z'));
+    await publish(f, env(), read);
+    assert.ok(f.comments[0].body.includes(shown), shown);
+  }
 
   // No risk label: no section.
   f = fixture();
@@ -707,7 +720,28 @@ test('a partial report is at least MEDIUM unless every omitted file is documenta
     'tutorials/case/geometry.stl']) {
     assert.equal(coverageRisk(partial(path)), 'LOW', path);
   }
+  // Scripts and sources are not data, even in a field or mesh directory.
+  for (const path of ['tutorials/case/0/generate.py', 'tutorials/case/constant/polyMesh/Allrun',
+    'tutorials/case/0/setFields.sh', 'tutorials/case/0.orig/code.C']) {
+    assert.equal(coverageRisk(partial(path)), 'MEDIUM', path);
+  }
   assert.equal(coverageRisk({status: 'complete', omitted: []}), 'LOW');
+  // The collector's flag counts the old name of a renamed file.
+  assert.equal(coverageRisk({...partial('docs/removed.md'), unreviewed_code: true}), 'MEDIUM');
+  const f0 = fixture('README.md');
+  const renamed = buildPrompt(f0.current, [{filename: 'README.md', status: 'modified', patch: '+x'},
+    {filename: 'docs/removed.md', previous_filename: 'src/operator.C', status: 'renamed'}]);
+  assert.equal(renamed.coverage.unreviewed_code, true);
+  assert.equal(coverageRisk(renamed.coverage), 'MEDIUM');
+  const moved = buildPrompt(f0.current, [{filename: 'README.md', status: 'modified', patch: '+x'},
+    {filename: 'docs/new.md', previous_filename: 'docs/old.md', status: 'renamed'}]);
+  assert.equal(moved.coverage.unreviewed_code, false);
+  assert.equal(coverageRisk(moved.coverage), 'LOW');
+  // An invalid flag fails the report closed.
+  const bad = fixture('README.md');
+  await publish(bad, env({REVIEW_COVERAGE: JSON.stringify({...partial('docs/a.png'),
+    unreviewed_code: 'no'})}));
+  assert.match(bad.comments[0].body, /Risk: not assessed/);
   assert.equal(reportFloor('LOW', partial('src/a.C')), 'MEDIUM');
   assert.equal(reportFloor('HIGH', partial('src/a.C')), 'HIGH');
   assert.equal(reportFloor('LOW', partial('docs/a.png')), 'LOW');

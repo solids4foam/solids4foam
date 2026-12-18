@@ -84,8 +84,10 @@ PR at least MEDIUM. A partial report, one whose prompt left out a file's patch
 (no patch, or over the prompt budget), is at least MEDIUM unless every file left
 out is documentation (Markdown, images, PDFs) or tutorial data (meshes, fields,
 CSV and similar under `tutorials/`): the components describe only the files the
-model saw. Everything else floors at LOW. The report shows each component, the
-evidence, and whether a floor raised the level.
+model saw. Scripts and sources are never data, even in a `0/` or `polyMesh/`
+directory, and a renamed file counts by its old name too. Everything else
+floors at LOW. The report shows each component, the evidence, and whether a
+floor raised the level.
 
 The label is advisory input to the approval policy in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#2-approvals): a medium- or high-risk
@@ -132,14 +134,16 @@ well the computed level is calibrated. `ai-risk: disputed` concerns second AI
 reviews only.
 
 The `risk:` label survives later pushes, and anyone with triage access can add
-a label, so the report shows each `risk:` label with who set it, when, and
-the PR head at that time. Who and when come from the PR's label events; the head
-is the commit of the newest `pull_request` workflow run on the PR branch at that
-time, and is reported as unknown if no such run is found. The report warns when
-the account that set the label is not in `core-developers.json`, or when the
-highest `risk:` label is below the report's risk, for example after the author
-pushed changes to `src/` or CI files. The warnings are for the core developers:
-the label still decides, and the publisher does not change it.
+a label, so the report shows each `risk:` label with who set it, when, and the
+PR head at that time. Who and when come from the PR's label events. The head is
+the commit of the newest `pull_request` workflow run on the PR branch at that
+time. It is reported as unknown if that run cannot be tied to the PR (by the PR
+GitHub lists on the run, or by the commit being one of the PR's commits). The
+report warns when the account that set the label is not in
+`core-developers.json`, or when the highest `risk:` label is below the report's
+risk, for example after the author pushed changes to `src/` or CI files. The
+warnings are for the core developers: the label still decides, and the
+publisher does not change it.
 
 The publisher reads the labels just before updating them and touches only the
 labels it manages. A suppressed (stale) run leaves them unchanged. A label
