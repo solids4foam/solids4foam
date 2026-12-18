@@ -1863,6 +1863,9 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `newtonQuasiMonolithicCouplingInterface` compiles with PETSc 3.20 and
+  older again: it used the `SNESJacobianFn` type, which PETSc added in 3.21.
+  The new Clang CI job, which uses Ubuntu 24.04's PETSc 3.19, found it.
 - The unity build (`S4F_UNITY_BUILD=1`) compiles with Clang for any number of
   buckets. `symmTensor3rdOrder.H` and `labelSymmTensor3rdOrder.H` now declare
   the explicit specialisations of the static members, such as
