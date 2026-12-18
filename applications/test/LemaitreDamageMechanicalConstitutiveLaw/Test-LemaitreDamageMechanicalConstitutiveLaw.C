@@ -58,7 +58,8 @@ Description
          damage within each step, which is the converged outer iteration
          for a vanishing length, the local form is recovered; the
          effective form fails a point once the input reaches Dc and stops
-         its local damage; and the law declares the field.
+         its local damage; the law declares the field; and the
+         triaxiality cut-off holds.
 
 Author
     Philip Cardiff, UCD.
@@ -1170,9 +1171,9 @@ int main(int argc, char *argv[])
         );
     }
 
-    // 9. The non-local forms
+    // 13. The non-local forms
     {
-        Info<< nl << "9. The non-local forms" << endl;
+        Info<< nl << "13. The non-local forms" << endl;
 
         const string classic
         (
@@ -1209,7 +1210,7 @@ int main(int argc, char *argv[])
 
         const label nSteps = 100;
 
-        // 9a. With the non-local damage zero
+        // 13a. With the non-local damage zero
         {
             directDriver law(lawDict(lemaitre + hardening + params + classic));
             directDriver plastic
@@ -1262,7 +1263,7 @@ int main(int argc, char *argv[])
             );
         }
 
-        // 9b. With the non-local damage held
+        // 13b. With the non-local damage held
         {
             const scalar DEff = 0.3;
 
@@ -1319,7 +1320,7 @@ int main(int argc, char *argv[])
             );
         }
 
-        // 9c. The local form, at the converged outer iteration of a
+        // 13c. The local form, at the converged outer iteration of a
         // vanishing length, where the non-local damage is the local one
         for (label formI = 0; formI < 2; ++formI)
         {
@@ -1396,7 +1397,7 @@ int main(int argc, char *argv[])
             );
         }
 
-        // 9d. Failure in the effective form, and in the classic one
+        // 13d. Failure in the effective form, and in the classic one
         {
             const string failure
             (
@@ -1499,7 +1500,7 @@ int main(int argc, char *argv[])
             );
         }
 
-        // 9e. The declared field
+        // 13e. The declared field
         {
             directDriver law(lawDict(lemaitre + hardening + params + classic));
 
@@ -1528,6 +1529,34 @@ int main(int argc, char *argv[])
              && localLaw.law().requiredScalarInputs().empty(),
                 "the local form declares and reads no field",
                 0, 0
+            );
+        }
+
+        // 13f. The triaxiality cut-off, on the compression path of 4
+        {
+            directDriver law(lawDict(lemaitre + hardening + damage + classic));
+            directDriver noCutOff
+            (
+                lawDict
+                (
+                    lemaitre + hardening + damage + classic
+                  + "triaxialityCutOff no; "
+                )
+            );
+
+            for (label stepI = 1; stepI <= 100; ++stepI)
+            {
+                const tensor g(extension(-scalar(stepI)/100));
+                law.step(g);
+                noCutOff.step(g);
+            }
+
+            check
+            (
+                law.value("damage") == 0 && noCutOff.value("damage") > 0,
+                "non-local, below the cut-off there is no local damage, "
+                "which there is without the cut-off",
+                noCutOff.value("damage"), 0
             );
         }
     }
