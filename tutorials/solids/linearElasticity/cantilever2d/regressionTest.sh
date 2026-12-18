@@ -44,9 +44,6 @@ REF_EXPLICIT_POINT_D_MEAN=2.69525341068081e-09
 REF_EXPLICIT_DELTAT=8.830682704707e-08
 EXPLICIT_DELTAT_REL_TOL=1e-10
 
-# unsCoupled runs on foam-extend only
-REF_UNSCOUPLED_EPS=0.00044921
-
 # sigma0, given in the law's dictionary, as a field, and as both. The final D
 # agreed with the legacy model's exactly, in all six figures written, on every
 # fork; the dictionary takes precedence when both are given, so dict and both
@@ -64,13 +61,6 @@ declare -A REF_SIGMA0_D_MEAN=(
 )
 SIGMA0_D_REL_TOL=1e-5
 
-# unsCoupled: the final max epsilonEq. The same problem with the same material
-# constants read two ways, so the two agreed far more closely than the band
-# allows, in every figure logged. The log gives five, so a round-off difference
-# on another machine can move the last one; the tolerance, 1e-4 relative, is
-# a few units in that figure
-UNSCOUPLED_REL_TOL=1e-4
-
 # The vertex-centred model's final pointD, implicit and explicit: the same
 # linear elastic problem, so the framework reproduced the legacy field to
 # round-off, and exactly as written. CI measures 3.6e-10 relative against the
@@ -79,12 +69,24 @@ UNSCOUPLED_REL_TOL=1e-4
 # change in E makes
 VERTEX_CENTRED_DISP_REL_TOL=1e-6
 
+# The coloured finite-difference Jacobian changes only the Jacobian, so its
+# final D must equal that of the petscSnes arm, which uses the compact one.
+# Both are converged far below the six written figures; the tolerance, 1e-5
+# of the largest component, is a few units in the last of them. The Jacobian
+# is exact for this linear problem, so Newton converges in one iteration with
+# a few Krylov iterations; the compact Jacobian needs three Newton iterations
+# and about 80 Krylov iterations each, so the limits below also show that the
+# finite-difference Jacobian was used
+FD_JACOBIAN_DISP_REL_TOL=1e-5
+FD_JACOBIAN_MAX_NEWTON=2
+FD_JACOBIAN_MAX_KRYLOV_PER_NEWTON=10
+
 SOLVER_LOGFILE="log.solids4Foam"
 ALLRUN_LOGFILE="log.Allrun"
 
 APPROACHES=(
     petscSnes
-    unsCoupled
+    petscSnes-colouredFiniteDifference
     highOrder-movingLeastSquares
     highOrder-kExactLeastSquares
     highOrder-pointLeastSquares
@@ -97,8 +99,8 @@ echo "cantilever2d regression test"
 echo "Max epsilonEq in [${EPS_MIN}, ${EPS_MAX}]"
 echo "Max sigmaEq   in [${SIGMA_MIN}, ${SIGMA_MAX}]"
 echo "High-order DDifference LInf < ${HIGH_ORDER_DISP_TOL}"
-echo "Against the reference: unsCoupled max epsilonEq to ${UNSCOUPLED_REL_TOL},"
-echo "  vertex-centred pointD to ${VERTEX_CENTRED_DISP_REL_TOL}, sigma0 D to ${SIGMA0_D_REL_TOL}"
+echo "Against the reference: vertex-centred pointD to ${VERTEX_CENTRED_DISP_REL_TOL},"
+echo "  sigma0 D to ${SIGMA0_D_REL_TOL}"
 echo "============================================================"
 echo
 
@@ -109,6 +111,7 @@ prepare_case() {
     # A result kept from the vertex-centred arm of an earlier run would let
     # this run's comparison pass without the arm having produced anything
     rm -f "${REGRESSION_ROOT}"/pointD.vertexCentred*
+    rm -f "${REGRESSION_ROOT}/D.petscSnes"
 
     for item in "${SCRIPT_DIR}"/*; do
         base_item=$(basename "${item}")
@@ -500,15 +503,68 @@ select_run_approach() {
             rm -f "${CASE_DIR}/constant/solidProperties.highOrder.bak"
             RUN_APPROACH=highOrder
             ;;
+        petscSnes-colouredFiniteDifference)
+            if ! grep -q "jacobian *colouredFiniteDifference" \
+                "${CASE_DIR}/constant/solidProperties.petscSnes"
+            then
+                "${SOLIDS4FOAM_SED}" -i \
+                    's|^\( *\)solutionAlgorithm .*|&\n\1jacobian colouredFiniteDifference;|' \
+                    "${CASE_DIR}/constant/solidProperties.petscSnes"
+            fi
+            RUN_APPROACH=petscSnes
+            ;;
         *)
             RUN_APPROACH="${requested}"
             ;;
     esac
 }
 
-# The case directory is cleaned between approaches, so the unsCoupled result
-# is captured as it goes and compared with the legacy answer afterwards
-UNSCOUPLED_EPS=""
+# The petscSnes arm with the coloured finite-difference Jacobian: the same
+# solution as the compact Jacobian, with the iterations of an exact Jacobian
+check_fd_jacobian() {
+    local log="${CASE_DIR}/${SOLVER_LOGFILE}"
+    local failures=0
+    local t stats
+
+    if ! grep -q "directional check" "${log}"; then
+        echo "FAIL: petscSnes-colouredFiniteDifference did not build the" \
+            "finite-difference Jacobian"
+        return 1
+    fi
+
+    t=$(solids4Foam::latestTime "${CASE_DIR}")
+
+    # Cell by cell and component by component
+    if ! solids4Foam::compareFieldFiles "colouredFiniteDifference D" \
+        "${REGRESSION_ROOT}/D.petscSnes" "${CASE_DIR}/${t}/D" \
+        "${FD_JACOBIAN_DISP_REL_TOL}"
+    then
+        failures=$((failures + 1))
+    fi
+
+    # "<n> Newton iterations, <m> Krylov iterations"
+    stats=$(awk '
+        /Linear solve converged/ { k += $NF }
+        /Nonlinear solve converged/ { n += $NF }
+        END { printf "%d\t%d\n", n, k }
+    ' "${log}")
+    local nNewton nKrylov
+    read -r nNewton nKrylov <<< "${stats}"
+
+    if awk "BEGIN {exit !(${nNewton} >= 1 \
+        && ${nNewton} <= ${FD_JACOBIAN_MAX_NEWTON} \
+        && ${nKrylov} <= ${FD_JACOBIAN_MAX_KRYLOV_PER_NEWTON}*${nNewton})}"
+    then
+        printf "PASS: colouredFiniteDifference: %d Newton, %d Krylov iterations\n" \
+            "${nNewton}" "${nKrylov}"
+    else
+        printf "FAIL: colouredFiniteDifference: %d Newton, %d Krylov iterations\n" \
+            "${nNewton}" "${nKrylov}"
+        failures=$((failures + 1))
+    fi
+
+    return "${failures}"
+}
 
 check_solver_extrema() {
     local approach="$1"
@@ -522,10 +578,6 @@ check_solver_extrema() {
     if [[ -z "${epsilon}" || -z "${sigma}" ]]; then
         echo "FAIL: Could not extract one or more regression quantities for ${approach}"
         return 1
-    fi
-
-    if [[ "${approach}" == unsCoupled ]]; then
-        UNSCOUPLED_EPS="${epsilon}"
     fi
 
     if awk "BEGIN {exit !(${epsilon} >= ${EPS_MIN} && ${epsilon} <= ${EPS_MAX})}"; then
@@ -698,6 +750,20 @@ if [ "$CHECK_ONLY" = false ]; then
             failures=$((failures + 1))
         fi
 
+        # Keep the petscSnes result for the finite-difference Jacobian arm
+        if [[ "${approach}" == petscSnes ]]; then
+            t=$(solids4Foam::latestTime "${CASE_DIR}")
+            if [[ -n "${t}" && -f "${CASE_DIR}/${t}/D" ]]; then
+                cp "${CASE_DIR}/${t}/D" "${REGRESSION_ROOT}/D.petscSnes"
+            fi
+        fi
+
+        if [[ "${approach}" == petscSnes-colouredFiniteDifference ]] \
+            && ! check_fd_jacobian
+        then
+            failures=$((failures + 1))
+        fi
+
         # Keep the vertex-centred result, since the case directory is
         # cleaned before the next arm runs
         if [[ "${RUN_APPROACH}" == vertexCentred ]]; then
@@ -710,8 +776,8 @@ if [ "$CHECK_ONLY" = false ]; then
 
     done
 
-    # As for unsCoupled, but on the field rather than on one extremum, since
-    # the framework reproduced the legacy field to round-off everywhere.
+    # Against the reference field rather than one extremum, since the
+    # framework reproduced the legacy field to round-off everywhere.
     # Scheduled on whether the arm ran, not on whether it wrote output: an arm
     # that ran and wrote no pointD is a failure, not a reason to skip
     if [[ -n "${VERTEX_CENTRED_RAN:-}" ]]
@@ -725,24 +791,6 @@ if [ "$CHECK_ONLY" = false ]; then
         fi
 
         if ! run_vertex_centred_explicit_check; then
-            failures=$((failures + 1))
-        fi
-    fi
-
-    # The band above is a correctness bound. The same problem with the same
-    # material constants must also give the legacy answer, far more closely
-    # than the band allows
-    if [[ -n "${UNSCOUPLED_EPS}" ]]
-    then
-        if awk "BEGIN {d = ${UNSCOUPLED_EPS} - ${REF_UNSCOUPLED_EPS};
-                       if (d < 0) d = -d;
-                       exit !(d <= ${UNSCOUPLED_REL_TOL} * ${REF_UNSCOUPLED_EPS})}"
-        then
-            printf "PASS: unsCoupled matches the reference (%.8g vs %.8g)\n" \
-                "${UNSCOUPLED_EPS}" "${REF_UNSCOUPLED_EPS}"
-        else
-            printf "FAIL: unsCoupled differs from the reference (%.8g vs %.8g)\n" \
-                "${UNSCOUPLED_EPS}" "${REF_UNSCOUPLED_EPS}"
             failures=$((failures + 1))
         fi
     fi

@@ -56,6 +56,38 @@ solvers
         mergeLevels     1;
     }
 
+    // The pseudo-solid fluid mesh motion (constant/fluid/*.pseudoSolid):
+    // the mesh only needs to be smooth, so the tolerances are loose
+    D
+    {
+        solver    petsc;
+
+        options
+        {
+            snes_type newtonls;
+            snes_linesearch_type basic;
+            snes_rtol "1e-3";
+            snes_stol "1e-3";
+            snes_max_it "100";
+            snes_monitor;
+            snes_converged_reason;
+
+            snes_mf;
+            snes_mf_operator;
+
+            ksp_type lgmres;
+            ksp_rtol "1e-2";
+            ksp_gmres_restart "100";
+            ksp_converged_reason;
+
+            pc_type bjacobi;
+            sub_pc_type lu;
+
+            snes_lag_preconditioner_persists true;
+            snes_lag_preconditioner "-2";
+        }
+    }
+
     "U|UFinal"
     {
         solver          PBiCG;

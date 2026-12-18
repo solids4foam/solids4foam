@@ -417,7 +417,7 @@ def last_period(times, values, period, steps, before=0, count=1):
 
 
 def read_samples(case: Path, exact: Exact, periods: int, window: int,
-                 expected: dict, profile_tolerance: float = 0.05) -> dict:
+                 expected: dict, profile_tolerance: float = 0.5) -> dict:
     """Fourier coefficients of the profile and axial samples over the last
     `window` periods; `expected` holds the number of points of each set.
     `profile_tolerance` is the largest allowed movement of a sample point
@@ -454,14 +454,19 @@ def read_samples(case: Path, exact: Exact, periods: int, window: int,
             fail(f"The {set_name} sample coordinates are not increasing in "
                  f"{root}")
         # The samples must be at the same places at every time, apart from
-        # the motion of the mesh (the wall moves by 1% of the tutorial radial
-        # cell size)
+        # the motion of the mesh. The profile samples are cell centres, which
+        # move with the wall. The wall moves by about 5e-4 R on every mesh,
+        # which is 0.5% of the radial cell size on the tutorial mesh but 4%
+        # on the factor-8 mesh, so a fraction of the spacing tight enough
+        # for the tutorial mesh rejects the finer ones. Half a spacing still
+        # catches a sample that has moved to a neighbouring cell
         spacing = min(b - a for a, b in zip(coord, coord[1:]))
-        for s in series[1:]:
-            if any(abs(row[0] - c) > profile_tolerance * spacing
-                   for row, c in zip(s, coord)):
-                fail(f"The {set_name} sample coordinates change between "
-                     f"times in {root}")
+        moved = max((abs(row[0] - c) for s in series[1:]
+                     for row, c in zip(s, coord)), default=0.0)
+        if moved > profile_tolerance * spacing:
+            fail(f"The {set_name} sample coordinates change between times in "
+                 f"{root}: a sample moves by {moved:.3g}, more than "
+                 f"{profile_tolerance:g} of the sample spacing {spacing:.3g}")
         p = [fourier(wanted, [s[i][1] for s in series], exact.omega)
              for i in range(n_points)]
         ux = [fourier(wanted, [s[i][2] for s in series], exact.omega)
@@ -517,7 +522,16 @@ def phase_error(value: complex, exact: complex) -> float:
 def coupling_iterations(case: Path) -> tuple[float, int]:
     path = case / RESIDUALS
     if not path.is_file():
-        return math.nan, 0
+        # The quasi-monolithic coupling: the Newton iterations of the coupled
+        # solve in each step, not those of the fluid mesh motion
+        counts = [int(n) for n in re.findall(
+            r"^Solving the monolithic momentum-continuity system.*?"
+            r"Nonlinear solve \w+ due to \w+ iterations (\d+)",
+            (case / "log.solids4Foam").read_text(errors="replace"),
+            re.MULTILINE | re.DOTALL)]
+        if not counts:
+            return math.nan, 0
+        return sum(counts) / len(counts), max(counts)
     per_step: dict[str, int] = {}
     for line in path.read_text(errors="replace").splitlines()[1:]:
         fields = line.split()
@@ -537,7 +551,7 @@ def execution_time(case: Path) -> float:
 
 
 def analyse(spec: dict, reference: dict,
-            profile_tolerance: float = 0.05) -> dict:
+            profile_tolerance: float = 0.5) -> dict:
     case = WORK_ROOT / spec["name"]
     exact = Exact(reference)
     periods = reference["study"]["periods"]
@@ -630,6 +644,16 @@ def analyse(spec: dict, reference: dict,
 # Study definition
 # ---------------------------------------------------------------------------
 
+def study_coupling(args: argparse.Namespace, study: dict) -> str:
+    """The coupling of the mesh and time-step studies."""
+    return "monolithic" if args.monolithic else study["studyCoupling"]
+
+
+def compared_coupling(args: argparse.Namespace) -> str:
+    """The coupling compared with IQN-ILS in the coupling study."""
+    return "monolithic" if args.monolithic else "robin"
+
+
 def build_specs(args: argparse.Namespace, reference: dict) -> list[dict]:
     study = reference["study"]
     if args.quick:
@@ -647,15 +671,17 @@ def build_specs(args: argparse.Namespace, reference: dict) -> list[dict]:
 
     if "quick" in studies:
         quick = study["quick"]
-        add(quick["meshFactor"], quick["steps"], study["studyCoupling"],
+        add(quick["meshFactor"], quick["steps"], study_coupling(args, study),
             "quick")
     if "main" in studies:
         for factor in study["meshFactors"]:
-            add(factor, study["meshStudySteps"], study["studyCoupling"], "mesh")
+            add(factor, study["meshStudySteps"], study_coupling(args, study),
+                "mesh")
         for steps in study["timeSteps"]:
-            add(study["timeStudyFactor"], steps, study["studyCoupling"], "time")
+            add(study["timeStudyFactor"], steps, study_coupling(args, study),
+                "time")
     if "coupling" in studies:
-        for coupling in ("iqnils", "robin"):
+        for coupling in ("iqnils", compared_coupling(args)):
             add(study["couplingFactor"], study["couplingSteps"], coupling,
                 "coupling")
     for spec in specs.values():
@@ -752,7 +778,7 @@ def check_rows(rows: list[dict], reference: dict, args: argparse.Namespace,
         found = [f for f in found if f is not None and group in f["groups"]]
         return found if len(found) == len(values) else None
 
-    coupling = study["studyCoupling"]
+    coupling = study_coupling(args, study)
     mesh = series("mesh", "factor", study["meshFactors"], coupling=coupling,
                   steps=study["meshStudySteps"])
     if mesh:
@@ -799,12 +825,13 @@ def check_rows(rows: list[dict], reference: dict, args: argparse.Namespace,
                      f"{fmt(coarser['speed'] - finest['speed'])}")
     iq = find(rows, coupling="iqnils", factor=study["couplingFactor"],
               steps=study["couplingSteps"])
-    rb = find(rows, coupling="robin", factor=study["couplingFactor"],
-              steps=study["couplingSteps"])
+    rb = find(rows, coupling=compared_coupling(args),
+              factor=study["couplingFactor"], steps=study["couplingSteps"])
+    other = "quasi-monolithic" if args.monolithic else "Robin"
     if iq is not None and rb is not None \
             and "coupling" in iq["groups"] and "coupling" in rb["groups"]:
         check_errors(iq, tol["coupling"], f"IQN-ILS ({iq['name']})")
-        check_errors(rb, tol["coupling"], f"Robin ({rb['name']})")
+        check_errors(rb, tol["coupling"], f"{other} ({rb['name']})")
         for key, description in METRICS:
             if key == "profile":
                 # The profiles themselves, not their error norms
@@ -815,11 +842,11 @@ def check_rows(rows: list[dict], reference: dict, args: argparse.Namespace,
             else:
                 difference = abs(rb[key] - iq[key])
             check(difference <= tol["couplingAgreement"],
-                  f"Robin and IQN-ILS agree on the {description} to "
+                  f"{other} and IQN-ILS agree on the {description} to "
                   f"{fmt(difference)} (within {tol['couplingAgreement']:g})")
         lines.append(f"  - mean coupling iterations per step: "
                      f"{fmt(iq['mean_iterations'], '.2f')} (IQN-ILS), "
-                     f"{fmt(rb['mean_iterations'], '.2f')} (Robin); run time "
+                     f"{fmt(rb['mean_iterations'], '.2f')} ({other}); run time "
                      f"{fmt(iq['execution_time'], '.0f')} s and "
                      f"{fmt(rb['execution_time'], '.0f')} s")
     if len(orders) > 7:
@@ -866,6 +893,10 @@ def main() -> int:
                         "settings match")
     parser.add_argument("--quick", action="store_true",
                         help="short smoke run on the coarsest mesh")
+    parser.add_argument("--monolithic", action="store_true",
+                        help="run the mesh and time-step studies with the "
+                        "quasi-monolithic coupling and compare it, rather "
+                        "than Robin-Neumann, with IQN-ILS")
     args = parser.parse_args()
     if args.cores < 1:
         parser.error("--cores must be a positive integer")
@@ -909,9 +940,10 @@ def main() -> int:
         lines.append(f"- FAIL: {error}")
     failures += errors
     lines += ["", "PASSED" if not failures else f"FAILED ({len(failures)} checks)"]
-    summary = OUTPUT_ROOT / "verification_summary.md"
+    suffix = "_monolithic" if args.monolithic else ""
+    summary = OUTPUT_ROOT / f"verification_summary{suffix}.md"
     summary.write_text("\n".join(lines) + "\n")
-    write_csv(OUTPUT_ROOT / "womersleyTube_results.csv", rows)
+    write_csv(OUTPUT_ROOT / f"womersleyTube_results{suffix}.csv", rows)
     print("\n".join(lines))
     print(f"\nWrote {summary}")
     return 0 if not failures else 1

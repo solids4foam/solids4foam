@@ -23,11 +23,70 @@ License
 #include "surfaceFields.H"
 #include "fvcMeshPhi.H"
 #include "patchCorrectionVectors.H"
+#include "fvMeshQuadrature.H"
+#include "compatibilityFunctions.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 namespace Foam
 {
+
+// * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
+
+scalar decayingTaylorGreenVortexFvPatchVectorField::reynoldsNumber() const
+{
+    // The fluid model registers transportProperties, but a utility may not
+    if (db().foundObject<IOdictionary>("transportProperties"))
+    {
+        return 1/dimensionedScalar
+        (
+            "nu",
+            dimViscosity,
+            db().lookupObject<IOdictionary>("transportProperties")
+        ).value();
+    }
+
+    const IOdictionary transportProperties
+    (
+        IOobject
+        (
+            "transportProperties",
+            db().time().constant(),
+            db(),
+            IOobject::MUST_READ,
+            IOobject::NO_WRITE,
+            false
+        )
+    );
+
+    return
+        1/dimensionedScalar("nu", dimViscosity, transportProperties).value();
+}
+
+
+tmp<vectorField> decayingTaylorGreenVortexFvPatchVectorField::exactVelocity
+(
+    const vectorField& points,
+    const scalar Re
+) const
+{
+    const scalar t = db().time().value();
+    const scalar pi = constant::mathematical::pi;
+    const scalar A = Foam::exp(-2.0*sqr(pi)*t/Re);
+
+    const scalarField x(points.component(vector::X));
+    const scalarField y(points.component(vector::Y));
+
+    return tmp<vectorField>
+    (
+        new vectorField
+        (
+            A*Foam::sin(pi*x)*Foam::cos(pi*y)*vector(1, 0, 0)
+          - A*Foam::cos(pi*x)*Foam::sin(pi*y)*vector(0, 1, 0)
+        )
+    );
+}
+
 
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
@@ -129,21 +188,7 @@ void decayingTaylorGreenVortexFvPatchVectorField::updateCoeffs()
         return;
     }
 
-    const scalar Re = 10;
-    const scalar t = db().time().value();
-    const scalar pi = constant::mathematical::pi;
-    const scalar A = Foam::exp(-2.0*sqr(pi)*t/Re);
-
-    const scalarField x(patch().Cf().component(vector::X));
-    const scalarField y(patch().Cf().component(vector::Y));
-
-    const vectorField velocity
-    (
-        A*Foam::sin(pi*x)*Foam::cos(pi*y)*vector(1, 0, 0)
-      - A*Foam::cos(pi*x)*Foam::sin(pi*y)*vector(0, 1, 0)
-    );
-
-    operator==(velocity);
+    operator==(exactVelocity(patch().Cf(), reynoldsNumber()));
 
     fixedValueFvPatchVectorField::updateCoeffs();
 }
@@ -216,6 +261,49 @@ decayingTaylorGreenVortexFvPatchVectorField::gradientBoundaryCoeffs() const
         return (patch().deltaCoeffs()*(*this));
     }
 }
+
+
+autoPtr<CompactListList<vector>>
+decayingTaylorGreenVortexFvPatchVectorField::quadratureValues
+(
+    const fvMeshQuadrature& quad
+) const
+{
+    // Quadrature points are indexed by global face labels
+    auto& faceQuadPoints = compactListListCRef(quad.faceQuadPoints());
+
+    const label start = patch().patch().start();
+
+    labelList nQpPerFace(size(), 0);
+    forAll(nQpPerFace, faceI)
+    {
+        nQpPerFace[faceI] = faceQuadPoints[faceI + start].size();
+    }
+
+    autoPtr<CompactListList<vector>> tQuadPointsValue
+    (
+        new CompactListList<vector>(nQpPerFace)
+    );
+    CompactListList<vector>& quadPointsValue = autoPtrRef(tQuadPointsValue);
+
+    const scalar Re = reynoldsNumber();
+
+    forAll(nQpPerFace, faceI)
+    {
+        const vectorField velocity
+        (
+            exactVelocity(vectorField(faceQuadPoints[faceI + start]), Re)
+        );
+
+        forAll(velocity, pointI)
+        {
+            quadPointsValue[faceI][pointI] = velocity[pointI];
+        }
+    }
+
+    return tQuadPointsValue;
+}
+
 
 void decayingTaylorGreenVortexFvPatchVectorField::write(Ostream& os) const
 {

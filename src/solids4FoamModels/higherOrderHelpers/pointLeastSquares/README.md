@@ -78,3 +78,19 @@ averages; `pointLeastSquares` and `movingLeastSquares` return `false`,
 `kExactLeastSquares` returns `true`. The tutorial analytical-solution function
 objects and `Test-highOrderGrad` use this to compare against point values or
 cell averages of the exact solution.
+
+## Transient terms
+
+The momentum balance of a cell holds cell averages. In the solid models'
+high-order residual, the inertia and damping terms are therefore the cell
+averages of the reconstructed acceleration and velocity,
+`leastSquaresScheme::cellAverageValues()` of the `d2dt2Schemes` and
+`ddtSchemes` derivatives of the cell values. Both the time scheme and the cell
+average are weighted sums with constant weights, so on a fixed mesh this
+equals the time scheme applied to the cell averages of the displacement, for
+any scheme. The derivatives at the cell centres would limit the transient
+terms to second order in space. The approximate Jacobian (the
+preconditioner) keeps the diagonal mass matrix, without the averaging
+weights, which slows the Krylov convergence at small time steps but does not
+change the converged solution. For `kExactLeastSquares`, whose unknowns are
+cell averages, the derivatives are used as they are.

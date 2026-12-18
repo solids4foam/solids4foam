@@ -252,7 +252,8 @@ void movingLeastSquares::fGradInterfaceNeighbour
     const Field<Type>& vfI = vf.internalField();
     const List<Field<Type>> remoteField = stencil().remoteFieldPerProc(vfI);
 
-    // Only internal faces lie on a material interface
+    // The neighbour side is stored for internal faces only: on a processor
+    // interface face, each processor evaluates its own side as the owner
     for (label faceI = 0; faceI < mesh_.nInternalFaces(); ++faceI)
     {
         const UList<label>& stencil = stencils[faceI];
@@ -272,7 +273,7 @@ void movingLeastSquares::fGradInterfaceNeighbour
             {
                 sum +=
                     coeffs[qpI][cI]
-                  * fieldValue
+                  *fieldValue
                     (
                         stencil[cI],
                         globalCells,
@@ -324,26 +325,39 @@ void movingLeastSquares::fGrad
         }
     }
 
-    // Loop over internal faces
+    // Loop over internal faces. The stencil values are gathered once per face
+    // and reused for all quadrature points of the face
+    DynamicList<Type> stencilValues;
+
     for (label faceI = 0; faceI < mesh.nInternalFaces(); ++faceI)
     {
         const UList<label>& stencil = stencils[faceI];
         auto& coeffs = fGradCoeffs[faceI];
 
+        stencilValues.clear();
+        forAll(stencil, cI)
+        {
+            stencilValues.append
+            (
+                fieldValue
+                (
+                    stencil[cI],
+                    globalCells,
+                    remoteLoc,
+                    vfI,
+                    remoteField
+                )
+            );
+        }
+
         forAll(faceQuadPts[faceI], qpI)
         {
+            const UList<vector>& qpCoeffs = coeffs[qpI];
+            GradType& qpGrad = result[faceI][qpI];
+
             forAll(stencil, cI)
             {
-                result[faceI][qpI] +=
-                    coeffs[qpI][cI]
-                  * fieldValue
-                    (
-                        stencil[cI],
-                        globalCells,
-                        remoteLoc,
-                        vfI,
-                        remoteField
-                    );
+                qpGrad += qpCoeffs[cI]*stencilValues[cI];
             }
         }
     }

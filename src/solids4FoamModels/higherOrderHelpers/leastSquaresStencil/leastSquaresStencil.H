@@ -175,8 +175,11 @@ class leastSquaresStencil
         void calcProcessorCells() const;
 
         //- Calculate the material region of every local cell (empty with a
-        //  single material), refusing a material interface on a processor
-        //  boundary
+        //  single material) and mark the material interface faces. A
+        //  material interface may lie on internal faces and on plain
+        //  processor faces; one on a cyclic or processorCyclic face (or, on
+        //  foam-extend, on a processor face decomposed from a cyclic) is
+        //  refused
         void calcCellRegion() const;
 
         //- Collect the material regions of the remote stencil candidates
@@ -308,7 +311,7 @@ public:
         //- Whether each face, internal or boundary, lies between two
         //  materials: an internal face whose cells are in two materials, or
         //  a processor face whose cells on the two processors are. Empty
-        //  with a single material, the same on every rank
+        //  with a single material, and on a rank with no faces
         const boolList& materialInterfaceFace() const;
 
         //- Returns cell stencils (global indexing)

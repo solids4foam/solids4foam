@@ -14,7 +14,7 @@ linearElastic
 It is the most widely used law in the solids4foam tutorials, and the law most
 often nested inside `thermoMechanicalLaw` and `poroMechanicalLaw`. The
 dictionary layout common to all laws is described in the
-[material models page](../../../materialModels/README.md), and the framework
+[material models page](../README.md), and the framework
 itself in the [framework README](../../README.md).
 
 ---
@@ -147,8 +147,7 @@ With a uniform initial stress:
   points, quadrature points). The legacy point overload refused a non-zero
   `sigma0`; this law does not.
 - `E()`, `nu()`, `mu()` and `lambda()` are still available to solid models:
-  `coupledUnsLinGeomLinearElasticSolid` and `kirchhoffPlateSolid` require this
-  law for that reason.
+  `kirchhoffPlateSolid` requires this law for that reason.
 
 ---
 

@@ -19,40 +19,72 @@ License
 
 #include "foamPetscSnesHelper.H"
 
+// The solution location is defined by foamPetscMeshAssembly when PETSc is
+// available, and by the stub foamPetscSnesHelper otherwise
+#ifdef USE_PETSC
+    #define SOLUTION_LOCATION_CLASS foamPetscMeshAssembly
+#else
+    #define SOLUTION_LOCATION_CLASS foamPetscSnesHelper
+#endif
+
 namespace Foam
 {
 
 // * * * * * * * * * * * * * * Static Data Members * * * * * * * * * * * * * //
 
 #ifdef OPENFOAM_COM
-    const Enum<foamPetscSnesHelper::solutionLocation>
-    foamPetscSnesHelper::solutionLocationNames_
+    const Enum<SOLUTION_LOCATION_CLASS::solutionLocation>
+    SOLUTION_LOCATION_CLASS::solutionLocationNames_
     ({
         {
-            foamPetscSnesHelper::solutionLocation::CELLS,
+            SOLUTION_LOCATION_CLASS::solutionLocation::CELLS,
             "cells"
         },
         {
-            foamPetscSnesHelper::solutionLocation::POINTS,
+            SOLUTION_LOCATION_CLASS::solutionLocation::POINTS,
             "points"
         },
         {
-            foamPetscSnesHelper::solutionLocation::NONE,
+            SOLUTION_LOCATION_CLASS::solutionLocation::NONE,
             "none"
         },
     });
 #else
     template<>
-    const char* NamedEnum<foamPetscSnesHelper::solutionLocation, 3>::names[] =
+    const char*
+    NamedEnum<SOLUTION_LOCATION_CLASS::solutionLocation, 3>::names[] =
     {
         "cells",
         "points",
         "none"
     };
+
+    const NamedEnum<SOLUTION_LOCATION_CLASS::solutionLocation, 3>
+    SOLUTION_LOCATION_CLASS::solutionLocationNames_;
+#endif
+
+#ifdef USE_PETSC
+    // The helper uses the names of the assembly
+#ifdef OPENFOAM_COM
+    const Enum<foamPetscSnesHelper::solutionLocation>&
+#else
+    const NamedEnum<foamPetscSnesHelper::solutionLocation, 3>&
+#endif
+    foamPetscSnesHelper::solutionLocationNames_ =
+        foamPetscMeshAssembly::solutionLocationNames_;
+
+#if __cplusplus < 201703L
+    // Before C++17 an odr-used static constexpr member needs a definition
+    constexpr foamPetscSnesHelper::solutionLocation foamPetscSnesHelper::CELLS;
+    constexpr foamPetscSnesHelper::solutionLocation foamPetscSnesHelper::POINTS;
+    constexpr foamPetscSnesHelper::solutionLocation foamPetscSnesHelper::NONE;
+#endif
 #endif
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 } // End namespace Foam
+
+#undef SOLUTION_LOCATION_CLASS
 
 // ************************************************************************* //

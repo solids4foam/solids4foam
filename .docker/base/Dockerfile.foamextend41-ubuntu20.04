@@ -1,0 +1,44 @@
+################################################################################
+# Base image: foam-extend-4.1 on Ubuntu 20.04, with solids4foam changes to its
+# source
+#
+# Published as philippic/foam-extend-4.1-ubuntu20.04:latest
+# Not built by a workflow; see .docker/base/README.md
+################################################################################
+
+# An image by Bernhard Gschaider that holds foam-extend-4.1 and its source
+FROM bgschaid/openfoam_by_ansible:ubuntu2004_with_fe41
+
+LABEL maintainer="Philip Cardiff <philip.cardiff@ucd.ie>"
+
+SHELL ["/bin/bash", "-c"]
+
+# Number of parallel make jobs; empty uses every CPU the build can see
+ARG BUILD_JOBS=
+
+# Give dockeruser, the user of this image, root privileges
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y sudo bc && \
+    rm -rf /var/lib/apt/lists/* && \
+    adduser dockeruser sudo && \
+    echo '%sudo ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers && \
+    chmod g+w /home/openfoam/OpenFOAM
+
+USER dockeruser
+WORKDIR /home/dockeruser
+
+# Create the foam user directory, source foam-extend in interactive shells and
+# set its installation directory, which does not depend on the user's HOME
+RUN mkdir -p foam/dockeruser-4.1 && \
+    echo "source /home/dockeruser/foam/foam-extend-4.1/etc/bashrc" \
+        >> .bashrc && \
+    sed -i '0,/HOME/{s|$HOME|/home/dockeruser|}' \
+        foam/foam-extend-4.1/etc/bashrc
+
+# Change the foam-extend source and rebuild the libraries
+COPY patches/foam-extend-4.1.patch /tmp/
+RUN patch -d foam/foam-extend-4.1 -p1 < /tmp/foam-extend-4.1.patch && \
+    export WM_NCOMPPROCS="${BUILD_JOBS:-$(nproc)}" && \
+    source foam/foam-extend-4.1/etc/bashrc && \
+    cd foam/foam-extend-4.1/src && \
+    ./Allwmake

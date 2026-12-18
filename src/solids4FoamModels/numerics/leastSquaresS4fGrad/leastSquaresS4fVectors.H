@@ -157,6 +157,21 @@ public:
             return wideVectors_;
         }
 
+        //- Return true if the normal matrix dd of a stencil is
+        //  rank-deficient or ill-conditioned, i.e. its smallest eigenvalue is
+        //  below a fixed fraction of its largest. The test is scale-free and
+        //  does not use eigenValues(symmTensor), which fails on small cells
+        //  and on repeated eigenvalues. emptyDirs is the unit tensor of the
+        //  empty directions of a 2-D mesh, which are filled before testing.
+        //  The smallest and largest eigenvalues tested are returned
+        static bool illConditioned
+        (
+            const symmTensor& dd,
+            const symmTensor& emptyDirs,
+            scalar& lambdaMin,
+            scalar& lambdaMax
+        );
+
         //- Delete the least square vectors when the mesh moves
 #ifdef OPENFOAM_NOT_EXTEND
         virtual bool movePoints();
