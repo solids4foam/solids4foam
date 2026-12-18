@@ -3484,11 +3484,12 @@ void Foam::solidModel::combineInterfaceTraction
     // processor's face normal is opposite. Both processors take the weights
     // from the same pair of exchanged values, and the processor with the
     // lower number computes them, so that the two tractions are exactly
-    // opposite
+    // opposite. The exchange is collective: every rank takes part, including
+    // one with no faces, whose interface face list is empty
     const boolList& interfaceFace =
         displacementLeastSquares().stencil().materialInterfaceFace();
 
-    if (interfaceFace.empty())
+    if (!returnReduce(!interfaceFace.empty(), orOp<bool>()))
     {
         return;
     }
