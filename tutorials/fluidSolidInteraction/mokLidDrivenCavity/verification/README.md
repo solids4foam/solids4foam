@@ -184,17 +184,24 @@ matters much less than the mesh (see below), so halving it with each mesh
 level only removes a small contribution.
 
 A 128 x 128 level at $$\Delta t = 0.025$$ s, run separately on four ranks
-(3.5 hours, on UCD Sonic with the same settings) and not part of the study,
-completes: peak 0.2848 m, trough 0.2058 m and mean 0.2446 m, with 1.9/6
-coupling iterations, within 0.5% of the fixed-opening Kratos solution on the
-same mesh (Kratos lower by 0.46%, 0.03% and 0.28%). The response
-changes by 0.59% of the peak from the 96 level, continuing the decrease, but
-the peak falls by 0.42%, more than between the 64 and 96 levels and below the
-0.286 m extrapolated from the coarser levels: the peak, too, is still changing
-by about 0.4% per refinement. Before the non-final PIMPLE outer correctors
-were relaxed, this level could not be completed: with both solids, with
-$$\Delta t = 0.1$$ and 0.025 s, with an initial relaxation factor of 0.02 and
-with eight unrelaxed outer correctors, the coupled iteration diverged within
+(3.5 hours, on UCD Sonic with the same settings), with the earlier
+`velocityLaplacian` mesh motion, and not part of the study, completes: peak
+0.2848 m, trough 0.2058 m and mean 0.2446 m, with 1.9/6 coupling iterations,
+within 0.5% of the fixed-opening Kratos solution on the same mesh (Kratos lower
+by 0.46%, 0.03% and 0.28%). The response changes by 0.59% of the peak from the
+96 level, continuing the decrease, but the peak falls by 0.42%, more than
+between the 64 and 96 levels and below the 0.286 m extrapolated from the coarser
+levels: the peak, too, is still changing by about 0.4% per refinement. With the
+current mesh motion, the strict coupling test (`requireAllResidualMeasures yes`,
+$$10^{-5}$$), up to 100 coupling iterations and eight ranks, the same level
+gives a peak of 0.2853 m, a trough of 0.2048 m and a mean of 0.2443 m, with up
+to 72 coupling iterations per step; the fixed-opening Kratos solution differs
+by -0.63%, +0.48% and -0.15%. In that run two side-wall faces at the lower corners
+of the openings fold from $$t = 15$$ s, as in the earlier 96 x 96 and 128 x 128
+runs; all cell volumes stay positive. Before the non-final PIMPLE outer
+correctors were relaxed, this level could not be completed: with both solids,
+with $$\Delta t = 0.1$$ and 0.025 s, with an initial relaxation factor of 0.02
+and with eight unrelaxed outer correctors, the coupled iteration diverged within
 a single time step and the solid PETSc SNES solve then failed.
 
 ### Time-step study (64 mesh, high-order solid, 2 ranks)

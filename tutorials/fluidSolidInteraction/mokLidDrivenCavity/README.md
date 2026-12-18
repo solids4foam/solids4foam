@@ -99,9 +99,10 @@ the cavity height, the fluid mesh motion uses a uniform diffusivity, which
 spreads the compression over the whole cavity.
 
 The mesh motion is displacement-based (`displacementLaplacian`): it solves for
-the total displacement, so the motion does not accumulate, and from
-$$t \approx 35$$ s the mesh returns to the same position in every lid period to
-within about 0.1 mm. The equation is discretised on the current mesh without a
+the total displacement, so the motion does not accumulate: in the runs of the
+verification study, from 16 x 16 to 128 x 128, the mesh returns from
+$$t \approx 35$$ s to the same position in every lid period to within about
+0.1 mm. The equation is discretised on the current mesh without a
 non-orthogonal correction (`system/fluid/fvSchemes`), because the motion solver
 would take the correction from the previous coupling iteration.
 
@@ -313,17 +314,18 @@ cd verification
 ./Allverify
 ```
 
-Halving the time step from 0.1 s changes the response by 0.2% of the peak,
-the response changes by 0.8% of the peak between the two finest meshes, and
-the standard and the
-high-order solids agree to 0.03%. For this tension-dominated membrane the
-high-order solid gives no accuracy benefit: the standard solid reaches the same
-answer with two cells through the thickness, whereas the high-order solid needs
-eight and costs 1.2-1.5 times as much. A separate 128 x 128 run gives a peak
-0.4% below the 96 x 96 level. The study is separate from
-`regressionTest.sh` and is not run by the normal tutorial test suites. See the
-verification README for the benchmark definition, the reference quality, the
-acceptance criteria and the recorded results.
+Halving the time step from 0.1 s changes the response by 0.2% of the peak, the
+response changes by 0.8% of the peak between the two finest meshes, and the
+standard and the high-order solids agree to 0.03%. For this tension-dominated
+membrane the high-order solid gives no accuracy benefit: the standard solid
+reaches the same answer with two cells through the thickness, whereas the
+high-order solid needs eight and costs 1.2-1.5 times as much. A separate
+128 x 128 run with the earlier velocity-based mesh motion gave a peak 0.4%
+below the 96 x 96 level (see the verification README for the run with the
+current mesh motion). The study is separate from `regressionTest.sh` and is
+not run by the normal tutorial test suites. See the verification README for the
+benchmark definition, the reference quality, the acceptance criteria and the
+recorded results.
 
 ---
 

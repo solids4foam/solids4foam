@@ -230,12 +230,17 @@ may not become stationary. A displacement-based solver, e.g.
 `displacementLaplacian` with the same `diffusivity`, solves for the total
 displacement from the reference points, so the motion does not accumulate. Its
 equation is discretised on the current mesh, so the mesh still depends weakly
-on the previous one. Where the mesh becomes strongly non-orthogonal, use an
-`uncorrected` scheme for `laplacian(diffusivity,cellDisplacement)`: the solver
-solves once per coupling iteration, and a lagged non-orthogonal correction can
-keep the coupling from converging. It is recommended for periodic or
-long-running FSI cases; add a `0/fluid/pointDisplacement` file, with
+on the previous one. A displacement-based solver is recommended for periodic
+or long-running FSI cases; add a `0/fluid/pointDisplacement` file, with
 `fixedValue` on the FSI patches, in place of `pointMotionU`.
+
+The solver solves once per coupling iteration, so the non-orthogonal correction
+of `laplacian(diffusivity,cellDisplacement)` comes from the previous iteration.
+In the `mokLidDrivenCavity` tutorial, on a strongly non-orthogonal 128 x 128
+mesh, this lagged correction did not settle and the coupling stalled; an
+`uncorrected` scheme removed the stall. If the coupling stalls while the fluid
+and solid solves converge, an `uncorrected` scheme is worth trying. It changes
+the mesh equation, so check the mesh quality and the results.
 
 The `displacement` coupler sets the interface value from the current geometry,
 `points + increment - points0`, rather than accumulating increments, so it is
