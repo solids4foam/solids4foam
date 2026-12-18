@@ -207,7 +207,7 @@ void cellLeastSquares::fGradInterfaceNeighbour
             {
                 sum +=
                     qpCoeffs[stencilI]
-                  * fieldValue
+                  *fieldValue
                     (
                         neiStencil[stencilI],
                         globalCells,

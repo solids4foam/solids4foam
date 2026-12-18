@@ -869,7 +869,7 @@ void movingLeastSquares::calcFaceCoeffs() const
 
     if (debug)
     {
-        InfoInFunction << "end" << endl;
+        InfoInFunction<< "end" << endl;
     }
 }
 

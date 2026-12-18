@@ -231,7 +231,6 @@ Foam::leastSquaresStencil::remoteCandidatesValues
 }
 
 
-
 template<class Type>
 Foam::Map<Type>
 Foam::leastSquaresStencil::remoteFieldMap
