@@ -139,8 +139,9 @@ outer correctors, and a uniform mesh-motion diffusivity, as the tutorial does.
 Their results below were recorded with `velocityLaplacian` mesh motion, whereas
 the partitioned tutorial, and so `Allverify`, uses `displacementLaplacian`. The
 change of mesh motion moves the peak, trough and mean by +0.02%, +0.12% and
-+0.06% on the 16 mesh and by less than 0.01%, +0.06% and +0.02% on the 32 mesh;
-the finer members have not been rerun with the tutorial settings.
++0.06% on the 16 mesh, by less than 0.01%, +0.06% and +0.02% on the 32 mesh, and
+by +0.02%, -0.25% and -0.10% on the 96 mesh (see the mesh study); the 64 member
+has not been rerun with the tutorial settings.
 
 The comparison window is $$t = 20$$-$$70$$ s, after the start-up transient. For
 each member the driver records the mean peak and trough per lid period, the
@@ -197,18 +198,19 @@ With the current mesh motion the same level was run on eight ranks (scotch) on
 UCD Sonic, with an earlier development build of solids4foam and the tutorial
 inputs (`./Allrun iqnils`, high-order solid) changed only in: the strict
 coupling test (`requireAllResidualMeasures yes`, with the tutorial's tolerance
-of $$10^{-5}$$) with `nOuterCorr 100`; `nOuterCorrectors 100` for the fluid;
-and the full normal-momentum pressure condition on the interface
+of $$10^{-5}$$) with `nOuterCorr 100`; `nOuterCorrectors 100` for the fluid; and
+the full normal-momentum pressure condition on the interface
 (`movingWallPressure` with `viscousTerm yes` in `0/fluid/p`, where the tutorial
 uses `zeroGradient`). It gives a peak of 0.2853 m, a trough of 0.2048 m and a
 mean of 0.2443 m; the fixed-opening Kratos solution differs by -0.63%, +0.48%
-and -0.15%. All 2800 time steps meet both residual measures, and no fluid
-solve reaches its corrector limit. A step needs 4.0 coupling iterations on
-average (median 3); 53 steps need more than 12, 27 more than 20 and 5 more
-than 50, and the worst step, at $$t = 24.6$$ s, needs 72 of the 100 allowed.
-The slow steps lie about 0.2 s after the midpoint peaks, in the windows in
-which the wall faces described below are inverted, and the mesh-motion
-residual falls steadily through them.
+and -0.15%. All 2800 time steps meet both residual measures, and no fluid solve
+reaches its corrector limit. A step needs 4.0 coupling iterations on average
+(median 3); 53 steps need more than 12, 27 more than 20 and 5 more than 50, and
+the worst step, at $$t = 24.6$$ s, needs 72 of the 100 allowed. The slow steps
+lie about 0.2 s after the midpoint peaks, at the phase at which the two-rank
+repeat below has inverted wall faces (this run was checked every 5 s only), and
+the mesh-motion residual falls steadily through them. The worst step leaves a
+margin of 28 iterations to the limit.
 
 A repeat of this level to $$t = 20$$ s on two ranks, on macOS with the build
 of this branch, the same strict coupling settings and the tutorial's
@@ -279,16 +281,17 @@ The two midpoint histories differ by at most $$2 \times 10^{-6}$$ m at any time
 and $$1 \times 10^{-6}$$ m after $$t = 20$$ s, the resolution of the written
 history, against changes of 0.6-1.6% of the peak between mesh levels. For these
 two runs the sensitivity of the midpoint displacement to the rank count is
-therefore negligible; the 96 and 128 levels, and the recorded
-`velocityLaplacian` members, were not repeated on a second rank count. In both
-runs the fluid mesh, written every 0.25 s, passes `checkMesh` at every written
-time, with a non-orthogonality of at most 60 degrees. The same level in the
-series behind the current-motion 128 x 128 result above, run on four ranks on
-UCD Sonic with the earlier build and the `movingWallPressure` interface
-condition, gave a peak, trough and mean lower by $$2.3 \times 10^{-5}$$,
-$$1.2 \times 10^{-4}$$ and $$4.9 \times 10^{-5}$$ m (at most 0.06% of the peak).
-The rank count was the same; the interface pressure condition, the build and the
-machine differ, and their effects were not separated.
+therefore negligible; for the 96 and 128 levels, and the recorded
+`velocityLaplacian` members, no comparison changing only the rank count was
+made. In both runs the fluid mesh, written every 0.25 s, passes `checkMesh` at
+every written time, with a non-orthogonality of at most 60 degrees. The same
+level in the series behind the current-motion 128 x 128 result above, run on
+four ranks on UCD Sonic with the earlier build and the `movingWallPressure`
+interface condition, gave a peak, trough and mean lower by
+$$2.3 \times 10^{-5}$$, $$1.2 \times 10^{-4}$$ and $$4.9 \times 10^{-5}$$ m (at
+most 0.06% of the peak). The rank count was the same; the interface pressure
+condition, the build and the machine differ, and their effects were not
+separated.
 
 ### Time-step study (64 mesh, high-order solid, 2 ranks)
 
