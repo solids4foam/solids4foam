@@ -1863,6 +1863,15 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- A restart of a high-order run (`highOrderResidual true`) with a
+  history-dependent mechanical law, such as `linearElasticMisesPlastic`, no
+  longer stops at its first time step with "the constitutive state field
+  `<law>_compactFace_<variable>` is not there". The face quadrature state is
+  created at the first stress evaluation, after the time has been advanced,
+  and was looked for in the new time directory. Restarted constitutive state
+  is now read from the time the run started at. The `perforatedPlate`
+  regression test restarts the case with the high-order residual and checks
+  it against the uninterrupted run.
 - `leastSquaresS4f`: the test that decides whether a cell's face stencil is
   rank-deficient, and so takes the wider point-cell stencil, no longer uses
   `eigenValues(symmTensor)` (#863). Its errors depend on the variant. On
