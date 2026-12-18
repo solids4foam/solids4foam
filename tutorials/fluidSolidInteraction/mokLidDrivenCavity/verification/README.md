@@ -196,13 +196,59 @@ current mesh motion, the strict coupling test (`requireAllResidualMeasures yes`,
 $$10^{-5}$$), up to 100 coupling iterations and eight ranks, the same level
 gives a peak of 0.2853 m, a trough of 0.2048 m and a mean of 0.2443 m, with up
 to 72 coupling iterations per step; the fixed-opening Kratos solution differs
-by -0.63%, +0.48% and -0.15%. In that run two side-wall faces at the lower corners
-of the openings fold from $$t = 15$$ s, as in the earlier 96 x 96 and 128 x 128
-runs; all cell volumes stay positive. Before the non-final PIMPLE outer
-correctors were relaxed, this level could not be completed: with both solids,
-with $$\Delta t = 0.1$$ and 0.025 s, with an initial relaxation factor of 0.02
-and with eight unrelaxed outer correctors, the coupled iteration diverged within
-a single time step and the solid PETSc SNES solve then failed.
+by -0.63%, +0.48% and -0.15%.
+
+The 128 x 128 mesh with the current mesh motion is not valid throughout the run,
+so this level is not clean convergence evidence. Around every midpoint peak from
+the third lid period on, two side-wall faces, one directly below each opening,
+are inverted: the mesh slides along the side walls, and the wall point below the
+fixed lower corner of each opening rises past that corner, by up to 0.94 mm on
+the left and 0.61 mm on the right. `checkMesh` then reports two incorrectly
+oriented faces and two highly skewed faces; all cell volumes stay positive. In a
+repeat of this level to $$t = 20$$ s (two ranks, fluid mesh written every
+0.25 s) the faces are inverted from $$t = 13.5$$ to 15.5 s and from 18.5 s to
+the end of the run, around the midpoint peaks at 14.4 and 19.5 s, and valid in
+between. The same two faces invert in earlier `velocityLaplacian` runs on the
+96 x 96 and 128 x 128 meshes (checked at $$t = 70$$ s), so the 96 x 96 member of
+the mesh study, recorded with that mesh motion, may be affected too; it was not
+rechecked. The fluid mesh of the 64 x 64 level stays valid (see below). Keeping
+these faces valid needs a different mesh motion next to the openings.
+
+Before the non-final PIMPLE outer correctors were relaxed, the 128 x 128 level
+could not be completed: with both solids, with $$\Delta t = 0.1$$ and 0.025 s,
+with an initial relaxation factor of 0.02 and with eight unrelaxed outer
+correctors, the coupled iteration diverged within a single time step and the
+solid PETSc SNES solve then failed.
+
+### Rank count (64 mesh, current mesh motion)
+
+The mesh levels above ran on different numbers of MPI ranks, and solids4foam
+issue #696 shows that a small partition can change the result. To separate the
+rank count from the refinement, the 64 x 64 level was run twice with identical
+inputs, on two and on four ranks (scotch decomposition), with OpenFOAM v2512 on
+macOS: the tutorial inputs of this case with the high-order solid, eight cells
+through the membrane, $$\Delta t = 0.05$$ s to $$t = 70$$ s, and the strict
+coupling settings of the 128 x 128 run (`requireAllResidualMeasures yes` and
+`nOuterCorr 100` in `constant/fsiProperties.iqnils`, `nOuterCorrectors 100` in
+`system/fluid/fvSolution.relaxed`), started with `./Allrun iqnils parallel`.
+
+| Ranks | Peak (m) | Trough (m) | Mean (m) | FSI its |
+|---|---|---|---|---|
+| 2 | 0.286819 | 0.201909 | 0.243512 | 2.7/6 |
+| 4 | 0.286819 | 0.201909 | 0.243512 | 2.7/6 |
+
+The two midpoint histories differ by at most $$2 \times 10^{-6}$$ m at any time
+and $$1 \times 10^{-6}$$ m after $$t = 20$$ s, the resolution of the written
+history, against changes of 0.6-1.6% of the peak between mesh levels. At this
+level the rank count therefore does not affect the refinement series; the 96 and
+128 levels were not repeated on a second rank count. In both runs the fluid
+mesh, written every 0.25 s, passes `checkMesh` at every written time, with a
+non-orthogonality of at most 60 degrees. The same level in the series behind the
+current-motion 128 x 128 result above, run on four ranks on UCD Sonic with an
+earlier development build, gave a peak, trough and mean lower by
+$$2.3 \times 10^{-5}$$, $$1.2 \times 10^{-4}$$ and $$4.9 \times 10^{-5}$$ m (at
+most 0.06% of the peak); with the same rank count, that difference comes from
+the build or the machine.
 
 ### Time-step study (64 mesh, high-order solid, 2 ranks)
 
@@ -448,7 +494,13 @@ check: `./Allverify --study monolithicMesh,monolithicTimestep --cores 6`. The
 ## Known limitations
 
 - The finest level of the mesh study is 96 x 96; a separate 128 x 128 run
-  (see the mesh study) is not part of it.
+  (see the mesh study) is not part of it. On the 128 x 128 mesh two side-wall
+  faces below the openings are inverted: with the current mesh motion around
+  every peak from the third lid period on, and with `velocityLaplacian` at
+  least at $$t = 70$$ s. The 128 x 128 results, including the peak changes
+  quoted for them above and in the tutorial README, are therefore not clean
+  convergence evidence. The 96 x 96 member, recorded with `velocityLaplacian`,
+  may have the same two inverted faces; it was not rechecked.
 - The study was run on OpenFOAM.com only. The tutorial also runs on
   OpenFOAM.org and foam-extend, but their results differ (see the tutorial
   README): on foam-extend, which runs with four unrelaxed PIMPLE outer
