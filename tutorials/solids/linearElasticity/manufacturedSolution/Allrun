@@ -99,7 +99,8 @@ case "$MESH" in
         GMSH_MESH="${GMSH_MESH:-tet-structured}"
         solids4Foam::runApplication gmsh -3 -format msh2 "gmsh/$GMSH_MESH.geo"
         solids4Foam::runApplication gmshToFoam "gmsh/$GMSH_MESH.msh"
-        solids4Foam::runApplication createPatch -overwrite
+        solids4Foam::runApplication createPatch \
+            $(solids4Foam::createPatchOptions) -overwrite
         if [[ "$MESH" == "poly" ]]; then
             solids4Foam::runApplication polyDualMesh 30 -overwrite
             solids4Foam::runApplication combinePatchFaces 45 -overwrite

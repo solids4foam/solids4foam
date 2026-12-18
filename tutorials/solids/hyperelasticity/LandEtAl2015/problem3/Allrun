@@ -59,7 +59,8 @@ runApplication blockMesh \
     -dict verification/mesh/blockMeshDict.$MESH_NUMBER
 runApplication extrudeMesh \
     -dict verification/mesh/extrudeMeshDict.$MESH_NUMBER
-runApplication createPatch -overwrite
+runApplication createPatch \
+    $(solids4Foam::createPatchOptions) -overwrite
 
 # Set the fibre field
 runApplication setFibreField

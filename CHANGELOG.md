@@ -13,6 +13,24 @@ release. For complete commit-level details and contributor information, see the
   the coarse mesh it runs to t = 1 s with a valid mesh, while without the
   blending the cells at the flap tip edges and the outlet pipe wall fold at
   t = 0.6-0.7 s (#823).
+- Support for OpenFOAM.com v2612: solids4foam builds on it, and the Docker
+  images `.docker/base/Dockerfile.openfoamv2612-ubuntu24.04` (OpenFOAM
+  compiled from the release source, until Debian packages are available) and
+  `.docker/Dockerfile.openfoamv2612` are added to the workflows that build,
+  release and promote the images. v2612 stores the boundary coefficients of an
+  `fvMatrix` in one flat field, so `internalCoeffs()[patchI]` no longer gives
+  those of a patch: the new `patchInternalCoeffs` and `patchBoundaryCoeffs` of
+  `compatibilityFunctions.H` do so on every variant. With v2612,
+  `fvc::d2dt2` reads `d2dt2Schemes` instead of `ddtSchemes`, which can change
+  only the initial guess of the predictor of the finite-strain solid models.
+  v2612 writes the mesh flux `meshPhi`, which the restart of a moving mesh
+  needs, only on request: `physicsModel::writeFields` asks for it. The
+  `createPatch` of v2612 also changes the fields, and fails if they have no
+  entry for a patch: scripts pass it `$(solids4Foam::createPatchOptions)`,
+  which makes it change the mesh only.
+- `Allwmake` prints a note that the June OpenFOAM.com releases v2406, v2506 and
+  v2606 are accepted but not tested. A June release is tested only while it is
+  the latest release.
 - The `kovasznayFlow` tutorial verifies the high-order `newtonIcoFluid`
   residual with convection on the steady Kovasznay flow at Re = 40, which has
   inflow and outflow boundaries and a convection term that is not a gradient.
@@ -1123,9 +1141,10 @@ release. For complete commit-level details and contributor information, see the
   `-list` option prints the cases, and the new `tutorials/Alltest
   -skip-regression-cases` option skips those whose regression test runs their
   `Allrun`, for a job that runs both. The CI regression jobs use these, and
-  the CI builds OpenFOAM-v2412 and v2312 only for pull requests labelled
-  `test-openfoamv2412` or `test-openfoamv2312`, for pull requests into
-  master, and when run manually.
+  the CI builds OpenFOAM-v2512, v2412 and v2312 only for pull requests
+  labelled `test-openfoamv2512`, `test-openfoamv2412` or `test-openfoamv2312`,
+  for pull requests into master, and when run manually. Every pull request is
+  built and tested on OpenFOAM-v2612.
 - The new top-level `Alltest` is the single test driver. By default, it runs
   the regression tests and the one-time-step smoke test of the other
   tutorials, skipping, as `-skip-regression-cases` does, the cases whose

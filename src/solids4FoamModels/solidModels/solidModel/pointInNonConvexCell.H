@@ -18,7 +18,8 @@ License
 \*---------------------------------------------------------------------------*/
 
 #include "fvCFD.H"
-#include "tetCellList.H"
+#include "List.H"
+#include "tetCell.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -190,7 +191,7 @@ bool pointInTetrahedron
 bool pointInCellTetDecomp
 (
     const polyMesh& mesh,
-    const tetCellList& tets,
+    const List<tetCell>& tets,
     const pointField& tetPoints,
     const point& p,
     const label cellI
