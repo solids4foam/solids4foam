@@ -13,6 +13,7 @@ on:
         type: choice
         options:
           - openfoam-v2612
+          - openfoam-v2606
           - openfoam-v2512
           - openfoam-v2412
           - openfoam-v2312
