@@ -748,6 +748,191 @@ if ! run_parallel_restart_test; then
 fi
 
 # ------------------------------------------------------------
+# Restart with the high-order face quadrature
+# ------------------------------------------------------------
+# The high-order discretisation keeps the plastic history at the face
+# quadrature points, in a topology that is created at the first stress
+# evaluation, after the time has been advanced. A restart must still read that
+# history from the time it started at. The case is the PETSc SNES one with the
+# high-order residual, in steps of 1 s: one run goes straight to t = 10, the
+# other stops at t = 8, after the plate has yielded, and continues to t = 10,
+# yielding further. The two displacements must agree to the solver tolerance
+HIGH_ORDER_RESTART_REL_TOL=1e-6
+
+setup_high_order_restart_case() {
+    local d="$1"
+    local end_time="$2"
+
+    ln -nsf solidProperties.highOrder "${d}/constant/solidProperties"
+    ln -nsf fvSolution.petscSnes "${d}/system/fvSolution"
+
+    # The PETSc SNES coefficients, with the high-order residual
+    "${SOLIDS4FOAM_SED}" \
+        's|^    solutionAlgorithm PETScSNES;|&\
+\
+    highOrderCoeffs\
+    {\
+        highOrderJacobian false;\
+        highOrderResidual true;\
+\
+        displacement\
+        {\
+            type movingLeastSquares;\
+            polynomialOrder 2;\
+            faceStencilExtraCells 10;\
+            weightFunctionCoeffs\
+            {\
+                type radiallySymmetricExponential;\
+                k 6;\
+            }\
+            calcConditionNumber false;\
+        }\
+    }\
+\
+    stabilisation\
+    {\
+        momentum\
+        {\
+            type        alpha;\
+            scaleFactor 0.1;\
+        }\
+    }|' \
+        "${d}/constant/solidProperties.petscSnes" \
+        > "${d}/constant/solidProperties.highOrder" || return 1
+
+    if ! grep -q "highOrderResidual true" \
+        "${d}/constant/solidProperties.highOrder" \
+        || ! grep -q "restart yes" "${d}/constant/solidProperties.highOrder"
+    then
+        echo "FAIL: high-order restart: could not set up solidProperties"
+        return 1
+    fi
+
+    "${SOLIDS4FOAM_SED}" -i \
+        -e 's/^deltaT .*/deltaT          1;/' \
+        -e 's/^writeInterval .*/writeInterval   1;/' \
+        -e "s/^endTime .*/endTime         ${end_time};/" \
+        -e 's/^writePrecision .*/writePrecision  14;/' \
+        "${d}/system/controlDict" || return 1
+
+    if ! grep -q "^endTime         ${end_time};" "${d}/system/controlDict"
+    then
+        echo "FAIL: high-order restart: could not set the end time"
+        return 1
+    fi
+
+    (
+        cd "${d}" || exit 1
+        solids4Foam::convertCaseFormat . > log.convert 2>&1
+        blockMesh > log.blockMesh 2>&1
+    ) || { echo "FAIL: high-order restart: blockMesh failed in ${d##*/}"; \
+        return 1; }
+}
+
+run_high_order_restart_test() {
+    # The high-order face quadrature does not exist on foam-extend, and is
+    # solved with PETSc
+    if [[ "$(solids4Foam::foamFlavour)" == foamextend ]]; then
+        echo "SKIP: high-order restart (no high order on foam-extend)"
+        return 0
+    elif [[ -z "${PETSC_DIR:-}" ]]; then
+        echo "SKIP: high-order restart (PETSc is not installed)"
+        return 0
+    fi
+
+    local cont="${REGRESSION_ROOT}/highOrderContinuous"
+    local rest="${REGRESSION_ROOT}/highOrderRestarted"
+
+    prepare_case "highOrderContinuous"
+    prepare_case "highOrderRestarted"
+    CASE_DIR="${REGRESSION_ROOT}/main"
+
+    setup_high_order_restart_case "${cont}" 10 || return 1
+    setup_high_order_restart_case "${rest}" 8 || return 1
+
+    ( cd "${cont}" && solids4Foam > "${SOLVER_LOGFILE}" 2>&1 ) || true
+
+    if grep -qs "To use PETSc with solids4foam" "${cont}/${SOLVER_LOGFILE}"
+    then
+        if [[ "${CI:-}" == "true" || "${GITHUB_ACTIONS:-}" == "true" ]]
+        then
+            echo "FAIL: high-order restart: solids4foam was built without PETSc"
+            return 1
+        fi
+
+        echo "SKIP: high-order restart (solids4foam was built without PETSc)"
+        return 0
+    fi
+
+    if ! grep -q "^End" "${cont}/${SOLVER_LOGFILE}"; then
+        echo "FAIL: high-order restart: the uninterrupted run did not finish"
+        grep -m1 "FOAM FATAL" -A4 "${cont}/${SOLVER_LOGFILE}" || true
+        return 1
+    fi
+
+    if ! grep -q "Selecting least-squares reconstruction scheme" \
+        "${cont}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: high-order restart: the run did not use the high-order" \
+            "residual"
+        return 1
+    fi
+
+    if ! ( cd "${rest}" && solids4Foam > log.solids4Foam.firstLeg 2>&1 )
+    then
+        echo "FAIL: high-order restart: the first leg did not finish"
+        grep -m1 "FOAM FATAL" -A4 "${rest}/log.solids4Foam.firstLeg" || true
+        return 1
+    fi
+
+    prepare_written_traction_series_for_restart "${rest}/8"
+
+    # The face quadrature history must be on disk, and plastic, or the
+    # restart below would be exact without it. Only the entries of the list
+    # are looked at, not its size
+    local state_file
+    state_file=$(ls "${rest}"/8/*_compactFace_epsilonPEq 2>/dev/null \
+        | head -n 1) || state_file=""
+
+    if [[ -z "${state_file}" ]]; then
+        echo "FAIL: high-order restart: no face quadrature state at t = 8"
+        return 1
+    fi
+
+    if awk '
+        /^\($/ { inList = 1; next }
+        /^\)$/ { inList = 0 }
+        inList && $1 + 0 > 1e-12 { found = 1 }
+        END { exit !found }' "${state_file}"
+    then
+        echo "PASS: high-order restart: the face quadrature points have" \
+            "yielded by t = 8"
+    else
+        echo "FAIL: high-order restart: no plastic history at the face" \
+            "quadrature points at t = 8"
+        return 1
+    fi
+
+    "${SOLIDS4FOAM_SED}" -i \
+        -e 's/^startFrom .*/startFrom       latestTime;/' \
+        -e 's/^endTime .*/endTime         10;/' \
+        "${rest}/system/controlDict"
+
+    if ! ( cd "${rest}" && solids4Foam > "${SOLVER_LOGFILE}" 2>&1 ); then
+        echo "FAIL: high-order restart: the restart did not finish"
+        grep -m1 "FOAM FATAL" -A4 "${rest}/${SOLVER_LOGFILE}" || true
+        return 1
+    fi
+
+    solids4Foam::compareFieldFiles "high-order restart: D at t = 10" \
+        "${cont}/10/D" "${rest}/10/D" "${HIGH_ORDER_RESTART_REL_TOL}"
+}
+
+if ! run_high_order_restart_test; then
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
 # Restart after reconstructPar
 # ------------------------------------------------------------
 # The other direction, and the commoner workflow: run in parallel, reconstruct,
