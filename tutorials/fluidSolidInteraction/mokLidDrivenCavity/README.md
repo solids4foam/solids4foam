@@ -323,12 +323,15 @@ high-order solid needs eight and costs 1.2-1.5 times as much. A separate
 128 x 128 run with the earlier velocity-based mesh motion gave a peak 0.4% below
 the 96 x 96 level (see the verification README for the run with the current mesh
 motion). Two side-wall faces below the openings of the 128 x 128 mesh are
-inverted, with the current mesh motion around every peak from the third lid
-period on and with the velocity-based motion at least at $$t = 70$$ s, so the
-128 x 128 results are not clean convergence evidence. The study is separate from
-`regressionTest.sh` and is not run by the normal tutorial test suites. See the
-verification README for the benchmark definition, the reference quality, the
-acceptance criteria and the recorded results.
+inverted, with the current mesh motion around the peaks from the third lid
+period on and with the velocity-based motion at least at $$t = 70$$ s. On the
+96 x 96 mesh both faces are inverted around every peak from $$t = 13.75$$ s with
+the velocity-based motion of the recorded study, and one of them around every
+peak from $$t = 19.25$$ s with the current mesh motion. The 96 x 96 and
+128 x 128 results are therefore not clean convergence evidence. The study is
+separate from `regressionTest.sh` and is not run by the normal tutorial test
+suites. See the verification README for the benchmark definition, the reference
+quality, the acceptance criteria and the recorded results.
 
 ---
 
