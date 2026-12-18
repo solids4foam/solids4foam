@@ -410,7 +410,8 @@ void kExactLeastSquares::cellValueCoeffsAtPoint
 ```
 
 This function does not use field values. It converts the derivative-coefficient
-rows stored for cell $$P$$ into scalar value coefficients at the requested point $$\boldsymbol{x}$$.
+rows stored for cell $$P$$ into scalar value coefficients at the requested point
+$$\boldsymbol{x}$$.
 
 Let
 
