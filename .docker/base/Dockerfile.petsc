@@ -23,6 +23,11 @@ ARG PETSC_VERSION=3.24.0
 # scheduler's CPU allocation
 ARG BUILD_JOBS=
 
+# User of the resulting image: dockeruser for foam-extend
+ARG FINAL_USER=root
+
+USER root
+
 # ---------------------------------------------------------------------
 # System dependencies for PETSc
 # ---------------------------------------------------------------------
@@ -87,3 +92,5 @@ RUN test -d "${PETSC_DIR}/include" && \
     grep -E "MUMPS|HYPRE" "${PETSC_DIR}/lib/petsc/conf/petscvariables"
 
 WORKDIR /
+
+USER ${FINAL_USER}
