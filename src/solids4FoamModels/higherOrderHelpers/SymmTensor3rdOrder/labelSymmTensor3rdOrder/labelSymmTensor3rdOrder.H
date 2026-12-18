@@ -41,6 +41,21 @@ namespace Foam
 
 typedef SymmTensor3rdOrder<label> labelSymmTensor3rdOrder;
 
+// Declare the explicit specialisations of the static data members, which are
+// defined in labelSymmTensor3rdOrder.C, so that no translation unit can use
+// the generic members before seeing them. See symmTensor3rdOrder.H.
+template<>
+const char* const labelSymmTensor3rdOrder::typeName;
+
+template<>
+const char* labelSymmTensor3rdOrder::componentNames[];
+
+template<>
+const labelSymmTensor3rdOrder labelSymmTensor3rdOrder::zero;
+
+template<>
+const labelSymmTensor3rdOrder labelSymmTensor3rdOrder::one;
+
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 } // End namespace Foam
