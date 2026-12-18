@@ -640,8 +640,8 @@ In the implementation:
 
 - `gradCoeffs[cI]` is $$\boldsymbol{C}_{x,N}^P$$;
 - `(*secondGradCoeffsPtr)[cellI][cI] & r` evaluates $$\boldsymbol{C}_{xx,N}^P\boldsymbol{\cdot}\boldsymbol{r}$$;
-- `0.5*(((*thirdGradCoeffsPtr)[cellI][cI] & r) & r)` evaluates $\frac{1}{2}\boldsymbol{C}_{xxx,N}^P:
-  (\boldsymbol{r}\otimes\boldsymbol{r})$;
+- `0.5*(((*thirdGradCoeffsPtr)[cellI][cI] & r) & r)` evaluates $$\frac{1}{2}\boldsymbol{C}_{xxx,N}^P:
+  (\boldsymbol{r}\otimes\boldsymbol{r})$$;
 - `coeffs[cI]` receives $$\boldsymbol{C}_N^P(\boldsymbol{x})$$.
 
 For $$p=1$$, only the first-derivative coefficient is used, so the reconstructed
@@ -872,8 +872,8 @@ In 3D:
 
 - $$p=1$$: $$r_x,\ r_y,\ r_z$$;
 - $$p=2$$: add $$r_x^2,\ r_xr_y,\ r_xr_z,\ r_y^2,\ r_yr_z,\ r_z^2$$;
-- $$p=3$$: add $r_x^3,\ r_x^2r_y,\ r_x^2r_z,\ r_xr_y^2,\$
-  $$r_xr_yr_z,r_xr_z^2,\ r_y^3,\ r_y^2r_z,\ r_yr_z^2,\ r_z^3$$.
+- $$p=3$$: add $$r_x^3,\ r_x^2r_y,\ r_x^2r_z,\ r_xr_y^2,
+  \ r_xr_yr_z,\ r_xr_z^2,\ r_y^3,\ r_y^2r_z,\ r_yr_z^2,\ r_z^3$$.
 
 These lists show only the monomial part of each basis function. The
 second- and third-order cell moments are still subtracted to make the basis

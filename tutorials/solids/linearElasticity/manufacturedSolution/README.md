@@ -87,8 +87,8 @@ solution procedure:
 ./Allrun petscSnesPressure
 ```
 
-The pressure is compression positive, $\boldsymbol\sigma =
-\tilde{\boldsymbol\sigma} - p\mathbf{I}$, and the pressure equation is
+The pressure is compression positive, $$\boldsymbol\sigma =
+\tilde{\boldsymbol\sigma} - p\mathbf{I}$$, and the pressure equation is
 $$-p/K - \nabla\cdot\boldsymbol{u} = 0$$ plus stabilisation. For this linear
 elastic solution the analytical pressure is
 

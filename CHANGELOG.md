@@ -2359,6 +2359,17 @@ details, most of them marked **Breaking**.
   `thermalLinearGeometry` may cover the problems the first was written for.
   `nonLinearGeometryUpdatedLagrangian` no longer supports `solvePressure`:
   use `nonLinearGeometryTotalLagrangianTotalDisplacement`.
+- **Removed stabilisation and dynamic mesh models.**
+  - The `gradDiv` and `volStrainRate` stabilisation models are removed, and a
+    case selecting one stops at construction. Use `alpha`, `laplacian`,
+    `diffStencilLaplacian`, `RhieChow` or `JamesonSchmidtTurkel`; the
+    `physicalDamping` mode of `volStrainRate` has no direct replacement.
+  - The foam-extend `cellRemovalFvMesh` dynamic mesh and its `epsilonPEq`
+    cell removal law are removed, with no replacement.
+  - The foam-extend `newDynamicBodyFvMesh` dynamic mesh is removed. Select
+    foam-extend's own `dynamicBodyFvMesh`, which reads the same entries, and
+    rename `newDynamicBodyFvMeshCoeffs` to `dynamicBodyFvMeshCoeffs` in
+    `constant/dynamicMeshDict`.
 - **Convergence entries and output (#606).** No solid model reads
   `solutionTolerance` or `alternativeTolerance` any more.
   - `linearGeometryTotalDisplacement`,
@@ -2407,8 +2418,19 @@ details, most of them marked **Breaking**.
     keeps the old behaviour, for debugging.
   - `elasticWallPressure` without `constantHs` adapts its Robin coefficient
     during the run by default (`hsModel secant`), which can change the results
-    of Robin-Neumann cases. Set `hsModel pWaveSpeed` on the patch for the
-    coefficient of v2.4. A patch that sets `constantHs` is unaffected.
+    of Robin-Neumann cases. A patch that sets `constantHs` is unaffected.
+    v2.4 used `rho_s*c_p*deltaT`, with `c_p = sqrt(impK/rho_s)`, computed
+    once at the start of the run. `hsModel pWaveSpeed` evaluates the same
+    expression every time step, so it gives the v2.4 coefficient when
+    `ddt(U)` is `Euler`, the time step is fixed and `rho_s` and `impK` do not
+    change during the run. With `backward`, `pWaveSpeed` divides the time
+    step by `1 + deltaT/(deltaT + deltaT0)` from the second time step on,
+    which for a fixed time step gives 2/3 of the v2.4 coefficient; adding
+    `hsScale 1.5` restores it from the second time step on. To reproduce the
+    v2.4 coefficient on every time step, with any `ddt(U)` scheme or a
+    varying time step, set `hsModel constant` and `constantHs` to `c_p` times
+    the time step at the start of the run (for a solid with uniform `rho_s`
+    and `c_p` on the interface).
   - The `predictor` switch in `fsiProperties` now defaults to `yes`, also for
     `Aitken` and `fixedRelaxation`. Set `predictor no` to recover the
     previous first coupling iteration of each time step.
@@ -2442,6 +2464,18 @@ details, most of them marked **Breaking**.
   - The private virtual `initialiseSnes()` of `foamPetscSnesHelper` is
     removed: override `customiseSolver(SNES)` instead, which is called
     before every `SNESSolve()`.
+  - The `blockCoupledSolids4FoamTools` library is removed, and the
+    `enhancedVolPointInterpolation` and `newLeastSquaresVolPointInterpolation`
+    classes it held are now in `solids4FoamModels`. Remove
+    `-lblockCoupledSolids4FoamTools` and
+    `-I$(SOLIDS4FOAM_ROOT)/src/blockCoupledSolids4FoamTools/lnInclude` from
+    the `Make/options` of any application or library built against
+    solids4foam, and any `libs` entry that names it from a case's
+    `system/controlDict`. The v2.4 `solids4Foam` solver and the `src`
+    directories of the `cantilever2d`, `plateHole` and `sphericalCavity`
+    tutorials used them, so code copied from these needs the change. Delete
+    any `libblockCoupledSolids4FoamTools` left in `$FOAM_USER_LIBBIN` by an
+    earlier build, as it defines the moved classes a second time.
 - **OpenFOAM versions.** OpenFOAM.com versions older than v2312 are no longer
   supported.
 - **Renamed and removed tutorials.**
@@ -2453,6 +2487,12 @@ details, most of them marked **Breaking**.
     `problem3` added.
   - `tutorials/fluidSolidInteraction-preCICE` is removed: solids4foam's
     preCICE cases are maintained in the preCICE tutorials.
+  - The `unsCoupled` variants (the `*.unsCoupled` files) of
+    `solids/linearElasticity/cantilever2d`, `ellipticPlate` and
+    `narrowTmember` are removed with the
+    `coupledUnsLinearGeometryLinearElastic` solid model. Their default
+    set-ups use `solutionAlgorithm PETScSNES;`, which gives the same coupled
+    solution.
 - **Restart files of the law history.** History-dependent laws write their
   restart fields as `<material>_<topology>_<variable>`. Only development
   builds wrote the earlier names with colons: to restart from them, replace

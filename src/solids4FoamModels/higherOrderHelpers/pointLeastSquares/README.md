@@ -21,8 +21,8 @@ u_P^R(\boldsymbol{x})=u_P
 $$
 
 so that $$u_P^R(\boldsymbol{x}_P)=u_P$$. Each stencil cell $$N$$ supplies one
-equation $u_N-u_P=\sum_\alpha \boldsymbol{d}_{PN}^{\alpha}/\alpha!\;
-\partial^\alpha u_P$. The cell polynomial is then reused for values and
+equation $$u_N-u_P=\sum_\alpha \boldsymbol{d}_{PN}^{\alpha}/\alpha!\;
+\partial^\alpha u_P$$. The cell polynomial is then reused for values and
 derivatives at the cell centre, the face centres, the face quadrature points
 and arbitrary points.
 

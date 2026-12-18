@@ -36,8 +36,8 @@ S(\boldsymbol{X}) = \sin(\pi X)\sin(\pi Y)\sin(\pi Z),
 $$
 
 so that $$\boldsymbol{u} = \boldsymbol{0}$$ on the whole boundary. The
-deformation gradient is $\boldsymbol{F} = \boldsymbol{I} + \boldsymbol{a}
-\otimes \nabla_0 q$ with $$q = S\,T$$, and its Jacobian
+deformation gradient is $$\boldsymbol{F} = \boldsymbol{I} + \boldsymbol{a}
+\otimes \nabla_0 q$$ with $$q = S\,T$$, and its Jacobian
 $$J = 1 + \boldsymbol{a} \cdot \nabla_0 q$$ departs from unity by up to
 approximately 0.34 at full load, so the strains are finite. The body force
 per unit reference volume that balances the momentum equation,
@@ -47,8 +47,8 @@ $$
 - \nabla_0 \cdot \boldsymbol{P}(\boldsymbol{u}),
 $$
 
-is evaluated in closed form from the rank-one structure of $\nabla_0
-\boldsymbol{u}$, for the neo-Hookean strain energy with isochoric-volumetric
+is evaluated in closed form from the rank-one structure of $$\nabla_0
+\boldsymbol{u}$$, for the neo-Hookean strain energy with isochoric-volumetric
 split used by the `neoHookeanElastic` law,
 
 $$
