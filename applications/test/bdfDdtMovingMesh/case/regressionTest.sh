@@ -10,8 +10,9 @@ IFS=$'\n\t'
 # and, with the mesh moved again after the last ddt call of each step, the
 # implicit form, the geometric conservation law and the weights returned by
 # fieldWeights; the conservation law also with meshPhi first called late in
-# the run; and the same results with ddt terms also evaluated before the
-# mesh moves on each step. See README.md
+# the run; the same results with ddt terms also evaluated before the mesh
+# moves on each step; and, with a variable time step, the observed order,
+# exactness, the implicit form and the conservation law. See README.md
 # ============================================================
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -90,6 +91,19 @@ do
         || failed "${APP} -deltaT ${dt} -ddtBeforeMove"
 done
 
+# A variable time step, cycling through 0.6 to 1.4 times deltaT: two time
+# steps of the convergence study, and the polynomial motion and field
+VAR_DTS=(0.025 0.0125)
+for dt in "${VAR_DTS[@]}"
+do
+    solids4Foam::runApplication -s "variableStep.dt${dt}" "${APP}" \
+        -deltaT "${dt}" -variableStep \
+        || failed "${APP} -deltaT ${dt} -variableStep"
+done
+solids4Foam::runApplication -s variableStep.poly "${APP}" -deltaT 0.05 \
+    -poly -variableStep \
+    || failed "${APP} -poly -variableStep"
+
 LOGS=()
 for dt in "${DELTA_TS[@]}"
 do
@@ -108,6 +122,11 @@ for dt in "${BEFORE_DTS[@]}"
 do
     LOGS+=("log.${APP}.ddtBeforeMove.dt${dt}")
 done
+for dt in "${VAR_DTS[@]}"
+do
+    LOGS+=("log.${APP}.variableStep.dt${dt}")
+done
+LOGS+=("log.${APP}.variableStep.poly")
 
 # Each log has one line per order,
 # "BDF q: [ddt error e] fvm-fvc f GCL g weights w order o".
@@ -123,6 +142,10 @@ done
 #   - the run with ddt terms also evaluated before the move has the ddt
 #     error of the convergence run at the same time step (relative
 #     difference below 1e-6), and fvm-fvc and GCL below 1e-9;
+#   - with a variable time step, the observed order from the two time steps
+#     is at least q - 0.5, unless the error has reached the round-off
+#     floor, and the polynomial run has a ddt error, and all the runs have
+#     fvm-fvc and GCL, below 1e-9;
 #   - in every run, fvc::ddt rebuilt from the weights of fieldWeights agrees
 #     with fvc::ddt to 1e-9 and the order of the final step is q
 # The checks fail if a log does not have all six orders, or if a line lacks
@@ -135,6 +158,7 @@ awk \
     -v nMove="${#MOVE_DTS[@]}" \
     -v nLate="${#LATE_DTS[@]}" \
     -v nBefore="${#BEFORE_DTS[@]}" \
+    -v nVar="${#VAR_DTS[@]}" \
     -v beforeConv=3 \
     -v dtList="${DT_LIST% }" \
 '
@@ -223,8 +247,11 @@ END {
     tol = 1e-9
     roundOff = 1e-9
     poly = nConv + 1
-    nRuns = nConv + 1 + nMove + nLate + nBefore
     lastLate = poly + nMove + nLate
+    lastBefore = lastLate + nBefore
+    lastVar = lastBefore + nVar
+    varPoly = lastVar + 1
+    nRuns = varPoly
     gsub(" ", ", ", dtList)
 
     printf "order | ddt error at dt = %s | observed orders\n", dtList
@@ -288,10 +315,10 @@ END {
             sprintf("BDF %d: meshPhi first called late, fvm-fvc %.1e, " \
                 "GCL %.1e < %g", q, mf, mg, tol))
 
-        mf = maxOver(fvm, lastLate + 1, nRuns, q)
-        mg = maxOver(gcl, lastLate + 1, nRuns, q)
+        mf = maxOver(fvm, lastLate + 1, lastBefore, q)
+        mg = maxOver(gcl, lastLate + 1, lastBefore, q)
         dd = 0
-        for (f = lastLate + 1; f <= nRuns; f++)
+        for (f = lastLate + 1; f <= lastBefore; f++)
         {
             d = ddt[f, q] - ddt[beforeConv, q]
             d = (d < 0 ? -d : d)/ddt[beforeConv, q]
@@ -303,6 +330,22 @@ END {
         check(dd < 1e-6 && mf < tol && mg < tol, \
             sprintf("BDF %d: ddt before the move, ddt error change %.1e, " \
                 "fvm-fvc %.1e, GCL %.1e", q, dd, mf, mg))
+
+        p = 0
+        if (ddt[lastVar, q] > 0)
+        {
+            p = log(ddt[lastVar - 1, q]/ddt[lastVar, q])/log(2)
+        }
+        check(p >= q - 0.5 || ddt[lastVar, q] < roundOff, \
+            sprintf("BDF %d: variable step, observed order %.2f >= %.1f", \
+                q, p, q - 0.5))
+
+        mf = maxOver(fvm, lastBefore + 1, varPoly, q)
+        mg = maxOver(gcl, lastBefore + 1, varPoly, q)
+        check(ddt[varPoly, q] < tol && mf < tol && mg < tol, \
+            sprintf("BDF %d: variable step, polynomial ddt error %.1e, " \
+                "fvm-fvc %.1e, GCL %.1e < %g", q, ddt[varPoly, q], mf, mg, \
+                tol))
 
         mw = maxOver(wts, 1, nRuns, q)
         orderReached = 1
@@ -320,7 +363,7 @@ END {
 
     print "BDF moving-mesh checks: " (nPass + 0) " passed, " \
         (nFail + 0) " failed"
-    exit (nFail > 0 || nPass != 42)
+    exit (nFail > 0 || nPass != 54)
 }
 ' "${LOGS[@]}" > log.checks || status=$?
 

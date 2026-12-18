@@ -653,6 +653,35 @@ release. For complete commit-level details and contributor information, see the
   last ddt call of each step, with ddt terms evaluated before the mesh moves
   and with `meshPhi` first called late, and the
   weights returned by `fieldWeights`.
+- The `BDF` ddt scheme supports a variable time step at every order (#640):
+  `adjustTimeStep yes` and a change of `deltaT` on restart can be used with
+  `BDF 3` to `6`, which stopped with a fatal error when the step changed.
+  Their weights are those of the Lagrange interpolant through the actual time
+  levels; a constant step keeps the coefficient table, so its results are
+  unchanged. Time records only the current and the previous step, so the
+  scheme keeps the sizes of the last six itself and writes them, in ASCII
+  and with full precision whatever the `writeFormat` and `writePrecision`,
+  to `<time>/uniform/bdfDdtTimeSteps`, so that a restart continues at full
+  order with the exact steps, which `uniform/time` rounds to
+  `writePrecision` digits; steps older than this record, e.g.
+  after a restart from a time written without it, are taken equal to the
+  oldest one known. On a moving mesh the mesh flux weights each old mesh flux
+  by its own step, so the geometric conservation law also holds with a
+  variable step. A warning is printed, at most once per write interval, when
+  a step of a formula of order 3 or above is more than the zero-stability
+  limit of the order for a constant step ratio times the step before it:
+  1.618, 1.280, 1.127 and 1.044 for orders 3 to 6. With
+  `adjustTimeStep yes`, the Courant-number control of OpenFOAM's solvers and
+  of the solids4foam fluid models lets the step grow by a hard-coded factor
+  of up to 1.2 per step, beyond the limits of `BDF 5` and `BDF 6`, so
+  `BDF 3` or `BDF 4` is the better choice. `Test-fvcDdt` also checks
+  the start-up, exactness and the observed order with a variable step, and
+  a `BDF 6` restart with a variable step and a changed `deltaT` in a new
+  `Time` and mesh, with an ASCII and a binary `writeFormat` and at
+  `writePrecision 3`;
+  `Test-bdfDdtMovingMesh -variableStep` checks the observed order,
+  exactness, the implicit form and the conservation law with a variable step
+  on a moving mesh.
 - A method of manufactured solutions tutorial for finite strains,
   `tutorials/solids/hyperelasticity/manufacturedSolution`, with a
   compressible neo-Hookean solid and the total Lagrangian solid model. A
