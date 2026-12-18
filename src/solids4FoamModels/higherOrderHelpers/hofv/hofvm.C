@@ -297,10 +297,83 @@ Foam::tmp<Foam::fvVectorMatrix> Foam::hofvm::d2dt2(const volVectorField& D)
 {
     // The inertia block of the approximate Jacobian: the acceleration of the
     // cell values. The coupling to the stencil cells that the cell averaging
-    // in the residual (hofvc::d2dt2) adds is neglected, which affects only
-    // the convergence rate when this matrix preconditions a Jacobian-free
-    // Newton-Krylov solution
+    // in the residual (hofvc::d2dt2) adds is not included here. Where the
+    // matrix has the stencil sparsity, cellAverageIntoPETScMatrix adds it;
+    // otherwise it is neglected, which affects only the convergence rate
+    // when this matrix preconditions a Jacobian-free Newton-Krylov solution
     return fvm::d2dt2(D);
+}
+
+
+void Foam::hofvm::cellAverageIntoPETScMatrix
+(
+    Mat jac,
+    const foamPetscSnesHelper& petscSnesHelper,
+    const leastSquaresScheme& reconstruction,
+    const scalarField& diagCoeffs,
+    const label rowOffset,
+    const label colOffset
+)
+{
+    // The residual does not average cell-average unknowns, and a zero term
+    // (steady state) has no coefficients to spread
+    if
+    (
+        reconstruction.cellAverageUnknowns()
+     || gMax(mag(diagCoeffs)) < VSMALL
+    )
+    {
+        return;
+    }
+
+    const fvMesh& mesh = reconstruction.mesh();
+    const label nScalarEqns = nDisplacementEqns(mesh);
+
+    auto& cellStencils = compactListListCRef
+    (
+        reconstruction.stencil().cellsStencil()
+    );
+    auto& averageCoeffs = compactListListCRef
+    (
+        reconstruction.cellAverageValueCoeffs()
+    );
+
+    label blockSize = -1;
+    AssertPETSc(MatGetBlockSize(jac, &blockSize));
+    List<PetscScalar> values(blockSize*blockSize, 0.0);
+
+    forAll(diagCoeffs, cellI)
+    {
+        const labelUList cellStencil = cellStencils[cellI];
+        const UList<scalar> coeffs = averageCoeffs[cellI];
+        const PetscInt globalRow =
+            petscSnesHelper.globalCells().toGlobal(cellI);
+
+        // Coefficients are ordered as the cell stencil followed by the cell
+        // itself. The diagonal already holds diagCoeffs, so one is
+        // subtracted from the coefficient of the cell itself
+        forAll(coeffs, coeffI)
+        {
+            const bool ownCell = coeffI >= cellStencil.size();
+            const PetscInt globalCol =
+                ownCell ? globalRow : PetscInt(cellStencil[coeffI]);
+            const scalar weight =
+                ownCell ? coeffs[coeffI] - 1.0 : coeffs[coeffI];
+
+            addTensorCoeff
+            (
+                jac,
+                values,
+                diagCoeffs[cellI]*weight*I,
+                globalRow,
+                globalCol,
+                blockSize,
+                nScalarEqns,
+                rowOffset,
+                colOffset
+            );
+        }
+    }
 }
 
 

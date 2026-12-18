@@ -105,12 +105,18 @@ release. For complete commit-level details and contributor information, see the
   and the cell average are both weighted sums with constant weights, so any
   `d2dt2Schemes` and `ddtSchemes` scheme can be used. The results are
   unchanged for `kExactLeastSquares`, whose unknowns are cell averages, and
-  in steady cases. The approximate Jacobian (the preconditioner) still has
-  the diagonal mass matrix, so the Krylov iterations rise by 30-80 % at small
-  time steps (20-30 % longer runs in that case); a consistent preconditioner
-  is to follow. `Test-highOrderGrad` also checks that `cellAverageValues()`
-  reproduces the exact cell averages of polynomials up to the reconstruction
-  order.
+  in steady cases. With `highOrderJacobian true`, the approximate Jacobian
+  (the preconditioner) of the `linearGeometryTotalDisplacement` and
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` models holds the same
+  averaging weights (new `hofvm::cellAverageIntoPETScMatrix`), and the Krylov
+  iterations in serial runs are about the same as with the centre values.
+  With `highOrderJacobian false` it keeps the diagonal mass matrix, because
+  the weights extend over the reconstruction stencil and do not fit the
+  compact matrix; the `nonLinearGeometryUpdatedLagrangian` model also keeps
+  it. The Krylov iterations then rise by 30-80 % at small time steps (20-30 %
+  longer runs in that case). `Test-highOrderGrad` also checks that
+  `cellAverageValues()` reproduces the exact cell averages of polynomials up
+  to the reconstruction order.
 - The `dynamic` mode of the hyperelastic `manufacturedSolution` tutorial
   starts from the exact solution history, so that the time scheme runs at its
   full order from the first time step. The new

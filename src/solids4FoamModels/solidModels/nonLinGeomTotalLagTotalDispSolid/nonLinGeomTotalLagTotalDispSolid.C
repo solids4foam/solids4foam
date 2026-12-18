@@ -1902,6 +1902,11 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
             transientJ -= dampingCoeff()*rho()*fvmDdtVectorCompat(D);
         }
 
+        // The residual holds the cell averages of the inertia and damping
+        // terms. Keep their diagonal coefficients, so that the coupling to
+        // the stencil cells can be added below
+        const scalarField timeTermsDiag(transientJ.diag());
+
 #ifdef OPENFOAM_COM
         // Add the linearisation of the implicit fvOptions terms (Sp*D) in the
         // residual. Only the matrix coefficients are inserted, so the explicit
@@ -1915,6 +1920,11 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
         foamPetscSnesHelper::InsertFvMatrixIntoPETScMatrix
         (
             transientJ, jac, 0, 0, solidModel::twoD() ? 2 : 3
+        );
+
+        hofvm::cellAverageIntoPETScMatrix
+        (
+            jac, *this, reconstruction, timeTermsDiag
         );
     }
     else
