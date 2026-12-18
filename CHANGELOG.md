@@ -1815,6 +1815,24 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `leastSquaresS4f`: the test that decides whether a cell's face stencil is
+  rank-deficient, and so takes the wider point-cell stencil, no longer uses
+  `eigenValues(symmTensor)` (#863). Its errors depend on the variant. On
+  OpenFOAM.com it treats the stencil tensor as diagonal on cells smaller
+  than about 1 cm, and so misses almost every rank-deficient stencil not
+  aligned with the axes, which then keeps the face stencil. On larger cells
+  a repeated eigenvalue gives a complex root, so about half of the full-rank
+  wall cells of a rotated hex mesh take the wider stencil without need and
+  fill the log with warnings. On OpenFOAM.org, which sets a complex root to
+  zero, about half of those full-rank cells are flagged at every cell size,
+  and some stencils stop the run with a fatal "Eigenvalue calculation
+  failed" error. On foam-extend almost every rotated full-rank wall cell is
+  flagged below about 1 cm, and about half above it. The test now uses the
+  closed-form trigonometric eigenvalues of a symmetric tensor, which are
+  scale-free and exact for repeated eigenvalues, and gives the same answer
+  on every variant. The new `Test-leastSquaresS4fRankTest` application, run
+  by the `cooksMembrane` regression test, checks it for cell sizes from
+  1e-6 to 1e3.
 - The high-order Jacobian (`highOrderJacobian true`) with
   `kExactLeastSquares` or `pointLeastSquares` assembles symmetry-plane faces
   with the coefficient layout of these schemes: the physical neighbours, the

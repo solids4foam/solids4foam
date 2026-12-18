@@ -154,20 +154,6 @@ namespace
         return emptyDirs;
     }
 
-    bool illConditioned
-    (
-        const symmTensor& dd,
-        const symmTensor& emptyDirs,
-        scalar& lambdaMin,
-        scalar& lambdaMax
-    )
-    {
-        const symmTensor ddc(dd + (tr(dd)/3.0)*emptyDirs);
-        minMaxEigenValues(ddc, lambdaMin, lambdaMax);
-
-        return lambdaMax < VSMALL || lambdaMin <= minEigenRatio*lambdaMax;
-    }
-
 
     // The eigen-decomposition of a symmetric tensor by cyclic Jacobi
     // rotations: T = sum_i lambda_i e_i e_i^T. Each rotation zeroes one
@@ -428,6 +414,21 @@ Foam::leastSquaresS4fVectors::~leastSquaresS4fVectors()
 
 
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //
+
+bool Foam::leastSquaresS4fVectors::illConditioned
+(
+    const symmTensor& dd,
+    const symmTensor& emptyDirs,
+    scalar& lambdaMin,
+    scalar& lambdaMax
+)
+{
+    const symmTensor ddc(dd + (tr(dd)/3.0)*emptyDirs);
+    minMaxEigenValues(ddc, lambdaMin, lambdaMax);
+
+    return lambdaMax < VSMALL || lambdaMin <= minEigenRatio*lambdaMax;
+}
+
 
 void Foam::leastSquaresS4fVectors::calcLeastSquaresVectors() const
 {
