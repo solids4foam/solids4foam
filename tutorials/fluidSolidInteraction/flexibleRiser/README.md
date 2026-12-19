@@ -102,7 +102,8 @@ the square of the time-step.
   with no tension.
 - PETSc, for the solid solver. `Allrun` exits without a message if PETSc is
   not found.
-- `python3`, standard library only, for `projectRingPoints.py`.
+- `python3`, standard library only, for `projectRingPoints.py`, and with
+  `numpy` and `matplotlib` for the optional `plotRiserResponse.py`.
 
 ---
 
@@ -135,6 +136,23 @@ directories in a run to `endTime`. A time directory of the coupled part takes
 about 0.4 GB on 8 processors, so a full run takes roughly 20 GB, and about
 twice that once `reconstructPar` has run at the end of `./Allrun parallel`.
 `projectRingPoints.py` reads the points in binary or in ascii.
+
+The `riserAxis` function object in `system/controlDict`
+(`solidPointDisplacementAlongLine`) writes the displacement of the 101 mesh
+points on the axis of the riser every 8 time-steps (0.125 time units) to
+`postProcessing/<startTime>/solidPointDisplacementAlongLine_riserAxis.dat`,
+about 8 MB in a run to `endTime`. From this file
+
+```bash
+python3 plotRiserResponse.py
+```
+
+writes three figures, after Figs. 7.24 to 7.26 of Jaiman and Joshi (2021):
+the power spectrum and the root mean square of the in-line and cross-flow
+displacement along the riser (`riserSpectrumRms.png`), the response envelope
+(`riserEnvelope.png`), and the displacement against time and position along
+the riser (`riserSpaceTime.png`). It uses the samples from `t = 130` on;
+`--start` and `--end` change this.
 
 To continue a stopped run from the last written time, set
 `startFrom latestTime;` in `system/controlDict` and start the solver again.

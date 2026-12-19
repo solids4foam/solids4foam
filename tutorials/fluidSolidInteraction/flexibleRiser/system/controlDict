@@ -83,6 +83,16 @@ functions
         type                solidPointDisplacement;
         point               (0 0 -22.5);
     }
+    riserAxis
+    {
+        // The displacement of the 101 points on the axis of the riser, every
+        // 8 time-steps (0.125 time units), for plotRiserResponse.py
+        type                solidPointDisplacementAlongLine;
+        startPoint          (0 0 -50);
+        endPoint            (0 0 0);
+        writeControl        timeStep;
+        writeInterval       8;
+    }
     fsiConvData
     {
         type                fsiConvergenceData;
