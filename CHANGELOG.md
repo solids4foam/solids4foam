@@ -1911,7 +1911,10 @@ release. For complete commit-level details and contributor information, see the
   coarsest mesh of the verification study (16 x 16, time step 0.2 s) the drift
   halved the smallest fluid cell by t = 70 s, the fluid solves stopped
   converging, and runs could stop with an error in the solid solver (#891).
-  The midpoint peak, trough and mean of the tutorial change by at most 0.12%.
+  The mesh equation is discretised without a non-orthogonal correction, which
+  the motion solver would lag by one coupling iteration: on a 128 x 128 mesh
+  that correction did not settle and the coupling stalled. The midpoint peak,
+  trough and mean of the tutorial change by at most 0.06%.
   `regressionTest.sh` checks the drift. foam-extend keeps `velocityLaplacian`.
 - `linearGeometryTotalDisplacement` now refuses `solvePressure` with the
   high-order Jacobian, as the total-Lagrangian solver does: that Jacobian
