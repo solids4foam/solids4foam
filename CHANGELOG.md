@@ -967,6 +967,14 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- The tutorials that lag the preconditioner (`snes_lag_preconditioner -2`) now
+  also lag its matrix (`snes_lag_jacobian -2`). The matrix is then assembled
+  once per time step, like the preconditioner, and not at every Newton
+  iteration, where it was not used. The Newton Jacobian is the matrix-free
+  one (`snes_mf_operator`), so the Newton iterations are unchanged. The
+  results of the solid models are unchanged; those of `newtonIcoFluid` change
+  within the solver tolerance. Cases with an expensive matrix assembly gain
+  the most: `cylinderInChannel` with `newtonIcoFluid` runs about 14 % faster.
 - `src/solids4FoamModels/materialModels` is removed. The thermal model moves,
   unchanged, to `src/solids4FoamModels/thermalModel`; downstream code that
   includes its headers through `lnInclude` is not affected. The material
