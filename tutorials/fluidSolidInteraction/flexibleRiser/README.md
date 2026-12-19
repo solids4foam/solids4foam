@@ -1,5 +1,5 @@
 ---
-sort: 16
+sort: 17
 ---
 
 # Flexible riser in a uniform current: `flexibleRiser`
@@ -104,6 +104,8 @@ the square of the time-step.
   not found.
 - `python3`, standard library only, for `projectRingPoints.py`, and with
   `numpy` and `matplotlib` for the optional `plotRiserResponse.py`.
+- ParaView, for the optional `plotRiserVortices.py`, which runs with its
+  `pvbatch`. Checked with ParaView 5.13.
 
 ---
 
@@ -153,6 +155,21 @@ displacement along the riser (`riserSpectrumRms.png`), the response envelope
 (`riserEnvelope.png`), and the displacement against time and position along
 the riser (`riserSpaceTime.png`). It uses the samples from `t = 130` on;
 `--start` and `--end` change this.
+
+From the fields at one written time,
+
+```bash
+pvbatch plotRiserVortices.py --time 300
+```
+
+writes two figures, after Fig. 7.27 of Jaiman and Joshi (2021): the
+Z-vorticity on six cross-sections of the wake, where its size is above 0.5,
+with the deformed riser coloured by the size of its displacement
+(`riserVortexSections.png`), and the iso-surfaces of the Q-criterion at
+Q = 0.1, coloured by the Z-vorticity (`riserQCriterion.png`). It reads the
+reconstructed fields, or the decomposed ones if there are none, and without
+`--time` it uses the last written time. `--sections`, `--omega` and `--q`
+change the cross-sections and the two thresholds.
 
 To continue a stopped run from the last written time, set
 `startFrom latestTime;` in `system/controlDict` and start the solver again.
@@ -311,13 +328,18 @@ solver tolerance of 1e-9. Checked:
 - `./Allrun parallel` from a clean case with OpenFOAM v2606 on 8 processors,
   shortened to six time-steps with the coupling on from the third: it runs
   to the end;
+- the same with OpenFOAM v2412, shortened to six time-steps with the
+  coupling on from the second: the five coupled time-steps are accepted
+  after three to five coupling iterations, with 3 to 17 iterations of the
+  mesh motion solver, and the `riserAxis` output at `z = -22.5` equals that
+  of `pointDisp`;
 - a coupled time-step takes about 12 % longer than with `velocityLaplacian`
   when both converge.
 
 Not checked:
 
 - a coupled run with these mesh motion settings beyond six coupled
-  time-steps, or with OpenFOAM v2412;
+  time-steps;
 - whether `velocityLaplacian` keeps the mesh when its solutions converge;
 - the value of `outerCorrAbsoluteTolerance`, which is an estimate.
 
