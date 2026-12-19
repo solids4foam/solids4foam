@@ -45,11 +45,6 @@ solvers
             sub_pc_type                     lu;
             snes_lag_preconditioner_persists true;
             snes_lag_preconditioner         "-2";
-
-            // Build the preconditioning matrix once per nonlinear solve, like
-            // the preconditioner. Otherwise it is rebuilt at every Newton
-            // iteration and not used. The Newton Jacobian is the matrix-free
-            // one (snes_mf_operator), so Newton convergence is not affected
             snes_lag_jacobian_persists true;
             snes_lag_jacobian               "-2";
         }

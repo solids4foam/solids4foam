@@ -34,10 +34,6 @@ solvers
 
             snes_mf_operator;
 
-            // Build the preconditioner and its matrix once per nonlinear solve
-            // (here once per time step) and reuse them in its later Newton
-            // iterations. The Newton Jacobian is the matrix-free one
-            // (snes_mf_operator), so only the linear solver is affected
             snes_lag_preconditioner "-2";
             snes_lag_preconditioner_persists true;
             snes_lag_jacobian "-2";
