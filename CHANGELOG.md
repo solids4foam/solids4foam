@@ -42,6 +42,19 @@ release. For complete commit-level details and contributor information, see the
   `kovasznayFlowVelocity` condition gives the exact velocity, also at the face
   quadrature points, and its `regressionTest.sh` checks the convergence, the
   stagnation-point flow and the k = 3 errors on two meshes.
+- The `taylorCouetteFlow` tutorial verifies the high-order `newtonIcoFluid`
+  residual on curved walls, with the steady flow between two concentric
+  cylinders, the inner one rotating, on an annulus mesh whose walls are
+  polygons. Its `verification/Allverify` checks that the k = 3 residual
+  reproduces a rigid rotation to round-off, and then runs two mesh refinement
+  studies. With the exact velocity at the wall face points k = 3 converges at
+  fourth order in the velocity and the pressure. With the velocity of the
+  rotating wall, which differs from the exact velocity by the O(h^2) distance
+  between the flat faces and the cylinders, it converges at second order, so
+  curved walls need a curved boundary treatment to keep high order. The
+  tutorial's `taylorCouetteVelocity` condition gives either velocity, also at
+  the face quadrature points, and its `regressionTest.sh` checks the
+  convergence, the rigid rotation and the k = 3 errors on two meshes.
 - `solids4Foam::requirePetscWithHypreOrExitSilently` in
   `solids4FoamScripts.sh` skips a case, as `requirePetscOrExitSilently` does
   without PETSc, when PETSc is built without hypre. The `kovasznayFlow`,
