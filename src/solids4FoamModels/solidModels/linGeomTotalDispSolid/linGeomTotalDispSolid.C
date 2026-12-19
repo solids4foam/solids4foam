@@ -1545,6 +1545,11 @@ label linGeomTotalDispSolid::formJacobian
             transientJ -= dampingCoeff()*rho()*fvmDdtVectorCompat(D);
         }
 
+        // With highOrderResidual, the residual holds the cell averages of the
+        // inertia and damping terms. Keep their diagonal coefficients, so
+        // that the coupling to the stencil cells can be added below
+        const scalarField timeTermsDiag(transientJ.diag());
+
 #ifdef OPENFOAM_COM
         // Add the linearisation of the implicit fvOptions terms (Sp*D) in the
         // residual. Only the matrix coefficients are inserted, so the explicit
@@ -1559,6 +1564,16 @@ label linGeomTotalDispSolid::formJacobian
         (
             transientJ, jac, 0, 0, solidModel::twoD() ? 2 : 3
         );
+
+        // Without highOrderResidual, the residual has the cell-centre values
+        // of these terms, so the diagonal coefficients above are complete
+        if (highOrderResidual())
+        {
+            hofvm::cellAverageIntoPETScMatrix
+            (
+                jac, *this, reconstruction, timeTermsDiag
+            );
+        }
     }
     else
     {

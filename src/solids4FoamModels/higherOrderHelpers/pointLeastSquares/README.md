@@ -89,8 +89,14 @@ averages of the reconstructed acceleration and velocity,
 average are weighted sums with constant weights, so on a fixed mesh this
 equals the time scheme applied to the cell averages of the displacement, for
 any scheme. The derivatives at the cell centres would limit the transient
-terms to second order in space. The approximate Jacobian (the
-preconditioner) keeps the diagonal mass matrix, without the averaging
-weights, which slows the Krylov convergence at small time steps but does not
-change the converged solution. For `kExactLeastSquares`, whose unknowns are
+terms to second order in space. For `kExactLeastSquares`, whose unknowns are
 cell averages, the derivatives are used as they are.
+
+The approximate Jacobian (the preconditioner) holds the averaging weights
+only with `highOrderJacobian true`, in the `linearGeometryTotalDisplacement`
+and `nonLinearGeometryTotalLagrangianTotalDisplacement` models: the weights
+extend over the reconstruction stencil, which that matrix already covers.
+With `highOrderJacobian false`, and in the
+`nonLinearGeometryUpdatedLagrangian` model, it keeps the diagonal mass
+matrix, which slows the Krylov convergence at small time steps but does not
+change the converged solution.
