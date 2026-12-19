@@ -40,6 +40,7 @@ Author
 #include "interpolationTable.H"
 #include "primitivePatchInterpolation.H"
 #include "CompactListList.H"
+#include "quadratureValuePatchField.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -52,7 +53,8 @@ namespace Foam
 
 class fixedDisplacementFvPatchVectorField
 :
-    public fixedValueFvPatchVectorField
+    public fixedValueFvPatchVectorField,
+    public quadratureValuePatchField<vector>
 {
     // Private Data
 
@@ -172,6 +174,19 @@ public:
                 return totalDisp_;
             }
 
+            //- Return true if the point displacement field is set from the
+            //  patch face values
+            Switch enforcePointPatchField() const
+            {
+                return enforcePointPatchField_;
+            }
+
+            //- Return true if the displacement is given by a time series
+            bool timeVarying() const
+            {
+                return dispSeries_.size() > 0;
+            }
+
         // Evaluation functions
 
             //- Update the coefficients associated with the patch field
@@ -186,12 +201,21 @@ public:
             //  evaluation of the gradient of this patchField
             virtual tmp<Field<vector> > gradientBoundaryCoeffs() const;
 
-#ifndef FOAMEXTEND
             //- Return face quadrature points values,
             //  used for high order solvers
             virtual autoPtr<CompactListList<vector>>
             evaluateQuadrature() const;
-#endif
+
+            //- Return the values at the face quadrature points of the
+            //  high-order least-squares scheme
+            //  This returns evaluateQuadrature(), which derived patch fields
+            //  may override, so it uses the quadrature of the displacement
+            //  least-squares scheme of the solid model, and quad must have the
+            //  same face quadrature points
+            virtual autoPtr<CompactListList<vector>> quadratureValues
+            (
+                const fvMeshQuadrature&
+            ) const;
 
         // Mapping functions
 

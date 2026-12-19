@@ -1,4 +1,6 @@
+ifeq ($(SOLIDS4FOAM_ROOT),)
 SOLIDS4FOAM_ROOT := ../../../../..
+endif
 
 sinclude $(SOLIDS4FOAM_ROOT)/etc/wmake-options
 sinclude $(SOLIDS4FOAM_ROOT)/../etc/wmake-options
@@ -27,4 +29,6 @@ EXE_INC = \
     -I$(LIB_SRC)/OSspecific/POSIX/lnInclude
 
 LIB_LIBS = \
-    -lfiniteVolume
+    -lfiniteVolume \
+    -L$(FOAM_MODULE_LIBBIN) \
+    -lsolids4FoamModels

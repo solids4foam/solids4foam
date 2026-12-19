@@ -178,6 +178,11 @@ class fluidModel
         //  interface called mesh.updated()
         bool fsiMeshUpdateChanged_;
 
+        //- Flag to let the fluid model know that it is coupled to a solid by
+        //  a fluid-solid interface, which shares its Time; set by the
+        //  fluid-solid interface when it creates the fluid model
+        bool fsiCoupled_;
+
         //- Ptr list of global poly patches
         //  This is a copy of a patch which is reconstructed in full on each
         //  processor. This is convenient for interpolating between two patches
@@ -200,6 +205,17 @@ class fluidModel
 #else
         uniformDimensionedVectorField readG() const;
 #endif
+
+        //- Restore the fluxCorrectedVelocity boundary values of U and of its
+        //  old-time levels
+        //  The fluxCorrectedVelocity condition is derived from zeroGradient
+        //  and so does not read the "value" entry that it writes: on restart,
+        //  the normal component of the patch value is replaced by the
+        //  zero-gradient extrapolation, and a restarted run then differs from
+        //  a continuous one. The current time level is re-derived from phi,
+        //  which does persist its boundary values, whereas the old-time
+        //  levels, for which phi is not written, are read back from disk
+        void correctFluxCorrectedVelocityBoundaries();
 
         //- Disallow default bitwise copy construct
         fluidModel(const fluidModel&);
@@ -226,6 +242,13 @@ protected:
 
         //- Calculate the Courant number
         void CourantNo() const;
+
+        //- On foam-extend, stop with a fatal error if the mesh is moving, the
+        //  ddt scheme is backward and the time-step has changed, because the
+        //  foam-extend backward meshPhi then does not conserve volume.
+        //  ddtName is the ddt scheme entry used for meshPhi, by default
+        //  "ddt(U)". Does nothing on OpenFOAM.com and OpenFOAM.org
+        void checkBackwardMeshPhi(const word& ddtName = word::null) const;
 
 #if FOAMEXTEND
         //- Calculate the Courant number
@@ -499,6 +522,10 @@ public:
             }
 #endif
 
+            //- Prepare finite volume models for a mesh update
+            virtual void preUpdateMesh()
+            {}
+
             //- Non-const access to the fsiMeshUpdate flag
             virtual bool& fsiMeshUpdate()
             {
@@ -509,6 +536,12 @@ public:
             virtual bool& fsiMeshUpdateChanged()
             {
                 return fsiMeshUpdateChanged_;
+            }
+
+            //- Non-const access to the fsiCoupled flag
+            virtual bool& fsiCoupled()
+            {
+                return fsiCoupled_;
             }
 
             //- Patch viscous force (N/m2)
@@ -594,7 +627,8 @@ public:
             //- This function will check that the p field was read from disk
             virtual void pisRequired();
 
-            //- Make the global poly patches
+            //- Make the global poly patches; the name none gives no
+            //  global patch (an interface without a fluid patch)
             void makeGlobalPatches(const wordList& patchNames) const;
 
             //- Return const-access to the global poly patches

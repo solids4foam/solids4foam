@@ -39,6 +39,7 @@ Author
 #include "fixedValueFvPatchFields.H"
 #include "interpolationTable.H"
 #include "CompactListList.H"
+#include "quadratureValuePatchField.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -51,7 +52,8 @@ namespace Foam
 
 class fixedRotationFvPatchVectorField
 :
-    public fixedValueFvPatchVectorField
+    public fixedValueFvPatchVectorField,
+    public quadratureValuePatchField<vector>
 {
 
     // Private Data
@@ -173,14 +175,23 @@ public:
             //  evaluation of the gradient of this patchField
             virtual tmp<Field<vector> > gradientBoundaryCoeffs() const;
 
-#ifndef FOAMEXTEND
             //- Return face quadrature points values,
             //  used for high order solvers
             //  The rigid rotation displacement is evaluated exactly at each
             //  quadrature point rather than assumed constant over the face
             virtual autoPtr<CompactListList<vector>>
             evaluateQuadrature() const;
-#endif
+
+            //- Return the values at the face quadrature points of the
+            //  high-order least-squares scheme
+            //  This returns evaluateQuadrature(), which derived patch fields
+            //  may override, so it uses the quadrature of the displacement
+            //  least-squares scheme of the solid model, and quad must have the
+            //  same face quadrature points
+            virtual autoPtr<CompactListList<vector>> quadratureValues
+            (
+                const fvMeshQuadrature&
+            ) const;
 
         //- Write
         virtual void write(Ostream&) const;

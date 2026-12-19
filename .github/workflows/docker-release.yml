@@ -8,6 +8,11 @@ on:
         required: true
         type: string
 
+# The GITHUB_TOKEN is only needed to read the repository; Docker Hub uses its
+# own secrets
+permissions:
+  contents: read
+
 jobs:
   build-and-push:
     runs-on: ubuntu-22.04
@@ -16,6 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         image:
+          - { name: "openfoam-v2612", file: ".docker/Dockerfile.openfoamv2612" }
           - { name: "openfoam-v2512", file: ".docker/Dockerfile.openfoamv2512" }
           - { name: "openfoam-v2412", file: ".docker/Dockerfile.openfoamv2412" }
           - { name: "openfoam-v2312", file: ".docker/Dockerfile.openfoamv2312" }

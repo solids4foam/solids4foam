@@ -1,4 +1,6 @@
-SOLIDS4FOAM_ROOT := ../../../../..
+ifeq ($(SOLIDS4FOAM_ROOT),)
+SOLIDS4FOAM_ROOT := $(shell d="$(CURDIR)"; while [ "$$d" != "/" ]; do if [ -f "$$d/etc/wmake-options" ] && [ -d "$$d/src/solids4FoamModels" ]; then echo "$$d"; exit 0; fi; d="$$(dirname "$$d")"; done)
+endif
 
 sinclude $(SOLIDS4FOAM_ROOT)/etc/wmake-options
 sinclude $(SOLIDS4FOAM_ROOT)/../etc/wmake-options
@@ -6,7 +8,6 @@ sinclude $(SOLIDS4FOAM_ROOT)/../etc/wmake-options
 EXE_INC = \
     $(VERSION_SPECIFIC_INC) \
     -I$(SOLIDS4FOAM_ROOT)/ThirdParty/eigen3 \
-    -I$(SOLIDS4FOAM_ROOT)/src/blockCoupledSolids4FoamTools/lnInclude \
     -I$(SOLIDS4FOAM_ROOT)/src/RBFMeshMotionSolver/lnInclude \
     -I$(SOLIDS4FOAM_ROOT)/src/solids4FoamModels/lnInclude \
     -I$(SOLIDS4FOAM_ROOT)/src/solids4FoamModels/numerics/compatibilityFunctions \
@@ -69,6 +70,5 @@ LIB_LIBS = \
     -lmeshTools \
     -ltopoChangerFvMesh \
     -L$(FOAM_MODULE_LIBBIN) \
-    -lblockCoupledSolids4FoamTools \
     -lRBFMeshMotionSolver \
     -lsolids4FoamModels

@@ -1,0 +1,101 @@
+# Base Docker images
+
+The solids4foam CI workflows and release images (`.docker/Dockerfile.*`) are
+built on base images that hold OpenFOAM and, optionally, PETSc and Gmsh. This
+folder holds the Dockerfiles of these base images.
+
+## Images built by the workflow
+
+These images are on Ubuntu 24.04.
+
+- `Dockerfile.openfoamv2612-ubuntu24.04`: OpenFOAM-v2612 on Ubuntu 24.04,
+  published as `philippic/openfoam-v2612:ubuntu-24.04`. It compiles OpenFOAM
+  from the release source, as there are no v2612 Debian packages, with the
+  layout, options and system libraries of the packages.
+- `Dockerfile.openfoamv2512-ubuntu24.04`: OpenFOAM-v2512 on Ubuntu 24.04,
+  installed from the OpenCFD packages, published as
+  `philippic/openfoam-v2512:ubuntu-24.04`.
+- `Dockerfile.petsc`: adds PETSc with MUMPS and HYPRE, without OpenMP and with
+  the system OpenBLAS, published with the tag suffix
+  `-petsc-no-openmp-system-blas`.
+- `Dockerfile.gmsh`: adds Gmsh, for the regression tests, published with the
+  tag suffix `-petsc-no-openmp-system-blas-gmsh`.
+
+Each layer is built on the previous one, given as the `BASE` build argument,
+here for v2512:
+
+```bash
+cd .docker/base
+docker build -t philippic/openfoam-v2512:ubuntu-24.04 \
+    -f Dockerfile.openfoamv2512-ubuntu24.04 .
+docker build --build-arg BASE=philippic/openfoam-v2512:ubuntu-24.04 \
+    -t philippic/openfoam-v2512:ubuntu-24.04-petsc-no-openmp-system-blas \
+    -f Dockerfile.petsc .
+BASE=philippic/openfoam-v2512:ubuntu-24.04-petsc-no-openmp-system-blas
+docker build --build-arg BASE="${BASE}" \
+    -t "${BASE}-gmsh" \
+    -f Dockerfile.gmsh .
+```
+
+The Dockerfiles also build on arm64, for local use. There, Gmsh is the one of
+the distribution, as its website has Linux binaries for amd64 only.
+
+The `docker-base-images.yml` workflow does the same. It runs on pull requests
+that change this folder, to check that the images still build, and pushes them
+to Docker Hub when it is run manually with `push` ticked. The v2612 image takes
+about 3.5 hours to compile, so it is built by manual runs only: check a change
+to its Dockerfile, or to the layers on top of it, with a manual run on the
+branch.
+
+## Images of the older OpenFOAM versions
+
+The base images of the older versions are on Ubuntu 22.04 or 20.04. Their
+Dockerfiles are kept here so that it is clear what the images hold, and so that
+they can be rebuilt. No workflow builds or publishes them.
+
+- `Dockerfile.openfoamv2412-ubuntu22.04`: OpenFOAM-v2412, published as
+  `philippic/openfoam-v2412:ubuntu-22.04`.
+- `Dockerfile.openfoam9-ubuntu20.04`: OpenFOAM-9, published as
+  `philippic/openfoam-9-ubuntu20.04:latest`.
+- `Dockerfile.foamextend41-ubuntu20.04`: foam-extend-4.1, published as
+  `philippic/foam-extend-4.1-ubuntu20.04:latest`.
+- `Dockerfile.foamextend41-systemopenmpi`: rebuilds foam-extend-4.1 with the
+  OpenMPI of Ubuntu, which PETSc also uses. It is only needed below the PETSc
+  layer.
+
+OpenFOAM-v2312 has no Dockerfile of its own: its PETSc image is built on
+`opencfd/openfoam-dev:2312`.
+
+`Dockerfile.petsc` adds PETSc to each of them. The published images are:
+
+- `philippic/openfoam-v2412:ubuntu-22.04-petsc-no-openmp-system-blas`
+- `philippic/openfoam-v2312:ubuntu-22.04-petsc-no-openmp-system-blas`
+- `philippic/openfoam-9:ubuntu20.04-petsc-no-openmp-system-blas`
+- `philippic/foam-extend-4.1:ubuntu20.04-petsc-no-openmp-system-blas`
+
+The last two are also published with Gmsh, with `-gmsh` added to the tag. The
+foam-extend images run as `dockeruser`, which the PETSc and Gmsh layers need
+to know:
+
+```bash
+cd .docker/base
+TAG=philippic/foam-extend-4.1:ubuntu20.04-petsc-no-openmp-system-blas
+docker build -t philippic/foam-extend-4.1-ubuntu20.04:latest \
+    -f Dockerfile.foamextend41-ubuntu20.04 .
+docker build -t foam-extend-4.1-systemopenmpi \
+    -f Dockerfile.foamextend41-systemopenmpi .
+docker build --build-arg BASE=foam-extend-4.1-systemopenmpi \
+    --build-arg FINAL_USER=dockeruser -t "${TAG}" -f Dockerfile.petsc .
+docker build --build-arg BASE="${TAG}" \
+    --build-arg FINAL_USER=dockeruser -t "${TAG}-gmsh" -f Dockerfile.gmsh .
+```
+
+The OpenFOAM-9 and foam-extend-4.1 images change the OpenFOAM source with the
+files in `patches`. These hold the fixes in `optionalFixes`, and three changes
+that solids4foam does not need: `backwardDdtScheme.C` for OpenFOAM-9, and
+`EulerDdtScheme.C` and `meshObjectBase.H` for foam-extend-4.1. They are kept
+because the published images, with which the regression tests run, contain them.
+
+A rebuilt image can give slightly different results, for example with newer
+system packages. Run the regression tests with it before publishing it under
+an existing tag.

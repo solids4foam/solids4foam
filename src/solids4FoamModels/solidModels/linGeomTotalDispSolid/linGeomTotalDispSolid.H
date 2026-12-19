@@ -37,6 +37,9 @@ SourceFiles
 #define linGeomTotalDispSolid_H
 
 #include "solidModel.H"
+#include "mechanicalConstitutiveLawManager.H"
+#include "integrationPointTopologies.H"
+#include "mat66.H"
 #include "volFields.H"
 #include "surfaceFields.H"
 #include "pointFields.H"
@@ -66,6 +69,10 @@ class linGeomTotalDispSolid
 {
     // Private data
 
+        //- Material tangent at mesh faces, for the high-order Jacobian.
+        //  Held here so it is allocated once rather than per assembly
+        mutable List<mat66> faceMaterialTangent_;
+
         //- Implicit stiffness; coefficient of the Laplacian term
         //  The value of this term only affects convergence and not the answer
         //  In the case of Hookean elasticity, (2*mu + lambda) is the optimum
@@ -83,6 +90,17 @@ class linGeomTotalDispSolid
         //  Used in the pressure Jacobian when solvePressure is enabled
         const volScalarField rKappa_;
 
+        //- The laws' own volumetric response, K*tr(epsilon)
+        //  Only built when solvePressure is enabled on the constitutive-law
+        //  framework. Asking for it is what leaves the stress without its
+        //  volumetric part, which is the part the solved pressure supplies;
+        //  the value is what checkVolumetricClosure compares against the
+        //  relation the pressure equation was written for
+        mutable autoPtr<volScalarField> volumetricResponsePtr_;
+
+        //- Set once that comparison has been made
+        mutable bool volumetricClosureChecked_ = false;
+
         //- Acceleration field
         //  Only used by the explicit solution scheme
         volVectorField A_;
@@ -98,17 +116,48 @@ class linGeomTotalDispSolid
 
     // Private Member Functions
 
+        //- Return the implicit stiffness, from the constitutive law framework
+        tmp<volScalarField> makeImpK() const;
+
+        //- Return the reciprocal of the bulk modulus, from the constitutive
+        //  law framework
+        tmp<volScalarField> makeRKappa() const;
+
+        //- Update the stress at the face quadrature points of the high-order
+        //  discretisation.
+        //  The high-order discretisation does not exist on foam-extend
+        void correctStressQuad();
+
+        //- Somewhere for the laws to put their volumetric response
+        volScalarField& volumetricResponse() const;
+
+        //- Refuse a law whose volumetric response is not the one the
+        //  pressure equation was written for
+        void checkVolumetricClosure() const;
+
+        //- Replace the volumetric part of the stress with the solved pressure
+        void replaceVolumetricStress(const volScalarField& p);
+
+        //- Update the cell-centred stress
+        void correctStress();
+
+        //- This model smooths the hydrostatic stress on request, in
+        //  correctStress(), in its implicit segregated algorithm
+        virtual bool supportsHydrostaticSmoothing() const
+        {
+            return true;
+        }
+
+        //- Return the material tangent at mesh faces, indexed by face, for
+        //  the high-order Jacobian
+        const List<mat66>& faceMaterialTangent
+        (
+            const tangentRequest req
+        ) const;
+
         //- Predict the fields for the next time-step based on the
         //  previous time-steps
         void predict();
-
-        //- Enforce traction boundary conditions on the provided traction field
-        void enforceTractionBoundaries
-        (
-            surfaceVectorField& traction,
-            const volVectorField& D,      // displacement field
-            const surfaceVectorField& n   // unit normals field
-        ) const;
 
         //- Evolve the solid solver using the segregated implicit approach
         bool evolveImplicitSegregated();
@@ -121,7 +170,6 @@ class linGeomTotalDispSolid
 
         //- Evolve the solid solver using the explicit approach
         bool evolveExplicit();
-
         //- Disallow default bitwise copy construct
         linGeomTotalDispSolid(const linGeomTotalDispSolid&);
 
@@ -132,6 +180,11 @@ class linGeomTotalDispSolid
 protected:
 
     // Protected member functions
+
+#ifndef OPENFOAM_COM
+        //- Return optional source per unit volume; empty (no source) by default
+        virtual tmp<volVectorField> fvOptionsSource() const;
+#endif
 
         //- Return nonlinear geometry enumerator
         virtual nonLinearGeometry::nonLinearType nonLinGeom() const

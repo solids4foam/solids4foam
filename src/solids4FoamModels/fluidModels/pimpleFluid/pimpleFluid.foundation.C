@@ -137,8 +137,46 @@ void pimpleFluid::updateRobinFsiInterface(surfaceScalarField& phiHbyA)
                     rAU_.boundaryFieldRef()[patchI] = deltaT/Cn;
                 }
             }
+
+            elasticWallPressureFvPatchScalarField& pRobin =
+                refCast<elasticWallPressureFvPatchScalarField>
+                (
+                    p().boundaryFieldRef()[patchI]
+                );
+
+            // With the viscous term the Robin condition imposes
+            // dp/dn = rho_f*(V - a_n), with V the normal viscous term, and
+            // the pressure equation removes rAU*(V - a_n)*|Sf| from the
+            // flux: rAU*V*|Sf| is added here, so that the converged flux is
+            // unchanged. The condition is updated first, so that the
+            // pressure equation uses the same V
+            if (pRobin.viscousTerm())
+            {
+                pRobin.updateCoeffs();
+
+                phiHbyA.boundaryFieldRef()[patchI] +=
+                    rAU_.boundaryField()[patchI]
+                   *pRobin.viscousNormal()
+                   *mesh().magSf().boundaryField()[patchI];
+            }
         }
-        else if
+    }
+}
+
+
+void pimpleFluid::addMovingWallPressureFlux
+(
+    surfaceScalarField& phiHbyA
+)
+{
+    // The flux rAU*snGrad(p)*|Sf| of the movingWallPressure patches, which
+    // the pressure equation removes again. It is added after adjustPhi: in
+    // an enclosed domain adjustPhi requires a vanishing net boundary flux,
+    // which holds for the wall velocity flux but not, in general, for the
+    // flux of the prescribed gradient
+    forAll(p().boundaryField(), patchI)
+    {
+        if
         (
             isA<movingWallPressureFvPatchScalarField>
             (
@@ -146,6 +184,23 @@ void pimpleFluid::updateRobinFsiInterface(surfaceScalarField& phiHbyA)
             )
         )
         {
+            // Update the prescribed gradient first, from the current velocity
+            // and rAU, so that this flux and the pressure equation use the
+            // same gradient and the wall flux equals the wall velocity flux.
+            // The legacy condition (viscousTerm no, with a fixed-pressure
+            // boundary) keeps the gradient of the previous update, as before
+            if
+            (
+                p().needReference()
+             || refCast<const movingWallPressureFvPatchScalarField>
+                (
+                    p().boundaryField()[patchI]
+                ).viscousTerm()
+            )
+            {
+                p().boundaryFieldRef()[patchI].updateCoeffs();
+            }
+
             phiHbyA.boundaryFieldRef()[patchI] +=
                 rAU_.boundaryField()[patchI]
                *p().boundaryField()[patchI].snGrad()
@@ -321,6 +376,12 @@ pimpleFluid::pimpleFluid
 }
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //
 
+void pimpleFluid::preUpdateMesh()
+{
+    models().preUpdateMesh();
+}
+
+
 tmp<vectorField> pimpleFluid::patchViscousForce(const label patchID) const
 {
     tmp<vectorField> tvF
@@ -328,9 +389,14 @@ tmp<vectorField> pimpleFluid::patchViscousForce(const label patchID) const
         new vectorField(mesh().boundary()[patchID].size(), vector::zero)
     );
 
+    // Named normal: a tmp normal field would be reused as the storage of
+    // the inner product, which aliases an input of the loop and gives
+    // wrong results with some -O3 builds (see the 3dTube verification)
+    const vectorField nf(mesh().boundary()[patchID].nf());
+
     tvF.ref() = rho_.value()
        *(
-            mesh().boundary()[patchID].nf()
+            nf
           & (-turbulence_->devTau()().boundaryField()[patchID])
         );
 
@@ -374,9 +440,6 @@ bool pimpleFluid::evolve()
     {
         if (pimple.firstPimpleIter() || moveMeshOuterCorrectors)
         {
-            // fvModels not added yet
-            // fvModels.preUpdateMesh();
-
             // Ideally we would not need a specific FSI mesh update function
             // Hopefully we can remove the need for it soon
             if (fluidModel::fsiMeshUpdate())
@@ -386,6 +449,8 @@ bool pimpleFluid::evolve()
             }
             else
             {
+                preUpdateMesh();
+
                 mesh.update();
             }
 
@@ -406,8 +471,7 @@ bool pimpleFluid::evolve()
             }
         }
 
-        // fvModels not implemented yet
-        //fvModels.correct();
+        models().correct();
 
         // UEqn.H
 
@@ -423,22 +487,20 @@ bool pimpleFluid::evolve()
             // + MRF.DDt(U)
           + turbulence_->divDevSigma(U)
           - boussinesqMomentumSource()
-         // ==
-         //    fvModels.source(U)
+         ==
+            models().source(U)
         );
         fvVectorMatrix& UEqn = tUEqn.ref();
 
         UEqn.relax();
 
-        // fvConstraints not implemented yet
-        //fvConstraints.constrain(UEqn);
+        constraints().constrain(UEqn);
 
         if (pimple.momentumPredictor())
         {
             solve(UEqn == -fvc::grad(p));
 
-            // fvConstraints not implemented yet
-            //fvConstraints.constrain(U);
+            constraints().constrain(U);
         }
 
         // --- Pressure corrector loop
@@ -466,6 +528,8 @@ bool pimpleFluid::evolve()
                 adjustPhi(phiHbyA, U, p);
                 fvc::makeAbsolute(phiHbyA, U);
             }
+
+            addMovingWallPressureFlux(phiHbyA);
 
             tmp<volScalarField> rAtU(rAU_);
 
@@ -515,7 +579,7 @@ bool pimpleFluid::evolve()
 
             U = HbyA - rAtU*fvc::grad(p);
             U.correctBoundaryConditions();
-            // fvConstraints.constrain(U);
+            constraints().constrain(U);
 
             gradU() = fvc::grad(U);
             ddtU_ = fvc::ddt(U);
@@ -566,6 +630,21 @@ void pimpleFluid::solveEnergyEq()
         // Store fields for under-relaxation and residual calculation
         TPtr_().storePrevIter();
 
+        volScalarField rhoCp
+        (
+            IOobject
+            (
+                "rhoCp",
+                runTime().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE,
+                false
+            ),
+            mesh(),
+            rho_*Cp
+        );
+
         fvScalarMatrix TEqn
         (
             rho_*Cp*
@@ -574,16 +653,22 @@ void pimpleFluid::solveEnergyEq()
               + fvm::div(phi(), TPtr_())
             )
           - fvm::laplacian(lambdaEffPtr_(), TPtr_())
+         ==
+            models().source(rhoCp, TPtr_())
         );
 
         // Under-relaxation the linear system
         TEqn.relax();
+
+        constraints().constrain(TEqn);
 
         // Solve the linear system
         TEqn.solve();
 
         // Under-relax the field
         TPtr_().relax();
+
+        constraints().constrain(TPtr_());
     }
 }
 

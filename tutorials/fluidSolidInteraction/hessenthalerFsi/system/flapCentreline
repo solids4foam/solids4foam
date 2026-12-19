@@ -1,0 +1,206 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      flapCentreline;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Solid points on the flap centreline, about every 2.5 mm (included in the
+// functions of system/controlDict). solidPointDisplacement reports the
+// closest mesh point, so the points are nodes of the tutorial mesh (every
+// 1 mm in z); the name gives the undeformed z in tenths of a millimetre.
+flapCentrelineZ020
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.002);
+}
+
+flapCentrelineZ050
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.005);
+}
+
+flapCentrelineZ070
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.007);
+}
+
+flapCentrelineZ100
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.01);
+}
+
+flapCentrelineZ120
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.012);
+}
+
+flapCentrelineZ150
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.015);
+}
+
+flapCentrelineZ170
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.017);
+}
+
+flapCentrelineZ200
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.02);
+}
+
+flapCentrelineZ220
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.022);
+}
+
+flapCentrelineZ250
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.025);
+}
+
+flapCentrelineZ270
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.027);
+}
+
+flapCentrelineZ300
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.03);
+}
+
+flapCentrelineZ320
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.032);
+}
+
+flapCentrelineZ350
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.035);
+}
+
+flapCentrelineZ370
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.037);
+}
+
+flapCentrelineZ400
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.04);
+}
+
+flapCentrelineZ420
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.042);
+}
+
+flapCentrelineZ450
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.045);
+}
+
+flapCentrelineZ470
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.047);
+}
+
+flapCentrelineZ500
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.05);
+}
+
+flapCentrelineZ520
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.052);
+}
+
+flapCentrelineZ550
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.055);
+}
+
+flapCentrelineZ570
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.057);
+}
+
+flapCentrelineZ600
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.06);
+}
+
+flapCentrelineZ620
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.062);
+}
+
+flapCentrelineZ650
+{
+    type            solidPointDisplacement;
+    region          solid;
+    point           (0 0 0.065);
+}
+
+// ************************************************************************* //

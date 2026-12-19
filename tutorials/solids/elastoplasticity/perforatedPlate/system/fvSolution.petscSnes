@@ -1,0 +1,65 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      fvSolution;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// The PETSc options for ./Allrun petscSnes, which selects this file and
+// constant/solidProperties.petscSnes. The values are quoted: each is read as a
+// single word and passed to PETSc as it is
+solvers
+{
+    D
+    {
+        solver          petsc;
+
+        options
+        {
+            // Newton with full steps. Each step starts from the linear
+            // predictor, which overshoots when the load reverses at t = 10 s:
+            // there the plastic cells start to unload elastically. Full steps
+            // cross back into the elastic range in a few iterations. A
+            // backtracking line search ("bt") with the loose Krylov tolerance
+            // below took ever shorter steps there on a refined mesh and failed
+            snes_type newtonls;
+            snes_linesearch_type basic;
+            snes_rtol "1e-6";
+            snes_stol "1e-6";
+            snes_max_it "100";
+            snes_converged_reason;
+
+            // The Jacobian action is the finite difference of the residual, so
+            // Newton sees the elastoplastic (consistent) tangent. Do not remove
+            // this option: without it, the compact approximate Jacobian
+            // becomes the Newton Jacobian and the iteration converges only
+            // linearly, too slowly for this case
+            snes_mf_operator;
+
+            // Krylov solver: an inexact Newton step is enough
+            ksp_type gmres;
+            ksp_gmres_restart "100";
+            ksp_rtol "1e-3";
+            ksp_converged_reason;
+
+            // Preconditioner: the compact approximate Jacobian, factorised.
+            // For a large case use multigrid instead, e.g. pc_type hypre with
+            // pc_hypre_type boomeramg
+            pc_type lu;
+        }
+    }
+}
+
+// ************************************************************************* //

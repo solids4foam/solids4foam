@@ -113,6 +113,100 @@ else
     failures=$((failures + 1))
 fi
 
+# Check the order of accuracy and the time-level handling of the BDF ddt
+# scheme on the mesh of the case. Test-fvcDdt uses its own fields and
+# schemes, so it does not read or change the solver results.
+test_log="${CASE_DIR}/log.Test-fvcDdt"
+if [ "$CHECK_ONLY" = false ]; then
+    ( cd "${CASE_DIR}" && Test-fvcDdt > log.Test-fvcDdt 2>&1 ) || true
+fi
+
+if grep -q '^Test-fvcDdt: SKIPPED' "${test_log}" 2>/dev/null; then
+    echo "SKIP: Test-fvcDdt, the BDF ddt scheme is not built here"
+elif grep -q '^Test-fvcDdt: PASSED' "${test_log}" 2>/dev/null; then
+    echo "PASS: Test-fvcDdt, BDF ddt order of accuracy and time levels"
+else
+    echo "FAIL: Test-fvcDdt; see ${test_log}"
+    grep '^FAIL' "${test_log}" 2>/dev/null || true
+    failures=$((failures + 1))
+fi
+
+# Check the high-order residual of newtonIcoFluid (the taylorGreenVortexSource
+# fvOption and highOrderCoeffs) with the steady forced studies of the
+# verification, polynomialOrder 3 on 20 and 40 cells per side. The Stokes study
+# has convection no and the Navier-Stokes study the central convective flux.
+# The L2 errors of the cell averages must be within HO_RELTOL of the references
+HO_RELTOL=0.01
+
+check_relative() {
+    local name="$1" value="$2" reference="$3"
+    if [[ -n "${value}" ]] && awk "BEGIN {
+        d = (${value} - ${reference})/${reference}
+        exit !(d <= ${HO_RELTOL} && d >= -${HO_RELTOL})
+    }"; then
+        printf "PASS: %s = %.6g (reference %.6g)\n" \
+            "${name}" "${value}" "${reference}"
+    else
+        printf "FAIL: %s = %s (reference %.6g)\n" \
+            "${name}" "${value:-missing}" "${reference}"
+        failures=$((failures + 1))
+    fi
+}
+
+# Arguments: the name in the messages, the Allverify study ("stokes" or
+# "navierStokes"), the log file name, then one "level U_L2 p_L2" reference
+# per mesh level
+check_high_order() {
+    local name="$1" study="$2" log="${CASE_DIR}/$3"
+    local csv="${CASE_DIR}/verification/postProcessing/${study}_errors.csv"
+    shift 3
+
+    if [ "$CHECK_ONLY" = false ] && command -v python3 > /dev/null 2>&1; then
+        rm -f "${csv}"
+        (
+            cd "${CASE_DIR}" \
+         && ./verification/Allverify "${study}" --studies steady \
+                --configs k3 --levels 3 4 > "${log}" 2>&1
+        ) || true
+    fi
+
+    if ! command -v python3 > /dev/null 2>&1; then
+        echo "SKIP: high-order ${name} check, python3 is not available"
+        return
+    fi
+
+    if ! grep -q '^Overall result: PASSED' "${log}" 2>/dev/null \
+      || [[ ! -f "${csv}" ]]; then
+        echo "FAIL: high-order ${name} study; see ${log}"
+        failures=$((failures + 1))
+        return
+    fi
+
+    local reference level u_ref p_ref u p
+    for reference in "$@"; do
+        IFS=' ' read -r level u_ref p_ref <<< "${reference}"
+        IFS=' ' read -r u p <<< "$(awk -F, -v level="${level}" '
+            {sub(/\r$/, "")}
+            NR == 1 {for (i = 1; i <= NF; i++) col[$i] = i; next}
+            $col["config"] == "k3" && $col["level"] == level {
+                print $col["U_L2"], $col["p_L2"]
+            }
+        ' "${csv}")"
+        check_relative "high-order ${name} level ${level} U L2" "${u:-}" \
+            "${u_ref}"
+        check_relative "high-order ${name} level ${level} p L2" "${p:-}" \
+            "${p_ref}"
+    done
+}
+
+check_high_order "Stokes" stokes log.highOrderStokes \
+    "3 4.22309e-05 6.94981e-05" \
+    "4 1.82078e-06 4.15630e-06"
+
+check_high_order "Navier-Stokes" navierStokes log.highOrderNavierStokes \
+    "3 4.02878e-05 6.26473e-05" \
+    "4 1.78743e-06 3.55526e-06"
+
 if [ "$CHECK_ONLY" = false ]; then
     ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
 fi

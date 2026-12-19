@@ -1,0 +1,472 @@
+#!/usr/bin/env bash
+set -euo pipefail
+IFS=$'\n\t'
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
+CASE_DIR="${REGRESSION_ROOT}/main"
+SOLIDS4FOAM_SCRIPTS="${SCRIPT_DIR}/../../../../../applications/scripts/solids4FoamScripts.sh"
+
+if [[ -f "${SOLIDS4FOAM_SCRIPTS}" ]]; then
+    source "${SOLIDS4FOAM_SCRIPTS}"
+fi
+
+# GNU sed, for the in-place edits below
+solids4Foam::requireGnuSed
+
+# ============================================================
+# Land et al. (2015) problem 3 regression test
+#
+# The benchmark measures how far a point on the tissue moves under an active
+# tension that ramps over the run. What makes this case worth having is that
+# it is the only tutorial whose material is anisotropic about a fibre
+# direction: the fibre field is built by setFibreField before the solver runs,
+# and the constitutive law reads it.
+#
+# This is the only case that exercises a fibre direction as prescribed state
+# of the mechanicalConstitutiveLaw framework, and the only one where a
+# composite law adds an active stress to a passive one. It is checked against
+# its own reference and against the answer of the removed legacy
+# mechanicalModel, which it deliberately does not reproduce exactly.
+# ============================================================
+
+MAG_D_MIN=8.0e-4
+MAG_D_MAX=9.0e-4
+
+# The final probe |D| of the removed legacy mechanicalModel, from the last
+# commit that had it (mcl-stage8-coverage, c3a92b3d), on OpenFOAM.com v2512,
+# the one fork this case runs on. See below for why the framework is near it
+# rather than on it
+REF_MAG_D=8.515121585e-4
+
+ALLRUN_LOGFILE="log.Allrun"
+SOLVER_LOGFILE="log.solids4Foam"
+DISP_FILE="postProcessing/0/solidPointDisplacement_pointDisp.dat"
+
+echo "============================================================"
+echo "Land et al. (2015) problem 3 regression test"
+echo "Final probe |D| in [${MAG_D_MIN}, ${MAG_D_MAX}] m"
+echo "============================================================"
+echo
+
+prepare_case() {
+    rm -rf "${CASE_DIR}"
+    mkdir -p "${CASE_DIR}"
+
+    for item in "${SCRIPT_DIR}"/*; do
+        base_item=$(basename "${item}")
+        if [[ "${base_item}" == "regressionTests" ]]; then
+            continue
+        fi
+        cp -a "${item}" "${CASE_DIR}/"
+    done
+}
+
+prepare_case
+"${SOLIDS4FOAM_SED}" -i 's/^writePrecision.*/writePrecision  14;/' "${CASE_DIR}/system/controlDict"
+( cd "${CASE_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+
+if solids4Foam::regressionCaseSkipped "${CASE_DIR}/${ALLRUN_LOGFILE}"; then
+    echo "Skipping regression checks because the tutorial skipped here"
+    exit 0
+fi
+
+# Not a skip. regressionCaseSkipped() above already reports the environments
+# this case is not expected to run in - an unsupported fork, or PETSc missing.
+# Reaching here without a displacement history means the case was expected to
+# run and did not: a failure in meshing, a utility, a dictionary or the solver
+# itself. Treating that as a skip passed the whole regression, framework arms
+# included, on a machine where everything is installed
+if [[ ! -f "${CASE_DIR}/${DISP_FILE}" ]]; then
+    echo "FAIL: no displacement history, and the tutorial did not report a skip"
+    echo "      (see ${CASE_DIR}/${ALLRUN_LOGFILE})"
+    exit 1
+fi
+
+failures=0
+
+# The fibre field has to exist and point somewhere, or this case is an
+# isotropic one wearing an anisotropic law and the port it exists to check
+# would be checked against nothing
+if [[ ! -f "${CASE_DIR}/0/f0" ]]; then
+    echo "FAIL: setFibreField produced no fibre field"
+    failures=$((failures + 1))
+# Any component away from zero means a direction was actually set
+elif solids4Foam::internalFieldValues "${CASE_DIR}/0/f0" \
+    | awk '{v = ($1 < 0 ? -$1 : $1); if (v > 1e-8) set = 1} END {exit !set}'
+then
+    echo "PASS: the fibre field is set"
+else
+    echo "FAIL: the fibre field is everywhere zero"
+    failures=$((failures + 1))
+fi
+
+magD=$(awk 'END {print $5}' "${CASE_DIR}/${DISP_FILE}")
+
+if [[ -z "${magD}" ]]; then
+    echo "FAIL: could not read the final probe displacement"
+    failures=$((failures + 1))
+elif awk "BEGIN {exit !(${magD} >= ${MAG_D_MIN} && ${magD} <= ${MAG_D_MAX})}"; then
+    printf "PASS: final probe |D| = %.6g\n" "${magD}"
+else
+    printf "FAIL: final probe |D| = %.6g\n" "${magD}"
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
+# The displacement formulation against its reference and the legacy model
+# ------------------------------------------------------------
+check_displacement_formulation() {
+    if ! grep -q "Selecting mechanical constitutive law" \
+        "${CASE_DIR}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: the case constructed no mechanical constitutive law"
+        return 1
+    fi
+
+    # The framework laws' own checks, which include the one that matters for
+    # this case: a law declaring it can separate its isochoric stress from its
+    # volumetric response is taken at its word by any mixed formulation, and
+    # this is what tests the word. GuccioneElastic declares it
+    local testApp=0
+    solids4Foam::requireTestApp Test-mechanicalConstitutiveLaw || testApp=$?
+
+    # A failure in CI, where the application is always built
+    if (( testApp == 2 )); then
+        return 1
+    fi
+
+    if (( testApp == 0 )); then
+        if ( cd "${CASE_DIR}" && Test-mechanicalConstitutiveLaw > log.unit 2>&1 )
+        then
+            # This law's split is honest but not dilation invariant: the
+            # active tension is a Cauchy stress that is not derived from any
+            # potential, and it scales with a superposed dilation. So the
+            # check that would otherwise apply is deliberately not applied,
+            # and what is asserted is that it said so for that reason rather
+            # than quietly not running. GuccioneElastic's own split is
+            # checked where it is used on its own
+            if grep -q "not derived from a potential" "${CASE_DIR}/log.unit"
+            then
+                echo "PASS: the split check correctly stood aside"
+            else
+                echo "FAIL: the split check did not report why it stood aside"
+                return 1
+            fi
+        else
+            echo "FAIL: the law checks did not pass"
+            grep -m2 "FAIL:" "${CASE_DIR}/log.unit" || true
+            return 1
+        fi
+    fi
+
+    local b="${magD}"
+
+    # The framework does NOT reproduce legacy here, deliberately, and this is
+    # the one place in the suite where that is true.
+    #
+    # The legacy GuccioneElastic built Q from the full Green-Lagrange strain,
+    # so its energy was coupled: the deviatoric stress varied with volume
+    # change. The ported law builds Q from the isochoric strain, so shape and
+    # volume are separate, which is what lets a mixed displacement-pressure
+    # formulation replace the volumetric part and still describe the same
+    # material. Both reduce to the published model in the incompressible limit
+    # it was defined for; away from that limit they are different materials and
+    # the difference here is 4e-4.
+    #
+    # So this checks two things instead of one: that the framework value has
+    # not drifted, and that it stays near legacy - near enough that the two are
+    # recognisably the same problem, far enough that the reformulation is
+    # visible rather than lost
+    local ref=8.5119442158e-4
+
+    if ! awk "BEGIN {exit !((${b} - ${ref})^2 <= (1e-6*${ref})^2)}"; then
+        printf "FAIL: moved from the reference (%.10g vs %.10g)\n" \
+            "${b}" "${ref}"
+        return 1
+    fi
+    printf "PASS: matches the reference (%.10g)\n" "${b}"
+
+    if awk "BEGIN {exit !((${REF_MAG_D} - ${b})^2 <= (1e-3*${REF_MAG_D})^2)}"
+    then
+        printf "PASS: near the reference, differing by the reformulation (%.10g vs %.10g)\n" \
+            "${b}" "${REF_MAG_D}"
+        return 0
+    fi
+
+    printf "FAIL: differs from the reference by more than the reformulation explains (%.10g vs %.10g)\n" \
+        "${b}" "${REF_MAG_D}"
+    return 1
+}
+
+if [[ -n "${magD}" ]] && ! check_displacement_formulation; then
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
+# The mixed displacement-pressure arm, on the framework
+# ------------------------------------------------------------
+# This is the arm the volumetric split exists for. It checks that the framework
+# follows the declared split path, uses the deviatoric implicit stiffness, and
+# retains its established result. It deliberately does not compare against a
+# legacy mixed arm: the old and new Guccione implementations differ, so that
+# comparison would not isolate the effect of the split.
+run_mixed_framework() {
+    local d="${REGRESSION_ROOT}/pressure"
+
+    rm -rf "${d}"; mkdir -p "${d}"
+    for item in "${SCRIPT_DIR}"/*; do
+        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
+        cp -a "${item}" "${d}/"
+    done
+    "${SOLIDS4FOAM_SED}" -i 's/^writePrecision.*/writePrecision  14;/' "${d}/system/controlDict"
+
+    ( cd "${d}" && ./Allrun pressure > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+
+    if solids4Foam::regressionCaseSkipped "${d}/${ALLRUN_LOGFILE}"; then
+        echo "SKIP: mixed framework arm (the tutorial skipped here)"
+        return 0
+    fi
+
+    if ! grep -q "Selecting mechanical constitutive law" \
+        "${d}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: the mixed arm constructed no mechanical constitutive law"
+        return 1
+    fi
+
+    # The implicit stiffness must be the deviatoric surrogate. With the full
+    # one the bulk modulus - a near-incompressibility penalty two orders above
+    # the shear modulus here - makes the Laplacian surrogate so stiff that the
+    # linear solve does not converge at all, which is what used to happen
+    if ! grep -q "scalarDeviatoric" "${d}/${SOLVER_LOGFILE}"; then
+        echo "FAIL: the mixed arm did not ask for a deviatoric implicit stiffness"
+        return 1
+    fi
+    # The run has to have finished. Checking only the last line of the
+    # displacement history does not: a solver that stopped early still leaves
+    # a last line, and the reference would be compared against whatever time
+    # it reached. So the end time is required explicitly, and the solver must
+    # not have reported a convergence failure
+    if ! grep -q "^End" "${d}/${SOLVER_LOGFILE}"; then
+        echo "FAIL: the mixed arm did not run to completion"
+        return 1
+    fi
+
+    # Linear DIVERGED_ITS messages are allowed inside a converged Newton solve;
+    # only the nonlinear outcome and normal solver end matter.
+    if grep -qE "Nonlinear solve did not converge|SNES convergence error" \
+        "${d}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: the mixed arm did not converge"
+        return 1
+    fi
+
+    local m t
+    m=$(awk 'END {print $5}' "${d}/${DISP_FILE}" 2>/dev/null)
+    t=$(awk 'END {print $1}' "${d}/${DISP_FILE}" 2>/dev/null)
+
+    if [[ -z "${m}" ]]; then
+        echo "FAIL: the mixed arm produced no displacement history"
+        return 1
+    fi
+
+    if ! awk "BEGIN {exit !((${t} - 1.0)^2 <= 1e-12)}"; then
+        printf "FAIL: the mixed arm stopped at t = %s, not the end time\n" \
+            "${t}"
+        return 1
+    fi
+    echo "PASS: the mixed arm solved a pressure on the framework"
+
+    local mref=1.15475e-3
+
+    if ! awk "BEGIN {exit !((${m} - ${mref})^2 <= (2e-3*${mref})^2)}"; then
+        printf "FAIL: mixed arm moved from its reference (%.10g vs %.10g)\n" \
+            "${mref}" "${m}"
+        return 1
+    fi
+    printf "PASS: mixed arm matches its reference (%.10g)\n" "${m}"
+
+    return 0
+}
+
+if ! run_mixed_framework; then
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
+# The mixed arm restarted
+# ------------------------------------------------------------
+# nonLinearGeometryTotalLagrangianTotalDisplacement with a pressure, run for
+# three steps, with the predictor off, and continued from the second, so it
+# restarts from a non-zero displacement and pressure with two old times for
+# the backward scheme. See solids4Foam::checkSnesRestart for what is compared
+RESTART_WRITE_TIME=0.02
+RESTART_END_TIME=0.03
+RESTART_NORM_TOL=1e-3
+# The fields may differ by what the nonlinear solve leaves: snes_rtol is
+# 1e-6 here, and on Linux CI the final D of a restart differed by 1.3e-6 of
+# its largest value. RESTART_FIELD_TOL is ten times the SNES relative
+# tolerance; a restart that starts from the wrong state differs by O(1e-2)
+RESTART_FIELD_TOL=1e-5
+
+run_mixed_restart() {
+    local full="${REGRESSION_ROOT}/pressureRestartFull"
+    local rest="${REGRESSION_ROOT}/pressureRestart"
+    local dict="${full}/system/controlDict"
+    local props="${full}/constant/solidProperties.pressure"
+
+    # Called under 'if !', where set -e does not apply: every step returns on
+    # failure. Cleaned first: a copied solver log would stop the solver from
+    # being run
+    rm -rf "${full}" && mkdir -p "${full}" || return 1
+    for item in "${SCRIPT_DIR}"/*; do
+        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
+        cp -a "${item}" "${full}/" || return 1
+    done
+    ( cd "${full}" && ./Allclean > /dev/null 2>&1 ) || true
+
+    solids4Foam::setDictEntry "${dict}" endTime "${RESTART_END_TIME}" \
+        && solids4Foam::setDictEntry "${dict}" writeInterval 0.01 \
+        && solids4Foam::setDictEntry "${dict}" writeFormat ascii \
+        && solids4Foam::setDictEntry "${dict}" writePrecision 14 \
+        && solids4Foam::setDictEntry "${props}" restart yes \
+            solutionAlgorithm \
+        && solids4Foam::setDictEntry "${props}" predictor no \
+            solutionAlgorithm \
+        || return 1
+
+    ( cd "${full}" && ./Allrun pressure > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+
+    if solids4Foam::regressionCaseSkipped "${full}/${ALLRUN_LOGFILE}"; then
+        echo "SKIP: mixed restart (the tutorial skipped here)"
+        return 0
+    fi
+
+    if ! grep -q "^End" "${full}/${SOLVER_LOGFILE}" 2>/dev/null; then
+        echo "FAIL: mixed restart: the uninterrupted run failed"
+        return 1
+    fi
+
+    solids4Foam::restartCase "${full}" "${rest}" "${RESTART_WRITE_TIME}" \
+        || return 1
+
+    local nfailed=0
+    solids4Foam::checkSnesRestart "mixed restart" "${full}" "${rest}" \
+        "${RESTART_WRITE_TIME}" "${RESTART_END_TIME}" "${RESTART_END_TIME}" \
+        "${RESTART_NORM_TOL}" "${RESTART_FIELD_TOL}" D p || nfailed=$?
+
+    return "${nfailed}"
+}
+
+if ! run_mixed_restart; then
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
+# The active tension from a field
+# ------------------------------------------------------------
+# Every tutorial gives electroMechanicalLaw a constant activeTension, so this
+# is the only run of the field path: the constant and rampTime are removed,
+# which turns activeTensionFromField on by default, and Ta is read through
+# inputCaseDirectories from a side case holding the same ramp at every time
+# step. The case is dynamic, so only an identical load history gives the
+# same answer, and the final probe |D| must then match the constant run
+run_field_framework() {
+    local d="${REGRESSION_ROOT}/field"
+
+    rm -rf "${d}"; mkdir -p "${d}"
+    for item in "${SCRIPT_DIR}"/*; do
+        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
+        cp -a "${item}" "${d}/"
+    done
+    "${SOLIDS4FOAM_SED}" -i 's/^writePrecision.*/writePrecision  14;/' "${d}/system/controlDict"
+
+    # Drop the constant and its ramp, and name the side case for Ta
+    "${SOLIDS4FOAM_SED}" -i \
+        -e '/^ *activeTension /d' \
+        -e '/^ *rampTime /d' \
+        -e 's/^\( *\)passiveMechanicalLaw$/\1inputCaseDirectories { Ta "TaCase"; }\n\1passiveMechanicalLaw/' \
+        "${d}/constant/mechanicalProperties"
+
+    # The side case shares the mesh and settings, and holds Ta = 60 kPa*t
+    # at every time step, as the constant 60 kPa ramped over 1 s
+    mkdir -p "${d}/TaCase/constant"
+    ln -s ../system "${d}/TaCase/system"
+    ln -s ../../constant/polyMesh "${d}/TaCase/constant/polyMesh"
+    local i t
+    for (( i = 0; i <= 100; i++ )); do
+        t=$(awk "BEGIN {printf \"%g\", ${i}/100}")
+        mkdir -p "${d}/TaCase/${t}"
+        cat > "${d}/TaCase/${t}/Ta" <<EOF
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volScalarField;
+    object      Ta;
+}
+dimensions      [1 -1 -2 0 0 0 0];
+internalField   uniform $(awk "BEGIN {printf \"%.17g\", 60.0e3*${i}/100}");
+boundaryField
+{
+    ".*"
+    {
+        type            calculated;
+        value           \$internalField;
+    }
+}
+EOF
+    done
+
+    ( cd "${d}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+
+    if solids4Foam::regressionCaseSkipped "${d}/${ALLRUN_LOGFILE}"; then
+        echo "SKIP: field arm (the tutorial skipped here)"
+        return 0
+    fi
+
+    if ! grep -q "from field Ta" "${d}/${SOLVER_LOGFILE}"; then
+        echo "FAIL: the field arm did not read the active tension from Ta"
+        return 1
+    fi
+
+    if ! grep -q "^End" "${d}/${SOLVER_LOGFILE}"; then
+        echo "FAIL: the field arm did not run to completion"
+        return 1
+    fi
+
+    local m
+    m=$(awk 'END {print $5}' "${d}/${DISP_FILE}" 2>/dev/null)
+
+    if [[ -z "${m}" ]]; then
+        echo "FAIL: the field arm produced no displacement history"
+        return 1
+    fi
+
+    if ! awk "BEGIN {exit !((${m} - ${magD})^2 <= (1e-6*${magD})^2)}"; then
+        printf "FAIL: field arm differs from the constant run (%.10g vs %.10g)\n" \
+            "${m}" "${magD}"
+        return 1
+    fi
+    printf "PASS: field arm matches the constant run (%.10g)\n" "${m}"
+
+    return 0
+}
+
+if [[ -n "${magD}" ]] && ! run_field_framework; then
+    failures=$((failures + 1))
+fi
+
+echo
+if (( failures == 0 )); then
+    echo "============================================================"
+    echo "Regression test PASSED"
+    echo "============================================================"
+    exit 0
+else
+    echo "============================================================"
+    echo "Regression test FAILED (${failures} checks)"
+    echo "============================================================"
+    exit 1
+fi

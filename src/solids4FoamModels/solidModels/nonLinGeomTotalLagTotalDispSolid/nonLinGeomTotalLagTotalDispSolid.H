@@ -41,6 +41,7 @@ SourceFiles
 #define nonLinGeomTotalLagTotalDispSolid_H
 
 #include "solidModel.H"
+#include "mechanicalConstitutiveLawManager.H"
 #include "foamPetscSnesHelper.H"
 #include "hofvc.H"
 
@@ -98,14 +99,71 @@ class nonLinGeomTotalLagTotalDispSolid
         //  This is used by the optional linear predictor
         mutable autoPtr<volScalarField> dpdtPtr_;
 
+        //- The law's own volumetric response, dU/dJ
+        //  Only built when solvePressure is enabled on the constitutive-law
+        //  framework. Asking for it is what leaves the stress without its
+        //  volumetric part, which is the part the solved pressure supplies;
+        //  the pressure equation's residual is written on the value itself
+        mutable autoPtr<volScalarField> volumetricResponsePtr_;
+
         //- Predict new time-step fields using the velocity field
         const Switch predictor_;
+
+        //- Take the tangential rows of the displacement gradient on traction
+        //  patches from the surface gradient over the face, so that the
+        //  deformed area and normal with which the traction is applied are
+        //  second-order accurate (see
+        //  solidModel::correctTractionPatchGradient)
+        const Switch tractionPatchSurfaceGradient_;
 
         //- Number of unknowns per cell, used by PETSc SNES solver
         const label blockSize_;
 
+        //- Field to provide fvOptions with the correct dimensions
+        volScalarField ds_;
+
 
     // Private Member Functions
+
+        //- Update the cell-centred stress
+        void correctStress();
+
+        //- This model smooths the hydrostatic stress on request, in
+        //  correctStress(), in its implicit segregated algorithm
+        virtual bool supportsHydrostaticSmoothing() const
+        {
+            return true;
+        }
+
+        //- Update the stress at the face quadrature points.
+        //  The high-order face quadrature does not exist on foam-extend
+        void correctStressQuad();
+
+        //- Finite-strain kinematics at the face quadrature points, held here
+        //  rather than rebuilt per call because they are as large as the
+        //  quadrature stress itself
+        mutable autoPtr<CompactListList<tensor>> FQuadPtr_;
+        mutable autoPtr<CompactListList<tensor>> FQuad0Ptr_;
+        mutable autoPtr<CompactListList<tensor>> FinvQuadPtr_;
+        mutable autoPtr<CompactListList<tensor>> FinvQuad0Ptr_;
+        mutable autoPtr<CompactListList<scalar>> JQuadPtr_;
+        mutable autoPtr<CompactListList<scalar>> JQuad0Ptr_;
+
+        //- Construct impK from the framework
+        tmp<volScalarField> makeImpK() const;
+
+        //- Construct the implicit stiffness surface field
+        tmp<surfaceScalarField> makeImpKf() const;
+
+        //- Whether a field of the time a restart starts from can be read:
+        //  this model writes what a restart needs and the field was written
+        template<class GeoField>
+        bool restartFieldFound(const word& name) const;
+
+        //- Read a field of the time a restart starts from, if this model
+        //  writes what a restart needs and the field was written
+        template<class GeoField>
+        tmp<GeoField> readRestartField(const word& name) const;
 
         //- Calculate the current face-area vectors
         tmp<surfaceVectorField> currentSf() const;
@@ -119,6 +177,14 @@ class nonLinGeomTotalLagTotalDispSolid
 
         //- Return const access to the reciprocal of the bulk modulus
         const volScalarField& rKappa() const;
+
+        //- Replace the volumetric part of the stress with the solved
+        //  pressure. Both the residual and the linear predictor do this and
+        //  they have to agree, so it lives here rather than at each of them
+        void replaceVolumetricStress(const volScalarField& p);
+
+        //- Somewhere for the law to put its volumetric response
+        volScalarField& volumetricResponse() const;
 
         //- Enforce traction boundary conditions on the provided traction field
         void enforceTractionBoundaries
@@ -137,7 +203,6 @@ class nonLinGeomTotalLagTotalDispSolid
         //  approach) is provided to PETSc. A Jacobian-free Krylov-Newton method
         //  works well with this approach
         bool evolveSnes();
-
         //- Disallow default bitwise copy construct
         nonLinGeomTotalLagTotalDispSolid
         (
@@ -151,6 +216,12 @@ class nonLinGeomTotalLagTotalDispSolid
 protected:
 
     // Protected member functions
+
+#ifndef OPENFOAM_COM
+        //- Return optional source per unit reference volume; empty (no
+        //  source) by default
+        virtual tmp<volVectorField> fvOptionsSource() const;
+#endif
 
         //- Return nonlinear geometry enumerator
         virtual nonLinearGeometry::nonLinearType nonLinGeom() const

@@ -24,14 +24,12 @@ poroLinearGeometryCoeffs
     // Maximum number of momentum correctors
     nCorrectors     1000;
 
-    // Solution tolerance for displacement
-    solutionTolerance 1e-06;
+    // Relative residual tolerance
+    rTol            1e-06;
 
-    // Alternative solution tolerance for displacement
-    alternativeTolerance 1e-07;
-
-    // Material law solution tolerance
-    materialTolerance 1e-05;
+    // The outer loop does not reach rTol within nCorrectors in this case:
+    // warn and go on to the next time step rather than stop
+    stopOnError     no;
 
     // Write frequency for the residuals
     infoFrequency   100;

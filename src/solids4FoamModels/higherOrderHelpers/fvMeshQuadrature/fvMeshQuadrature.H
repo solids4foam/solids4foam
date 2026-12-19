@@ -31,6 +31,15 @@ Description
             Quadrature points are calculated for each triangle sub-element.
             In case of poor triangulation and active fallback switch algorithm
             will use central point triangulation.
+            The triangulation is chosen once, from the points of the first
+            calculation, and kept when the mesh points move. Each face
+            quadrature point then stays at the same position relative to the
+            face vertices, which solid models that store history at the face
+            quadrature points rely on. Each calculation stops if the stored
+            triangulation does not match the faces, and warns if a face has
+            become concave so that one of its triangles has folded over; the
+            unsigned triangle areas then overestimate the integrals over that
+            face.
 
         2D: Mesh is treated as planar; quadrature points are on edges.
             No triangulation needed.
@@ -58,6 +67,7 @@ SourceFiles
 #include "fvMesh.H"
 #include "CompactListList.H"
 #include "compatibilityFunctions.H"
+#include "symmTensor3rdOrder.H"
 #include "triFaceList.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -84,8 +94,8 @@ private:
         const label faceOrder_;
 
         //- Minimum area ratio of triangle subelement area and face area
-        //  below which decomposition method is changed from fan triangulation to
-        //  triangulation using geometric centre
+        //  below which decomposition method is changed from fan triangulation
+        //  to triangulation using geometric centre
         static const scalar minTriAreaRatio_;
 
         //-  Minimum ratio of triangle and circum-circle area,
@@ -96,17 +106,34 @@ private:
         //  triangulation when minTriAreaRatio is lower than threshold value
         const Switch allowDegenerateTriFallback_;
 
+        //- Vertex labels of the triangles of each face, three per triangle,
+        //  where -1 stands for the face centre. It depends on the topology
+        //  only, so clear() keeps it
+        mutable autoPtr<labelListList> faceTrianglesPtr_;
+
         //- Face quadrature points
         mutable autoPtr<CompactListList<point>> faceQuadPointsPtr_;
 
         //- Face quadrature points weights
         mutable autoPtr<CompactListList<scalar>> faceQuadWeightsPtr_;
 
+        //- Processor-face points and weights use the same order on both sides
+        mutable bool processorFaceQuadratureSynchronised_;
+
         //- Cell quadrature points
         mutable autoPtr<CompactListList<point>> cellQuadPointsPtr_;
 
         //- Cell quadrature points weights
         mutable autoPtr<CompactListList<scalar>> cellQuadWeightsPtr_;
+
+        //- Volume-normalised first-order central cell moments
+        mutable autoPtr<List<vector>> firstOrderCellMomentsPtr_;
+
+        //- Volume-normalised second-order central cell moments
+        mutable autoPtr<List<symmTensor>> secondOrderCellMomentsPtr_;
+
+        //- Volume-normalised third-order central cell moments
+        mutable autoPtr<List<symmTensor3rdOrder>> thirdOrderCellMomentsPtr_;
 
         //- Disallow default bitwise copy construct
         fvMeshQuadrature(const fvMeshQuadrature&);
@@ -126,6 +153,9 @@ private:
             const pointField& pts
         ) const;
 
+        //- Triangulate the faces using the current points
+        void calcFaceTriangles() const;
+
         //- Calculate quadrature points and corresponding weights in 3D
         void calcQuadPointsAndWeights3D() const;
 
@@ -134,6 +164,16 @@ private:
 
         //- Calls the corresponding function for 3D or for 2D meshes
         void calcQuadPointsAndWeights() const;
+
+        //- Use the lower processor rank's point and weight order on both
+        //  sides. Collective: every rank must call it
+        void synchroniseProcessorFaceQuadrature() const;
+
+        //- Calculate volume-normalised first-order cell moments
+        void calcFirstOrderCellMoments() const;
+
+        //- Calculate volume-normalised cell moments
+        void calcCellMoments() const;
 
 public:
     //- Runtime type information
@@ -175,10 +215,14 @@ public:
                 return faceOrder_;
             }
 
-            //- Return the face quadrature weights
+            //- Return the face quadrature weights. In parallel the first
+            //  call synchronises the processor-face quadrature collectively,
+            //  so every rank must make it
             const CompactListList<scalar>& faceQuadWeights() const;
 
-            //- Return the face quadrature points
+            //- Return the face quadrature points. In parallel the first
+            //  call synchronises the processor-face quadrature collectively,
+            //  so every rank must make it
             const CompactListList<point>& faceQuadPoints() const;
 
             //- Return the cell quadrature weights
@@ -187,7 +231,18 @@ public:
             //- Return the cell quadrature points
             const CompactListList<point>& cellQuadPoints() const;
 
-            //- Clear data after topo change
+            //- Return volume-normalised first-order cell moments
+            const List<vector>& firstOrderCellMoments() const;
+
+            //- Return volume-normalised second-order cell moments
+            const List<symmTensor>& secondOrderCellMoments() const;
+
+            //- Return volume-normalised third-order cell moments
+            const List<symmTensor3rdOrder>& thirdOrderCellMoments() const;
+
+            //- Clear the geometric data after the mesh points have moved. The
+            //  face triangulation is kept: after a topology change, construct
+            //  a new object instead
             void clear();
 };
 

@@ -60,7 +60,7 @@ $$
 =-\frac{P}{N}\left(r+\frac{a^2b^2}{r^3}-\frac{a^2+b^2}{r}\right)\cos (\theta).
 $$
 
-where $a$ is beam inner radius, $b$ is beam outer radius and $P$ is applied
+where $$a$$ is beam inner radius, $$b$$ is beam outer radius and $$P$$ is applied
 shear force.
 
 The analytical solution is generated alongside solution fields using the
@@ -125,13 +125,24 @@ solver (`> ./solids4Foam`), and then runs the `> ./sample` utility. Optionally,
 if `gnuplot` is installed, the stress distribution is plotted in the
 `sigmaAtTheta45deg.png` file.
 
-```warning
-The coupled version of this case, which uses the
-`coupledUnsLinearGeometryLinearElastic`, can currently only be run using
-solids4foam built on foam-extend. To modify the case to run with the segregated
-`linearGeometryTotalDisplacement` solid model, follow the instructions in
-`tutorials/solids/linearElasticity/narrowTmember/README.md` file.
+## Verification and Convergence Study
+
+The opt-in [`verification/`](verification/) directory adds the mesh-convergence
+sweep described above. It scales the circumferential and radial divisions by
+powers of two from $$50 \times 5$$ to $$400 \times 40$$ cells and measures the
+error of the sampled stress against the analytical solution on the same
+$$\theta = 45^\circ$$ line:
+
+```bash
+cd verification
+./Allverify
 ```
+
+The relative L2 error falls from $$0.252$$ to $$0.0066$$ over that family, a
+net order of $$1.75$$, and the whole sweep takes about 35 seconds. The study is
+separate from `regressionTest.sh` and is not run by the normal tutorial test
+suites. See the verification README for the mesh levels, options, and
+acceptance criteria.
 
 ---
 

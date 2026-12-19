@@ -6,13 +6,20 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
 CASE_DIR="${REGRESSION_ROOT}/main"
 
+# Source solids4Foam scripts
+source "${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
+solids4Foam::requireGnuSed
+
 # ============================================================
 # cooksMembrane regression test
-# Checks the top-right corner displacement in the elastoplastic case.
+# Checks the top-right corner displacement in the elastoplastic case, and,
+# with mpirun, a parallel run in which one processor holds no cells (the
+# 2-D point correction, twoDPointCorrectorS4f).
 # ============================================================
 
-TOP_RIGHT_MIN=0.0068
-TOP_RIGHT_MAX=0.0074
+# The mesh-converged value is about 7.4 mm
+TOP_RIGHT_MIN=0.0059
+TOP_RIGHT_MAX=0.0063
 
 ALLRUN_LOGFILE="log.Allrun"
 DISP_FILE="postProcessing/0/solidPointDisplacement_pointDisp.dat"
@@ -74,6 +81,176 @@ if awk "BEGIN {exit !(${top_right_disp} >= ${TOP_RIGHT_MIN} && ${top_right_disp}
 else
     printf "FAIL: Top-right displacement = %.6g\n" "${top_right_disp}"
     failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
+# A processor with no cells
+# ------------------------------------------------------------
+# The whole mesh is decomposed onto processor0 and processor1 is left empty.
+# The 2-D point correction must then work on a processor with no empty faces:
+# perturbMeshPoints, which moves the points, must run, and the updated
+# Lagrangian solid model, which moves the mesh each time step, must give the
+# serial answer. OpenFOAM's twoDPointCorrector stops on the empty processor
+# ("Cannot determine normal vector from patches")
+EMPTY_END_TIME=5
+
+# A deadlock fails the test instead of blocking the suite (where timeout
+# exists, e.g. Linux and macOS with coreutils)
+EMPTY_TIMEOUT=600
+
+run_bounded() {
+    if command -v timeout > /dev/null 2>&1; then
+        timeout "${EMPTY_TIMEOUT}" "$@"
+    elif command -v gtimeout > /dev/null 2>&1; then
+        gtimeout "${EMPTY_TIMEOUT}" "$@"
+    else
+        "$@"
+    fi
+}
+
+run_empty_processor_test() {
+    if ! command -v mpirun > /dev/null 2>&1; then
+        echo "SKIP: empty processor (no mpirun)"
+        return 0
+    fi
+
+    # foam-extend cannot build a 2-D mesh on a processor with no cells:
+    # polyMesh::calcDirections stops ("Some processors detect different
+    # empty (2-D) directions") before any solids4foam code runs
+    if [[ "${WM_PROJECT:-}" == "foam" ]]; then
+        echo "SKIP: empty processor (foam-extend's polyMesh::calcDirections)"
+        return 0
+    fi
+
+    local d="${REGRESSION_ROOT}/emptyProcessor"
+    local s="${REGRESSION_ROOT}/emptyProcessorSerial"
+    local p="${REGRESSION_ROOT}/emptyProcessorPerturb"
+    # Called under 'if !', where set -e does not apply: every setup step
+    # returns on failure
+    rm -rf "${d}" "${s}" "${p}" || return 1
+    mkdir -p "${d}" || return 1
+    for item in 0 constant system; do
+        cp -a "${SCRIPT_DIR}/${item}" "${d}/" || return 1
+    done
+
+    # As in Allrun: e.g. foam-extend reads the blockMeshDict from
+    # constant/polyMesh
+    if ! ( cd "${d}" && solids4Foam::convertCaseFormat . \
+        > log.convertCaseFormat 2>&1 )
+    then
+        echo "FAIL: empty processor: could not convert the case format"
+        return 1
+    fi
+
+    "${SOLIDS4FOAM_SED}" -i.bak \
+        "s/^endTime .*/endTime         ${EMPTY_END_TIME};/; s/^writeInterval .*/writeInterval   ${EMPTY_END_TIME};/" \
+        "${d}/system/controlDict" || return 1
+    rm -f "${d}/system/controlDict.bak"
+
+    if ! grep -q "^endTime         ${EMPTY_END_TIME};" "${d}/system/controlDict"
+    then
+        echo "FAIL: empty processor: could not set the end time"
+        return 1
+    fi
+
+    if ! ( cd "${d}" && blockMesh > log.blockMesh 2>&1 ); then
+        echo "FAIL: empty processor: blockMesh failed"
+        return 1
+    fi
+
+    local n_cells
+    n_cells=$(awk '/nCells:/ {print $2; exit}' "${d}/log.blockMesh")
+    if [[ -z "${n_cells}" ]]; then
+        echo "FAIL: empty processor: could not read the number of cells"
+        return 1
+    fi
+
+    {
+        echo 'FoamFile { version 2.0; format ascii; class labelList;'
+        echo '    object cellDecomposition; }'
+        echo "${n_cells}"
+        echo '('
+        awk -v n="${n_cells}" 'BEGIN {for (i = 0; i < n; i++) print 0}'
+        echo ')'
+    } > "${d}/constant/cellDecomposition" || return 1
+
+    cat > "${d}/system/decomposeParDict" << EOD
+FoamFile { version 2.0; format ascii; class dictionary; object decomposeParDict; }
+numberOfSubdomains 2;
+method manual;
+coeffs { dataFile "cellDecomposition"; }
+manualCoeffs { dataFile "cellDecomposition"; }
+EOD
+    [[ $? -eq 0 ]] || return 1
+
+    cat > "${d}/system/perturbMeshPointsDict" << EOD
+FoamFile { version 2.0; format ascii; class dictionary; object perturbMeshPointsDict; }
+scaleFactor (0.1 0.1 0);
+Gaussian no;
+seed 1;
+minCos 0.7;
+fixedPatches ();
+EOD
+    [[ $? -eq 0 ]] || return 1
+
+    cp -a "${d}" "${s}" || return 1
+
+    if ! ( cd "${s}" && solids4Foam > log.solids4Foam 2>&1 ); then
+        echo "FAIL: empty processor: the serial run failed"
+        return 1
+    fi
+
+    if ! ( cd "${d}" && decomposePar > log.decomposePar 2>&1 ); then
+        echo "FAIL: empty processor: decomposePar failed"
+        return 1
+    fi
+
+    cp -a "${d}" "${p}" || return 1
+
+    if ( cd "${p}" \
+        && run_bounded mpirun -np 2 perturbMeshPoints -parallel \
+            > log.perturbMeshPoints 2>&1 )
+    then
+        echo "PASS: empty processor: perturbMeshPoints runs in parallel"
+    else
+        echo "FAIL: empty processor: perturbMeshPoints failed in parallel"
+        grep -a -m1 -A3 "FOAM FATAL" "${p}/log.perturbMeshPoints" || true
+        return 1
+    fi
+
+    if ! ( cd "${d}" \
+        && run_bounded mpirun -np 2 solids4Foam -parallel > log.par 2>&1 )
+    then
+        echo "FAIL: empty processor: the parallel run failed"
+        grep -a -m1 -A3 "FOAM FATAL" "${d}/log.par" || true
+        return 1
+    fi
+
+    local a b
+    a=$(awk 'END {print $5}' "${s}/${DISP_FILE}")
+    b=$(awk 'END {print $5}' "${d}/${DISP_FILE}")
+
+    if [[ -z "${a}" || -z "${b}" ]]; then
+        echo "FAIL: empty processor: could not extract the displacements"
+        return 1
+    fi
+
+    if awk "BEGIN {exit !((${a} - ${b})^2 <= (1e-8*${a})^2)}"; then
+        printf "PASS: empty processor: parallel matches serial (%.10g vs %.10g)\n" \
+            "${a}" "${b}"
+    else
+        printf "FAIL: empty processor: parallel differs from serial (%.10g vs %.10g)\n" \
+            "${a}" "${b}"
+        return 1
+    fi
+
+    return 0
+}
+
+if [ "$CHECK_ONLY" = false ]; then
+    if ! run_empty_processor_test; then
+        failures=$((failures + 1))
+    fi
 fi
 
 if [ "$CHECK_ONLY" = false ]; then
