@@ -7,13 +7,14 @@
 #   - every pull request: OpenFOAM-v2612, the newest OpenFOAM.com version,
 #     OpenFOAM-9 and foam-extend-4.1, without PETSc. Their PETSc variants are
 #     built and tested by buildAndRegressionTest.yml
-#   - OpenFOAM-v2512, OpenFOAM-v2412 and OpenFOAM-v2312, each with and without
-#     PETSc: only on pull requests labelled "test-openfoamv2512",
-#     "test-openfoamv2412" or "test-openfoamv2312", on pull requests targeting
-#     master, which precede a release, and when run manually. Adding a label
-#     starts the jobs of that version, whatever the base branch. A pull request
-#     retargeted to master gets them from its next push (a re-run keeps the old
-#     base branch), or from the labels
+#   - OpenFOAM-v2606, OpenFOAM-v2512, OpenFOAM-v2412 and OpenFOAM-v2312, each
+#     with and without PETSc: only on pull requests targeting master, which
+#     precede a release, when run manually, and on pull requests labelled
+#     "test-openfoamv2606", "test-openfoamv2512", "test-openfoamv2412" or
+#     "test-openfoamv2312". Adding a label starts the jobs of that version,
+#     whatever the base branch. A pull request retargeted to master gets them
+#     from its next push (a re-run keeps the old base branch), or from the
+#     labels
 #
 # Draft pull requests are not tested: the jobs run when the pull request is
 # marked ready for review, and on every push after that.
@@ -78,6 +79,14 @@ jobs:
             "label": ""
           },
           {
+            "name": "OpenFOAM-v2606",
+            "image": "philippic/openfoam-v2606:ubuntu-24.04",
+            "source": "/usr/lib/openfoam/openfoam2606/etc/bashrc",
+            "buildflags": "-j",
+            "unity": "0",
+            "label": "test-openfoamv2606"
+          },
+          {
             "name": "OpenFOAM-v2512",
             "image": "philippic/openfoam-v2512:ubuntu-24.04",
             "source": "/usr/lib/openfoam/openfoam2512/etc/bashrc",
@@ -116,6 +125,14 @@ jobs:
             "buildflags": "",
             "unity": "0",
             "label": ""
+          },
+          {
+            "name": "OpenFOAM-v2606-PETSc",
+            "image": "philippic/openfoam-v2606:ubuntu-24.04-petsc-no-openmp-system-blas",
+            "source": "/usr/lib/openfoam/openfoam2606/etc/bashrc",
+            "buildflags": "-j",
+            "unity": "1",
+            "label": "test-openfoamv2606"
           },
           {
             "name": "OpenFOAM-v2512-PETSc",
