@@ -154,6 +154,138 @@ void cellLeastSquares::exchangeProcessorPatchField
 
 
 template<class Type>
+void cellLeastSquares::cellDerivatives
+(
+    const UList<Type>& vfI,
+    const List<Field<Type>>& remoteField,
+    Field<typename outerProduct<vector, Type>::type>& cellGrad,
+    List<symmTensor>& cellSecondGrad,
+    List<symmTensor3rdOrder>& cellThirdGrad
+) const
+{
+    typedef typename outerProduct<vector, Type>::type GradType;
+
+    const direction nCmpt = pTraits<Type>::nComponents;
+    const label nCells = mesh_.nCells();
+    const globalIndex& globalCells = stencil().globalCells();
+    const Map<FixedList<label, 2>>& remoteLoc = stencil().remoteCellLocation();
+    auto& cellStencils =
+        compactListListCRef(stencil().cellsStencil());
+    auto& gradCoeffsTable =
+        compactListListCRef(cellGradCoeffs());
+    auto* secondGradCoeffsPtr =
+        polynomialOrder() >= 2
+      ? &compactListListCRef(cellSecondGradCoeffs())
+      : nullptr;
+    auto* thirdGradCoeffsPtr =
+        polynomialOrder() >= 3
+      ? &compactListListCRef(cellThirdGradCoeffs())
+      : nullptr;
+
+    cellGrad.setSize(nCells);
+    cellGrad = pTraits<GradType>::zero;
+    cellSecondGrad.setSize(secondGradCoeffsPtr ? nCmpt*nCells : 0);
+    cellSecondGrad = symmTensor::zero;
+    cellThirdGrad.setSize(thirdGradCoeffsPtr ? nCmpt*nCells : 0);
+    cellThirdGrad = symmTensor3rdOrder::zero;
+
+    forAll(cellStencils, cellI)
+    {
+        const UList<label>& cellStencil = cellStencils[cellI];
+        const UList<vector>& gradCoeffs = gradCoeffsTable[cellI];
+        const Type& ownValue = vfI[cellI];
+        GradType& grad = cellGrad[cellI];
+
+        forAll(cellStencil, stencilI)
+        {
+            // Difference between the stencil-cell and owner-cell values
+            const Type diff =
+                fieldValue
+                (
+                    cellStencil[stencilI],
+                    globalCells,
+                    remoteLoc,
+                    vfI,
+                    remoteField
+                )
+              - ownValue;
+
+            grad += gradCoeffs[stencilI]*diff;
+
+            if (secondGradCoeffsPtr)
+            {
+                const symmTensor& secondCoeff =
+                    (*secondGradCoeffsPtr)[cellI][stencilI];
+
+                for (direction cmpt = 0; cmpt < nCmpt; ++cmpt)
+                {
+                    cellSecondGrad[nCmpt*cellI + cmpt] +=
+                        component(diff, cmpt)*secondCoeff;
+                }
+            }
+
+            if (thirdGradCoeffsPtr)
+            {
+                const symmTensor3rdOrder& thirdCoeff =
+                    (*thirdGradCoeffsPtr)[cellI][stencilI];
+
+                for (direction cmpt = 0; cmpt < nCmpt; ++cmpt)
+                {
+                    cellThirdGrad[nCmpt*cellI + cmpt] +=
+                        component(diff, cmpt)*thirdCoeff;
+                }
+            }
+        }
+    }
+}
+
+
+template<class Type>
+inline typename outerProduct<vector, Type>::type
+cellLeastSquares::gradAtPoint
+(
+    const label cellI,
+    const point& x,
+    const Field<typename outerProduct<vector, Type>::type>& cellGrad,
+    const List<symmTensor>& cellSecondGrad,
+    const List<symmTensor3rdOrder>& cellThirdGrad
+) const
+{
+    typedef typename outerProduct<vector, Type>::type GradType;
+
+    GradType grad = cellGrad[cellI];
+
+    if (cellSecondGrad.empty())
+    {
+        return grad;
+    }
+
+    const direction nCmpt = pTraits<Type>::nComponents;
+    const vector r = x - mesh_.C()[cellI];
+
+    for (direction cmpt = 0; cmpt < nCmpt; ++cmpt)
+    {
+        // Gradient of field component cmpt from the second and third
+        // derivatives, as in cellGradCoeffsAtPoint
+        vector cmptGrad = cellSecondGrad[nCmpt*cellI + cmpt] & r;
+
+        if (!cellThirdGrad.empty())
+        {
+            cmptGrad += 0.5*((cellThirdGrad[nCmpt*cellI + cmpt] & r) & r);
+        }
+
+        // Row i of the gradient is the derivative in direction i
+        for (direction i = 0; i < vector::nComponents; ++i)
+        {
+            setComponent(grad, nCmpt*i + cmpt) += cmptGrad[i];
+        }
+    }
+
+    return grad;
+}
+
+
+template<class Type>
 void cellLeastSquares::fGrad
 (
     const GeometricField<Type, fvPatchField, volMesh>& vf,
@@ -166,14 +298,14 @@ void cellLeastSquares::fGrad
     const fvMesh& mesh = mesh_;
     const globalIndex& globalCells = stencil().globalCells();
     const Map<FixedList<label, 2>>& remoteLoc =  stencil().remoteCellLocation();
-    auto& stencils = compactListListCRef(faceGradStencil());
+    auto& stencils = compactListListCRef(fGradStencil());
     auto& cellStencils =
         compactListListCRef(stencil().cellsStencil());
 #ifdef FOAMEXTEND
     List<CompactListList<vector>>& coeffs =
-        const_cast<List<CompactListList<vector>>&>(faceGradCoeffs());
+        const_cast<List<CompactListList<vector>>&>(fGradCoeffs());
 #else
-    const List<CompactListList<vector>>& coeffs = faceGradCoeffs();
+    const List<CompactListList<vector>>& coeffs = fGradCoeffs();
 #endif
     const List<List<FixedList<label, 2>>>& boundaryDataStencil =
         faceBoundaryDataStencil();
@@ -220,40 +352,53 @@ void cellLeastSquares::fGrad
         }
     }
 
-    // Loop for internal faces. The stencil values are gathered once per face
-    // and reused for all quadrature points of the face
-    DynamicList<Type> stencilValues;
+    // Derivatives at the cell centres, computed once per cell
+    Field<GradType> cellGrad;
+    List<symmTensor> cellSecondGrad;
+    List<symmTensor3rdOrder> cellThirdGrad;
+
+    cellDerivatives
+    (
+        vfI,
+        remoteField,
+        cellGrad,
+        cellSecondGrad,
+        cellThirdGrad
+    );
+
+    // Loop for internal faces: average of the owner- and neighbour-cell
+    // polynomial gradients at each quadrature point
+    const labelUList& owner = mesh.owner();
+    const labelUList& neighbour = mesh.neighbour();
 
     for (label faceI = 0; faceI < mesh.nInternalFaces(); ++faceI)
     {
-        const UList<label>& stencil = stencils[faceI];
-        auto& faceCoeffs = coeffs[faceI];
+        const label ownCellI = owner[faceI];
+        const label neiCellI = neighbour[faceI];
+        const UList<point>& quadPoints = faceQuadPoints[faceI];
 
-        stencilValues.clear();
-        forAll(stencil, stencilI)
+        forAll(quadPoints, qpI)
         {
-            stencilValues.append
-            (
-                fieldValue
-                (
-                    stencil[stencilI],
-                    globalCells,
-                    remoteLoc,
-                    vfI,
-                    remoteField
-                )
-            );
-        }
-
-        forAll(faceQuadPoints[faceI], qpI)
-        {
-            const UList<vector>& qpCoeffs = faceCoeffs[qpI];
-            GradType& qpGrad = result[faceI][qpI];
-
-            forAll(stencil, stencilI)
-            {
-                qpGrad += qpCoeffs[stencilI]*stencilValues[stencilI];
-            }
+            result[faceI][qpI] =
+                0.5
+               *(
+                    gradAtPoint<Type>
+                    (
+                        ownCellI,
+                        quadPoints[qpI],
+                        cellGrad,
+                        cellSecondGrad,
+                        cellThirdGrad
+                    )
+                  + gradAtPoint<Type>
+                    (
+                        neiCellI,
+                        quadPoints[qpI],
+                        cellGrad,
+                        cellSecondGrad,
+                        cellThirdGrad
+                    )
+                );
         }
     }
 
@@ -345,31 +490,18 @@ void cellLeastSquares::fGrad
         {
             const label faceI = patchStart + patchFaceI;
             const label ownCellI = faceCells[patchFaceI];
-            const labelUList& cellStencil = cellStencils[ownCellI];
-            vectorField ownCoeffs(cellStencil.size());
 
             forAll(faceQuadPoints[faceI], qpI)
             {
-                const point& qp = faceQuadPoints[faceI][qpI];
-                cellGradCoeffsAtPoint(ownCellI, qp, ownCoeffs);
-
-                forAll(cellStencil, stencilI)
-                {
-                    sendGrad[sendI] +=
-                        ownCoeffs[stencilI]
-                      *
-                        (
-                            fieldValue
-                            (
-                                cellStencil[stencilI],
-                                globalCells,
-                                remoteLoc,
-                                vfI,
-                                remoteField
-                            )
-                          - vfI[ownCellI]
-                        );
-                }
+                sendGrad[sendI] =
+                    gradAtPoint<Type>
+                    (
+                        ownCellI,
+                        faceQuadPoints[faceI][qpI],
+                        cellGrad,
+                        cellSecondGrad,
+                        cellThirdGrad
+                    );
 
                 ++sendI;
             }
