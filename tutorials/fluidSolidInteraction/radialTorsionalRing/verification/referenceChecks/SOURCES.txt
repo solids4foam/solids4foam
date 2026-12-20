@@ -6,7 +6,7 @@ solids4foam radialTorsionalRing tutorial (PR #637):
 paper-fsi-verification PR #25 branch feature/rotational-fsi-benchmark head 1a577f6 (text that cites these checks)
 PR #25 comments: 4 Nov claims issuecomment-6641912314; 17 Dec response issuecomment-7815559364
 
-sha256 of model files
+sha256 of model files (rt_reference.py is ../scripts/rt_reference.py; the other files are in the private evidence archive only)
 72f9bea6a596e911ef70efd4115ddf41d5dcdef129f44dfd04233beaf4dd05cf  rt_reference.py
 f464e35ebd5a1da87fcb52966cfe7868811e7521d2a615a4b16fa7e9e3193ba3  rt_reference_1nov.py
 8a7d8982bee77241153052bcb14c0ab0d2f69a745c32347522977f38dc07bae1  original_1nov/make_reference_c54acb87c.py

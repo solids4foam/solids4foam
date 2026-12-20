@@ -12,8 +12,6 @@ m, sol = rt.solve(p, 2.0, Ns=Ns, Nf=32, rtol=1e-10, t_eval=te, max_wall=2700, de
 h = rt.history(m, sol)
 od = lambda s: m.rhs(s, sol.sol(s))[4 * Ns - 1] if s > 0 else 0.0
 # omega_B itself is needed for the lifting: w = r omega_B + v ; wrap the drive
-class P2: pass
-import types
 p2 = rt.Params(**{**p.__dict__})
 orig_drive = rt.rotation_drive
 def drive_B(pp, s):

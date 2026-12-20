@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Re-verification of the radialTorsionalRing reference (17 Dec 2026). Run from the package root.
-#   bash REPRODUCE.sh quick   analysis only, on the stored .npz files (about 8 minutes on one core); writes *.rerun.log
-#   bash REPRODUCE.sh full    all calculations, then the analysis (about 2 h on one core; overwrites the .npz files)
+#   bash REPRODUCE.sh full    all calculations, then the analysis (about 2 h on one core). This is the only mode that
+#                             runs from the repository: it writes the .npz histories, and the analysis writes *.rerun.log
+#   bash REPRODUCE.sh quick   analysis only (about 8 min); needs the .npz histories of the private evidence archive
 # Requires Python 3 with numpy, scipy and mpmath (versions used: ENVIRONMENT.txt). One thread per job.
 set -euo pipefail
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
@@ -38,7 +39,7 @@ if [ "$mode" = full ]; then
   cd ..
 fi
 
-suffix=$([ "$mode" = full ] && echo "" || echo ".rerun")
+suffix=.rerun   # never overwrite the stored logs
 (cd c1 && py test_rtgen.py      > test_rtgen"$suffix".log 2>&1)
 (cd c1 && py compare.py         > compare_main"$suffix".log 2>&1)
 (cd c1 && py compare_ns.py      > compare_ns"$suffix".log 2>&1)

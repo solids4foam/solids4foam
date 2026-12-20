@@ -46,10 +46,10 @@ rt_reference.py`) solves the reduced 1-D problem with Gauss-Lobatto-Legendre
 modes in the solid and Chebyshev collocation in the fluid. It has been checked
 against a separately coded coupled solver, symbolic derivations and several
 limiting cases, all by the same author and AI-assisted tooling. Its numerical
-evaluation error is about 3e-8 of the peak, set by its spatial resolution
-(`verification/referenceChecks/`). It is a provisional category A reference:
-the reduction to the $$n = 0$$ branch is exact for this loading, but the
-stability of $$n \neq 0$$ modes has not been examined.
+evaluation error in the combined drive is about 3e-8 of the peak, set by its
+spatial resolution (`verification/referenceChecks/`). It is a provisional
+category A reference: the reduction to the $$n = 0$$ branch is exact for this
+loading, but the stability of $$n \neq 0$$ modes has not been examined.
 
 ### Table 1: Problem Parameters
 

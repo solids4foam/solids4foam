@@ -5,8 +5,9 @@ reduced model (the reference of this tutorial). They do not test the model
 itself.
 
 - **Integrator error against round-off** (`c1/`). The stored reference is
-  limited by its spatial resolution (20 solid modes): it differs from 48-80
-  modes by at most 3.2e-8 of the peak. Its time-integration error is at most
+  limited by its spatial resolution (20 solid modes): in the combined drive
+  it differs from 64 modes by 3.15e-8 of the peak (the torsion drive was not
+  compared at 64 modes). Its time-integration error is at most
   2.2e-11, and round-off is at most 1.2e-12 (6e-12 at 48-64 modes).
 - **Rigid-ring Stokes-layer limit** (`c2/`). A closed form and an
   independently coded eigenmode time-domain solution agree to 1.4e-10. The
@@ -79,6 +80,12 @@ Python 3 with numpy, scipy and mpmath:
 bash REPRODUCE.sh full    # everything, about 2 h on one core
 bash REPRODUCE.sh quick   # analysis only; needs the .npz files of the archive
 ```
+
+From this repository only `full` can be run: it computes the histories first.
+Both modes write the regenerated tables to `*.rerun.log`, next to the stored
+logs, which they do not overwrite. mpmath is needed for the 40-digit
+collocation nodes, weights and Radau tableau of the extended-precision runs;
+float64 cannot represent them to x87 accuracy.
 
 `REPRODUCE.sh` first copies `../scripts/rt_reference.py` here. The
 adaptive-Radau numbers depend slightly on the scipy version (1.8.0 here).

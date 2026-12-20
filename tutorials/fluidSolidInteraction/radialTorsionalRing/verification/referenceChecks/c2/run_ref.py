@@ -1,4 +1,4 @@
-# Reference (rt_reference, current merged version) for the rigid-ring Stokes check, settings identical to stokes_rigid_ring_check.py (1 Nov)
+# Reference (rt_reference) for the rigid-ring Stokes check: Ns=16, Nf=32, rtol 1e-10, theta0=1e-3
 import sys, os, time, numpy as np
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

@@ -13,15 +13,15 @@ except where a row is labelled "claimed".
   depend on scipy's integrator.
 - 1 core per job, at most 2 jobs at once (OMP_NUM_THREADS=1). The node was shared, with load around 180.
 - `np.longdouble` is x87 80-bit (eps 1.08e-19).
-- Model code: `rt_reference.py` from src_c54acb87c (copied to work_reverify/). Apart from comments it is identical
+- Model code: `rt_reference.py` from src_c54acb87c (copied next to the scripts by `REPRODUCE.sh`). Apart from comments it is identical
   to the 1 Nov copy (diff with comment lines removed: only the docstring line "Discretisation (independent of the
-  earlier ...)"). A copy of the 1 Nov version is kept as rt_reference_1nov.py.
+  earlier ...)"). A copy of the 1 Nov version, rt_reference_1nov.py, is in the private evidence archive only.
 
 ---------------------------------------------------------------------------------------------------------------
 
 ## C2: rigid-ring Stokes check
 
-Scripts (work_reverify/c2/):
+Scripts (`c2/`):
 
 - `closed_form.py` re-implements the closed form of stokes_rigid_ring_check.py, vectorised. Each quadrature is a
   parameter: Gauss points in u and number of composite panels, the fixed-Talbot M, and the radial Gauss points for
@@ -115,7 +115,7 @@ different time grid or reference integration (scipy version). The 2e8 reference 
 
 ## C1: integrator error against round-off in the reference refinement plateau
 
-Scripts (work_reverify/c1/):
+Scripts (`c1/`):
 
 - `rtgen.py` is a dtype-generic re-implementation of Model.rhs and of the 12 observables for the benchmark members
   (neo-Hookean, fluid with convection, C-inf ramp). Every constant is formed in the working dtype. With mp=1 the
@@ -243,7 +243,8 @@ Torsion member (Radau rtol 1e-11 took 174 s at Ns=48 and 793 s at Ns=64; x87 fix
 | Radau vs x87 fixed, Ns=48          | 1.37e-11 | 1.37e-11|
 | Radau vs x87 fixed, Ns=64          | 2.39e-11 | 2.39e-11|
 
-- Context, not part of the claims: the Ns=20 reference differs from Ns=64 by 3e-8 of peak in T_B. The spatial
+- Context, not part of the claims: in the combined member the Ns=20 reference differs from Ns=64 by 3.15e-8 of peak
+  in T_B (`c1/compare_ns.log`, last table; the torsion member was not compared at Ns=64 there). The spatial
   discretisation error of the published Ns=20/Nf=32 reference is far larger than any integrator or round-off
   effect discussed here.
 
@@ -274,12 +275,12 @@ What they do not show:
 
 ---------------------------------------------------------------------------------------------------------------
 
-## Files (all under work_reverify/)
+## Files (under `referenceChecks/`, except where marked)
 
 - c2/: closed_form.py, refine_cf.py(.log), timedomain.py, compare_td.py(.log), cf_vs_td_M.py(.log), run_ref.py
-  (ref_2e7.log, ref_2e8.log, ref_E2e+07.npz, ref_E2e+08.npz), residuals.py, td_with_omegaB.py (td_omegaB_2e7.log),
-  and stokes_rigid_ring_check_orig.py (an unmodified copy).
+  (ref_2e7.log, ref_2e8.log, ref_E2e+07.npz, ref_E2e+08.npz; the npz files are in the private evidence archive only), residuals.py, td_with_omegaB.py (td_omegaB_2e7.log),
+  and stokes_rigid_ring_check_orig.py (an unmodified copy; private evidence archive only).
 - c1/: rtgen.py, test_rtgen.py, radau_fixed.py, run_fixed.py, run_radau.py, compare.py (compare_main.log),
-  compare_ns.py (compare_ns.log), batch*.sh/.log, and the npz results.
+  compare_ns.py (compare_ns.log), batch*.sh/.log, and the npz results (private evidence archive only).
 - Total wall time is about 1 h 50 min on 1-2 cores. The longest single jobs were the E=2e8 reference (808 s) and
   Radau Ns=64 (1035 s).

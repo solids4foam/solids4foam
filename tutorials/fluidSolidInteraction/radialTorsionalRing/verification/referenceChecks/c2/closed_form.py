@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Derived from rt_reference.py / stokes_rigid_ring_check.py of the solids4foam tutorial radialTorsionalRing (GPL-3.0-or-later).
-"""Vectorised re-implementation of the closed form of stokes_rigid_ring_check.py (1 Nov), with each
-quadrature exposed as a parameter:
+"""Vectorised closed form of the rigid-ring Stokes layer, with each quadrature exposed as a parameter
+("orig" is the quadrature of stokes_rigid_ring_check.py):
   nu_pts / panels : Gauss-Legendre in u over [0, sqrt(t)] (orig: 48 points, 1 panel)
   M               : fixed-Talbot nodes (orig: 32)
   nr              : Gauss-Legendre points in r for H_f (orig: 60); nr=0 -> exact antiderivative
