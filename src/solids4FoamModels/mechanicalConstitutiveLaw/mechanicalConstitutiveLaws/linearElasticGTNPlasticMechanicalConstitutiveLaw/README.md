@@ -115,17 +115,20 @@ The return mapping and the void fraction update are solved together at each
 point, implicitly. For a trial void fraction, the yield condition, the normality
 of the flow and the work equivalence are solved for the deviatoric, volumetric
 and matrix plastic strain increments by Newton's method, with an analytical
-Jacobian and a backtracking line search; the void fraction is then a root of the
-void growth equation, found by regula falsi with the Illinois modification. When
-the voids grow, the root is bracketed by searching outward from the void
-fraction at the start of the step, `f0`: the first trial adds twice the explicit
-growth to `f0`, and each further trial doubles the growth from `f0`, until the
-residual changes sign. If the residual is still negative at the failed void
-fraction, the point fails. When the voids close, the root is bracketed by zero
-and `f0`. Whelan et al. instead lag the void fraction by one outer iteration of
-the solid model; that scheme converges to the same solution, but this one does
-not depend on how many times the law has been evaluated, as a law in this
-framework must not.
+Jacobian and a backtracking line search. The iterations start from zero unless
+the trial mean stress is beyond the hydrostatic yield pressure at the initial
+yield stress; they then start from the mean stress returned to that pressure,
+with the deviatoric and matrix increments that the normality and the work
+equivalence give there. The void fraction is then a root of the void growth
+equation, found by regula falsi with the Illinois modification. When the voids
+grow, the root is bracketed by searching outward from the void fraction at the
+start of the step, `f0`: the first trial adds twice the explicit growth to `f0`,
+and each further trial doubles the growth from `f0`, until the residual changes
+sign. If the residual is still negative at the failed void fraction, the point
+fails. When the voids close, the root is bracketed by zero and `f0`. Whelan et
+al. instead lag the void fraction by one outer iteration of the solid model;
+that scheme converges to the same solution, but this one does not depend on how
+many times the law has been evaluated, as a law in this framework must not.
 
 ### Model options
 
