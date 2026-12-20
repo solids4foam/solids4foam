@@ -523,8 +523,8 @@ release. For complete commit-level details and contributor information, see the
   - `LandEtAl2015/problem1` (`petscSnesPressure`), which previously ran on
     foam-extend only, with a plot against the solutions of Land et al.
     (2015) and a regression test;
-  - `LandEtAl2015/problem2` (`petscPressure`), quasi-static as published, with
-    a verification variant;
+  - `LandEtAl2015/problem2` (`petscPressureQuasiStatic`), quasi-static as
+    published, with a verification variant;
   - `LandEtAl2015/problem3` (`petscSnesPressure`): the published
     configuration, with the analytic fibre definition of the benchmark, a bulk
     modulus of 160 MPa and quasi-static load steps, extracting the deformed

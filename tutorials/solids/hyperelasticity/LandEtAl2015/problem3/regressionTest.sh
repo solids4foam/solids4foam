@@ -529,6 +529,64 @@ ENDO_APEX_Z_REF=-11.9352
 EPI_APEX_Z_REF=-15.7802
 APEX_REL_TOL=0.01
 
+# The transmural coordinate t of every cell must be the root of the ellipsoid
+# equation g(C, t) = 0 of setFibreField's analyticLand2015 method, in [0, 1],
+# with no point clamped to a surface. Unlike the tangency of the fibres, which
+# holds by construction for any t, this checks t itself. Prints the largest
+# |g| and returns nonzero on failure
+check_analytic_t() {
+    local d="$1"
+    local dict="${d}/system/setFibreFieldDict"
+
+    ( cd "${d}" && postProcess -func writeCellCentres -time 0 \
+        > log.writeCellCentres 2>&1 ) || return 1
+    [[ -f "${d}/0/C" && -f "${d}/0/t" ]] || return 1
+
+    local nClamped
+    nClamped=$(awk -F': ' '/points clamped to a surface/ {print $2}' \
+        "${d}/log.setFibreField")
+    [[ "${nClamped}" == "0" ]] || return 1
+
+    awk -v dict="${dict}" '
+        BEGIN {
+            while ((getline line < dict) > 0) {
+                n = split(line, w, /[ \t;]+/)
+                if (w[1] ~ /^r(Short|Long)(Endo|Epi)$/) r[w[1]] = w[2] + 0
+            }
+            if (!(r["rShortEndo"] > 0 && r["rShortEpi"] > 0 \
+                && r["rLongEndo"] > 0 && r["rLongEpi"] > 0)) exit 2
+        }
+        FNR == 1 { file++; state = 0; k = 0 }
+        state == 0 && /^internalField/ { state = 1; next }
+        state == 1 && /^\(/ { state = 2; next }
+        state == 2 && /^\)/ { state = 3; next }
+        state == 2 {
+            k++
+            if (file == 1) {
+                gsub(/[()]/, "")
+                x[k] = $1; y[k] = $2; z[k] = $3
+            } else {
+                t[k] = $1 + 0
+            }
+            nCells[file] = k
+        }
+        END {
+            if (nCells[1] < 1 || nCells[1] != nCells[2]) exit 2
+            maxG = 0
+            for (i = 1; i <= nCells[1]; i++) {
+                if (t[i] < 0 || t[i] > 1) exit 1
+                rs = r["rShortEndo"] + (r["rShortEpi"] - r["rShortEndo"])*t[i]
+                rl = r["rLongEndo"] + (r["rLongEpi"] - r["rLongEndo"])*t[i]
+                g = (x[i]^2 + y[i]^2)/rs^2 + z[i]^2/rl^2 - 1
+                if (g < 0) g = -g
+                if (g > maxG) maxG = g
+            }
+            printf "%.3g\n", maxG
+            exit !(maxG <= 1e-9)
+        }
+    ' "${d}/0/C" "${d}/0/t"
+}
+
 run_published_mixed() {
     local d="${REGRESSION_ROOT}/petscSnesPressure"
 
@@ -559,6 +617,14 @@ run_published_mixed() {
         return 1
     fi
     echo "PASS: analytic fibre field (max |f . n| = ${fn})"
+
+    local maxG
+    if ! maxG=$(check_analytic_t "${d}"); then
+        echo "FAIL: t is not the root of the ellipsoid equation in [0, 1]," \
+            "or a point was clamped (max |g(C, t)| = ${maxG:-unknown})"
+        return 1
+    fi
+    echo "PASS: t is the ellipsoid root in every cell (max |g| = ${maxG})"
 
     if ! grep -q "Mixed system pressure scale (volume average of impK)" \
         "${d}/${SOLVER_LOGFILE}"

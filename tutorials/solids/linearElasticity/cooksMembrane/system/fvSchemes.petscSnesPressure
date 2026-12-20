@@ -29,9 +29,9 @@ ddtSchemes
 
 gradSchemes
 {
-     default                none;
-     grad(D)                leastSquaresS4f;
-     grad(p)                leastSquaresS4f;
+    default                 none;
+    grad(D)                 leastSquaresS4f;
+    grad(p)                 leastSquaresS4f;
 }
 
 divSchemes

@@ -23,7 +23,8 @@ if [[ "${1:-}" == "petscSnesPressure" ]]
 then
     APPROACH=petscSnesPressure
     solids4Foam::caseDoesNotRunWithFoamExtend
-    solids4Foam::requirePetscOrExitSilently
+    # The field split preconditions its blocks with hypre BoomerAMG
+    solids4Foam::requirePetscWithHypreOrExitSilently
 else
     solids4Foam::caseOnlyRunsWithFoamExtend
 fi

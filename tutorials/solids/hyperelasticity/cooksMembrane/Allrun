@@ -77,8 +77,12 @@ link_files_for_suffix() {
 
 require_petsc_or_exit_silently() {
     case "$APPROACH" in
-        petscSnes|petscSnesPressure)
+        petscSnes)
             solids4Foam::requirePetscOrExitSilently
+            ;;
+        petscSnesPressure)
+            # The field split preconditions its blocks with hypre BoomerAMG
+            solids4Foam::requirePetscWithHypreOrExitSilently
             ;;
     esac
 }

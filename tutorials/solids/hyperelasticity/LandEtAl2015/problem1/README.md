@@ -150,7 +150,8 @@ mesh gives 3.704 mm and the 80 x 8 x 8 mesh 4.038 mm, within that range. On
 the 160 x 16 x 16 mesh the single load step needs more residual evaluations
 than PETSc's default limit (each Krylov iteration of the matrix-free operator
 is one); that mesh needs load stepping or a larger `snes_max_funcs`.
-`regressionTest.sh` checks the default mesh.
+`regressionTest.sh` checks the default mesh, and on foam-extend that the
+default coupled approach completes one time step.
 
 ---
 

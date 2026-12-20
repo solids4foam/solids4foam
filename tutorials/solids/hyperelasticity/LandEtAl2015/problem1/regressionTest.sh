@@ -5,11 +5,13 @@ IFS=$'\n\t'
 # Usage: ./regressionTest.sh [--check-only]
 # Runs the petscSnesPressure (mixed displacement-pressure) approach on its
 # default 40 x 4 x 4 mesh and checks the deformed z of the material point
-# (10, 0.5, 1) mm. The coupled approach runs on foam-extend only and is not
-# checked here
+# (10, 0.5, 1) mm. On foam-extend, where that approach does not run, the
+# default coupled approach runs one time step, as the smoke test would, and
+# must complete
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CASE_DIR="$SCRIPT_DIR/regressionTests/petscSnesPressure"
+COUPLED_DIR="$SCRIPT_DIR/regressionTests/coupled"
 
 # 3.7043 mm on 40 x 4 x 4 cells (OpenFOAM.com v2312, PETSc 3.22, macOS). The
 # mesh is coarse: 80 x 8 x 8 gives 4.038 mm, within the 4.025-4.189 mm of the
@@ -83,28 +85,53 @@ if ! check_probe_reader "$SCRIPT_DIR/probeZ.awk"; then
     exit 1
 fi
 
-if [[ "$CHECK_ONLY" == false ]]; then
-    rm -rf "$CASE_DIR"
-    mkdir -p "$CASE_DIR"
+# Copy the case, without the results of an earlier run, into the directory $1
+copy_case() {
+    local dest="$1" item name
+
+    rm -rf "$dest"
+    mkdir -p "$dest"
     for item in "$SCRIPT_DIR"/*; do
         name=$(basename "$item")
         case "$name" in
             regressionTests|postProcessing|log.*|[0-9]*) continue ;;
         esac
-        cp -a "$item" "$CASE_DIR/"
+        cp -a "$item" "$dest/"
     done
-    cp -a "$SCRIPT_DIR/0.orig" "$SCRIPT_DIR/0.orig.petscSnesPressure" "$CASE_DIR/"
+    cp -a "$SCRIPT_DIR/0.orig" "$SCRIPT_DIR/0.orig.petscSnesPressure" "$dest/"
+}
+
+failures=0
+
+# The coupled approach (foam-extend only), for one time step
+if [[ "$CHECK_ONLY" == false ]]; then
+    copy_case "$COUPLED_DIR"
+    solids4Foam::setDictEntry "$COUPLED_DIR/system/controlDict.coupled" \
+        endTime 0.0001
+    solids4Foam::setDictEntry "$COUPLED_DIR/system/controlDict.coupled" \
+        writeInterval 1
+    (cd "$COUPLED_DIR" && ./Allrun > log.Allrun 2>&1) || true
+fi
+
+if solids4Foam::regressionCaseSkipped "$COUPLED_DIR/log.Allrun"; then
+    echo "SKIP: coupled (runs on foam-extend only)"
+elif [[ -f "$COUPLED_DIR/log.solids4Foam" ]] \
+    && grep -q '^End' "$COUPLED_DIR/log.solids4Foam"; then
+    echo "PASS: coupled ran one time step"
+else
+    echo "FAIL: coupled did not complete one time step"
+    failures=$((failures + 1))
+fi
+
+if [[ "$CHECK_ONLY" == false ]]; then
+    copy_case "$CASE_DIR"
     (cd "$CASE_DIR" && ./Allrun petscSnesPressure > log.Allrun 2>&1) || true
 fi
 
+SOLVER_LOG="$CASE_DIR/log.solids4Foam"
 if solids4Foam::regressionCaseSkipped "$CASE_DIR/log.Allrun"; then
     echo "SKIP: petscSnesPressure is not supported in this environment"
-    exit 0
-fi
-
-failures=0
-SOLVER_LOG="$CASE_DIR/log.solids4Foam"
-if [[ ! -f "$SOLVER_LOG" ]] || ! grep -q '^End' "$SOLVER_LOG" \
+elif [[ ! -f "$SOLVER_LOG" ]] || ! grep -q '^End' "$SOLVER_LOG" \
 || ! grep -q 'Nonlinear solve converged' "$SOLVER_LOG" \
 || grep -q 'Linear solve did not converge' "$SOLVER_LOG"; then
     echo "FAIL: petscSnesPressure did not converge cleanly"
