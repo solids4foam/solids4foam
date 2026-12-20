@@ -15,6 +15,7 @@ FoamFile
     location    "constant";
     object      solidProperties;
 }
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 solidModel     linearGeometryTotalDisplacement;
 

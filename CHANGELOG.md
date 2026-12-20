@@ -528,8 +528,11 @@ release. For complete commit-level details and contributor information, see the
   - `LandEtAl2015/problem3` (`petscSnesPressure`): the published
     configuration, with the analytic fibre definition of the benchmark, a bulk
     modulus of 160 MPa and quasi-static load steps, extracting the deformed
-    apices and mid-wall line, with a plot and a regression arm. The existing
-    `displacement` and `pressure` arms are unchanged.
+    apices and mid-wall line, with a plot and a regression arm. The results
+    of the existing `displacement` and `pressure` arms are unchanged, but
+    `./Allrun` now stops, for every arm, if the case has already been run
+    (an application log exists), instead of silently keeping the previous
+    mesh and results: run `./Allclean` first.
 - An `analyticLand2015` method for the `setFibreField` utility, selected in
   `system/setFibreFieldDict`: `t` and the fibre field of problem 3 of Land et
   al. (2015), evaluated from the ellipsoid parametrisation of the problem

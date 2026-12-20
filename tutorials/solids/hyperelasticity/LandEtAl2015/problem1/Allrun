@@ -15,9 +15,6 @@
 # Source solids4Foam scripts
 source solids4FoamScripts.sh
 
-# Check case version is correct
-solids4Foam::convertCaseFormat .
-
 APPROACH=coupled
 if [[ "${1:-}" == "petscSnesPressure" ]]
 then
@@ -36,6 +33,10 @@ for file in $(find ./constant ./system -name "*.$APPROACH")
 do
     ln -vnsf "${file##*/}" "${file%.*}"
 done
+
+# Check case version is correct, after the selection: the conversion edits the
+# dictionaries in place, e.g. system/fvSolution
+solids4Foam::convertCaseFormat .
 
 # reset
 rm -rf 0
@@ -92,7 +93,8 @@ then
     if command -v gnuplot &> /dev/null
     then
         echo "Generating tipZ.png using gnuplot"
-        gnuplot -e "tipZ = $tipZ; n = ${n}" tipZ.gplt &> /dev/null
+        gnuplot -e "tipZ = $tipZ; n = ${n}" tipZ.gplt &> /dev/null \
+            || echo "gnuplot failed; the result above is unaffected"
     fi
     exit 0
 fi
