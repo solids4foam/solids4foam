@@ -334,8 +334,10 @@ The mesh is overwritten!
 
   ```
 
-  `analyticLand2015` takes the same radius and angle entries (required), and
-  optionally the patches with `t = 0` and `t = 1` and two tolerances:
+  `analyticLand2015` runs in serial only, before `decomposePar`: the fibres
+  on the axis are averaged from neighbouring cells. It takes the same radius
+  and angle entries (required), and optionally the patches with `t = 0` and
+  `t = 1` and two tolerances:
 
   ```c++
   method      analyticLand2015;

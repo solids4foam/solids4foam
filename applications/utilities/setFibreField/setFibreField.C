@@ -77,8 +77,8 @@ Description
         t and the fibre direction f0 (cell and face values) of problem 3 of
         Land et al. (2015), evaluated directly from the ellipsoid
         parametrisation of the problem definition, without the Laplace solve
-        (analyticLand2015FibreField.H, which lists its entries). With the
-        values of the benchmark:
+        (analyticLand2015FibreField.H, which lists its entries). It runs in
+        serial only, before decomposePar. With the values of the benchmark:
 
         \verbatim
         method      analyticLand2015;
@@ -233,6 +233,15 @@ int main(int argc, char *argv[])
     // analyticLand2015 evaluates t itself, without the Laplace solve
     if (method == "analyticLand2015")
     {
+        // The fibres of cells and faces on the axis are averaged from
+        // neighbouring cells, which a decomposed mesh would only partly see
+        if (Pstream::parRun())
+        {
+            FatalErrorIn(args.executable())
+                << "The analyticLand2015 method runs in serial only: run "
+                << "setFibreField before decomposePar" << exit(FatalError);
+        }
+
         analyticLand2015::setFibreField(mesh, dict);
 
         Info<< "\nEnd\n" << endl;

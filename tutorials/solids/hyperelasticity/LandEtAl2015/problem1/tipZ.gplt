@@ -15,7 +15,10 @@ landMax = 4.188913239538239
 set grid
 set key right bottom
 set xrange [0:2]
-set yrange [3.95:4.25]
+# The range covers the published solutions and this run's result
+yLow = (tipZ - 0.05 < 3.95) ? tipZ - 0.05 : 3.95
+yHigh = (tipZ + 0.05 > 4.25) ? tipZ + 0.05 : 4.25
+set yrange [yLow:yHigh]
 unset xtics
 set ylabel 'Deformed tip z (mm)'
 set title sprintf('Land et al. (2015) Problem 1, %d x %d x %d cells', 10*n, n, n)
