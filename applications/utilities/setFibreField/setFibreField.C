@@ -233,7 +233,9 @@ int main(int argc, char *argv[])
     // analyticLand2015 evaluates t itself, without the Laplace solve
     if (method == "analyticLand2015")
     {
-        // Verified in serial only; the tutorial runs it before decomposePar
+        // The evaluation is pointwise, but a decomposed run has not been
+        // compared with a serial one, so it is refused until it has; the
+        // tutorial runs setFibreField before decomposePar
         if (Pstream::parRun())
         {
             FatalErrorIn(args.executable())
