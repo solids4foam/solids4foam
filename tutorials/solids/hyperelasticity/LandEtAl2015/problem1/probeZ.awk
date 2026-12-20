@@ -6,7 +6,8 @@
 #
 # Blank and comment lines are skipped. A malformed or nonnumeric data line,
 # or a file without data, is an error: a message on stderr and exit status 1.
-# regressionTest.sh checks this reader on small fixtures
+# regressionTest.sh checks this reader on small fixtures. problem1 and problem3
+# hold identical copies, which problem3's regressionTest.sh checks
 
 BEGIN {
     num = "^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$"

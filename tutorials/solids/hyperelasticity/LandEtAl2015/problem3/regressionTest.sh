@@ -104,6 +104,17 @@ if ! check_probe_reader "${SCRIPT_DIR}/probeZ.awk"; then
     echo "Regression test FAILED (probe reader)"
     exit 1
 fi
+
+# problem1 holds an identical copy of the reader
+OTHER_READER="${SCRIPT_DIR}/../problem1/probeZ.awk"
+if [[ ! -f "${OTHER_READER}" ]]; then
+    echo "SKIP: problem1/probeZ.awk is not present to compare"
+elif cmp -s "${SCRIPT_DIR}/probeZ.awk" "${OTHER_READER}"; then
+    echo "PASS: problem1 and problem3 have the same probeZ.awk"
+else
+    echo "Regression test FAILED (problem1/probeZ.awk differs from"        "problem3/probeZ.awk)"
+    exit 1
+fi
 echo
 
 # Copy the tutorial, without its regression cases, into the empty directory
@@ -520,14 +531,14 @@ fi
 # mixed formulation and the generalised even-order Laplacian pressure
 # stabilisation with m = 2. On the default mesh (1 620 cells) the deformed
 # apices are at z = -11.9352 mm (endocardium) and -15.7802 mm (epicardium)
-# (OpenFOAM.com v2312, PETSc 3.22, macOS), against -12.35 mm and -15.45 mm for
-# the converged incompressible solution of one participant of Land et al.
-# (2015). Every load
-# step must converge with no failed linear solve, and both apices must stay
-# within 1 % of the recorded values
+# (OpenFOAM.com v2312 macOS and v2512 Linux, with PETSc), against -12.35 mm
+# and -15.45 mm for the converged incompressible solution of one participant
+# of Land et al. (2015). Every load step must converge with no failed linear
+# solve, and both apices must stay within 0.2 % of the recorded values, as for
+# the other mixed arms
 ENDO_APEX_Z_REF=-11.9352
 EPI_APEX_Z_REF=-15.7802
-APEX_REL_TOL=0.01
+APEX_REL_TOL=2e-3
 
 # The transmural coordinate t of every cell must be the root of the ellipsoid
 # equation g(C, t) = 0 of setFibreField's analyticLand2015 method, in [0, 1],
