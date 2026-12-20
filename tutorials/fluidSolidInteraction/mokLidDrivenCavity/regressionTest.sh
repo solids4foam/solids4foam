@@ -22,17 +22,16 @@ REG_END_TIME=5
 # These are for the partitioned IQN-ILS coupling with the high-order solid
 # (./Allrun iqnils).
 #
-# OpenFOAM.com: v2412 and v2512 give the same values to six digits; the
-# references are the v2512 values.
-REF_MID_UY=0.136209
-REF_FY=1.75938e-04
+# OpenFOAM.com: the references are the v2512 values.
+REF_MID_UY=0.13765
+REF_FY=2.22542e-04
 DISP_TOL=2e-4
 FY_TOL=1e-5
 
 if [[ "${WM_PROJECT:-}" == "foam" ]]; then
     # foam-extend 4.1: the pressure next to the membrane is lower than on the
     # other forks, so the vertical force is about a tenth and the midpoint
-    # displacement 3% smaller. foam-extend runs with unrelaxed PIMPLE outer
+    # displacement 4% smaller. foam-extend runs with unrelaxed PIMPLE outer
     # correctors (fvSolution.unrelaxed), as pimpleFluid there does not select
     # pFinal and UFinal (#795). The references are from one local run, so the
     # tolerances allow for the machine dependence seen on OpenFOAM.org
@@ -44,7 +43,7 @@ elif [[ "${WM_PROJECT_VERSION:-}" != v* ]]; then
     # OpenFOAM.org: the result depends on the machine. With unrelaxed outer
     # correctors (fvSolution.unrelaxed), a local run and CI differ by 1.3e-3 m
     # in Uy and 1.8e-5 in Fy. The references are from a CI run with the relaxed
-    # correctors
+    # correctors and the mesh sliding along the side walls
     REF_MID_UY=0.135819
     REF_FY=1.5009e-04
     DISP_TOL=1e-3

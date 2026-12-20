@@ -1849,9 +1849,16 @@ release. For complete commit-level details and contributor information, see the
   converging, and runs could stop with an error in the solid solver (#891).
   The mesh equation is discretised without a non-orthogonal correction, which
   the motion solver would lag by one coupling iteration: on a 128 x 128 mesh
-  that correction did not settle and the coupling stalled. The midpoint peak,
-  trough and mean of the tutorial change by at most 0.06%.
-  `regressionTest.sh` checks the drift. foam-extend keeps `velocityLaplacian`.
+  sliding along the side walls that correction did not settle and the coupling
+  stalled. The mesh is also fixed on the side walls instead of sliding along
+  them: when sliding, the wall point below each opening rose past the fixed
+  corner of the opening and inverted the wall face between them on the
+  96 x 96 and 128 x 128 meshes. With fixed walls the fluid mesh passes
+  `checkMesh` at every written time from 16 x 16 to 128 x 128. The midpoint
+  peak of the tutorial rises by 1.3% (to 0.292 m) and the mean by 0.7%, and
+  the OpenFOAM.com references of `regressionTest.sh` are re-recorded.
+  `regressionTest.sh` also checks the drift. foam-extend keeps
+  `velocityLaplacian` with sliding side walls.
 - `linearGeometryTotalDisplacement` now refuses `solvePressure` with the
   high-order Jacobian, as the total-Lagrangian solver does: that Jacobian
   reconstructs the shear modulus from the implicit stiffness assuming
