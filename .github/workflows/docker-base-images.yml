@@ -2,15 +2,32 @@
 # release images (.docker/Dockerfile.*) are built on: OpenFOAM, then PETSc,
 # then Gmsh, each layer on top of the previous one. See .docker/base/README.md.
 #
-# On a pull request that changes .docker/base, the images are only built, to
-# check that the Dockerfiles still work. They are pushed to Docker Hub only
-# when the workflow is run manually with "push" ticked; the DOCKERHUB_USERNAME
-# and DOCKERHUB_TOKEN secrets must then have push access to the repository.
+# On a pull request that changes .docker/base, the images that install OpenFOAM
+# from packages are built, to check that the Dockerfiles still work. They are
+# pushed to Docker Hub only when the workflow is run manually with "push" ticked;
+# the DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets must then have push access
+# to the repository.
+# A manual run builds and pushes only the OpenFOAM version that it selects.
+#
+# OpenFOAM-v2612 and OpenFOAM-v2606 are compiled from source, which takes
+# hours, so they are built only by manual runs. A pull request that changes
+# their Dockerfiles, or the layers on top of them, should be checked with a
+# manual run on its branch.
 name: Docker base images
 
 on:
   workflow_dispatch:
     inputs:
+      version:
+        description: "OpenFOAM version whose images are built and pushed"
+        required: true
+        type: choice
+        options:
+          - v2612
+          - v2606
+          - v2512
+          - all
+        default: v2612
       push:
         description: "Push the images to Docker Hub"
         required: true
@@ -21,22 +38,78 @@ on:
       - ".docker/base/**"
       - ".github/workflows/docker-base-images.yml"
 
+# A new push to a pull request cancels the build for the previous push. Manual
+# runs, which can push, are not cancelled
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Only the checkout needs the GITHUB_TOKEN; Docker Hub uses its own secrets
 permissions:
   contents: read
 
 jobs:
+  select-images:
+    name: Select the images to build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      images: ${{ steps.select.outputs.images }}
+    env:
+      # source: whether OpenFOAM is compiled from source
+      ALL_IMAGES: |
+        [
+          {
+            "version": "v2612",
+            "repository": "philippic/openfoam-v2612",
+            "tag": "ubuntu-24.04",
+            "dockerfile": ".docker/base/Dockerfile.openfoamv2612-ubuntu24.04",
+            "source": true
+          },
+          {
+            "version": "v2606",
+            "repository": "philippic/openfoam-v2606",
+            "tag": "ubuntu-24.04",
+            "dockerfile": ".docker/base/Dockerfile.openfoamv2606-ubuntu24.04",
+            "source": true
+          },
+          {
+            "version": "v2512",
+            "repository": "philippic/openfoam-v2512",
+            "tag": "ubuntu-24.04",
+            "dockerfile": ".docker/base/Dockerfile.openfoamv2512-ubuntu24.04",
+            "source": false
+          }
+        ]
+      VERSION: ${{ inputs.version || 'all' }}
+      EVENT: ${{ github.event_name }}
+    steps:
+      - name: Select the images
+        id: select
+        run: |
+          set -euo pipefail
+          images="$(
+              jq -c --arg version "${VERSION}" --arg event "${EVENT}" \
+                  'map(select(
+                      ($version == "all" or .version == $version)
+                      and ((.source and $event == "pull_request") | not)
+                  ))' \
+                  <<< "${ALL_IMAGES}"
+          )"
+          echo "Selected: $(jq -r 'map(.version) | join(", ")' <<< "${images}")"
+          echo "images=${images}" >> "${GITHUB_OUTPUT}"
+
   build:
     name: Build ${{ matrix.image.repository }}:${{ matrix.image.tag }}
+    needs: select-images
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    # Compiling OpenFOAM and PETSc from source takes most of the 6 hours that
+    # GitHub allows a job
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        image:
-          - repository: "philippic/openfoam-v2512"
-            tag: "ubuntu-24.04"
-            dockerfile: ".docker/base/Dockerfile.openfoamv2512-ubuntu24.04"
+        image: ${{ fromJSON(needs.select-images.outputs.images) }}
 
     env:
       BASE_IMAGE: ${{ matrix.image.repository }}:${{ matrix.image.tag }}

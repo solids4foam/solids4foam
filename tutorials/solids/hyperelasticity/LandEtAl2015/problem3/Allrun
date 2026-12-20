@@ -28,8 +28,8 @@ echo "Using MESH_NUMBER=$MESH_NUMBER"
 # Source solids4Foam scripts
 source solids4FoamScripts.sh
 
-# Both formulations solve with PETSc SNES
-solids4Foam::requirePetscOrExitSilently
+# Both formulations solve with PETSc SNES and use the hypre preconditioner
+solids4Foam::requirePetscWithHypreOrExitSilently
 
 # The mesh is built with the OpenFOAM.com forms of blockMesh -dict, the
 # extrudeMesh sector model and createPatch, none of which the other forks share
@@ -122,7 +122,8 @@ stopIfFailed $? log.blockMesh
 runApplication extrudeMesh \
     -dict verification/mesh/extrudeMeshDict.$MESH_NUMBER
 stopIfFailed $? log.extrudeMesh
-runApplication createPatch -overwrite
+runApplication createPatch \
+    $(solids4Foam::createPatchOptions) -overwrite
 stopIfFailed $? log.createPatch
 
 # Set the fibre field

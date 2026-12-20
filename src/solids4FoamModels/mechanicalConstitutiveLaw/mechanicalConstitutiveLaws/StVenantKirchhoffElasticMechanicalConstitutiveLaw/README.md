@@ -14,7 +14,7 @@ StVenantKirchhoffElastic
 It is the simplest finite-strain extension of Hooke's law. It captures large
 rotations exactly but is only suited to small or moderate strains. The
 dictionary layout common to all laws is described in the
-[material models page](../../../materialModels/README.md).
+[material models page](../README.md).
 
 ---
 

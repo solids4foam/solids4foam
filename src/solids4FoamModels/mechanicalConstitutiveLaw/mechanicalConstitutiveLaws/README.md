@@ -15,7 +15,8 @@ solved. solids4foam splits this into two independent models:
 - the **thermal model** (`thermalModel`), which provides the specific heat
   capacity and thermal conductivity used by the heat equation. It is read from
   `constant/thermalProperties` and is only created by the solid models that
-  solve for temperature.
+  solve for temperature; see
+  [thermal properties](../../README.md#thermal-properties).
 
 The two are deliberately separate. A thermal analysis therefore needs both
 dictionaries: the density that multiplies the specific heat capacity is taken
@@ -78,26 +79,27 @@ use it:
 
 | Law | Strain | Description |
 | --- | --- | --- |
-| [`linearElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/linearElasticMechanicalConstitutiveLaw/README.md) | small | Hookean elasticity, with an optional residual stress |
-| [`linearElasticMisesPlastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/linearElasticMisesPlasticMechanicalConstitutiveLaw/README.md) | small | Hookean elasticity with von Mises plasticity and hardening |
-| [`linearElasticMohrCoulombPlastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/linearElasticMohrCoulombPlasticMechanicalConstitutiveLaw/README.md) | small | Hookean elasticity with Mohr-Coulomb plasticity |
-| [`diffusionElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/diffusionElasticMechanicalConstitutiveLaw/README.md) | small | Hookean elasticity scaled by a mesh motion diffusivity, for mesh motion |
-| [`viscousHookeanElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/viscousHookeanElasticMechanicalConstitutiveLaw/README.md) | small | Linear viscoelasticity (Prony series) |
-| [`anisotropicBiotElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/anisotropicBiotElasticMechanicalConstitutiveLaw/README.md) | small | Orthotropic elasticity for poroelastic soils |
-| [`thermoMechanicalLaw`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/thermoMechanicalLawMechanicalConstitutiveLaw/README.md) | small | Thermal expansion over a sub-law, from a temperature field |
-| [`poroMechanicalLaw`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/poroMechanicalLawMechanicalConstitutiveLaw/README.md) | small | Biot effective stress over a sub-law, from a pore pressure |
-| [`StVenantKirchhoffElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/StVenantKirchhoffElasticMechanicalConstitutiveLaw/README.md) | finite | St. Venant-Kirchhoff hyperelasticity |
-| [`neoHookeanElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/neoHookeanElasticMechanicalConstitutiveLaw/README.md) | finite | Neo-Hookean hyperelasticity |
-| [`neoHookeanElasticMisesPlastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/neoHookeanElasticMisesPlasticMechanicalConstitutiveLaw/README.md) | finite | Neo-Hookean elasticity with von Mises plasticity |
-| [`logStrain`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/logStrainMechanicalConstitutiveLaw/README.md) | finite | A small-strain sub-law driven by the elastic logarithmic strain |
-| [`diffusionHyperElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/diffusionHyperElasticMechanicalConstitutiveLaw/README.md) | finite | Neo-Hookean hyperelasticity scaled by a mesh motion diffusivity, for mesh motion |
-| [`MooneyRivlinElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/MooneyRivlinElasticMechanicalConstitutiveLaw/README.md) | finite | Mooney-Rivlin hyperelasticity |
-| [`OgdenElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/OgdenElasticMechanicalConstitutiveLaw/README.md) | finite | Three-term Ogden hyperelasticity |
-| [`GuccioneElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/GuccioneElasticMechanicalConstitutiveLaw/README.md) | finite | Transversely isotropic myocardium (Guccione) |
-| [`isotropicFungElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/isotropicFungElasticMechanicalConstitutiveLaw/README.md) | finite | Isotropic Fung-type exponential soft tissue |
-| [`HolzapfelGasserOgdenElastic`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/HolzapfelGasserOgdenElasticMechanicalConstitutiveLaw/README.md) | finite | Fibre-reinforced arterial tissue (HGO) |
-| [`electroMechanicalLaw`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/electroMechanicalLawMechanicalConstitutiveLaw/README.md) | finite | Active fibre tension, constant, tabulated or a field, over a passive sub-law |
-| [`viscousHolzapfelOgden`](../mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/viscousHolzapfelOgdenMechanicalConstitutiveLaw/README.md) | finite | Orthotropic Holzapfel-Ogden passive myocardium with viscosity |
+| [`linearElastic`](linearElasticMechanicalConstitutiveLaw/README.md) | small | Hookean elasticity, with an optional residual stress |
+| [`linearElasticMisesPlastic`](linearElasticMisesPlasticMechanicalConstitutiveLaw/README.md) | small | Hookean elasticity with von Mises plasticity and hardening |
+| [`linearElasticMisesPlasticLemaitreDamage`](linearElasticMisesPlasticLemaitreDamageMechanicalConstitutiveLaw/README.md) | small | Von Mises plasticity coupled to Lemaitre ductile damage, local or non-local |
+| [`linearElasticMohrCoulombPlastic`](linearElasticMohrCoulombPlasticMechanicalConstitutiveLaw/README.md) | small | Hookean elasticity with Mohr-Coulomb plasticity |
+| [`diffusionElastic`](diffusionElasticMechanicalConstitutiveLaw/README.md) | small | Hookean elasticity scaled by a mesh motion diffusivity, for mesh motion |
+| [`viscousHookeanElastic`](viscousHookeanElasticMechanicalConstitutiveLaw/README.md) | small | Linear viscoelasticity (Prony series) |
+| [`anisotropicBiotElastic`](anisotropicBiotElasticMechanicalConstitutiveLaw/README.md) | small | Orthotropic elasticity for poroelastic soils |
+| [`thermoMechanicalLaw`](thermoMechanicalLawMechanicalConstitutiveLaw/README.md) | small | Thermal expansion over a sub-law, from a temperature field |
+| [`poroMechanicalLaw`](poroMechanicalLawMechanicalConstitutiveLaw/README.md) | small | Biot effective stress over a sub-law, from a pore pressure |
+| [`StVenantKirchhoffElastic`](StVenantKirchhoffElasticMechanicalConstitutiveLaw/README.md) | finite | St. Venant-Kirchhoff hyperelasticity |
+| [`neoHookeanElastic`](neoHookeanElasticMechanicalConstitutiveLaw/README.md) | finite | Neo-Hookean hyperelasticity |
+| [`neoHookeanElasticMisesPlastic`](neoHookeanElasticMisesPlasticMechanicalConstitutiveLaw/README.md) | finite | Neo-Hookean elasticity with von Mises plasticity |
+| [`logStrain`](logStrainMechanicalConstitutiveLaw/README.md) | finite | A small-strain sub-law driven by the elastic logarithmic strain |
+| [`diffusionHyperElastic`](diffusionHyperElasticMechanicalConstitutiveLaw/README.md) | finite | Neo-Hookean hyperelasticity scaled by a mesh motion diffusivity, for mesh motion |
+| [`MooneyRivlinElastic`](MooneyRivlinElasticMechanicalConstitutiveLaw/README.md) | finite | Mooney-Rivlin hyperelasticity |
+| [`OgdenElastic`](OgdenElasticMechanicalConstitutiveLaw/README.md) | finite | Three-term Ogden hyperelasticity |
+| [`GuccioneElastic`](GuccioneElasticMechanicalConstitutiveLaw/README.md) | finite | Transversely isotropic myocardium (Guccione) |
+| [`isotropicFungElastic`](isotropicFungElasticMechanicalConstitutiveLaw/README.md) | finite | Isotropic Fung-type exponential soft tissue |
+| [`HolzapfelGasserOgdenElastic`](HolzapfelGasserOgdenElasticMechanicalConstitutiveLaw/README.md) | finite | Fibre-reinforced arterial tissue (HGO) |
+| [`electroMechanicalLaw`](electroMechanicalLawMechanicalConstitutiveLaw/README.md) | finite | Active fibre tension, constant, tabulated or a field, over a passive sub-law |
+| [`viscousHolzapfelOgden`](viscousHolzapfelOgdenMechanicalConstitutiveLaw/README.md) | finite | Orthotropic Holzapfel-Ogden passive myocardium with viscosity |
 
 `rho`, the density, is read by every law. The optional `solvePressureEqn` and
 `pressureSmoothingScaleFactor` (default `100`) entries of a law ask the solid
@@ -176,8 +178,8 @@ mesh face takes the law of the primary cell it lies in.
 
 Solid models that solve a temperature equation additionally read
 `constant/thermalProperties`, which selects a `thermalLaw` giving the specific
-heat capacity and thermal conductivity. See the thermal model page in this
-section.
+heat capacity and thermal conductivity. See
+[thermal properties](../../README.md#thermal-properties).
 
 ---
 

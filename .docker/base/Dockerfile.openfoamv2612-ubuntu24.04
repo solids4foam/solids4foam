@@ -1,0 +1,109 @@
+################################################################################
+# Base image: OpenFOAM-v2612 on Ubuntu 24.04
+#
+# Published as philippic/openfoam-v2612:ubuntu-24.04
+# Built by .github/workflows/docker-base-images.yml; see .docker/base/README.md
+#
+# OpenFOAM is compiled from the release source, as there are no v2612 Debian
+# packages. The installation has the layout, the options (double precision,
+# 32-bit labels, Opt) and the system libraries of the OpenCFD packages, so this
+# file can be replaced by one that installs openfoam2612-dev with no change to
+# the images built on it.
+################################################################################
+
+# ---------------------------------------------------------------------
+# The compilers and system libraries that openfoam<version>-dev depends on
+# ---------------------------------------------------------------------
+FROM ubuntu:24.04 AS dependencies
+
+SHELL ["/bin/bash", "-c"]
+
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC \
+    apt-get install -y --no-install-recommends \
+        wget ca-certificates \
+        g++ make gfortran flex libfl-dev \
+        mpi-default-bin mpi-default-dev \
+        libscotch-dev libptscotch-dev \
+        libboost-system-dev libcgal-dev libfftw3-dev \
+        libreadline-dev zlib1g-dev && \
+    rm -rf /var/lib/apt/lists/*
+
+# ---------------------------------------------------------------------
+# Compile OpenFOAM
+# ---------------------------------------------------------------------
+FROM dependencies AS build
+
+ARG OPENFOAM_SHA256=a69c87ca88f38c8459051944036d908253bc305944d1f4a28090ca152f50d252
+ARG OPENFOAM_URL=https://downloads.sourceforge.net/project/openfoam/v2612/OpenFOAM-v2612.tgz
+
+# Number of parallel make jobs; empty uses every CPU the build can see
+ARG BUILD_JOBS=
+
+# The configuration of the OpenCFD packages: libraries from the system, and
+# no KaHIP
+RUN mkdir -p /usr/lib/openfoam && \
+    cd /usr/lib/openfoam && \
+    wget -q --tries=5 -O /tmp/OpenFOAM.tgz "${OPENFOAM_URL}" && \
+    echo "${OPENFOAM_SHA256}  /tmp/OpenFOAM.tgz" | sha256sum -c - && \
+    tar -xzf /tmp/OpenFOAM.tgz && \
+    mv OpenFOAM-v2612 openfoam2612 && \
+    rm -f /tmp/OpenFOAM.tgz && \
+    cd openfoam2612 && \
+    rm -rf modules plugins tutorials doc && \
+    echo "system dependencies" > ThirdParty && \
+    bin/tools/foamConfigurePaths \
+        -system-compiler Gcc -dp -int32 -sys-openmpi \
+        -boost boost-system -cgal cgal-system -fftw fftw-system \
+        -scotch scotch-system -metis metis-system -kahip kahip-none
+
+# Allwmake carries on after a failure, so the log is searched for errors
+RUN source /usr/lib/openfoam/openfoam2612/etc/bashrc && \
+    cd "${WM_PROJECT_DIR}" && \
+    export FOAM_MODULE_PREFIX=false && \
+    ./Allwmake -j "${BUILD_JOBS:-$(nproc)}" -s 2>&1 | tee /tmp/log.Allwmake && \
+    if grep -E '(\*\*\*|: fatal error:| error: |Error [0-9]+$)' /tmp/log.Allwmake; \
+    then echo "OpenFOAM did not compile"; exit 1; fi
+
+# cfMesh, whose cartesianMesh some tutorials use, from the plugins archive of
+# the release. The packages contain it too. Their other modules and plugins,
+# such as OpenQBMM, are not used by solids4foam and are left out
+ARG PLUGINS_SHA256=e08eca80db07b0029264302c7f79e3d32471b10c2d39e043810a488408e40fe7
+ARG PLUGINS_URL=https://downloads.sourceforge.net/project/openfoam/v2612/OpenFOAM-plugins-v2612.tgz
+RUN source /usr/lib/openfoam/openfoam2612/etc/bashrc && \
+    wget -q --tries=5 -O /tmp/plugins.tgz "${PLUGINS_URL}" && \
+    echo "${PLUGINS_SHA256}  /tmp/plugins.tgz" | sha256sum -c - && \
+    tar -xzf /tmp/plugins.tgz -C /tmp && \
+    cd /tmp/OpenFOAM-plugins-v2612/plugins/cfmesh && \
+    ./Allwmake -prefix=openfoam -j "${BUILD_JOBS:-$(nproc)}" -s 2>&1 | \
+        tee /tmp/log.cfmesh && \
+    test -x "${FOAM_APPBIN}/cartesianMesh"
+
+# Remove what the packages do not contain: the object files and the symbols
+RUN source /usr/lib/openfoam/openfoam2612/etc/bashrc && \
+    rm -rf "${WM_PROJECT_DIR}/build" && \
+    find "${WM_PROJECT_DIR}/platforms" -type f \
+        -exec strip --strip-unneeded {} +
+
+# ---------------------------------------------------------------------
+# The image: the dependencies and the installed OpenFOAM
+# ---------------------------------------------------------------------
+FROM dependencies
+
+LABEL maintainer="Philip Cardiff <philip.cardiff@ucd.ie>"
+
+COPY --from=build /usr/lib/openfoam /usr/lib/openfoam
+
+# Check the installation, and the lnInclude directories that libraries built
+# on this image need
+RUN source /usr/lib/openfoam/openfoam2612/etc/bashrc && \
+    set -e && \
+    test "${WM_PROJECT_VERSION}" = v2612 && \
+    simpleFoam -help > /dev/null && \
+    blockMesh -help > /dev/null && \
+    cartesianMesh -help > /dev/null && \
+    for lib in OpenFOAM finiteVolume finiteArea dynamicMesh meshTools; do \
+        test -f "${FOAM_LIBBIN}/lib${lib}.so"; \
+        test -d "${FOAM_SRC}/${lib}/lnInclude"; \
+    done && \
+    test -f "${FOAM_LIBBIN}/${FOAM_MPI}/libptscotchDecomp.so"

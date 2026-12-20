@@ -27,6 +27,7 @@ License
 #include "HashSet.H"
 #include "fvm.H"
 #include "petscErrorHandling.H"
+#include "compatibilityFunctions.H"
 #ifdef OPENFOAM_NOT_EXTEND
     #include "symmetryPlaneFvPatchFields.H"
 #endif
@@ -1537,10 +1538,14 @@ label foamPetscMeshAssembly::InsertFvmDivUIntoPETScMatrix
                     //     (matches negSumDiag's contribution).
                     //   boundaryCoeffs[f] = sign*(1-w)*Sf
                     //     so -boundaryCoeffs = sign*(w-1)*Sf = upper[f].
-                    scalarField& patchIntCoeffs =
-                        divUCoeffs.internalCoeffs()[patchI];
-                    scalarField& patchBndCoeffs =
-                        divUCoeffs.boundaryCoeffs()[patchI];
+                    SubField<scalar> patchIntCoeffs
+                    (
+                        patchInternalCoeffs(divUCoeffs, patchI)
+                    );
+                    SubField<scalar> patchBndCoeffs
+                    (
+                        patchBoundaryCoeffs(divUCoeffs, patchI)
+                    );
 
                     forAll(pU, faceI)
                     {

@@ -76,9 +76,16 @@ Description
     copied levels as older fluxes, or fall to a lower order than fvc::ddt(1)
     on its first steps.
 
+    With -variableStep the time step cycles through 0.6 to 1.4 times deltaT
+    in steps of 0.1, over 9 steps, so that the weights of BDF 3 to BDF 6
+    are those of a variable step and the mesh flux of meshPhi combines old
+    fluxes of steps of different sizes. All the checks above still apply:
+    BDFq is still of order q, and exact for the polynomial motion and field.
+
     Usage: Test-bdfDdtMovingMesh [-deltaT dt] [-endTime T] [-poly]
-    [-moveAfterDdt] [-ddtBeforeMove] [-lateMeshPhi] prints one line per
-    order; see case/regressionTest.sh for the convergence study.
+    [-moveAfterDdt] [-ddtBeforeMove] [-lateMeshPhi] [-variableStep] prints
+    one line per order; see case/regressionTest.sh for the convergence
+    study.
 
 \*---------------------------------------------------------------------------*/
 
@@ -124,6 +131,12 @@ int main(int argc, char *argv[])
         "call meshPhi only from the second half of the run, and measure the"
         " conservation law from then on"
     );
+    argList::addBoolOption
+    (
+        "variableStep",
+        "vary the time step through 0.6 to 1.4 times deltaT, in a cycle of 9"
+        " steps"
+    );
 
     #include "setRootCase.H"
     #include "createTime.H"
@@ -141,6 +154,7 @@ int main(int argc, char *argv[])
     const bool moveAfterDdt = args.found("moveAfterDdt");
     const bool ddtBeforeMove = args.found("ddtBeforeMove");
     const bool lateMeshPhi = args.found("lateMeshPhi");
+    const bool variableStep = args.found("variableStep");
 
     const scalar deltaT = runTime.deltaTValue();
     const label nSteps = round(runTime.endTime().value()/deltaT);
@@ -268,6 +282,11 @@ int main(int argc, char *argv[])
 
     for (label step = 1; step <= nSteps; ++step)
     {
+        if (variableStep)
+        {
+            runTime.setDeltaT(deltaT*(1 + 0.1*((4*step) % 9 - 4)), false);
+        }
+
         ++runTime;
         const scalar t = runTime.value();
 
@@ -352,7 +371,14 @@ int main(int argc, char *argv[])
             weightsErr[q - 1] = max
             (
                 weightsErr[q - 1],
-                gMax(mag(VPsi/(deltaT*mesh.V()) - ddt.primitiveField()))
+                gMax
+                (
+                    mag
+                    (
+                        VPsi/(runTime.deltaTValue()*mesh.V())
+                      - ddt.primitiveField()
+                    )
+                )
             );
 
             const fvScalarMatrix M(scheme.fvmDdt(psi));
@@ -407,6 +433,7 @@ int main(int argc, char *argv[])
         << (moveAfterDdt ? ", moved after the ddt terms" : "")
         << (ddtBeforeMove ? ", ddt terms before the move" : "")
         << (lateMeshPhi ? ", meshPhi first called late" : "")
+        << (variableStep ? ", variable step" : "")
         << " geometry error " << geomErr << nl;
 
     for (label q = 1; q <= maxOrder; ++q)

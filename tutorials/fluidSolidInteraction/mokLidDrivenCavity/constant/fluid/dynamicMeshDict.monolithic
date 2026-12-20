@@ -1,0 +1,34 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      dynamicMeshDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dynamicFvMesh dynamicMotionSolverFvMesh;
+
+"solver|motionSolver" solids4foamSolidModel;
+
+regionName fluid;
+
+// The fluid mesh is moved by a hyperelastic solid (mechanicalProperties) with
+// a uniform stiffness, solved for the total displacement (solidProperties), so
+// the mesh depends on the current membrane position only. The velocity-based
+// velocityLaplacian motion (dynamicMeshDict.velocityLaplacian) is path
+// dependent: with the interface moved to the predicted displacement in every
+// step, the cells above the membrane are squeezed a little more in every lid
+// period, and fold after about 50 s. displacementLaplacian works on this mesh,
+// but on 96 x 96 it folds faces or stops the run near the peak (see README.md)
+
+// ************************************************************************* //

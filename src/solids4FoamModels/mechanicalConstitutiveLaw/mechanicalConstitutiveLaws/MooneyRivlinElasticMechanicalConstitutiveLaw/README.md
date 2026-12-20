@@ -13,7 +13,7 @@ MooneyRivlinElastic
 
 The model adds a dependence on the second invariant to the neo-Hookean form.
 The dictionary layout common to all laws is described in the
-[material models page](../../../materialModels/README.md).
+[material models page](../README.md).
 
 ---
 

@@ -83,7 +83,8 @@ criteria; section 6 applies only when making changes.
     fields are not restart state;
   - a law class is named `<type>MechanicalConstitutiveLaw` in its own
     directory under `mechanicalConstitutiveLaws/` with a `README.md`, listed
-    in `src/solids4FoamModels/materialModels/README.md`, and needs an entry in
+    in that directory's own `README.md` (the material models page), and
+    needs an entry in
     `applications/test/mechanicalConstitutiveLawChecks/case/constant/lawChecks`
     (the test fails otherwise).
 - `constant/mechanicalProperties`: `mechanical` is a list and `planeStress` is
@@ -91,7 +92,7 @@ criteria; section 6 applies only when making changes.
   zones cover every cell exactly once, and the cell-centred models need
   `leastSquaresS4f` for the displacement gradient. Do not bypass the guards
   that refuse unsupported multi-material or topology combinations.
-- Thermal properties come separately from `materialModels/thermalModel`
+- Thermal properties come separately from `thermalModel`
   (`constant/thermalProperties`, `thermalLaw`). The density used by the heat
   equation comes from the mechanical model.
 
@@ -230,7 +231,8 @@ criteria; section 6 applies only when making changes.
   and was not verified. Pull requests target `development`.
 
 Common reference files: `src/solids4FoamModels/README.md` (library layout,
-build lists, unity builds), `src/solids4FoamModels/materialModels/README.md`,
+build lists, unity builds),
+`src/solids4FoamModels/mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/README.md`,
 `src/solids4FoamModels/mechanicalConstitutiveLaw/README.md`, and the base
 classes `physicsModel.H`, `solidModel.H`, `fluidModel.H` and
 `fluidSolidInterface.H` under `src/solids4FoamModels`.

@@ -49,7 +49,13 @@ args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
     case "${args[i]}" in
         --check-only|--no-run) CHECK_ONLY=true ;;
-        --mesh) i=$((i + 1)); MESHES=("${args[i]}") ;;
+        --mesh)
+            i=$((i + 1))
+            case "${args[i]:-}" in
+                hex|tet) MESHES=("${args[i]}") ;;
+                *) echo "--mesh needs hex or tet"; exit 1 ;;
+            esac
+            ;;
         -*) echo "Unknown option ${args[i]}"; exit 1 ;;
         *) SELECTED+=("${args[i]}") ;;
     esac
@@ -125,6 +131,11 @@ for mesh in "${MESHES[@]}"; do
     for approach in "${APPROACHES[@]}"; do
         if [[ "$approach" != "segregated" && -z "${PETSC_DIR:-}" ]]; then
             echo "SKIP: $approach requires PETSc"
+            continue
+        fi
+        if [[ "$approach" == "petscSnesPressure" ]] \
+        && ! solids4Foam::petscHasHypre; then
+            echo "SKIP: $approach requires PETSc built with hypre"
             continue
         fi
         if [[ "$approach" == "petscSnesPressure" && "$mesh" != "hex" ]]; then
@@ -228,6 +239,9 @@ run_guard=false
 if [[ "$mixed_selected" == true && "$hex_selected" == true ]]; then
     if [[ -z "${PETSC_DIR:-}" ]]; then
         echo "SKIP: petscSnesPressure negative and parallel arms require PETSc"
+    elif ! solids4Foam::petscHasHypre; then
+        echo "SKIP: petscSnesPressure negative and parallel arms require" \
+             "PETSc built with hypre"
     elif [[ "$CHECK_ONLY" == false && ! -d "$MIXED_HEX_DIR/constant/polyMesh" ]]; then
         echo "SKIP: petscSnesPressure negative and parallel arms: no serial hex mesh"
     else

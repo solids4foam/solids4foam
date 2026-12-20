@@ -9,7 +9,10 @@ assignees: ""
 ## Pre-release
 
 - [ ] All target PRs merged into `development`; CI green (`buildAndTest`, `buildAndRegressionTest`)
-- [ ] `./Alltest` (regression and smoke tests) and `./Alltest --smoke-tests` pass locally on each supported OpenFOAM/foam-extend version
+- [ ] `./Alltest` (regression and smoke tests) and `./Alltest --smoke-tests` pass locally on each tested OpenFOAM/foam-extend version (`tested_ver` in `Allwmake`)
+- [ ] The latest OpenFOAM.com release, and any other version that the CI
+      tests, is in `tested_ver` in `Allwmake`; older June (v**06) releases
+      that the CI does not test are in `untested_ver`
 - [ ] Update and validate `CITATION.cff` for CFF 1.2.0 (`version`,
       `date-released`, `repository-code`, and author affiliations as strings);
       retain any paper DOI under `preferred-citation` unless a software DOI is minted
@@ -36,9 +39,9 @@ assignees: ""
 ## Docker images
 
 - [ ] Run `docker-release.yml` (workflow_dispatch) with the new version tag
-- [ ] Pull each pushed image (`openfoam-v2512`, `openfoam-v2412`,
-      `openfoam-v2312`, `openfoam-9`, `foam-extend-4.1`) and sanity-check it
-      runs a tutorial
+- [ ] Pull each pushed image (`openfoam-v2612`, `openfoam-v2606`,
+      `openfoam-v2512`, `openfoam-v2412`, `openfoam-v2312`, `openfoam-9`,
+      `foam-extend-4.1`) and sanity-check it runs a tutorial
 - [ ] Run `docker-promote-latest.yml` (workflow_dispatch) for the validated
       primary image
 
