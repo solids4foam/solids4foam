@@ -169,10 +169,10 @@ The case requires solids4foam built with PETSc. The quasi-monolithic coupling
 also needs PETSc built with hypre: without it, `./Allrun` skips the case, and
 `./Allrun iqnils` still runs. The partitioned case runs on all
 three forks, but the results differ between them. At t = 5 s, the end of the
-regression test, OpenFOAM.com gives a midpoint displacement of 0.1377 m. With
-the mesh sliding along the side walls, OpenFOAM.com gave 0.1362 m and
-OpenFOAM-9 0.1358 m in CI, and with unrelaxed PIMPLE settings OpenFOAM-9 gave
-0.1360-0.1373 m depending on the machine. foam-extend 4.1, which runs with the
+regression test, OpenFOAM.com gives a midpoint displacement of 0.1377 m and
+OpenFOAM-9 0.1372 m in CI. With the mesh sliding along the side walls and
+unrelaxed PIMPLE settings, OpenFOAM-9 gave 0.1360-0.1373 m depending on the
+machine. foam-extend 4.1, which runs with the
 unrelaxed outer correctors until #795 is fixed, and with `velocityLaplacian`
 and sliding side walls, gives 0.1326 m, with a lower pressure next to the
 membrane and a vertical force about a tenth of that on the other forks; the

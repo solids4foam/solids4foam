@@ -43,9 +43,9 @@ elif [[ "${WM_PROJECT_VERSION:-}" != v* ]]; then
     # OpenFOAM.org: the result depends on the machine. With unrelaxed outer
     # correctors (fvSolution.unrelaxed), a local run and CI differ by 1.3e-3 m
     # in Uy and 1.8e-5 in Fy. The references are from a CI run with the relaxed
-    # correctors and the mesh sliding along the side walls
-    REF_MID_UY=0.135819
-    REF_FY=1.5009e-04
+    # correctors
+    REF_MID_UY=0.137169
+    REF_FY=2.04886e-04
     DISP_TOL=1e-3
     FY_TOL=1.5e-5
 fi

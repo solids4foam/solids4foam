@@ -1856,7 +1856,8 @@ release. For complete commit-level details and contributor information, see the
   96 x 96 and 128 x 128 meshes. With fixed walls the fluid mesh passes
   `checkMesh` at every written time from 16 x 16 to 128 x 128. The midpoint
   peak of the tutorial rises by 1.3% (to 0.292 m) and the mean by 0.7%, and
-  the OpenFOAM.com references of `regressionTest.sh` are re-recorded.
+  the OpenFOAM.com and OpenFOAM.org references of `regressionTest.sh` are
+  re-recorded.
   `regressionTest.sh` also checks the drift. foam-extend keeps
   `velocityLaplacian` with sliding side walls.
 - `linearGeometryTotalDisplacement` now refuses `solvePressure` with the
