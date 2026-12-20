@@ -159,6 +159,7 @@ REGRESSION_TESTS=(
     "fluids/poiseuilleChannel"
     "fluids/stagnationPointFlow"
     "fluids/kovasznayFlow"
+    "fluids/taylorCouetteFlow"
     "fluids/immersedBoundary/staticCylinderInChannel"
     "fluids/immersedBoundary/oscillatingCylinderInChannel"
     "fluids/immersedBoundary/translatingCylinderInChannel"
