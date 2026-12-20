@@ -266,7 +266,6 @@ void Foam::linearElasticGTNPlasticMechanicalConstitutiveLaw::returnMap
     result.p = pTrial - kappa*DEpsilonV;
     result.q = qTrial - 3.0*mu*DEpsilonQ;
     result.f = f;
-    result.fYield = f;
     result.sigmaY = yieldStress(epsilonPEq0 + DEpsilonPEq);
 
     result.theta = 1.0;
@@ -404,19 +403,14 @@ void Foam::linearElasticGTNPlasticMechanicalConstitutiveLaw::localUpdate
     else
     {
         // With no voids the flow is isochoric, so the void fraction can only
-        // nucleate there, and the residual is negative
+        // nucleate there: the update is at least f0 and the residual is
+        // negative
         returnMap(epsilonETrial, epsilonPEq0, 0, maxMagDEpsilon, resultBound);
 
         a = 0;
         Ra = -voidFractionUpdate(resultBound, f0, epsilonPEq0);
         b = f0;
         Rb = R0;
-
-        if (Ra >= 0)
-        {
-            result = resultBound;
-            return;
-        }
     }
 
     // Root in [a, b], by regula falsi with the Illinois modification
