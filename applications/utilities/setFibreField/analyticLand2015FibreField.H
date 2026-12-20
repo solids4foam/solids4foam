@@ -76,6 +76,8 @@ Author
 #define analyticLand2015FibreField_H
 
 #include "fvCFD.H"
+#include "unitConversion.H"
+#include "compatibilityFunctions.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -251,7 +253,7 @@ inline vector fibre
 
     const scalar a = alpha(t, alphaEndo, alphaEpi);
 
-    vector f = Foam::sin(a)*eU + Foam::cos(a)*eV;
+    const vector f(Foam::sin(a)*eU + Foam::cos(a)*eV);
 
     return f/mag(f);
 }
@@ -578,16 +580,13 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& dict)
         {
             const vector& X = patchCf[faceI];
 
+            // t is exactly 0 on the endocardial patch
             scalar tF = 0;
-            if (patchI == endoPatchID)
-            {
-                tF = 0;
-            }
-            else if (patchI == epiPatchID)
+            if (patchI == epiPatchID)
             {
                 tF = 1;
             }
-            else
+            else if (patchI != endoPatchID)
             {
                 tF = transmuralCoordinate(X, geom, bracketTolerance, nClamped);
             }

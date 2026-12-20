@@ -56,6 +56,12 @@ then
     n="${CELLS_ACROSS:-4}"
     sed "s/(80 8 8)/($((10*n)) $n $n)/" system/blockMeshDict \
         > system/blockMeshDict.petscSnesPressureMesh
+    if ! grep -qF "($((10*n)) $n $n)" system/blockMeshDict.petscSnesPressureMesh
+    then
+        echo "Could not set the mesh to $((10*n)) x $n x $n cells:" \
+            "(80 8 8) not found in system/blockMeshDict" >&2
+        exit 1
+    fi
     runApplication blockMesh -dict system/blockMeshDict.petscSnesPressureMesh
 else
     runApplication blockMesh

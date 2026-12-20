@@ -75,10 +75,13 @@ SIGMA_PD_MAX=7.6e2
 # quasi-static, as the published problem is, where the petsc and petscPressure
 # arms are dynamic, so at the shortened end time its peak von Mises stress is
 # that of the static solution at 2% of the pressure ramp, 298.298
-# (OpenFOAM.com v2312, PETSc 3.22, macOS), not the 155 of the petsc arm. The
-# band is +-5 %
+# (OpenFOAM.com v2312, PETSc 3.22, macOS; the same on v2512, PETSc, Linux),
+# not the 155 of the petsc arm. The band is +-5 %, and the arm is also held to
+# that reference within 0.2 %, as the petscPressure arm is
 SIGMA_MIXED_MIN=2.83e2
 SIGMA_MIXED_MAX=3.13e2
+REF_MIXED_SIGMA=298.298
+REF_MIXED_REL_TOL=2e-3
 
 # The petsc arm's Max sigmaEq on the removed legacy mechanicalModel, from the
 # last commit that had it (mcl-stage8-coverage, c3a92b3d), on OpenFOAM.com
@@ -356,6 +359,8 @@ for approach in "${APPROACHES[@]}"; do
         petsc_sigma="${sigma}"
     elif [[ "${approach}" == "petscPressure" ]]; then
         pressure_sigma="${sigma}"
+    elif [[ "${approach}" == "petscPressureQuasiStatic" ]]; then
+        mixed_sigma="${sigma}"
     elif [[ "${approach}" == "isotropicFung" ]]; then
         fung_sigma="${sigma}"
     fi
@@ -385,6 +390,22 @@ if [[ -n "${pressure_sigma:-}" ]]; then
     else
         printf "FAIL: petscPressure moved from its reference (%.6g vs %.6g)\n" \
             "${pressure_sigma}" "${REF_PRESSURE_SIGMA}"
+        failures=$((failures + 1))
+    fi
+fi
+
+# The petscPressureQuasiStatic arm against its own reference
+if [[ -n "${mixed_sigma:-}" ]]; then
+    if awk "BEGIN {exit !((${mixed_sigma} - ${REF_MIXED_SIGMA})^2 \
+        <= (${REF_MIXED_REL_TOL}*${REF_MIXED_SIGMA})^2)}"
+    then
+        printf "PASS: %s matches its reference (%.6g vs %.6g)\n" \
+            "petscPressureQuasiStatic" \
+            "${mixed_sigma}" "${REF_MIXED_SIGMA}"
+    else
+        printf "FAIL: %s moved from its reference (%.6g vs %.6g)\n" \
+            "petscPressureQuasiStatic" \
+            "${mixed_sigma}" "${REF_MIXED_SIGMA}"
         failures=$((failures + 1))
     fi
 fi

@@ -123,6 +123,13 @@ if [[ "$CELLS_PER_SIDE" == 24 ]]; then
 else
     sed "s/(24 24 1)/($CELLS_PER_SIDE $CELLS_PER_SIDE 1)/" system/blockMeshDict \
         > system/blockMeshDict.refined
+    divisions="($CELLS_PER_SIDE $CELLS_PER_SIDE 1)"
+    if ! grep -qF "$divisions" system/blockMeshDict.refined
+    then
+        echo "Could not set the mesh divisions to $divisions:" \
+            "(24 24 1) not found in system/blockMeshDict" >&2
+        exit 1
+    fi
     solids4Foam::runApplication blockMesh -dict system/blockMeshDict.refined
 fi
 
