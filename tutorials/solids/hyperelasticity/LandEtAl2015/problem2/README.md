@@ -87,6 +87,13 @@ position is -27.56 mm, and -27.66 mm on the 12 960-cell level, 1.9% and
 incompressible, whereas this material has a bulk modulus of 1 MPa).
 `regressionTest.sh` checks it with the other approaches.
 
+These stabilisation factors are those tuned for an implicit stiffness of 2μ. The
+solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and
+divides the pressure stabilisation, so
+`caseOptions/petscPressureQuasiStatic/constant/solidProperties` holds the
+momentum factors multiplied by 1.5 and the pressure factors by 2/3, which gives
+the same stabilisation.
+
 The default approach can also be run in parallel using:
 
 ```bash

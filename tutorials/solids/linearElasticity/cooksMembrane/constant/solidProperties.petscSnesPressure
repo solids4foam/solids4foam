@@ -30,20 +30,28 @@ linearGeometryTotalDisplacementCoeffs
     // scale factor is 10/512: the response of this operator to the mode that
     // alternates from cell to cell in both directions is 512 = (4*2)^3 times
     // scaleFactor/h^2
+    //
+    // The factors reproduce the stabilisation tuned for an implicit
+    // stiffness of 2*mu. impK is (4/3)*mu: it multiplies the momentum
+    // term and divides the pressure term (through the momentum
+    // diagonal), so the momentum factors are 1.5 times, and the
+    // pressure factors 2/3 of, the tuned values (momentum 0.1;
+    // pressure 10/512, Jacobian 1)
     stabilisation
     {
         momentum
         {
             type        diffStencilLaplacian;
-            scaleFactor 0.1;
+            scaleFactor 0.15;
+            scaleFactorJacobian 1.5;
         }
 
         pressure
         {
             type                generalisedEvenOrderLaplacian;
             laplacianPower      2;
-            scaleFactor         0.01953125;
-            scaleFactorJacobian 1;
+            scaleFactor         0.0130208333333333;
+            scaleFactorJacobian 0.666666666666667;
         }
     }
 }

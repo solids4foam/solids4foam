@@ -136,6 +136,13 @@ and a relative linear tolerance of 1e-3. The files of the approach have the
 suffix `.petscSnesPressure`, including `0.orig.petscSnesPressure`; those of
 the default approach have the suffix `.coupled`, and `Allclean` restores them.
 
+These stabilisation factors are those tuned for an implicit stiffness of 2μ. The
+solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and
+divides the pressure stabilisation, so
+`constant/solidProperties.petscSnesPressure` holds the momentum factors
+multiplied by 1.5 and the pressure factors by 2/3, which gives the same
+stabilisation.
+
 `Allrun` reports the deformed z of the material point (10, 0.5, 1) mm and,
 with gnuplot, plots it in `tipZ.png` against the minimum, median and maximum
 (4.025, 4.168 and 4.189 mm) of the 23 solutions reported in [2]. The default

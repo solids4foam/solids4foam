@@ -97,6 +97,13 @@ solves, its raised iteration and function-evaluation limits and its looser
 step-length tolerance are not used: PETSc's defaults apply, and no failed
 linear solve is allowed.
 
+These stabilisation factors are those tuned for an implicit stiffness of 2μ. The
+solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and
+divides the pressure stabilisation, so
+`constant/solidProperties.petscSnesPressure` holds the momentum factors
+multiplied by 1.5 and the pressure factors by 2/3, which gives the same
+stabilisation.
+
 The two fibre definitions differ: on the default mesh the analytic fibres
 differ from the Laplace-based ones by 12 degrees (median) and up to 25 degrees,
 almost entirely because the Laplace transmural coordinate `t` differs from the

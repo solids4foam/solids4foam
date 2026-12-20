@@ -35,20 +35,28 @@ solidModel     nonLinearGeometryTotalLagrangianTotalDisplacement;
 
     // One representative stabilisation configuration: the pressure term is
     // the generalised even-order Laplacian with m = laplacianPower = 2
+    //
+    // The factors reproduce the stabilisation tuned for an implicit
+    // stiffness of 2*mu. impK is (4/3)*mu: it multiplies the momentum
+    // term and divides the pressure term (through the momentum
+    // diagonal), so the momentum factors are 1.5 times, and the
+    // pressure factors 2/3 of, the tuned values (momentum 20;
+    // pressure 0.1, Jacobian 1)
     stabilisation
     {
         momentum
         {
             type        diffStencilLaplacian;
-            scaleFactor 20;
+            scaleFactor 30;
+            scaleFactorJacobian 1.5;
         }
 
         pressure
         {
             type                generalisedEvenOrderLaplacian;
             laplacianPower      2;
-            scaleFactor         0.1;
-            scaleFactorJacobian 1;
+            scaleFactor         0.0666666666666667;
+            scaleFactorJacobian 0.666666666666667;
         }
     }
 }

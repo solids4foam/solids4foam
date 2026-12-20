@@ -128,6 +128,13 @@ split with BoomerAMG blocks and a relative linear tolerance of 1e-3. For this
 material the linear iterations grow with refinement, to several hundred per
 solve on the finer meshes; no failed linear solve is allowed.
 
+These stabilisation factors are those tuned for an implicit stiffness of 2μ. The
+solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and
+divides the pressure stabilisation, so
+`constant/solidProperties.petscSnesPressure` holds the momentum factors
+multiplied by 1.5 and the pressure factors by 2/3, which gives the same
+stabilisation.
+
 The default 20 x 20 mesh gives 7.53 mm, and the regression test checks it.
 `verification/Allverify --approach petscSnesPressure` runs the 3 to 96 cells
 per side sweep against the digitised series of Bijelonja et al. [4]

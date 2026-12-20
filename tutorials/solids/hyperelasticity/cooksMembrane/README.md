@@ -96,6 +96,13 @@ PETSc settings: a Schur-complement field split with BoomerAMG
 blocks and a relative linear tolerance of 1e-3. On the default mesh it gives
 14.657 mm, within the regression band of the other approaches.
 
+These stabilisation factors are those tuned for an implicit stiffness of 2μ. The
+solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and
+divides the pressure stabilisation, so
+`constant/solidProperties.petscSnesPressure` holds the momentum factors
+multiplied by 1.5 and the pressure factors by 2/3, which gives the same
+stabilisation.
+
 The mesh can be refined with `CELLS_PER_SIDE`, e.g.
 `CELLS_PER_SIDE=48 ./Allrun petscSnesPressure`; 48 x 48 gives 14.713 mm,
 against 14.698 mm from Abaqus on a mesh with the same number of cells. With

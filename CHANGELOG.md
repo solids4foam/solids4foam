@@ -510,7 +510,10 @@ release. For complete commit-level details and contributor information, see the
   `fluxConsistentPatches` entry (#776). The coarse case is part of
   `tutorials/Alltest-regression`.
 - Mixed displacement-pressure arms, each with one representative
-  stabilisation configuration, in the tutorials:
+  stabilisation configuration, in the tutorials. The stabilisation factors
+  were tuned for an implicit stiffness of 2*mu; as `impK` is (4/3)*mu, the
+  dictionaries hold the momentum factors times 1.5 and the pressure factors
+  times 2/3, which gives the same stabilisation:
   - `linearElasticity/cooksMembrane` (`petscSnesPressure`): the nearly
     incompressible membrane (nu = 0.4999), with a verification approach
     against Bijelonja et al. (2006);
