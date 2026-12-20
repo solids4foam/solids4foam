@@ -759,6 +759,8 @@ void Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::correctStress()
             volumetricResponse()
         );
 
+        solveImplicitGradientFields();
+
         return;
     }
 
@@ -782,6 +784,8 @@ void Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::correctStress()
 
         addSmoothedHydrostaticStress(sigma(), impK_, &J_);
 
+        solveImplicitGradientFields();
+
         return;
     }
 
@@ -796,6 +800,8 @@ void Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::correctStress()
         mesh().time().deltaTValue(),
         sigma()
     );
+
+    solveImplicitGradientFields();
 }
 
 
@@ -1365,12 +1371,6 @@ bool nonLinGeomTotalLagTotalDispSolid::evolve()
     {
         return evolveSnes();
     }
-    // else if (solutionAlg() == solutionAlgorithm::IMPLICIT_COUPLED)
-    // {
-    //     // Not yet implmented, although coupledUnsLinGeomLinearElasticSolid
-    //     // could be combined with PETSc to achieve this.. todo!
-    //     return evolveImplicitCoupled();
-    // }
     else if (solutionAlg() == solutionAlgorithm::IMPLICIT_SEGREGATED)
     {
         return evolveImplicitSegregated();

@@ -118,7 +118,7 @@ direction.
 ## Running the Case
 
 The tutorial case is located at
-`solids4foam/tutorials/thermofluidSolidInteraction/hotTJunction`. The case can
+`solids4foam/tutorials/thermoFluidSolidInteraction/hotTJunction`. The case can
 be run using the included `Allrun` script, i.e. `> ./Allrun`. The `Allrun`
 script first executes `blockMesh` for both `solid` and `fluid` domains
 (`> blockMesh -region fluid` and `> blockMesh -region solid` ), and the

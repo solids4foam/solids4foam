@@ -123,10 +123,9 @@ refuses to start with it, and so does hydrostatic stress smoothing
 
 ### Differences from the legacy law
 
-- `pressureFieldRegion` is no longer read: the pore pressure is taken from
-  the solid mesh, and can also come from a file in the time directory or
-  from another case directory. Unused legacy entries are ignored rather than
-  reported.
+- `pressureFieldRegion` is ignored with a warning: the pore pressure is taken
+  from the solid mesh, and can also come from a file in the time directory or
+  from another case directory.
 - `p0` is a reference pressure added to `p`, as before, and still has no
   field form.
 - `biotCoeff` and `p0` are dimension-checked.

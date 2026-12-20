@@ -31,7 +31,6 @@ from other repositories. If your name is missing, please let
 - Simona Moretti
 - Mark Olesen
 - Karen FitzGerald
-- Bruno Santos
 - Ali Bozorgzadeh
 - Andry Guillaume
 - Jean-Marie Monlon
@@ -46,3 +45,6 @@ from other repositories. If your name is missing, please let
 - Chanikya Valeti
 - Pablo Castrillo
 - Andy Jair Valdes Rivera
+- David Kelly
+- Conor Moore
+- Li Chen

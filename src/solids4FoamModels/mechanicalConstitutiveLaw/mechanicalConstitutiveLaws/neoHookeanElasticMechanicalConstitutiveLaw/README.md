@@ -146,7 +146,7 @@ The `rubberSealing` tutorial gives `E` and `nu` instead, with
 
 - `pressureDisplacement`, `pressureDisplacementCoeff`,
   `alternatePressureDefinition`, `tangentEps` and `regionName` are no longer
-  read. They are not reported as errors, so remove them from migrated cases.
+  read. They are ignored with a warning, so remove them from migrated cases.
 - The pressure-displacement mode is gone. The stress is always built on
   `bEbar`; a mixed formulation now asks the law for its isochoric stress and
   volumetric response separately, and never reads a `p` field. The legacy
