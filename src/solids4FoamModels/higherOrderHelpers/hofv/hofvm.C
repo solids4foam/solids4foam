@@ -420,6 +420,10 @@ static label hofvmLaplacianPETSc
     const label nCoeffCmpts = blockSize*blockSize;
     List<PetscScalar> values(nCoeffCmpts, 0.0);
 
+    // Coefficients of the stencil cells of one face, summed over the
+    // quadrature points of the face
+    List<tensor> coeffSums;
+
     // Loop over internal faces
     forAll(owner, faceI)
     {
@@ -436,14 +440,20 @@ static label hofvmLaplacianPETSc
             petscSnesHelper.globalCells().toGlobal(neiCellID);
         const labelUList stencil = stencils[faceI];
 
+        // All quadrature points of the face contribute to the same matrix
+        // blocks: the owner and neighbour rows and the stencil cells. Their
+        // coefficients are summed first, so that every block is inserted
+        // once per face
+        coeffSums.setSize(stencil.size());
+        coeffSums = tensor::zero;
+
         forAll(faceQuadWeights[faceI], qpI)
         {
             const scalar quadPointW = faceQuadWeights[faceI][qpI];
 
             forAll(stencil, cI)
             {
-                const PetscInt globalCellID = stencil[cI];
-                const tensor coeff =
+                coeffSums[cI] +=
                     coeffAt
                     (
                         faceI,
@@ -452,33 +462,39 @@ static label hofvmLaplacianPETSc
                         gradCoeffs[faceI][qpI][cI],
                         faceNormal
                     );
-
-                addTensorCoeff
-                (
-                    matrix,
-                    values,
-                    coeff,
-                    globalOwnRow,
-                    globalCellID,
-                    blockSize,
-                    nScalarEqns,
-                    rowOffset,
-                    colOffset
-                );
-
-                addTensorCoeff
-                (
-                    matrix,
-                    values,
-                    -coeff,
-                    globalNeiRow,
-                    globalCellID,
-                    blockSize,
-                    nScalarEqns,
-                    rowOffset,
-                    colOffset
-                );
             }
+        }
+
+        forAll(stencil, cI)
+        {
+            const PetscInt globalCellID = stencil[cI];
+            const tensor& coeff = coeffSums[cI];
+
+            addTensorCoeff
+            (
+                matrix,
+                values,
+                coeff,
+                globalOwnRow,
+                globalCellID,
+                blockSize,
+                nScalarEqns,
+                rowOffset,
+                colOffset
+            );
+
+            addTensorCoeff
+            (
+                matrix,
+                values,
+                -coeff,
+                globalNeiRow,
+                globalCellID,
+                blockSize,
+                nScalarEqns,
+                rowOffset,
+                colOffset
+            );
         }
     }
 
