@@ -94,7 +94,8 @@ momentum `diffStencilLaplacian` (scale factor 0.1) and pressure
 zero), with scale factor and Jacobian scale factor 0.125, and the published
 PETSc settings: a Schur-complement field split with BoomerAMG
 blocks and a relative linear tolerance of 1e-3. On the default mesh it gives
-14.657 mm, within the regression band of the other approaches.
+14.657 mm, within the regression band of the other approaches;
+`regressionTest.sh` also requires it to be within 0.2% of 14.657 mm.
 
 The factors quoted above are those tuned for an implicit stiffness of 2μ. The
 solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and

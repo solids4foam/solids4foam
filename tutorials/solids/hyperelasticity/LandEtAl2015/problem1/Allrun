@@ -8,7 +8,7 @@
 #   ./Allrun petscSnesPressure   mixed displacement-pressure, PETSc SNES
 #                                (OpenFOAM.com/.org), one quasi-static step on
 #                                40 x 4 x 4 cells; CELLS_ACROSS=n gives
-#                                10n x n x n
+#                                10n x n x n, in serial only
 #
 . $WM_PROJECT_DIR/bin/tools/RunFunctions
 
@@ -16,7 +16,27 @@
 source solids4FoamScripts.sh
 
 APPROACH=coupled
-if [[ "${1:-}" == "petscSnesPressure" ]]
+PARALLEL=false
+for arg in "$@"
+do
+    case "$arg" in
+        petscSnesPressure) APPROACH=petscSnesPressure ;;
+        parallel) PARALLEL=true ;;
+        *)
+            echo "Unknown argument '$arg': use petscSnesPressure or" \
+                "parallel" >&2
+            exit 1
+            ;;
+    esac
+done
+
+if [[ "$APPROACH" == "petscSnesPressure" && "$PARALLEL" == true ]]
+then
+    echo "petscSnesPressure runs in serial only" >&2
+    exit 1
+fi
+
+if [[ "$APPROACH" == "petscSnesPressure" ]]
 then
     APPROACH=petscSnesPressure
     solids4Foam::caseDoesNotRunWithFoamExtend
@@ -68,7 +88,7 @@ else
 fi
 
 # Run solver
-if [[ "$1" == "parallel" ]]
+if [[ "$PARALLEL" == true ]]
 then
     runApplication decomposePar
     solids4Foam::runParallel solids4Foam

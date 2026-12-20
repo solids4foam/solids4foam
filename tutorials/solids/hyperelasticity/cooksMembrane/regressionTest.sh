@@ -26,11 +26,15 @@ fi
 # Abaqus CPE4H gives 0.0146183 m on a mesh with the same number of cells
 # (576), and the mesh-converged deal.II Q2 value is 0.01474 m; see
 # reference/abaqus_tipDisplacement.dat and reference/dealII_tipDisplacement.dat
-# The mixed displacement-pressure approach (petscSnesPressure) gives
-# 0.014657 m, within the same band, on OpenFOAM.com (v2312 macOS, v2512 Linux)
-# and OpenFOAM.org (OpenFOAM-9 CI) with PETSc
 REF_DISP_MIN=0.01454
 REF_DISP_MAX=0.01469
+
+# The mixed displacement-pressure approach (petscSnesPressure) gives
+# 0.014657 m on OpenFOAM.com (v2312 macOS, v2512 Linux) and OpenFOAM.org
+# (OpenFOAM-9 CI) with PETSc. It must also lie within 0.2 % of this value, as
+# for the mixed arm of LandEtAl2015/problem2
+MIXED_REF_DISP=0.014657
+MIXED_REL_TOL=2e-3
 
 # The load is fully applied at the end time
 END_TIME=30
@@ -137,6 +141,16 @@ check_ref_disp() {
 
     if ! awk "BEGIN {exit !(${final_time} == ${END_TIME})}"; then
         echo "FAIL: Final time = ${final_time}, expected ${END_TIME} (${approach})"
+        return 1
+    fi
+
+    if [[ "${approach}" == "petscSnesPressure" ]] \
+    && ! awk "BEGIN {exit !((${ref_disp} - ${MIXED_REF_DISP})^2 \
+        <= (${MIXED_REL_TOL}*${MIXED_REF_DISP})^2)}"
+    then
+        printf "FAIL: Reference point displacement = %.6g (%s), not within" \
+            "${ref_disp}" "${approach}"
+        printf " %g of %g\n" "${MIXED_REL_TOL}" "${MIXED_REF_DISP}"
         return 1
     fi
 

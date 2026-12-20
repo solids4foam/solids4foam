@@ -122,6 +122,9 @@ decomposed fields. If `gnuplot` is installed, the script also runs
 CELLS_ACROSS=8 ./Allrun petscSnesPressure   # 80 x 8 x 8 cells
 ```
 
+This approach runs in serial only; `./Allrun petscSnesPressure parallel` is
+refused.
+
 `petscSnesPressure` solves the problem in one quasi-static load step with the
 mixed displacement-pressure formulation of the total-Lagrangian solid model
 and PETSc SNES. The material is the
