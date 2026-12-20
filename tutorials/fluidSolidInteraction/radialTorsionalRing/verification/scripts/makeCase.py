@@ -649,6 +649,8 @@ interpolationSchemes
             ksp_gmres_restart "100";
             snes_lag_preconditioner_persists true;
             snes_lag_preconditioner "-2";
+            snes_lag_jacobian_persists true;
+            snes_lag_jacobian "-2";
             pc_type bjacobi;
             sub_pc_type lu;
         }
