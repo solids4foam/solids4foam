@@ -851,6 +851,68 @@ int main(int argc, char *argv[])
         );
     }
 
+    // 4c. A large trial mean stress. Single steps from the virgin state, of
+    // trial elastic strains of up to 10% with a large volumetric part: the
+    // return must reach the yield surface and satisfy the equations
+    {
+        Info<< nl << "4c. A large trial mean stress" << endl;
+
+        const gtnEquations largeEquations(1.5, 1.0, 0.2, 0.08, 0.15, 0.0);
+
+        List<tensor> strains(6);
+        strains[0] = diagStrain(0.01, 0.01, 0.01);
+        strains[1] = diagStrain(0.03, 0.03, 0.03);
+        strains[2] = diagStrain(0.1, 0.05, 0.05);
+        strains[3] = diagStrain(0.06, 0.06, 0.02);
+        strains[4] =
+            diagStrain(0.05, 0.04, 0.03)
+          + tensor(0, 0.02, 0, 0.02, 0, 0.01, 0, 0.01, 0);
+        strains[5] = diagStrain(0.1, 0.1, -0.02);
+
+        scalar maxErr = 0;
+
+        forAll(strains, strainI)
+        {
+            directDriver law
+            (
+                lawDict
+                (
+                    gtn
+                  + elastic
+                  + "file \"$FOAM_CASE/constant/perfectPlasticity\"; "
+                    "outOfBounds clamp; "
+                    "f0 0.002; fN 0.2; sN 0.08; epsilonN 0.15;"
+                )
+            );
+
+            const symmTensor sigma(law.step(strains[strainI]));
+
+            maxErr =
+                max
+                (
+                    maxErr,
+                    largeEquations.residual
+                    (
+                        sigma,
+                        law.symmValue("epsilonP"),
+                        law.value("epsilonPEq"),
+                        law.value("epsilonPEq"),
+                        law.value("sigmaY"),
+                        law.value("voidFraction"),
+                        0.002
+                    )
+                );
+        }
+
+        check
+        (
+            maxErr <= 1e-8,
+            "single steps with a large trial mean stress return to the "
+            "yield surface, and the equations hold",
+            maxErr, 1e-8
+        );
+    }
+
     // 5. Convergence with the step
     {
         Info<< nl << "5. Convergence with the step" << endl;

@@ -173,6 +173,37 @@ void Foam::linearElasticGTNPlasticMechanicalConstitutiveLaw::returnMap
         // The equivalent stress cannot be returned past zero
         const scalar maxDEpsilonQ = qTrial/(3.0*mu);
 
+        // Under a trial mean stress beyond the hydrostatic yield pressure,
+        // pLim, at the initial yield stress, the iterations start from the
+        // mean stress returned to pLim, with the deviatoric and matrix
+        // increments that the normality of the flow and the work
+        // equivalence give there; otherwise they start from zero. From
+        // zero, each iteration reduces the argument of the hyperbolic
+        // functions by about one
+        if (fStar > 0)
+        {
+            const scalar coshLim = (1.0 + q3_*sqr(fStar))/(2.0*q1_*fStar);
+            const scalar pLim =
+                sigmaY0*acosh(max(coshLim, 1.0))/(1.5*q2_);
+
+            if (coshLim >= 1 && mag(pTrial) > pLim)
+            {
+                const scalar pStart = sign(pTrial)*pLim;
+                const scalar shStart = sinh(1.5*q2_*pStart/sigmaY0);
+
+                DEpsilonV = (pTrial - pStart)/kappa;
+                DEpsilonQ =
+                    2.0*DEpsilonV*qTrial
+                   /(3.0*q1_*q2_*fStar*sigmaY0*shStart + 6.0*mu*DEpsilonV);
+
+                const scalar qStart = qTrial - 3.0*mu*DEpsilonQ;
+
+                DEpsilonPEq =
+                    (qStart*DEpsilonQ + pStart*DEpsilonV)
+                   /((1.0 - f)*sigmaY0);
+            }
+        }
+
         vector R(vector::zero);
         tensor J(tensor::zero);
         residual(DEpsilonQ, DEpsilonV, DEpsilonPEq, R, &J);

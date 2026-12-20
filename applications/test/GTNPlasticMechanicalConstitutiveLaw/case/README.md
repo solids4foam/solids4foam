@@ -16,8 +16,10 @@ and plastic history can be read back. It checks that:
    stays failed, and keeps about 1% of its strength; and a step whose void
    growth equation has a root near the start of the step returns it, even
    where the equation changes sign again short of failure.
-   `constant/perfectPlasticity` gives the constant yield stress of that
-   case.
+   A single step from the virgin state with a large trial mean stress,
+   of up to 10% trial elastic strain, returns to the yield surface with the
+   equations of 2 holding. `constant/perfectPlasticity` gives the constant
+   yield stress of these cases.
 5. The void fraction converges at first order as the step is refined.
 6. Under `logStrain`, on a path whose principal directions stay fixed, the
    Kirchhoff stress equals the small-strain law's at the logarithmic strain.
