@@ -28,12 +28,6 @@ nonLinearGeometryTotalLagrangianTotalDisplacementCoeffs
     // Mixed displacement-pressure formulation, compression-positive pressure
     solvePressure   yes;
 
-    // Implicit stiffness 2*mu, as declared by the law
-    mixedImplicitStiffness twoMu;
-
-    // Pressure unknown stored as p/(2*mu), pressure rows scaled by 2*mu
-    scaleMixedPETScFields yes;
-
     // One representative stabilisation configuration: the pressure term is
     // the generalised even-order Laplacian with m = laplacianPower = 2
     stabilisation

@@ -28,12 +28,6 @@ solidModel     nonLinearGeometryTotalLagrangianTotalDisplacement;
     // Mixed displacement-pressure formulation, compression-positive pressure
     solvePressure true;
 
-    // Implicit stiffness 2*mu, as declared by the passive law
-    mixedImplicitStiffness twoMu;
-
-    // Pressure unknown stored as p/(2*mu), pressure rows scaled by 2*mu
-    scaleMixedPETScFields yes;
-
     // The published stabilisation: momentum diffStencilLaplacian (scale
     // factor 20) and the pressure term the generalised even-order Laplacian
     // with m = laplacianPower = 2 (m counted from zero)

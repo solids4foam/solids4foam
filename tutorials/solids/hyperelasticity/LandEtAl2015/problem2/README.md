@@ -78,10 +78,9 @@ from the `petsc` case. It uses one representative stabilisation
 configuration: momentum
 `diffStencilLaplacian` (scale factor 20) and pressure
 `generalisedEvenOrderLaplacian` with m = `laplacianPower` = 2 (counted from
-zero; scale factor 0.1, Jacobian scale factor 1), with
-`mixedImplicitStiffness twoMu` and `scaleMixedPETScFields yes`, and the
-published PETSc settings (`petscOptions.split`: a Schur-complement field
-split with BoomerAMG blocks and a relative linear tolerance of 1e-3). The
+zero; scale factor 0.1, Jacobian scale factor 1), and the published PETSc
+settings (`petscOptions.split`: a Schur-complement field split with
+BoomerAMG blocks and a relative linear tolerance of 1e-3). The
 default mesh (1 620 cells) runs in under a minute in serial. Its apex
 position is -27.56 mm, and -27.66 mm on the 12 960-cell level, 1.9% and
 2.3% from the independent block-coupled solution below (which is fully

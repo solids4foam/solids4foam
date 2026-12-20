@@ -122,8 +122,7 @@ case uses one representative stabilisation configuration: momentum
 zero), scale factor 0.01953125 and Jacobian scale factor 1. The scale factor
 is 10/512: on a uniform mesh of spacing h the response of this operator to
 the mode that alternates from cell to cell in both directions is
-512 = (4*2)^3 times `scaleFactor`/h^2. It also selects
-`mixedImplicitStiffness twoMu` and `scaleMixedPETScFields yes`. The PETSc
+512 = (4*2)^3 times `scaleFactor`/h^2. The PETSc
 options are those of the published configuration: a Schur-complement field
 split with BoomerAMG blocks and a relative linear tolerance of 1e-3. For this
 material the linear iterations grow with refinement, to several hundred per

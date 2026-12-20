@@ -520,12 +520,12 @@ fi
 # ------------------------------------------------------------
 # The analytic fibre definition of the benchmark (setFibreField, method
 # analyticLand2015), a bulk modulus of 160 MPa, quasi-static load steps, the
-# mixed formulation with mixedImplicitStiffness twoMu and the mixed system
-# scaling, and the generalised even-order Laplacian pressure stabilisation with
-# m = 2. On the default mesh (1 620 cells) the deformed apices are at
-# z = -11.9352 mm (endocardium) and -15.7802 mm (epicardium) (OpenFOAM.com
-# v2312, PETSc 3.22, macOS), against -12.35 mm and -15.45 mm for the converged
-# incompressible solution of one participant of Land et al. (2015). Every load
+# mixed formulation and the generalised even-order Laplacian pressure
+# stabilisation with m = 2. On the default mesh (1 620 cells) the deformed
+# apices are at z = -11.9352 mm (endocardium) and -15.7802 mm (epicardium)
+# (OpenFOAM.com v2312, PETSc 3.22, macOS), against -12.35 mm and -15.45 mm for
+# the converged incompressible solution of one participant of Land et al.
+# (2015). Every load
 # step must converge with no failed linear solve, and both apices must stay
 # within 1 % of the recorded values
 ENDO_APEX_Z_REF=-11.9352

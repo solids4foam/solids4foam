@@ -510,8 +510,7 @@ release. For complete commit-level details and contributor information, see the
   `fluxConsistentPatches` entry (#776). The coarse case is part of
   `tutorials/Alltest-regression`.
 - Mixed displacement-pressure arms, each with one representative
-  stabilisation configuration, `mixedImplicitStiffness twoMu` and the scaled
-  PETSc system, in the tutorials:
+  stabilisation configuration, in the tutorials:
   - `linearElasticity/cooksMembrane` (`petscSnesPressure`): the nearly
     incompressible membrane (nu = 0.4999), with a verification approach
     against Bijelonja et al. (2006);
