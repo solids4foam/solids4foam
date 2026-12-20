@@ -112,16 +112,20 @@ and the `implicitSegregated` algorithm; others refuse the law.
 ### Time integration
 
 The return mapping and the void fraction update are solved together at each
-point, implicitly. For a trial void fraction, the yield condition, the
-normality of the flow and the work equivalence are solved for the
-deviatoric, volumetric and matrix plastic strain increments by Newton's
-method, with an analytical Jacobian and a backtracking line search; the void
-fraction is then the root of the void growth equation, found by regula falsi
-between the void fraction at the start of the step and the failed one, or
-zero when the voids close. Whelan et al. instead lag the void fraction by
-one outer iteration of the solid model; that scheme converges to the same
-solution, but this one does not depend on how many times the law has been
-evaluated, as a law in this framework must not.
+point, implicitly. For a trial void fraction, the yield condition, the normality
+of the flow and the work equivalence are solved for the deviatoric, volumetric
+and matrix plastic strain increments by Newton's method, with an analytical
+Jacobian and a backtracking line search; the void fraction is then a root of the
+void growth equation, found by regula falsi with the Illinois modification. When
+the voids grow, the root is bracketed by searching outward from the void
+fraction at the start of the step, `f0`: the first trial adds twice the explicit
+growth to `f0`, and each further trial doubles the growth from `f0`, until the
+residual changes sign. If the residual is still negative at the failed void
+fraction, the point fails. When the voids close, the root is bracketed by zero
+and `f0`. Whelan et al. instead lag the void fraction by one outer iteration of
+the solid model; that scheme converges to the same solution, but this one does
+not depend on how many times the law has been evaluated, as a law in this
+framework must not.
 
 ### Model options
 
@@ -142,11 +146,12 @@ evaluated, as a law in this framework must not.
 | `nonLocal` | no | `none` | `none` or `classic` |
 | `characteristicLength` | non-local | - | Length `l` of `fbar` |
 
-The Newton loop stops when the update of the plastic strain increments,
-relative to the largest strain, and the yield function both fall below
-`NewtonLoopTol` (`1e-10`), or after `NewtonMaxIter` (`100`) iterations. The
-coupled solution stops at `voidFractionTol` (`1e-12`) or
-`voidFractionMaxIter` (`100`). Plane stress is not supported.
+The Newton loop stops when the yield function and, relative to the largest
+strain, the update of the plastic strain increments and the normality and work
+equivalence residuals all fall below `NewtonLoopTol` (`1e-10`), or after
+`NewtonMaxIter` (`100`) iterations. The coupled solution stops when the void
+growth residual or the bracket falls below `voidFractionTol` (`1e-12`), or after
+`voidFractionMaxIter` (`100`) iterations. Plane stress is not supported.
 
 ### State variables
 

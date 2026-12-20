@@ -154,10 +154,6 @@ public:
             //- Void fraction at the end of the step: the local one
             scalar f;
 
-            //- Void fraction the yield function is written with: f in the
-            //  local form, the non-local void fraction in the non-local form
-            scalar fYield;
-
             //- Yield stress of the matrix at the end of the step
             scalar sigmaY;
 
