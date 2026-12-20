@@ -420,10 +420,6 @@ static label hofvmLaplacianPETSc
     const label nCoeffCmpts = blockSize*blockSize;
     List<PetscScalar> values(nCoeffCmpts, 0.0);
 
-    // Coefficients of the stencil cells of one face, summed over the
-    // quadrature points of the face
-    List<tensor> coeffSums;
-
     // Loop over internal faces
     forAll(owner, faceI)
     {
@@ -441,34 +437,33 @@ static label hofvmLaplacianPETSc
         const labelUList stencil = stencils[faceI];
 
         // All quadrature points of the face contribute to the same matrix
-        // blocks: the owner and neighbour rows and the stencil cells. Their
-        // coefficients are summed first, so that every block is inserted
-        // once per face
-        coeffSums.setSize(stencil.size());
-        coeffSums = tensor::zero;
-
-        forAll(faceQuadWeights[faceI], qpI)
-        {
-            const scalar quadPointW = faceQuadWeights[faceI][qpI];
-
-            forAll(stencil, cI)
-            {
-                coeffSums[cI] +=
-                    coeffAt
-                    (
-                        faceI,
-                        gammaFace,
-                        quadPointW,
-                        gradCoeffs[faceI][qpI][cI],
-                        faceNormal
-                    );
-            }
-        }
-
+        // blocks: the owner and neighbour rows and the stencil cells. The
+        // coefficient is linear in the product of the quadrature weight and
+        // the gradient interpolation coefficient, and the normal and the
+        // stiffness are those of the face. The weighted gradient
+        // interpolation coefficients are therefore summed over the
+        // quadrature points first, so that every block is calculated and
+        // inserted once per face
         forAll(stencil, cI)
         {
+            vector weightedGradCoeff = vector::zero;
+
+            forAll(faceQuadWeights[faceI], qpI)
+            {
+                weightedGradCoeff +=
+                    faceQuadWeights[faceI][qpI]*gradCoeffs[faceI][qpI][cI];
+            }
+
             const PetscInt globalCellID = stencil[cI];
-            const tensor& coeff = coeffSums[cI];
+            const tensor coeff =
+                coeffAt
+                (
+                    faceI,
+                    gammaFace,
+                    1.0,
+                    weightedGradCoeff,
+                    faceNormal
+                );
 
             addTensorCoeff
             (

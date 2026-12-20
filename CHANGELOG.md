@@ -1088,13 +1088,14 @@ release. For complete commit-level details and contributor information, see the
   that still sets them stops with an error naming the new entries. The
   `thermalCavity` and `flowOverHeatedPlate` tutorials use `rTol`.
 - The high-order Jacobian (`highOrderJacobian true`) is assembled faster. The
-  contributions of the quadrature points of an internal face are summed before
-  they are added to the matrix, so that each matrix block is inserted once per
-  face instead of once per quadrature point. The Jacobian changes only at the
+  gradient coefficients of the quadrature points of an internal face are
+  summed, multiplied by the quadrature weights, before the matrix blocks are
+  calculated, so that each block is calculated and inserted once per face
+  instead of once per quadrature point. The Jacobian changes only at the
   round-off level. On a steady neo-Hookean manufactured solution on 30x30x30
   hexahedra with `polynomialOrder 3` and `pointLeastSquares`, the insertion of
-  the internal-face contributions takes 32 s instead of 134 s, and the
-  nonlinear solution 158 s instead of 262 s.
+  the internal-face contributions takes 29 s instead of 134 s, and the
+  nonlinear solution 151 s instead of 256 s.
 - The gradients at the face quadrature points of the high-order
   least-squares reconstructions (`kExactLeastSquares`, `pointLeastSquares`
   and `movingLeastSquares`) gather the stencil values once per internal face,
