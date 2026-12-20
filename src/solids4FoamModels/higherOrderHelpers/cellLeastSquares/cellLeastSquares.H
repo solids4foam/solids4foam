@@ -441,10 +441,15 @@ public:
         //- Return the cell and face stencil
         virtual const leastSquaresStencil& stencil() const;
 
-        //- Return addressing associated with face-gradient coefficients
+        //- Return addressing associated with face-gradient coefficients, for
+        //  all faces. If only the boundary faces have been built (by fGrad),
+        //  the addressing is rebuilt and earlier references to it are invalid
         virtual const CompactListList<label>& faceGradStencil() const;
 
-        //- Return face-gradient reconstruction coefficients
+        //- Return face-gradient reconstruction coefficients, for all faces. If
+        //  only the boundary faces have been built (by fGrad), the coefficients
+        //  and the prescribed boundary data are rebuilt and earlier references
+        //  to them are invalid
         virtual const List<CompactListList<vector>>& faceGradCoeffs() const;
 
         //- Clear owned geometry-dependent data and coefficients

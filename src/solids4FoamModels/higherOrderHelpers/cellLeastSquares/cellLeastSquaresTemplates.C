@@ -404,9 +404,9 @@ void cellLeastSquares::fGrad
 
     // Loop over plain boundary faces (e.g. traction/Neumann patches) that
     // are neither coupled, symmetry, nor fixed-value: calcFaceGradCoeffs()
-    // has already populated a one-sided reconstruction for these using the
-    // owner cell's own polynomial, addressed exactly like an internal face's
-    // owner side, so the same evaluation applies unmodified.
+    // has stored a one-sided reconstruction for these from the owner cell's
+    // own polynomial, as coefficients over the owner-cell stencil, which are
+    // applied to the stencil values here.
     forAll(mesh.boundary(), patchI)
     {
         const polyPatch& pp = mesh.boundaryMesh()[patchI];
