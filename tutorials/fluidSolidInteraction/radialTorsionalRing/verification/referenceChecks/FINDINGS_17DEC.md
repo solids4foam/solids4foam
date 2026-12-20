@@ -183,6 +183,7 @@ solution is within its round-off floor of about 1e-12.
 ### (a) Adaptive Radau (rt.solve, Ns=20, Nf=32) against the converged fixed-step solution of the same discretisation
 
 The comparator is the fixed float64 run with numpy-built matrices at h=dt/8, i.e. exactly rt_reference's matrices.
+
 | run                                      | torsion (max; T_A) | combined (max; T_A) | radial (max) |
 |------------------------------------------|--------------------|---------------------|--------------|
 | rtol 1e-11 (= make_reference settings)   | 1.32e-11; 1.32e-11 | 2.20e-11 (T_B); 1.43e-11 | 6.7e-12 (Q) |
