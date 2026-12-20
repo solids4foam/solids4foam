@@ -128,7 +128,7 @@ split with BoomerAMG blocks and a relative linear tolerance of 1e-3. For this
 material the linear iterations grow with refinement, to several hundred per
 solve on the finer meshes; no failed linear solve is allowed.
 
-These stabilisation factors are those tuned for an implicit stiffness of 2μ. The
+The factors quoted above are those tuned for an implicit stiffness of 2μ. The
 solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and
 divides the pressure stabilisation, so
 `constant/solidProperties.petscSnesPressure` holds the momentum factors

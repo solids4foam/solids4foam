@@ -79,12 +79,12 @@ argument which specifies the solution approach:
 ```
 
 The `Allrun` script starts by updating the files in the case to match the
-selected approach; the following files are updated:
-`constant/solidProperties` and `system/fvSolution`. Subsequently, the mesh is
-created with `blockMesh`, followed by running the solver `solids4Foam`. The
-`petscSnes` approach requires solids4foam to be built with PETSc; if PETSc is
-not available, the `Allrun` script exits without running the case. Both
-approaches take a few seconds to run in serial.
+selected approach: `constant/solidProperties` and `system/fvSolution` are
+linked to their `.segregated`, `.petscSnes` or `.petscSnesPressure` versions.
+Subsequently, the mesh is created with `blockMesh`, followed by running the
+solver `solids4Foam`. The `petscSnes` approach requires solids4foam to be built
+with PETSc; if PETSc is not available, the `Allrun` script exits without
+running the case. Each approach takes a few seconds to run in serial.
 
 `petscSnesPressure` solves the same problem with the mixed
 displacement-pressure formulation of the total-Lagrangian solid model
@@ -96,7 +96,7 @@ PETSc settings: a Schur-complement field split with BoomerAMG
 blocks and a relative linear tolerance of 1e-3. On the default mesh it gives
 14.657 mm, within the regression band of the other approaches.
 
-These stabilisation factors are those tuned for an implicit stiffness of 2μ. The
+The factors quoted above are those tuned for an implicit stiffness of 2μ. The
 solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and
 divides the pressure stabilisation, so
 `constant/solidProperties.petscSnesPressure` holds the momentum factors

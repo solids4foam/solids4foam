@@ -136,7 +136,7 @@ and a relative linear tolerance of 1e-3. The files of the approach have the
 suffix `.petscSnesPressure`, including `0.orig.petscSnesPressure`; those of
 the default approach have the suffix `.coupled`, and `Allclean` restores them.
 
-These stabilisation factors are those tuned for an implicit stiffness of 2μ. The
+The factors quoted above are those tuned for an implicit stiffness of 2μ. The
 solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and
 divides the pressure stabilisation, so
 `constant/solidProperties.petscSnesPressure` holds the momentum factors
@@ -146,7 +146,8 @@ stabilisation.
 `Allrun` reports the deformed z of the material point (10, 0.5, 1) mm and,
 with gnuplot, plots it in `tipZ.png` against the minimum, median and maximum
 (4.025, 4.168 and 4.189 mm) of the 23 solutions reported in [2]. The default
-mesh gives 3.704 mm and the 80 x 8 x 8 mesh 4.038 mm, within that range. On
+mesh is coarse and gives 3.704 mm, below that range; the 80 x 8 x 8 mesh gives
+4.038 mm, within it. On
 the 160 x 16 x 16 mesh the single load step needs more residual evaluations
 than PETSc's default limit (each Krylov iteration of the matrix-free operator
 is one); that mesh needs load stepping or a larger `snes_max_funcs`.

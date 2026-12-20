@@ -88,8 +88,9 @@ four ways (the `displacement` and `pressure` arms first, then
   zero).
 
 The active tension and endocardial pressure ramp together over 100 load
-steps. The solid model uses momentum `diffStencilLaplacian` (scale factor
-20) and pressure scale factors 0.1 (residual) and 1 (Jacobian). The
+steps. The solid model uses momentum `diffStencilLaplacian` with the published
+scale factor 20 and pressure scale factors 0.1 (residual) and 1 (Jacobian),
+held in the dictionary rescaled as described below. The
 preconditioner and Krylov settings are the published ones (a
 lower Schur-complement field split with a BoomerAMG V-cycle per block and a
 relative linear tolerance of 1e-3). The published allowance for failed linear
@@ -97,7 +98,7 @@ solves, its raised iteration and function-evaluation limits and its looser
 step-length tolerance are not used: PETSc's defaults apply, and no failed
 linear solve is allowed.
 
-These stabilisation factors are those tuned for an implicit stiffness of 2μ. The
+The factors quoted above are those tuned for an implicit stiffness of 2μ. The
 solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and
 divides the pressure stabilisation, so
 `constant/solidProperties.petscSnesPressure` holds the momentum factors

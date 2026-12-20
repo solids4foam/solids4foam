@@ -538,6 +538,14 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& dict)
             addSignAligned(sum, reference, haveReference, f0[own[faceI]]);
             addSignAligned(sum, reference, haveReference, f0[nei[faceI]]);
 
+            if (mag(sum) < SMALL)
+            {
+                FatalErrorInFunction
+                    << "Cannot set the fibre of face " << faceI
+                    << " on the axis from its owner and neighbour"
+                    << exit(FatalError);
+            }
+
             f0f[faceI] = sum/mag(sum);
         }
         else

@@ -26,7 +26,7 @@ ventricle under an internal endocardial pressure that ramps linearly from
 nearly-incompressible Guccione passive law; for the pressure-displacement
 approach, an isotropic Guccione form is used (`cf = ct = cfs = 1`).
 
-Three options are provided:
+Four options are provided:
 
 - `petsc` (default): solved with the
   `nonLinearGeometryTotalLagrangianTotalDisplacement` solid model and the
@@ -38,6 +38,8 @@ Three options are provided:
   model, with the stabilisation of `LandEtAl2015/problem3`. Only
   `constant/solidProperties` and `system/fvSolution` differ; they are in
   `caseOptions/petscPressure`.
+- `petscPressureQuasiStatic`: the mixed formulation solved quasi-statically,
+  as published (described below).
 - `pressureDisplacement`: solved with the foam-extend
   `coupledPressureDisplacementSolid` block-coupled solid model on a
   symmetric (one-quarter) tetrahedral mesh imported from a Fluent `.msh`
@@ -87,7 +89,7 @@ position is -27.56 mm, and -27.66 mm on the 12 960-cell level, 1.9% and
 incompressible, whereas this material has a bulk modulus of 1 MPa).
 `regressionTest.sh` checks it with the other approaches.
 
-These stabilisation factors are those tuned for an implicit stiffness of 2μ. The
+The factors quoted above are those tuned for an implicit stiffness of 2μ. The
 solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and
 divides the pressure stabilisation, so
 `caseOptions/petscPressureQuasiStatic/constant/solidProperties` holds the
