@@ -46,7 +46,7 @@ run.
 ```note
 The default approach is foam-extend-only because it uses the block-coupled
 pressure-displacement solid model from [1]. The `petscSnesPressure` approach
-below runs on OpenFOAM.com (OpenFOAM.org has not been tested).
+below runs on OpenFOAM.com and OpenFOAM.org.
 ```
 
 ---
