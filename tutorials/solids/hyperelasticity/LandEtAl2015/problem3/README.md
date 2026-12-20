@@ -124,7 +124,9 @@ mid-wall line to `midLine.png` with gnuplot.
 
 For comparison, the converged incompressible solution of one participant of
 Land et al. [1] (Simula-FEniCS) is -12.35 mm and -15.45 mm. Refinement moves
-both apices towards it.
+both apices towards it. To stay quick, `regressionTest.sh` runs only the first
+10 of the 100 load steps of this arm, and checks the apex displacements there;
+the full run is `./Allrun petscSnesPressure`.
 
 The material law differs from the benchmark in two respects: the bulk
 modulus is a large but finite penalty (8e4 times `k`) rather than exact

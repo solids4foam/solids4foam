@@ -121,7 +121,9 @@ if [[ "$CHECK_ONLY" == false ]]; then
     (cd "$COUPLED_DIR" && ./Allrun > log.Allrun 2>&1) || true
 fi
 
-if solids4Foam::regressionCaseSkipped "$COUPLED_DIR/log.Allrun"; then
+if [[ "$CHECK_ONLY" == true && ! -f "$COUPLED_DIR/log.Allrun" ]]; then
+    echo "SKIP: coupled has no earlier run to check"
+elif solids4Foam::regressionCaseSkipped "$COUPLED_DIR/log.Allrun"; then
     echo "SKIP: coupled (runs on foam-extend only)"
 elif [[ -f "$COUPLED_DIR/log.solids4Foam" ]] \
     && grep -q '^End' "$COUPLED_DIR/log.solids4Foam"; then
@@ -137,7 +139,9 @@ if [[ "$CHECK_ONLY" == false ]]; then
 fi
 
 SOLVER_LOG="$CASE_DIR/log.solids4Foam"
-if solids4Foam::regressionCaseSkipped "$CASE_DIR/log.Allrun"; then
+if [[ "$CHECK_ONLY" == true && ! -f "$CASE_DIR/log.Allrun" ]]; then
+    echo "SKIP: petscSnesPressure has no earlier run to check"
+elif solids4Foam::regressionCaseSkipped "$CASE_DIR/log.Allrun"; then
     echo "SKIP: petscSnesPressure is not supported in this environment"
 elif [[ ! -f "$SOLVER_LOG" ]] || ! grep -q '^End' "$SOLVER_LOG" \
 || ! grep -q 'Nonlinear solve converged' "$SOLVER_LOG" \

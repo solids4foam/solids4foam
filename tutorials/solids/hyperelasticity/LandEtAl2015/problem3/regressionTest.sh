@@ -105,14 +105,22 @@ if ! check_probe_reader "${SCRIPT_DIR}/probeZ.awk"; then
     exit 1
 fi
 
-# problem1 holds an identical copy of the reader
+# problem1 holds an identical copy of the reader. Alltest runs a copy of
+# this case on its own, so problem1 is also looked for in the solids4foam tree
+# that provides solids4FoamScripts.sh
 OTHER_READER="${SCRIPT_DIR}/../problem1/probeZ.awk"
+if [[ ! -f "${OTHER_READER}" ]] \
+&& SCRIPTS_PATH=$(command -v solids4FoamScripts.sh 2>/dev/null); then
+    OTHER_READER="$(dirname "${SCRIPTS_PATH}")/../../tutorials/solids/"
+    OTHER_READER+="hyperelasticity/LandEtAl2015/problem1/probeZ.awk"
+fi
 if [[ ! -f "${OTHER_READER}" ]]; then
     echo "SKIP: problem1/probeZ.awk is not present to compare"
 elif cmp -s "${SCRIPT_DIR}/probeZ.awk" "${OTHER_READER}"; then
     echo "PASS: problem1 and problem3 have the same probeZ.awk"
 else
-    echo "Regression test FAILED (problem1/probeZ.awk differs from"        "problem3/probeZ.awk)"
+    echo "Regression test FAILED (problem1/probeZ.awk differs from" \
+        "problem3/probeZ.awk)"
     exit 1
 fi
 echo
@@ -529,15 +537,17 @@ fi
 # The analytic fibre definition of the benchmark (setFibreField, method
 # analyticLand2015), a bulk modulus of 160 MPa, quasi-static load steps, the
 # mixed formulation and the generalised even-order Laplacian pressure
-# stabilisation with m = 2. On the default mesh (1 620 cells) the deformed
-# apices are at z = -11.9352 mm (endocardium) and -15.7802 mm (epicardium)
-# (OpenFOAM.com v2312 macOS and v2512 Linux, with PETSc), against -12.35 mm
-# and -15.45 mm for the converged incompressible solution of one participant
-# of Land et al. (2015). Every load step must converge with no failed linear
-# solve, and both apices must stay within 0.2 % of the recorded values, as for
-# the other mixed arms
-ENDO_APEX_Z_REF=-11.9352
-EPI_APEX_Z_REF=-15.7802
+# stabilisation with m = 2. To keep the test quick, it runs the first 10 of
+# the 100 load steps (endTime 0.1, 16 s against 104 s for the full run). There
+# the apices of the default mesh (1 620 cells) have moved up by 1.49751 mm
+# (endocardium) and 1.30615 mm (epicardium) (OpenFOAM v2512 Linux, with
+# PETSc). Every load step must converge with no failed linear solve, and both
+# apex displacements must stay within 0.2 % of the recorded values, as for the
+# other mixed arms. The full run, ./Allrun petscSnesPressure, gives the apices
+# quoted in the README
+PUBLISHED_END_TIME=0.1
+ENDO_APEX_DZ_REF=1.49751
+EPI_APEX_DZ_REF=1.30615
 APEX_REL_TOL=2e-3
 
 # The transmural coordinate t of every cell must be the root of the ellipsoid
@@ -605,6 +615,8 @@ run_published_mixed() {
     copy_clean_case "${d}" || return 1
     "${SOLIDS4FOAM_SED}" -i 's/^writePrecision.*/writePrecision  14;/' \
         "${d}/system/controlDict.petscSnesPressure"
+    solids4Foam::setDictEntry "${d}/system/controlDict.petscSnesPressure" \
+        endTime "${PUBLISHED_END_TIME}"
 
     ( cd "${d}" && ./Allrun petscSnesPressure > "${ALLRUN_LOGFILE}" 2>&1 ) || true
 
@@ -665,7 +677,7 @@ run_published_mixed() {
     echo "PASS: every load step converged, with no failed linear solve"
 
     # The apex probes, read as Allrun reads them
-    local endoZ epiZ ok=0
+    local endoZ epiZ ok=0 entry name z z0 ref val
     local probe="${d}/postProcessing/0/solidPointDisplacement"
     if ! endoZ=$(awk -v z0=-17 -f "${d}/probeZ.awk" "${probe}_endoApex.dat") \
     || ! epiZ=$(awk -v z0=-20 -f "${d}/probeZ.awk" "${probe}_epiApex.dat")
@@ -673,16 +685,20 @@ run_published_mixed() {
         echo "FAIL: missing or unreadable apex displacement history"
         return 1
     fi
-    for pair in "endocardial ${endoZ} ${ENDO_APEX_Z_REF}" \
-                "epicardial ${epiZ} ${EPI_APEX_Z_REF}"; do
-        IFS=' ' read -r name val ref <<< "${pair}"
-        if awk "BEGIN {exit !((${val} - (${ref}))^2 <= (${APEX_REL_TOL}*(${ref}))^2)}"
+    # The apex displacements, from the deformed z and the initial z
+    for entry in "endocardial ${endoZ} -17 ${ENDO_APEX_DZ_REF}" \
+                 "epicardial ${epiZ} -20 ${EPI_APEX_DZ_REF}"; do
+        IFS=' ' read -r name z z0 ref <<< "${entry}"
+        val=$(awk "BEGIN {printf \"%.5f\", ${z} - (${z0})}")
+        if awk "BEGIN {exit !((${val} - ${ref})^2 <= (${APEX_REL_TOL}*${ref})^2)}"
         then
-            printf "PASS: deformed %s apex z = %.4f mm (reference %.4f mm)\n" \
-                "${name}" "${val}" "${ref}"
+            printf "PASS: %s apex displacement at t = %s: %s mm" \
+                "${name}" "${PUBLISHED_END_TIME}" "${val}"
+            printf " (reference %s mm)\n" "${ref}"
         else
-            printf "FAIL: deformed %s apex z = %.4f mm (reference %.4f mm)\n" \
-                "${name}" "${val}" "${ref}"
+            printf "FAIL: %s apex displacement at t = %s: %s mm" \
+                "${name}" "${PUBLISHED_END_TIME}" "${val}"
+            printf " (reference %s mm)\n" "${ref}"
             ok=1
         fi
     done

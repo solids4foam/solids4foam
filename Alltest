@@ -218,7 +218,7 @@ START_FIRST=(
     "fluidSolidInteraction/channelLeaflet"                # 1073
     "fluids/immersedBoundary/immersedHronTurekFsi2"       # 490
     "solids/linearElasticity/sphericalCavity"             # 328, 2 slots
-    "solids/hyperelasticity/LandEtAl2015/problem3"        # ~480, estimated
+    "solids/hyperelasticity/LandEtAl2015/problem3"        # 392
     "fluidSolidInteraction/fillingElasticContainer"       # 314
     "solids/hyperelasticity/manufacturedSolution"         # 309
     "fluidSolidInteraction/collapsibleChannel"            # 278

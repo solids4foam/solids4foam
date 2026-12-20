@@ -528,7 +528,8 @@ release. For complete commit-level details and contributor information, see the
   - `LandEtAl2015/problem3` (`petscSnesPressure`): the published
     configuration, with the analytic fibre definition of the benchmark, a bulk
     modulus of 160 MPa and quasi-static load steps, extracting the deformed
-    apices and mid-wall line, with a plot and a regression arm. The results
+    apices and mid-wall line, with a plot and a regression arm (the first 10
+    of the 100 load steps, to keep the test quick). The results
     of the existing `displacement` and `pressure` arms are unchanged, but
     `./Allrun` now stops, for every arm, if the case has already been run
     (an application log exists), instead of silently keeping the previous
