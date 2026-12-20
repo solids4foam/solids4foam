@@ -12,6 +12,7 @@ IFS=$'\n\t'
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CASE_DIR="$SCRIPT_DIR/regressionTests/petscSnesPressure"
 COUPLED_DIR="$SCRIPT_DIR/regressionTests/coupled"
+SOLIDS4FOAM_SCRIPTS="$SCRIPT_DIR/../../../../../applications/scripts/solids4FoamScripts.sh"
 
 # 3.7043 mm on 40 x 4 x 4 cells (OpenFOAM.com v2312, PETSc 3.22, macOS). The
 # mesh is coarse: 80 x 8 x 8 gives 4.038 mm, within the 4.025-4.189 mm of the
@@ -27,7 +28,11 @@ for arg in "$@"; do
     esac
 done
 
-source solids4FoamScripts.sh
+if [[ -f "$SOLIDS4FOAM_SCRIPTS" ]]; then
+    source "$SOLIDS4FOAM_SCRIPTS"
+else
+    source solids4FoamScripts.sh
+fi
 
 # The reader of the probe files (probeZ.awk, used by Allrun) on small
 # fixtures: the valid files give the final Dz, and an empty, blank, short,
@@ -148,7 +153,15 @@ else
 fi
 
 if ((failures)); then
-    echo "Regression test FAILED ($failures checks)"
+    echo "Regression test FAILED ($failures checks); the cases are kept in"\
+        "$SCRIPT_DIR/regressionTests"
     exit 1
+fi
+
+# Clean the copied cases; they are kept above when a check fails
+if [[ "$CHECK_ONLY" == false ]]; then
+    for dir in "$COUPLED_DIR" "$CASE_DIR"; do
+        (cd "$dir" && ./Allclean > /dev/null 2>&1) || true
+    done
 fi
 echo "Regression test PASSED"

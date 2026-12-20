@@ -362,9 +362,10 @@ The mesh is overwritten!
   singular, the fibre is the sign-aligned average of its neighbours, and a
   neighbourhood whose fibres cancel is an error. This fallback is not
   exercised by the tutorial: on the `LandEtAl2015/problem3` meshes 1 to 5
-  no cell or face centre lies on the axis, as the log reports. Around the
-  axis the fibres of the neighbours turn through 360 degrees, so on a mesh
-  that has cells on the axis check the averaged directions.
+  no cell or face centre lies on the axis, as the log reports. Meshes with
+  cell or face centres on the axis are not supported: around the axis the
+  fibres of the neighbours turn through 360 degrees, so the averaged fibre
+  depends on the order of the neighbours and has not been verified.
 
 - **Example of usage**
 

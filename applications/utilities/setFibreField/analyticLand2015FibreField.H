@@ -51,7 +51,9 @@ Description
 
     The direction is singular on the axis (rho = 0). Cells and faces whose
     centres are within axisTolerance of the axis take the sign-aligned average
-    of the neighbouring fibres instead.
+    of the neighbouring fibres instead. This fallback, which depends on the
+    order of the neighbours, has not been verified: meshes with cell or face
+    centres on the axis are not supported.
 
     Entries of setFibreFieldDict (lengths in m, angles in degrees):
 
