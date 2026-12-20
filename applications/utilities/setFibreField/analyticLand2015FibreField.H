@@ -49,11 +49,8 @@ Description
     parametrisation above, but only the fibre direction f f^T enters the
     GuccioneElastic and electroMechanicalLaw laws.
 
-    The direction is singular on the axis (rho = 0). Cells and faces whose
-    centres are within axisTolerance of the axis take the sign-aligned average
-    of the neighbouring fibres instead. This fallback, which depends on the
-    order of the neighbours, has not been verified: meshes with cell or face
-    centres on the axis are not supported.
+    The direction is singular on the axis (rho = 0), so a cell or face centre
+    within axisTolerance of the axis is a fatal error.
 
     Entries of setFibreFieldDict (lengths in m, angles in degrees):
 
@@ -66,8 +63,8 @@ Description
             points outside the wall by no more than this, in units of g,
             are clamped to the nearer surface (default 1e-10, not negative)
         axisTolerance
-            distance from the axis within which the fibre is averaged
-            (default 1e-12 m, not negative)
+            distance from the axis within which a cell or face centre is an
+            error (default 1e-12 m, not negative)
 
 Author
     Aaron Mullen-Hales, UCD.
@@ -261,35 +258,22 @@ inline vector fibre
 }
 
 
-//- True within axisTolerance of the axis, where the fibre is singular
-inline bool onAxis(const vector& X, const scalar axisTolerance)
-{
-    return Foam::sqrt(sqr(X.x()) + sqr(X.y())) <= axisTolerance;
-}
-
-
-//- Add value to sum with its sign aligned to the first value added
-inline void addSignAligned
+//- Stop if X is within axisTolerance of the axis, where the fibre is singular
+inline void refuseOnAxis
 (
-    vector& sum,
-    vector& reference,
-    bool& haveReference,
-    const vector& value
+    const vector& X,
+    const scalar axisTolerance,
+    const word& kind,
+    const label index
 )
 {
-    if (!haveReference)
+    if (Foam::sqrt(sqr(X.x()) + sqr(X.y())) <= axisTolerance)
     {
-        reference = value;
-        haveReference = true;
-        sum += value;
-    }
-    else if ((reference & value) < 0)
-    {
-        sum -= value;
-    }
-    else
-    {
-        sum += value;
+        FatalErrorInFunction
+            << "The centre " << X << " of " << kind << " " << index
+            << " is within axisTolerance of the axis, where the fibre "
+            << "direction is undefined: meshes with cell or face centres on "
+            << "the axis are not supported" << exit(FatalError);
     }
 }
 
@@ -432,8 +416,6 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& dict)
     );
 
     label nClamped = 0;
-    label nAxisCells = 0;
-    label nAxisFaces = 0;
 
     // Checks of the result: |f| - 1, the normal component of f (f must be
     // tangent to the ellipsoid through the point) and the angle recovered
@@ -464,7 +446,6 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& dict)
 
     // Cells
     const vectorField& C = Foam::primitiveField(mesh.C());
-    boolList axisCell(mesh.nCells(), false);
 
     forAll(C, cellI)
     {
@@ -474,95 +455,28 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& dict)
         t[cellI] = tC;
         alphaRadians[cellI] = alpha(tC, alphaEndo, alphaEpi);
 
-        if (onAxis(C[cellI], axisTolerance))
-        {
-            axisCell[cellI] = true;
-            ++nAxisCells;
-        }
-        else
-        {
-            f0[cellI] = fibre(C[cellI], tC, geom, alphaEndo, alphaEpi);
-            check(C[cellI], tC, f0[cellI]);
-        }
-    }
-
-    // Cells on the axis take the sign-aligned average of their neighbours
-    if (nAxisCells)
-    {
-        const labelListList& cellCells = mesh.cellCells();
-
-        forAll(axisCell, cellI)
-        {
-            if (!axisCell[cellI])
-            {
-                continue;
-            }
-
-            vector sum(vector::zero);
-            vector reference(vector::zero);
-            bool haveReference = false;
-
-            forAll(cellCells[cellI], nbrI)
-            {
-                const label nbrCellI = cellCells[cellI][nbrI];
-
-                if (!axisCell[nbrCellI])
-                {
-                    addSignAligned(sum, reference, haveReference, f0[nbrCellI]);
-                }
-            }
-
-            if (mag(sum) < SMALL)
-            {
-                FatalErrorInFunction
-                    << "Cannot set the fibre of cell " << cellI
-                    << " on the axis from its neighbours" << exit(FatalError);
-            }
-
-            f0[cellI] = sum/mag(sum);
-        }
+        refuseOnAxis(C[cellI], axisTolerance, "cell", cellI);
+        f0[cellI] = fibre(C[cellI], tC, geom, alphaEndo, alphaEpi);
+        check(C[cellI], tC, f0[cellI]);
     }
 
     // Internal faces
     const vectorField& Cf = Foam::primitiveField(mesh.Cf());
-    const labelUList& own = mesh.owner();
-    const labelUList& nei = mesh.neighbour();
 
     forAll(Cf, faceI)
     {
-        if (onAxis(Cf[faceI], axisTolerance))
-        {
-            ++nAxisFaces;
+        refuseOnAxis(Cf[faceI], axisTolerance, "face", faceI);
 
-            vector sum(vector::zero);
-            vector reference(vector::zero);
-            bool haveReference = false;
-            addSignAligned(sum, reference, haveReference, f0[own[faceI]]);
-            addSignAligned(sum, reference, haveReference, f0[nei[faceI]]);
+        const scalar tF = transmuralCoordinate
+        (
+            Cf[faceI],
+            geom,
+            bracketTolerance,
+            nClamped
+        );
 
-            if (mag(sum) < SMALL)
-            {
-                FatalErrorInFunction
-                    << "Cannot set the fibre of face " << faceI
-                    << " on the axis from its owner and neighbour"
-                    << exit(FatalError);
-            }
-
-            f0f[faceI] = sum/mag(sum);
-        }
-        else
-        {
-            const scalar tF = transmuralCoordinate
-            (
-                Cf[faceI],
-                geom,
-                bracketTolerance,
-                nClamped
-            );
-
-            f0f[faceI] = fibre(Cf[faceI], tF, geom, alphaEndo, alphaEpi);
-            check(Cf[faceI], tF, f0f[faceI]);
-        }
+        f0f[faceI] = fibre(Cf[faceI], tF, geom, alphaEndo, alphaEpi);
+        check(Cf[faceI], tF, f0f[faceI]);
     }
 
     // Boundary faces: t is exactly 0 on the endocardial patch and 1 on the
@@ -584,7 +498,6 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& dict)
     forAll(mesh.boundary(), patchI)
     {
         const vectorField& patchCf = mesh.boundary()[patchI].Cf();
-        const labelUList& faceCells = mesh.boundary()[patchI].faceCells();
 
         forAll(patchCf, faceI)
         {
@@ -601,17 +514,15 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& dict)
                 tF = transmuralCoordinate(X, geom, bracketTolerance, nClamped);
             }
 
-            vector f(vector::zero);
-            if (onAxis(X, axisTolerance))
-            {
-                ++nAxisFaces;
-                f = f0[faceCells[faceI]];
-            }
-            else
-            {
-                f = fibre(X, tF, geom, alphaEndo, alphaEpi);
-                check(X, tF, f);
-            }
+            refuseOnAxis
+            (
+                X,
+                axisTolerance,
+                "face",
+                mesh.boundaryMesh()[patchI].start() + faceI
+            );
+            const vector f(fibre(X, tF, geom, alphaEndo, alphaEpi));
+            check(X, tF, f);
 
             tBf[patchI][faceI] = tF;
             alphaBf[patchI][faceI] = alpha(tF, alphaEndo, alphaEpi);
@@ -623,9 +534,6 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& dict)
     Info<< "    points clamped to a surface within "
         << "ellipsoidBracketTolerance: "
         << returnReduce(nClamped, sumOp<label>()) << nl
-        << "    cells on the axis: " << returnReduce(nAxisCells, sumOp<label>())
-        << ", faces on the axis: " << returnReduce(nAxisFaces, sumOp<label>())
-        << nl
         << "    max ||f| - 1| = " << returnReduce(maxMagError, maxOp<scalar>())
         << nl
         << "    max |f . n| (normal to the ellipsoid) = "

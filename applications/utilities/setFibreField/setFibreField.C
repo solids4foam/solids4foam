@@ -233,8 +233,7 @@ int main(int argc, char *argv[])
     // analyticLand2015 evaluates t itself, without the Laplace solve
     if (method == "analyticLand2015")
     {
-        // The fibres of cells and faces on the axis are averaged from
-        // neighbouring cells, which a decomposed mesh would only partly see
+        // Verified in serial only; the tutorial runs it before decomposePar
         if (Pstream::parRun())
         {
             FatalErrorIn(args.executable())

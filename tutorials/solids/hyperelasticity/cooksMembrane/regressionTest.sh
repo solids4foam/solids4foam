@@ -27,7 +27,8 @@ fi
 # (576), and the mesh-converged deal.II Q2 value is 0.01474 m; see
 # reference/abaqus_tipDisplacement.dat and reference/dealII_tipDisplacement.dat
 # The mixed displacement-pressure approach (petscSnesPressure) gives
-# 0.014657 m (OpenFOAM.com v2312, PETSc 3.22, macOS), within the same band
+# 0.014657 m, within the same band, on OpenFOAM.com (v2312 macOS, v2512 Linux)
+# and OpenFOAM.org (OpenFOAM-9 CI) with PETSc
 REF_DISP_MIN=0.01454
 REF_DISP_MAX=0.01469
 

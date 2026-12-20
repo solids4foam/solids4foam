@@ -14,7 +14,8 @@ CASE_DIR="$SCRIPT_DIR/regressionTests/petscSnesPressure"
 COUPLED_DIR="$SCRIPT_DIR/regressionTests/coupled"
 SOLIDS4FOAM_SCRIPTS="$SCRIPT_DIR/../../../../../applications/scripts/solids4FoamScripts.sh"
 
-# 3.7043 mm on 40 x 4 x 4 cells (OpenFOAM.com v2312, PETSc 3.22, macOS). The
+# 3.7043 mm on 40 x 4 x 4 cells on OpenFOAM.com (v2312 macOS, v2512 Linux)
+# and 3.7045 mm on OpenFOAM.org (OpenFOAM-9 CI), with PETSc. The
 # mesh is coarse: 80 x 8 x 8 gives 4.038 mm, within the 4.025-4.189 mm of the
 # solutions reported by Land et al. (2015). The band is +-1 %
 TIP_Z_MIN=3.667

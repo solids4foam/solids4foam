@@ -334,10 +334,9 @@ The mesh is overwritten!
 
   ```
 
-  `analyticLand2015` runs in serial only, before `decomposePar`: the fibres
-  on the axis are averaged from neighbouring cells. It takes the same radius
-  and angle entries (required), and optionally the patches with `t = 0` and
-  `t = 1` and two tolerances:
+  `analyticLand2015` runs in serial only, before `decomposePar`. It takes the
+  same radius and angle entries (required), and optionally the patches with
+  `t = 0` and `t = 1` and two tolerances:
 
   ```c++
   method      analyticLand2015;
@@ -358,14 +357,9 @@ The mesh is overwritten!
   endocardial ones, and the two patches must differ. Points outside the wall
   by no more than `ellipsoidBracketTolerance` (in units of the ellipsoid
   equation) are clamped to the nearer surface; points further out are an
-  error. Within `axisTolerance` of the long axis, where the direction is
-  singular, the fibre is the sign-aligned average of its neighbours, and a
-  neighbourhood whose fibres cancel is an error. This fallback is not
-  exercised by the tutorial: on the `LandEtAl2015/problem3` meshes 1 to 5
-  no cell or face centre lies on the axis, as the log reports. Meshes with
-  cell or face centres on the axis are not supported: around the axis the
-  fibres of the neighbours turn through 360 degrees, so the averaged fibre
-  depends on the order of the neighbours and has not been verified.
+  error. The fibre direction is undefined on the long axis, so a cell or face
+  centre within `axisTolerance` of it is an error; on the
+  `LandEtAl2015/problem3` meshes 1 to 5 none is.
 
 - **Example of usage**
 
