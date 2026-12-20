@@ -359,7 +359,12 @@ The mesh is overwritten!
   by no more than `ellipsoidBracketTolerance` (in units of the ellipsoid
   equation) are clamped to the nearer surface; points further out are an
   error. Within `axisTolerance` of the long axis, where the direction is
-  singular, the fibre is the sign-aligned average of its neighbours.
+  singular, the fibre is the sign-aligned average of its neighbours, and a
+  neighbourhood whose fibres cancel is an error. This fallback is not
+  exercised by the tutorial: on the `LandEtAl2015/problem3` meshes 1 to 5
+  no cell or face centre lies on the axis, as the log reports. Around the
+  axis the fibres of the neighbours turn through 360 degrees, so on a mesh
+  that has cells on the axis check the averaged directions.
 
 - **Example of usage**
 
