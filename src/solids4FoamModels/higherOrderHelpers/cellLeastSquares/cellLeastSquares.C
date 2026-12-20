@@ -635,6 +635,12 @@ void cellLeastSquares::calcFaceGradCoeffs(const bool internalFaces) const
     List<CompactListList<vector>>& faceBoundaryDataCoeffs =
         autoPtrRef(faceBoundaryDataCoeffsPtr_);
 
+    // Build the cell coefficients here, on all processors. Their construction
+    // exchanges data between processors, and the loops below request them
+    // only on processors with internal faces to build or with plain boundary
+    // faces, which would leave the exchanges of the processors out of step
+    cellGradCoeffs();
+
     // Loop over internal faces. Without internal faces their coefficients
     // are left empty
     const label nInternalCoeffFaces =
