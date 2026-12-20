@@ -4,9 +4,42 @@ This changelog highlights significant user-facing changes in each solids4foam
 release. For complete commit-level details and contributor information, see the
 [GitHub Releases](https://github.com/solids4foam/solids4foam/releases) page.
 
-## [Unreleased]
+## [v3.0] - 2027-01-XX
 
-### Added
+solids4foam v3.0 is a major release, and it breaks compatibility with v2.4,
+including changed defaults such as the FSI `predictor`: read the upgrade notes
+below before moving a case or a library to it.
+
+- **Mechanical constitutive law framework (breaking).** The
+  `mechanicalConstitutiveLaw` framework replaces the legacy `mechanicalModel`,
+  with per-law documentation, materials defined per cell zone, history
+  restart files and new laws such as `logStrain`, `viscousHolzapfelOgden` and
+  `isotropicFungElastic`. The legacy laws and `abaqusUMATs` are removed.
+- **Quasi-monolithic Newton FSI coupling.** The `NewtonQuasiMonolithic`
+  coupling (OpenFOAM.com with PETSc) solves the fluid (`newtonIcoFluid`) and
+  the velocity-based solid models together with PETSc SNES in every time
+  step, with no partitioned sub-iterations, and several FSI tutorials have
+  monolithic variants.
+- **Time integration.** The `BDF` ddt and d2dt2 schemes, of order 1 to 6
+  (the ddt scheme OpenFOAM.com only, also on moving meshes), and the
+  `NewmarkBeta` d2dt2 scheme.
+- **High-order schemes.** The `pointLeastSquares` reconstruction and a
+  high-order `newtonIcoFluid` residual with convection.
+- **Circulation models and the immersed boundary method.** The
+  `circulationModels` module and the `immersedBoundary` library with immersed
+  fluid-solid interfaces (both OpenFOAM.com only).
+- **Tutorials and verification.** New FSI and solid tutorials, among them
+  `channelLeaflet`, `pulmonaryArteries`, `membraneRoof`, `hessenthalerFsi`,
+  `collapsibleChannel`, `ringAddedMass`, `womersleyTube` and the cardiac
+  benchmarks of Aróstica et al. (2025), and opt-in verification studies,
+  including manufactured solutions for ALE FSI and finite strain and the
+  TurekHron2006 FSI3 study.
+- **OpenFOAM versions.** OpenFOAM.com v2612 is supported. v3.0 is tested with
+  OpenFOAM.com v2312, v2412, v2512 and v2612, OpenFOAM-9 and foam-extend-4.1;
+  the June releases v2406, v2506 and v2606 are accepted but not tested, and
+  versions older than v2312 are removed.
+
+### Added in v3.0
 
 - `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
   with the RBF mesh motion solver and its default boundary error blending. On
@@ -965,7 +998,7 @@ release. For complete commit-level details and contributor information, see the
   boundary element results of Ioka et al. (2007), and a mesh study of the
   stress along the interfaces.
 
-### Changed
+### Changed in v3.0
 
 - `src/solids4FoamModels/materialModels` is removed. The thermal model moves,
   unchanged, to `src/solids4FoamModels/thermalModel`; downstream code that
@@ -1675,7 +1708,7 @@ release. For complete commit-level details and contributor information, see the
   new `solids4Foam::petscHasHypre` lets their regression tests skip the arms
   that need hypre.
 
-### Removed
+### Removed in v3.0
 
 - OpenFOAM.com versions older than v2312 (v2306, v2212, v2206, v2112, v2106
   and v2012) are no longer supported and are removed from the versions
@@ -1846,7 +1879,7 @@ release. For complete commit-level details and contributor information, see the
   prints before each solve is now that of the velocity at the start of the
   time step, instead of the extrapolated velocity.
 
-### Fixed
+### Fixed in v3.0
 
 - `newtonQuasiMonolithicCouplingInterface` compiles with PETSc 3.20 and
   older again: it used the `SNESJacobianFn` type, which PETSc added in 3.21.
@@ -2389,7 +2422,7 @@ release. For complete commit-level details and contributor information, see the
   gradients are unaffected. A cell whose centre lies in the plane of its
   symmetry face is now a fatal error instead of a division by zero.
 
-### Upgrade notes
+### Upgrade notes for v3.0
 
 These notes are for users upgrading from v2.4. The entries above give the
 details, most of them marked **Breaking**.
@@ -2813,6 +2846,7 @@ details, most of them marked **Breaking**.
 - Introduced three working `solidFoam` solid-mechanics solvers.
 - Established the foundation for further solids4foam development.
 
+[v3.0]: https://github.com/solids4foam/solids4foam/releases/tag/v3.0
 [v2.4]: https://github.com/solids4foam/solids4foam/releases/tag/v2.4
 [v2.3]: https://github.com/solids4foam/solids4foam/releases/tag/v2.3
 [v2.2]: https://github.com/solids4foam/solids4foam/releases/tag/v2.2
