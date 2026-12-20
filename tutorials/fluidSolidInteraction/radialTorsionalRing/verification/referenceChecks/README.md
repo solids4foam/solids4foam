@@ -85,7 +85,13 @@ From this repository only `full` can be run: it computes the histories first.
 Both modes write the regenerated tables to `*.rerun.log`, next to the stored
 logs, which they do not overwrite. mpmath is needed for the 40-digit
 collocation nodes, weights and Radau tableau of the extended-precision runs;
-float64 cannot represent them to x87 accuracy.
+float64 cannot represent them to x87 accuracy. The extended-precision runs
+need an x86_64 platform, where `np.longdouble` is x87 80-bit; `run_fixed.py`
+stops elsewhere.
+
+`SHA256SUMS` lists every file here, including this README. Regenerate it
+after any edit: `sha256sum $(awk '{print $2}' SHA256SUMS) > SHA256SUMS.new`,
+then replace the old file.
 
 `REPRODUCE.sh` first copies `../scripts/rt_reference.py` here. The
 adaptive-Radau numbers depend slightly on the scipy version (1.8.0 here).

@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
-# Re-verification of the radialTorsionalRing reference (17 Dec 2026). Run from the package root.
+# Checks of the radialTorsionalRing reference solution (README.md, FINDINGS_17DEC.md).
 #   bash REPRODUCE.sh full    all calculations, then the analysis (about 2 h on one core). This is the only mode that
 #                             runs from the repository: it writes the .npz histories, and the analysis writes *.rerun.log
 #   bash REPRODUCE.sh quick   analysis only (about 8 min); needs the .npz histories of the private evidence archive
-# Requires Python 3 with numpy, scipy and mpmath (versions used: ENVIRONMENT.txt). One thread per job.
+# Requires Python 3 with numpy, scipy and mpmath (versions used: ENVIRONMENT.txt), and an x86_64 platform, where
+# np.longdouble is x87 80-bit extended precision. One thread per job.
 set -euo pipefail
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
-mode=${1:-quick}
+mode=${1:-}
+case "$mode" in full|quick) ;; *) echo "usage: bash REPRODUCE.sh full|quick" >&2; exit 2;; esac
 cd "$(dirname "$0")"
+if [ "$mode" = quick ]; then
+  for f in c1/fixed_combined_f64_mp0_n8.npz c2/cf_td.npz c2/ref_E2e+07.npz c2/ref_E2e+08.npz; do
+    [ -f "$f" ] || { echo "quick needs the .npz histories of the evidence archive ($f is missing); run 'full'" >&2; exit 1; }
+  done
+fi
 # The scripts import rt_reference.py from this directory; use the tutorial's copy (git-ignored here).
 [ -f rt_reference.py ] || cp ../scripts/rt_reference.py .
 py() { python3 -I "$@"; }
@@ -23,7 +30,7 @@ if [ "$mode" = full ]; then
     for n in 1 2 4 8; do py run_fixed.py $m f64 0 $n; done
     for n in 2 4 8; do py run_fixed.py $m f64 1 $n; py run_fixed.py $m ld 1 $n; done
   done
-  # spatial refinement Ns = 48, 64 (Nf = 32): batch2 and, reconstructed from their logs, batch3-5
+  # spatial refinement Ns = 48, 64 (Nf = 32)
   for Ns in 48 64; do
     py run_radau.py combined 1e-11 orig $Ns 32
     for n in 4 8 16; do py run_fixed.py combined f64 1 $n $Ns 32; done
@@ -33,7 +40,7 @@ if [ "$mode" = full ]; then
     py run_fixed.py torsion ld 1 8 $Ns 32
   done
   cd ../c2
-  py run_ref.py 2e7      # reference as in the 1 Nov Stokes check (Ns=16, Nf=32, rtol 1e-10, theta0=1e-3), 70 s
+  py run_ref.py 2e7      # reference with Ns=16, Nf=32, rtol 1e-10, theta0=1e-3, 70 s
   py run_ref.py 2e8      # 6-14 min
   py compare_td.py       # closed form vs time-domain eigenmode solver, writes cf_td.npz
   cd ..

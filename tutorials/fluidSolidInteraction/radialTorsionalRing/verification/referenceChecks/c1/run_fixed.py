@@ -8,6 +8,8 @@ mem, dt, mp, nsub = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 Ns = int(sys.argv[5]) if len(sys.argv) > 5 else 20; Nf = int(sys.argv[6]) if len(sys.argv) > 6 else 32
 tag = "" if (Ns, Nf) == (20, 32) else "_Ns%d_Nf%d" % (Ns, Nf)
 F = np.longdouble if dt == "ld" else np.float64
+if dt == "ld" and np.finfo(np.longdouble).eps > 1e-18:
+    sys.exit("np.longdouble is not x87 extended precision on this platform; the ld runs need x86_64")
 th, P0 = CONFIGS[mem]
 mF = rtgen.GModel(th, P0, Ns, Nf, F=F, mp=bool(mp)); m64 = rtgen.GModel(th, P0, Ns, Nf, F=np.float64, mp=bool(mp))
 # component scales (as rt_reference.solve atol scaling)
