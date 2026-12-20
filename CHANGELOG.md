@@ -972,11 +972,10 @@ release. For complete commit-level details and contributor information, see the
   once per nonlinear solve, like the preconditioner, and not at every Newton
   iteration, where it was not used. The monolithic FSI tutorials lagged
   neither; they now lag both, in the `UpU` solver of
-  `system/fvSolution.monolithic` (`3dTube` already did). The Newton Jacobian
-  is the matrix-free one (`snes_mf_operator`), so Newton convergence is not
-  affected. The results of the solid models are unchanged; those of
-  `newtonIcoFluid` and of the monolithic cases change within the solver
-  tolerance. Cases with an expensive matrix assembly gain the most:
+  `system/fvSolution.monolithic` (`3dTube` already did). The Newton operator
+  remains matrix-free (`snes_mf_operator`). The tested solid cases gave
+  identical results. The `newtonIcoFluid` and monolithic FSI regression checks
+  passed. Cases with an expensive matrix assembly gain the most:
   `cylinderInChannel` with `newtonIcoFluid` and the monolithic
   `collapsibleChannel` and `mokLidDrivenCavity` run about 15 % faster.
 - `src/solids4FoamModels/materialModels` is removed. The thermal model moves,
