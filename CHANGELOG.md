@@ -28,9 +28,16 @@ release. For complete commit-level details and contributor information, see the
   `createPatch` of v2612 also changes the fields, and fails if they have no
   entry for a patch: scripts pass it `$(solids4Foam::createPatchOptions)`,
   which makes it change the mesh only.
-- `Allwmake` prints a note that the June OpenFOAM.com releases v2406, v2506 and
-  v2606 are accepted but not tested. A June release is tested only while it is
-  the latest release.
+- `Allwmake` prints a note that the June OpenFOAM.com releases v2406 and v2506
+  are accepted but not tested.
+- OpenFOAM.com v2606 is tested in the CI: `buildAndTest.yml` builds and
+  smoke-tests it, with and without PETSc, on pull requests into `master`, on
+  manual runs and on pull requests labelled `test-openfoamv2606`. Its base
+  image, `.docker/base/Dockerfile.openfoamv2606-ubuntu24.04`, compiles
+  OpenFOAM from the release source, as the v2606 Debian packages hold a
+  release candidate. `.docker/Dockerfile.openfoamv2606` is added to the
+  release images. The manual workflow `buildAndTest-v2606.yml`, which
+  installed the release candidate packages on the runner, is removed.
 - The `kovasznayFlow` tutorial verifies the high-order `newtonIcoFluid`
   residual with convection on the steady Kovasznay flow at Re = 40, which has
   inflow and outflow boundaries and a convection term that is not a gradient.

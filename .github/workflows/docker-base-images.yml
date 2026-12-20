@@ -9,9 +9,10 @@
 # to the repository.
 # A manual run builds and pushes only the OpenFOAM version that it selects.
 #
-# OpenFOAM-v2612 is compiled from source, which takes hours, so it is built only
-# by a manual run. A pull request that changes its Dockerfile, or the layers on
-# top of it, should be checked with a manual run on its branch.
+# OpenFOAM-v2612 and OpenFOAM-v2606 are compiled from source, which takes
+# hours, so they are built only by manual runs. A pull request that changes
+# their Dockerfiles, or the layers on top of them, should be checked with a
+# manual run on its branch.
 name: Docker base images
 
 on:
@@ -23,6 +24,7 @@ on:
         type: choice
         options:
           - v2612
+          - v2606
           - v2512
           - all
         default: v2612
@@ -62,6 +64,13 @@ jobs:
             "repository": "philippic/openfoam-v2612",
             "tag": "ubuntu-24.04",
             "dockerfile": ".docker/base/Dockerfile.openfoamv2612-ubuntu24.04",
+            "source": true
+          },
+          {
+            "version": "v2606",
+            "repository": "philippic/openfoam-v2606",
+            "tag": "ubuntu-24.04",
+            "dockerfile": ".docker/base/Dockerfile.openfoamv2606-ubuntu24.04",
             "source": true
           },
           {
