@@ -1880,6 +1880,15 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- A restart of a high-order run (`highOrderResidual true`) with a
+  history-dependent mechanical law, such as `linearElasticMisesPlastic`, no
+  longer stops at its first time step with "the constitutive state field
+  `<law>_compactFace_<variable>` is not there". The face quadrature state is
+  created at the first stress evaluation, after the time has been advanced,
+  and was looked for in the new time directory. Restarted constitutive state
+  is now read from the time the run started at. The `perforatedPlate`
+  regression test restarts the case with the high-order residual and checks
+  it against the uninterrupted run.
 - `newtonQuasiMonolithicCouplingInterface` compiles with PETSc 3.20 and
   older again: it used the `SNESJacobianFn` type, which PETSc added in 3.21.
   The new Clang CI job, which uses Ubuntu 24.04's PETSc 3.19, found it.
