@@ -22,6 +22,7 @@ solidModel     nonLinearGeometryTotalLagrangianTotalDisplacement;
 nonLinearGeometryTotalLagrangianTotalDisplacementCoeffs
 {
     solutionAlgorithm PETScSNES;
+    jacobian          colouredFiniteDifference;
 
     // Mixed displacement-pressure formulation, compression-positive pressure
     solvePressure     yes;

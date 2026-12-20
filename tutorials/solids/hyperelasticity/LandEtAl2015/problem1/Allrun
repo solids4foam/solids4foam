@@ -40,8 +40,7 @@ if [[ "$APPROACH" == "petscSnesPressure" ]]
 then
     APPROACH=petscSnesPressure
     solids4Foam::caseDoesNotRunWithFoamExtend
-    # The field split preconditions its blocks with hypre BoomerAMG
-    solids4Foam::requirePetscWithHypreOrExitSilently
+    solids4Foam::requirePetscOrExitSilently
 else
     solids4Foam::caseOnlyRunsWithFoamExtend
 fi

@@ -23,16 +23,15 @@ solvers
     {
         solver          petsc;
 
-        // The published configuration: Jacobian-free Newton-Krylov with a
-        // Schur-complement field split (D | p, block size 4) and BoomerAMG
-        // blocks, relative linear tolerance 1e-3. No failed linear solve is
-        // allowed
+        // Use the coloured finite-difference matrix to precondition the
+        // matrix-free Newton linearisation. In serial, ASM gives PETSc
+        // LU a single sequential block covering the full system.
         options
         {
             snes_type "newtonls";
             snes_linesearch_type "basic";
             snes_rtol "1e-6";
-            snes_stol "1e-6";
+            snes_stol "0";
             snes_max_it "1000";
             snes_monitor;
             snes_converged_reason;
@@ -41,19 +40,12 @@ solvers
             ksp_gmres_restart "200";
             ksp_rtol "1e-3";
             ksp_converged_reason;
-            pc_type "fieldsplit";
-            pc_fieldsplit_block_size "4";
-            pc_fieldsplit_0_fields "0,1,2";
-            pc_fieldsplit_1_fields "3";
-            pc_fieldsplit_type "schur";
-            pc_fieldsplit_schur_fact_type lower;
-            pc_fieldsplit_schur_precondition "a11";
-            fieldsplit_0_ksp_type "preonly";
-            fieldsplit_0_pc_type "hypre";
-            fieldsplit_0_pc_hypre_type "boomeramg";
-            fieldsplit_1_ksp_type "preonly";
-            fieldsplit_1_pc_type "hypre";
-            fieldsplit_1_pc_hypre_type "boomeramg";
+            pc_type asm;
+            sub_ksp_type preonly;
+            sub_pc_type lu;
+            sub_pc_factor_mat_solver_type petsc;
+            snes_lag_jacobian_persists true;
+            snes_lag_jacobian "-2";
             snes_lag_preconditioner_persists "true";
             snes_lag_preconditioner "-2";
         }

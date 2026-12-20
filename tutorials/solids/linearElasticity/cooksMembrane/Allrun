@@ -83,7 +83,7 @@ require_petsc_or_exit_silently() {
             solids4Foam::requirePetscOrExitSilently
             ;;
         petscSnesPressure)
-            # The field split preconditions its blocks with hypre BoomerAMG
+            # The displacement block uses hypre BoomerAMG
             solids4Foam::requirePetscWithHypreOrExitSilently
             ;;
     esac

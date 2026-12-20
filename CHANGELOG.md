@@ -533,6 +533,10 @@ release. For complete commit-level details and contributor information, see the
     `./Allrun` now stops, for every arm, if the case has already been run
     (an application log exists), instead of silently keeping the previous
     mesh and results: run `./Allclean` first.
+- Tuned the mixed PETSc preconditioners in the linear Cook membrane and
+  Land et al. problems 1 and 3. Land problem 1 uses a coloured
+  finite-difference preconditioning matrix with serial PETSc LU.
+
 - An `analyticLand2015` method for the `setFibreField` utility, selected in
   `system/setFibreFieldDict`: `t` and the fibre field of problem 3 of Land et
   al. (2015), evaluated from the ellipsoid parametrisation of the problem

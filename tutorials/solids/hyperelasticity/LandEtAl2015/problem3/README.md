@@ -90,13 +90,11 @@ four ways (the `displacement` and `pressure` arms first, then
 The active tension and endocardial pressure ramp together over 100 load
 steps. The solid model uses momentum `diffStencilLaplacian` with the published
 scale factor 20 and pressure scale factors 0.1 (residual) and 1 (Jacobian),
-held in the dictionary rescaled as described below. The
-preconditioner and Krylov settings are the published ones (a
-lower Schur-complement field split with a BoomerAMG V-cycle per block and a
-relative linear tolerance of 1e-3). The published allowance for failed linear
-solves, its raised iteration and function-evaluation limits and its looser
-step-length tolerance are not used: PETSc's defaults apply, and no failed
-linear solve is allowed.
+held in the dictionary rescaled as described below. The matrix-free Newton
+solver uses a lower Schur field split with BoomerAMG on displacement and
+Jacobi on the diagonal-based `selfp` Schur approximation. The relative linear
+tolerance is 1e-3. Each load step must meet the nonlinear residual tolerance
+of 1e-6, and a failed linear solve stops the run.
 
 The factors quoted above are those tuned for an implicit stiffness of 2μ. The
 solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and
@@ -124,32 +122,9 @@ mid-wall line to `midLine.png` with gnuplot.
 | 1 (default) | 1 620 | -11.935 | -15.780 |
 | 2 | 12 960 | -12.022 | -15.654 |
 
-| Mesh | Newton iterations | Krylov iterations per solve (mean, max) | Wall |
-| --- | ---: | --- | ---: |
-| 1 (default) | 435 | 58, 113 | 70 s |
-| 2 | 394 | 115, 313 | 22 min |
-
 For comparison, the converged incompressible solution of one participant of
-Land et al. [1] (Simula-FEniCS) is -12.35 mm and -15.45 mm; refinement moves
-both apices towards it. Every load step converges with no failed linear
-solve. PETSc reports two convergence reasons, `CONVERGED_FNORM_RELATIVE`
-(`FNORM`, `snes_rtol` 1e-6) and `CONVERGED_SNORM_RELATIVE` (`SNORM`,
-`snes_stol`, default 1e-8):
-
-| Mesh | `FNORM` steps | `SNORM` steps | Final/initial norm at `SNORM` steps |
-| --- | ---: | ---: | --- |
-| 1 | 89 | 11 | 1.1e-6 to 3.7e-4 |
-| 2 | 52 | 48 | at most 1.1e-5 |
-
-The `SNORM` steps stop because the Newton update became smaller than 1e-8 of
-the solution before the residual reached 1e-6 of its initial value. Why the
-residual reduction slows there (for example the accuracy of the matrix-free
-differencing, or of the inexact linear solves) has not been established. With
-the step-length test disabled (`snes_stol 0`) on mesh 1, all 100 steps stop on
-`CONVERGED_FNORM_RELATIVE`, with 448 Newton iterations instead of 435 and no
-failed linear solve, and the apices and the mid-wall line are unchanged in
-the digits written (six significant figures); full-precision equality was
-not tested.
+Land et al. [1] (Simula-FEniCS) is -12.35 mm and -15.45 mm. Refinement moves
+both apices towards it.
 
 The material law differs from the benchmark in two respects: the bulk
 modulus is a large but finite penalty (8e4 times `k`) rather than exact
@@ -157,9 +132,8 @@ incompressibility, and `GuccioneElastic` builds `Q` from the isochoric
 Green-Lagrange strain, which coincides with the benchmark law only in the
 incompressible limit.
 
-Refine with `MESH_NUMBER=2 ./Allrun petscSnesPressure` (about 20
-minutes in serial); meshes 3 to 6 are larger still and are not needed for
-the tutorial.
+Use `MESH_NUMBER=2 ./Allrun petscSnesPressure` to refine the mesh. Meshes 3
+to 6 are larger still.
 
 ## Running the Case
 

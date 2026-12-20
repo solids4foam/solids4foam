@@ -37,7 +37,8 @@ linearGeometryTotalDisplacementCoeffs
     // term and divides the pressure term (through the momentum
     // diagonal), so the momentum factors are 1.5 times, and the
     // pressure factors 2/3 of, the tuned values (momentum 0.1;
-    // pressure 10/512, Jacobian 1)
+    // pressure 10/512). The pressure Jacobian scale is tuned separately
+    // for the Schur preconditioner.
     stabilisation
     {
         momentum
@@ -52,7 +53,7 @@ linearGeometryTotalDisplacementCoeffs
             type                generalisedEvenOrderLaplacian;
             laplacianPower      2;
             scaleFactor         0.0130208333333333;
-            scaleFactorJacobian 0.666666666666667;
+            scaleFactorJacobian 2.66666666666667;
         }
     }
 }

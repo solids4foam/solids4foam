@@ -134,8 +134,11 @@ The case uses one representative stabilisation configuration: momentum
 `diffStencilLaplacian` (scale factor 0.1) and pressure
 `generalisedEvenOrderLaplacian` with m = `laplacianPower` = 2 (counted from
 zero; scale factor 0.1, Jacobian scale factor 1). The PETSc
-options are the published Schur-complement field split with BoomerAMG blocks
-and a relative linear tolerance of 1e-3. The files of the approach have the
+solver applies the Newton operator matrix-free and preconditions it
+with a coloured finite-difference Jacobian and PETSc LU. An ASM
+preconditioner supplies one sequential block in serial. The
+preconditioning matrix is built once, and the relative linear
+tolerance is 1e-3. The files of the approach have the
 suffix `.petscSnesPressure`, including `0.orig.petscSnesPressure`; those of
 the default approach have the suffix `.coupled`, and `Allclean` restores them.
 
@@ -150,10 +153,7 @@ stabilisation.
 with gnuplot, plots it in `tipZ.png` against the minimum, median and maximum
 (4.025, 4.168 and 4.189 mm) of the 23 solutions reported in [2]. The default
 mesh is coarse and gives 3.704 mm, below that range; the 80 x 8 x 8 mesh gives
-4.038 mm, within it. On
-the 160 x 16 x 16 mesh the single load step needs more residual evaluations
-than PETSc's default limit (each Krylov iteration of the matrix-free operator
-is one); that mesh needs load stepping or a larger `snes_max_funcs`.
+4.038 mm, within it.
 `regressionTest.sh` checks the default mesh, and on foam-extend that the
 default coupled approach completes one time step.
 
