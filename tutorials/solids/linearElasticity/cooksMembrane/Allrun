@@ -5,7 +5,7 @@ IFS=$'\n\t'
 # -------------------------------------------------------------------------
 # solids4Foam Allrun script
 # Allows selection of solution approach:
-#   segregated (default), petscSnes, highOrder
+#   segregated (default), petscSnes, petscSnesPressure, highOrder
 # -------------------------------------------------------------------------
 
 usage() {

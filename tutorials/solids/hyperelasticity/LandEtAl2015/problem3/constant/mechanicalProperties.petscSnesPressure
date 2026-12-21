@@ -19,7 +19,7 @@ FoamFile
 planeStress     no;
 
 // The material of problem 3 of Land et al. (2015), as in
-// mechanicalProperties.default, except for the bulk modulus: 160 MPa, as in
+// mechanicalProperties.displacement, except for the bulk modulus: 160 MPa, as in
 // the published mixed-formulation results (8e4 times k). The benchmark
 // material is incompressible; here the bulk modulus is a penalty, and the
 // mixed formulation solves for the pressure it implies
@@ -43,8 +43,8 @@ mechanical
             ct              2.0;
             cfs             4.0;
 
-            // The fibre field f0 is read from 0/, where setFibreField writes
-            // it (system/setFibreFieldDict selects the analytic definition)
+            // The fibre field f0 is read from 0/, where
+            // setAnalyticLand2015FibreField writes the analytic definition
             uniformFibreField no;
             f0              (0 0 1);
 

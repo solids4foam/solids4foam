@@ -318,7 +318,7 @@ RESTART_FIELD_TOL=1e-5
 run_mixed_restart() {
     local full="${REGRESSION_ROOT}/pressureRestartFull"
     local rest="${REGRESSION_ROOT}/pressureRestart"
-    local dict="${full}/system/controlDict"
+    local dict="${full}/system/controlDict.displacement"
     local props="${full}/constant/solidProperties.pressure"
 
     # Called under 'if !', where set -e does not apply: every step returns on
