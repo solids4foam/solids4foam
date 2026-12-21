@@ -199,10 +199,26 @@ void cellLeastSquares::setBoundaryDataPoints
 
         if (boundaryDataPointsPtr_.empty())
         {
+            // Start from the face quadrature points, copied row by row, as
+            // OpenFOAM.org's CompactListList has no copy constructor
+            auto& quadPoints =
+                compactListListCRef(quadrature().faceQuadPoints());
+
             boundaryDataPointsPtr_.set
             (
-                new CompactListList<point>(quadrature().faceQuadPoints())
+                new CompactListList<point>(quadPoints.sizes())
             );
+
+            CompactListList<point>& points =
+                autoPtrRef(boundaryDataPointsPtr_);
+
+            forAll(quadPoints, faceI)
+            {
+                forAll(quadPoints[faceI], qpI)
+                {
+                    points[faceI][qpI] = quadPoints[faceI][qpI];
+                }
+            }
         }
 
         CompactListList<point>& dataPoints =
