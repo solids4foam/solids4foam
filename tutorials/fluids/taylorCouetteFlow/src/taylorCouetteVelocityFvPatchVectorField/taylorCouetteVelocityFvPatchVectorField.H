@@ -39,9 +39,15 @@ Description
       omega of the cylinder nearer the point. This is what a wall condition
       gives on the flat faces, and it differs from the exact solution by
       O(h^2), the distance between the faces and the cylinders.
+    - curvedWall: as wall at the patch points. In addition, the condition
+      gives the point on the nearer cylinder along the radius through each
+      face quadrature point, and the wall velocity omega R there
+      (quadratureValuePatchField::wallPoints and wallValues), for schemes
+      that impose the wall velocity on the curved wall.
 
-    In both, the velocity normal to a flat face is odd about the face centre,
-    so each face has zero net mass flux but is not impermeable point by point.
+    In all three, the velocity normal to a flat face is odd about the face
+    centre, so each face has zero net mass flux but is not impermeable point
+    by point.
 
     The condition gives these values at the face centres and at the face
     quadrature points of the high-order least-squares schemes
@@ -88,7 +94,7 @@ class taylorCouetteVelocityFvPatchVectorField
 {
     // Private Data
 
-        //- Values given at the patch points: exact or wall
+        //- Values given at the patch points: exact, wall or curvedWall
         const word boundaryData_;
 
         //- Inner cylinder radius
@@ -115,6 +121,27 @@ class taylorCouetteVelocityFvPatchVectorField
 
         //- Return the velocity at the given points
         tmp<vectorField> velocity(const vectorField& points) const;
+
+        //- Set points to the face quadrature points of quad on this patch,
+        //  face after face, and nPoints to the number on each face
+        void patchQuadraturePoints
+        (
+            const fvMeshQuadrature& quad,
+            labelList& nPoints,
+            vectorField& points
+        ) const;
+
+        //- Return the point on the nearer cylinder along the radius through
+        //  each of the given points
+        tmp<vectorField> wallProjection(const vectorField& points) const;
+
+        //- Return values given point after point as one list per face, with
+        //  nPoints[faceI] values on face faceI
+        static autoPtr<CompactListList<vector>> perFace
+        (
+            const labelList& nPoints,
+            const vectorField& values
+        );
 
 
 public:
@@ -200,6 +227,21 @@ public:
 
         //- Return the velocity at the face quadrature points of quad
         virtual autoPtr<CompactListList<vector>> quadratureValues
+        (
+            const fvMeshQuadrature& quad
+        ) const override;
+
+        //- With curvedWall, return the point on the nearer cylinder along
+        //  the radius through each face quadrature point of quad; otherwise
+        //  an empty pointer
+        virtual autoPtr<CompactListList<point>> wallPoints
+        (
+            const fvMeshQuadrature& quad
+        ) const override;
+
+        //- With curvedWall, return the wall velocity, omega R, at
+        //  wallPoints(quad); otherwise an empty pointer
+        virtual autoPtr<CompactListList<vector>> wallValues
         (
             const fvMeshQuadrature& quad
         ) const override;

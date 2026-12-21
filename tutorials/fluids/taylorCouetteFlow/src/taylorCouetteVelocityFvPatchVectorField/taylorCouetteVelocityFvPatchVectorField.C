@@ -32,11 +32,16 @@ namespace Foam
 
 void taylorCouetteVelocityFvPatchVectorField::checkBoundaryData() const
 {
-    if (boundaryData_ != "exact" && boundaryData_ != "wall")
+    if
+    (
+        boundaryData_ != "exact"
+     && boundaryData_ != "wall"
+     && boundaryData_ != "curvedWall"
+    )
     {
         FatalErrorInFunction
             << "Unknown boundaryData " << boundaryData_ << " on patch "
-            << patch().name() << ": use exact or wall"
+            << patch().name() << ": use exact, wall or curvedWall"
             << exit(FatalError);
     }
 }
@@ -83,7 +88,8 @@ tmp<vectorField> taylorCouetteVelocityFvPatchVectorField::velocity
 
     scalarField uTheta(points.size());
 
-    if (boundaryData_ == "wall")
+    // curvedWall gives the wall velocity at the patch points, as wall does
+    if (boundaryData_ == "wall" || boundaryData_ == "curvedWall")
     {
         const scalar rMid = 0.5*(innerRadius_ + outerRadius_);
 
@@ -112,6 +118,89 @@ tmp<vectorField> taylorCouetteVelocityFvPatchVectorField::velocity
     const vectorField rETheta(-y*vector(1, 0, 0) + x*vector(0, 1, 0));
 
     return tmp<vectorField>(new vectorField(uTheta/r*rETheta));
+}
+
+
+void taylorCouetteVelocityFvPatchVectorField::patchQuadraturePoints
+(
+    const fvMeshQuadrature& quad,
+    labelList& nPoints,
+    vectorField& points
+) const
+{
+    // Quadrature points are indexed by global face labels
+    auto& faceQuadPoints = compactListListCRef(quad.faceQuadPoints());
+
+    const label start = patch().patch().start();
+
+    nPoints.setSize(size());
+    forAll(nPoints, faceI)
+    {
+        nPoints[faceI] = faceQuadPoints[faceI + start].size();
+    }
+
+    points.setSize(sum(nPoints));
+    label i = 0;
+    forAll(nPoints, faceI)
+    {
+        const UList<vector>& facePoints = faceQuadPoints[faceI + start];
+
+        forAll(facePoints, pointI)
+        {
+            points[i++] = facePoints[pointI];
+        }
+    }
+}
+
+
+tmp<vectorField> taylorCouetteVelocityFvPatchVectorField::wallProjection
+(
+    const vectorField& points
+) const
+{
+    const scalar rMid = 0.5*(innerRadius_ + outerRadius_);
+
+    tmp<vectorField> tprojected(new vectorField(points));
+    vectorField& projected = tmpRef(tprojected);
+
+    forAll(projected, pointI)
+    {
+        point& x = projected[pointI];
+        const scalar r = Foam::sqrt(sqr(x.x()) + sqr(x.y()));
+        const scalar R = r < rMid ? innerRadius_ : outerRadius_;
+
+        // Scale the components normal to the axis, keeping z
+        x.x() *= R/r;
+        x.y() *= R/r;
+    }
+
+    return tprojected;
+}
+
+
+autoPtr<CompactListList<vector>>
+taylorCouetteVelocityFvPatchVectorField::perFace
+(
+    const labelList& nPoints,
+    const vectorField& values
+)
+{
+    autoPtr<CompactListList<vector>> tresult
+    (
+        new CompactListList<vector>(nPoints)
+    );
+    CompactListList<vector>& result = autoPtrRef(tresult);
+
+    label i = 0;
+    forAll(nPoints, faceI)
+    {
+        for (label pointI = 0; pointI < nPoints[faceI]; ++pointI)
+        {
+            result[faceI][pointI] = values[i++];
+        }
+    }
+
+    return tresult;
 }
 
 
@@ -235,49 +324,52 @@ taylorCouetteVelocityFvPatchVectorField::quadratureValues
     const fvMeshQuadrature& quad
 ) const
 {
-    // Quadrature points are indexed by global face labels
-    auto& faceQuadPoints = compactListListCRef(quad.faceQuadPoints());
-
-    const label start = patch().patch().start();
-
-    labelList nQpPerFace(size(), 0);
-    forAll(nQpPerFace, faceI)
-    {
-        nQpPerFace[faceI] = faceQuadPoints[faceI + start].size();
-    }
-
-    autoPtr<CompactListList<vector>> tQuadPointsValue
-    (
-        new CompactListList<vector>(nQpPerFace)
-    );
-    CompactListList<vector>& quadPointsValue = autoPtrRef(tQuadPointsValue);
+    labelList nPoints;
+    vectorField points;
+    patchQuadraturePoints(quad, nPoints, points);
 
     // Evaluate the velocity at all the quadrature points of the patch in one
     // call
-    vectorField points(sum(nQpPerFace));
-    label i = 0;
-    forAll(nQpPerFace, faceI)
-    {
-        const UList<vector>& facePoints = faceQuadPoints[faceI + start];
+    return perFace(nPoints, velocity(points));
+}
 
-        forAll(facePoints, pointI)
-        {
-            points[i++] = facePoints[pointI];
-        }
+
+autoPtr<CompactListList<point>>
+taylorCouetteVelocityFvPatchVectorField::wallPoints
+(
+    const fvMeshQuadrature& quad
+) const
+{
+    if (boundaryData_ != "curvedWall")
+    {
+        return autoPtr<CompactListList<point>>();
     }
 
-    const vectorField values(velocity(points));
+    labelList nPoints;
+    vectorField points;
+    patchQuadraturePoints(quad, nPoints, points);
 
-    i = 0;
-    forAll(nQpPerFace, faceI)
+    return perFace(nPoints, wallProjection(points));
+}
+
+
+autoPtr<CompactListList<vector>>
+taylorCouetteVelocityFvPatchVectorField::wallValues
+(
+    const fvMeshQuadrature& quad
+) const
+{
+    if (boundaryData_ != "curvedWall")
     {
-        for (label pointI = 0; pointI < nQpPerFace[faceI]; ++pointI)
-        {
-            quadPointsValue[faceI][pointI] = values[i++];
-        }
+        return autoPtr<CompactListList<vector>>();
     }
 
-    return tQuadPointsValue;
+    labelList nPoints;
+    vectorField points;
+    patchQuadraturePoints(quad, nPoints, points);
+
+    // On the cylinders, the wall rule of velocity() gives omega R
+    return perFace(nPoints, velocity(wallProjection(points)));
 }
 
 
