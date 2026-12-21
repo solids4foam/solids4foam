@@ -61,9 +61,13 @@ Table 8 (σ0 = 1.5·10⁵ Pa, t_sys = 0.163 s, t_dias = 0.5 s; τ_max ≈ 120.1 
 **Output**: displacement at p0 = (0.025, 0.03, 0), p1 = (0, 0.03, 0) and
 p2 = (0.025, 0, 0.072) m.
 
-**Formulation and solver.** As in `benchmark1`: the mixed
-displacement-pressure formulation (default, serial only) or the displacement
-formulation, with PETSc SNES, BDF2 and Δt = 1 ms over t ∈ [0, 1] s.
+**Formulation and solver.** The default is the mixed displacement-pressure
+formulation. Both formulations use PETSc SNES and BDF2 with Δt = 1 ms over
+t ∈ [0, 1] s. The mixed formulation uses matrix-free FGMRES,
+Eisenstat–Walker forcing and a lower Schur split. BoomerAMG preconditions the
+displacement block and Jacobi preconditions the diagonal-based pressure
+Schur approximation (`selfp`). The momentum Jacobian uses a stabilisation
+scale of 25, independently of the residual scale of 100.
 
 ## Expected Results
 
@@ -88,10 +92,15 @@ default.
 ```bash
 ./Allrun                  # coarse mesh, mixed (pressure) formulation
 ./Allrun coarse displacement
-./Allrun fine             # pressure formulation: serial only
+./Allrun fine             # fine mesh, mixed formulation
+./Allrun coarse pressure parallel
+./Allrun fine pressure parallel
 ./Allrun coarse displacement parallel
 ./Allclean
 ```
+
+For a Slurm run, set `numberOfSubdomains` in `system/decomposeParDict`
+to the allocated MPI rank count before running `Allrun`.
 
 The reference curves in `verification/reference/{coarse,fine}` are the
 participants' submitted solutions from the toolkit [2] (MIT licence).

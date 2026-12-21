@@ -91,16 +91,6 @@ echo "Biventricular mesh: $MESH"
 # linked into place, as in LandEtAl2015/problem3
 echo "Formulation: $FORMULATION"
 
-# The mixed formulation's Jacobian has no processor-boundary (coupled patch)
-# coupling of the pressure to the displacement
-# (foamPetscSnesHelper::InsertFvmDivUIntoPETScMatrix: "patch.coupled(): D-in-p
-# not implemented"), so it only runs in serial
-if [[ "$FORMULATION" == "pressure" && "$PARALLEL" == "yes" ]]
-then
-    echo "The pressure formulation cannot currently run in parallel:"
-    echo "run it in serial, or use the displacement formulation in parallel."
-    exit 1
-fi
 for file in system/fvSolution.$FORMULATION constant/solidProperties.$FORMULATION
 do
     ln -vnsf "${file##*/}" "${file%.*}"
@@ -126,11 +116,11 @@ solids4Foam::runApplication checkMesh
 # Run the solver
 if [[ "$PARALLEL" == "yes" ]]
 then
-    solids4Foam::runApplication decomposePar
-    solids4Foam::runParallel solids4Foam
-    solids4Foam::runApplication reconstructPar
+    solids4Foam::runApplication decomposePar || exit $?
+    solids4Foam::runParallel solids4Foam || exit $?
+    solids4Foam::runApplication reconstructPar || exit $?
 else
-    solids4Foam::runApplication solids4Foam
+    solids4Foam::runApplication solids4Foam || exit $?
 fi
 
 # Plot the displacements of p0, p1 and p2 against the benchmark participants

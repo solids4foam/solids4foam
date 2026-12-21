@@ -999,6 +999,9 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- The mixed displacement-pressure formulation of Aróstica benchmark 2 can
+  run in parallel. The tutorial uses matrix-free FGMRES, Eisenstat–Walker
+  forcing and a Schur split with BoomerAMG for displacement.
 - The tutorials that lag the preconditioner (`snes_lag_preconditioner -2`) now
   also lag its matrix (`snes_lag_jacobian -2`). The matrix is then assembled
   once per nonlinear solve, like the preconditioner, and not at every Newton
