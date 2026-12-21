@@ -106,7 +106,8 @@ stabilisation.
 
 The mesh can be refined with `CELLS_PER_SIDE`, e.g.
 `CELLS_PER_SIDE=48 ./Allrun petscSnesPressure`; 48 x 48 gives 14.713 mm,
-against 14.698 mm from Abaqus on a mesh with the same number of cells. With
+against 14.698 mm from Abaqus on a mesh with the same number of cells. The
+refinement runs on OpenFOAM.com and OpenFOAM.org only. With
 gnuplot, every run writes `tipDisplacement.png`: the reference-point
 displacement against the load increment, with the Abaqus value for the same
 number of cells, where there is one, and the converged deal.II value.

@@ -112,6 +112,15 @@ require_petsc_or_exit_silently
 
 select_approach
 
+# foam-extend reads the blockMeshDict from constant/polyMesh, where the case
+# conversion moves it, so the refinement below is OpenFOAM.com/.org only
+if [[ "${CELLS_PER_SIDE:-24}" != 24 \
+    && "$(solids4Foam::foamFlavour)" == foamextend ]]
+then
+    echo "CELLS_PER_SIDE refinement is not supported on foam-extend" >&2
+    exit 1
+fi
+
 # Check case version is correct
 solids4Foam::convertCaseFormat .
 

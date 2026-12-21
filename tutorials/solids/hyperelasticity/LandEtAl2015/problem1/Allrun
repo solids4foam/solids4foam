@@ -45,6 +45,19 @@ else
     solids4Foam::caseOnlyRunsWithFoamExtend
 fi
 
+# runApplication does not rerun an application whose log file exists, so a
+# second ./Allrun in a case that has already been run would keep the previous
+# mesh and solution, e.g. ignoring a new CELLS_ACROSS. Run ./Allclean first
+for log in log.blockMesh log.decomposePar log.solids4Foam log.reconstructPar
+do
+    if [[ -e "$log" ]]
+    then
+        echo "This case has already been run ($log exists): run ./Allclean" \
+            "before ./Allrun, e.g. to change the configuration" >&2
+        exit 1
+    fi
+done
+
 set -e
 
 # Select the files of the approach

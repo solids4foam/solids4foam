@@ -123,7 +123,9 @@ CELLS_ACROSS=8 ./Allrun petscSnesPressure   # 80 x 8 x 8 cells
 ```
 
 This approach runs in serial only; `./Allrun petscSnesPressure parallel` is
-refused.
+refused. `./Allrun` also stops if the case has already been run (an
+application log exists), instead of keeping the previous mesh and results:
+run `./Allclean` first, e.g. before changing `CELLS_ACROSS`.
 
 `petscSnesPressure` solves the problem in one quasi-static load step with the
 mixed displacement-pressure formulation of the total-Lagrangian solid model

@@ -518,11 +518,12 @@ release. For complete commit-level details and contributor information, see the
     incompressible membrane (nu = 0.4999), with a verification approach
     against Bijelonja et al. (2006);
   - `hyperelasticity/cooksMembrane` (`petscSnesPressure`), with an optional
-    refinement (`CELLS_PER_SIDE`) and a plot against the Abaqus and deal.II
-    references;
+    refinement (`CELLS_PER_SIDE`, OpenFOAM.com/.org only) and a plot against
+    the Abaqus and deal.II references;
   - `LandEtAl2015/problem1` (`petscSnesPressure`), which previously ran on
     foam-extend only, with a plot against the solutions of Land et al.
-    (2015) and a regression test;
+    (2015) and a regression test. Like problem3's, its `./Allrun` now stops
+    if the case has already been run: run `./Allclean` first;
   - `LandEtAl2015/problem2` (`petscPressureQuasiStatic`), quasi-static as
     published, with a verification variant;
   - `LandEtAl2015/problem3` (`petscSnesPressure`): the published
