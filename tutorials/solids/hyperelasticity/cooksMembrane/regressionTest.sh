@@ -31,8 +31,9 @@ REF_DISP_MAX=0.01469
 
 # The mixed displacement-pressure approach (petscSnesPressure) gives
 # 0.014657 m on OpenFOAM.com (v2312 macOS, v2512 Linux) and OpenFOAM.org
-# (OpenFOAM-9 CI) with PETSc. It must also lie within 0.2 % of this value, as
-# for the mixed arm of LandEtAl2015/problem2
+# (OpenFOAM-9 CI), and 0.0146554 m on foam-extend 4.1 (CI), with PETSc. It
+# must also lie within 0.2 % of 0.014657 m, as for the mixed arm of
+# LandEtAl2015/problem2
 MIXED_REF_DISP=0.014657
 MIXED_REL_TOL=2e-3
 

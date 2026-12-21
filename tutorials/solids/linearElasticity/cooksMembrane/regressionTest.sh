@@ -24,11 +24,12 @@ TOP_RIGHT_MIN=0.031
 TOP_RIGHT_MAX=0.033
 
 # petscSnesPressure: the nearly incompressible material
-# (mechanicalProperties.petscSnesPressure). The 20 x 20 mesh gives 7.529e-3 m
-# on OpenFOAM.com (v2312 macOS, v2512 Linux) and OpenFOAM.org (OpenFOAM-9 CI)
-# with PETSc (7.52867e-3 m), 2.6% below the converged 7.73e-3 m of Bijelonja
-# et al. (2006). It must be within 0.2% of 7.52867e-3 m, as for the other
-# mixed arms, and within the band of about 2% either side
+# (mechanicalProperties.petscSnesPressure). The 20 x 20 mesh gives
+# 7.52867e-3 m on OpenFOAM.com (v2312 macOS, v2512 Linux) and OpenFOAM.org
+# (OpenFOAM-9 CI) with PETSc, and 7.52575e-3 m (0.04% lower) on foam-extend
+# 4.1 (CI), 2.6% below the converged 7.73e-3 m of Bijelonja et al. (2006). It
+# must be within 0.2% of 7.52867e-3 m, as for the other mixed arms, and within
+# the band of about 2% either side
 MIXED_TOP_RIGHT_MIN=0.0074
 MIXED_TOP_RIGHT_MAX=0.0077
 MIXED_REF_DISP=0.00752867

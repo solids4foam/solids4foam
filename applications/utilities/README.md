@@ -359,7 +359,7 @@ The mesh is overwritten!
   equation) are clamped to the nearer surface; points further out are an
   error. The fibre direction is undefined on the long axis, so a cell or face
   centre within `axisTolerance` of it is an error; on the
-  `LandEtAl2015/problem3` meshes 1 to 5 none is.
+  `LandEtAl2015/problem3` meshes 1 to 6 none is.
 
 - **Example of usage**
 
