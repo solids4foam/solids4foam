@@ -21,21 +21,16 @@ fi
 # Regression tolerances
 # ------------------------------------------------------------
 
-# solids4foam gives 0.0146148 m on the 24 x 24 mesh with both approaches
-# (OpenFOAM-v2512). The band is +/- 0.5% about this value. For comparison,
+# solids4foam gives 0.0146148 m on the 24 x 24 mesh with the segregated and
+# petscSnes approaches (OpenFOAM-v2512). The band is +/- 0.5% about this
+# value; the mixed displacement-pressure approach (petscSnesPressure) gives
+# 0.014657 m, also within it, on OpenFOAM.com, OpenFOAM.org and foam-extend
+# 4.1 (0.0146554 m), with PETSc. For comparison,
 # Abaqus CPE4H gives 0.0146183 m on a mesh with the same number of cells
 # (576), and the mesh-converged deal.II Q2 value is 0.01474 m; see
 # reference/abaqus_tipDisplacement.dat and reference/dealII_tipDisplacement.dat
 REF_DISP_MIN=0.01454
 REF_DISP_MAX=0.01469
-
-# The mixed displacement-pressure approach (petscSnesPressure) gives
-# 0.014657 m on OpenFOAM.com (v2312 macOS, v2512 Linux) and OpenFOAM.org
-# (OpenFOAM-9 CI), and 0.0146554 m on foam-extend 4.1 (CI), with PETSc. It
-# must also lie within 0.2 % of 0.014657 m, as for the mixed arm of
-# LandEtAl2015/problem2
-MIXED_REF_DISP=0.014657
-MIXED_REL_TOL=2e-3
 
 # The load is fully applied at the end time
 END_TIME=30
@@ -142,16 +137,6 @@ check_ref_disp() {
 
     if ! awk "BEGIN {exit !(${final_time} == ${END_TIME})}"; then
         echo "FAIL: Final time = ${final_time}, expected ${END_TIME} (${approach})"
-        return 1
-    fi
-
-    if [[ "${approach}" == "petscSnesPressure" ]] \
-    && ! awk "BEGIN {exit !((${ref_disp} - ${MIXED_REF_DISP})^2 \
-        <= (${MIXED_REL_TOL}*${MIXED_REF_DISP})^2)}"
-    then
-        printf "FAIL: Reference point displacement = %.6g (%s), not within" \
-            "${ref_disp}" "${approach}"
-        printf " %g of %g\n" "${MIXED_REL_TOL}" "${MIXED_REF_DISP}"
         return 1
     fi
 

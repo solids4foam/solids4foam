@@ -1,7 +1,7 @@
 #
-# Deformed z of the material point (10, 0.5, 1) mm from the petscSnesPressure
-# run (gnuplot -e "tipZ = ...; n = ..."), against the minimum, median and
-# maximum of the 23 solutions reported by Land et al. (2015)
+# Deformed z of the material point (10, 0.5, 1) mm from the
+# petscPressureQuasiStatic run (gnuplot -e "tipZ = ..."), against the minimum,
+# median and maximum of the 23 solutions reported by Land et al. (2015)
 #
 
 reset
@@ -21,10 +21,10 @@ yHigh = (tipZ + 0.05 > 4.25) ? tipZ + 0.05 : 4.25
 set yrange [yLow:yHigh]
 unset xtics
 set ylabel 'Deformed tip z (mm)'
-set title sprintf('Land et al. (2015) Problem 1, %d x %d x %d cells', 10*n, n, n)
+set title 'Land et al. (2015) Problem 1, 80 x 8 x 8 cells'
 
 plot landMax w l lw 2 dt 2 lc rgb 'black' title 'Land et al. (2015): maximum', \
      landMedian w l lw 2 lc rgb 'black' title 'median', \
      landMin w l lw 2 dt 3 lc rgb 'black' title 'minimum', \
      "+" using (1):(tipZ) every ::0::0 w points pt 7 ps 3 lc rgb 'blue' \
-         title 'solids4foam, petscSnesPressure'
+         title 'solids4foam, petscPressureQuasiStatic'

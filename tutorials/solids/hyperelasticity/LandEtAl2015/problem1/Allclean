@@ -9,7 +9,6 @@ source solids4FoamScripts.sh
 cleanCase
 
 rm -rf 0
-rm -f system/blockMeshDict.petscSnesPressureMesh
 
 # Restore the stored case format, before relinking: on foam-extend Allrun
 # moves system/blockMeshDict into constant/polyMesh

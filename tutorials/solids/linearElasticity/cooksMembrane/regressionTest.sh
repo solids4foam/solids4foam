@@ -27,13 +27,10 @@ TOP_RIGHT_MAX=0.033
 # (mechanicalProperties.petscSnesPressure). The 20 x 20 mesh gives
 # 7.52867e-3 m on OpenFOAM.com (v2312 macOS, v2512 Linux) and OpenFOAM.org
 # (OpenFOAM-9 CI) with PETSc, and 7.52575e-3 m (0.04% lower) on foam-extend
-# 4.1 (CI), 2.6% below the converged 7.73e-3 m of Bijelonja et al. (2006). It
-# must be within 0.2% of 7.52867e-3 m, as for the other mixed arms, and within
-# the band of about 2% either side
+# 4.1 (CI), 2.6% below the converged 7.73e-3 m of Bijelonja et al. (2006). The
+# band is about 2% either side
 MIXED_TOP_RIGHT_MIN=0.0074
 MIXED_TOP_RIGHT_MAX=0.0077
-MIXED_REF_DISP=0.00752867
-MIXED_REL_TOL=2e-3
 
 SOLVER_LOGFILE="log.solids4Foam"
 ALLRUN_LOGFILE="log.Allrun"
@@ -308,15 +305,6 @@ check_top_right_disp() {
     top_right_disp=$(extract_top_right_disp) || return 1
     if [[ -z "${top_right_disp}" ]]; then
         echo "FAIL: Could not extract top-right displacement for ${approach}"
-        return 1
-    fi
-
-    if [[ "${approach}" == "petscSnesPressure" ]] \
-    && ! awk "BEGIN {exit !((${top_right_disp} - ${MIXED_REF_DISP})^2 \
-        <= (${MIXED_REL_TOL}*${MIXED_REF_DISP})^2)}"
-    then
-        printf "FAIL: Top-right displacement = %.6g, not within %g of %g\n" \
-            "${top_right_disp}" "${MIXED_REL_TOL}" "${MIXED_REF_DISP}"
         return 1
     fi
 

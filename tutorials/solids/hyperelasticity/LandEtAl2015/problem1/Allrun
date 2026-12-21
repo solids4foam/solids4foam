@@ -3,12 +3,12 @@
 # Problem 1 of Land et al. (2015): a cantilever beam bent by a pressure on its
 # bottom face.
 #
-#   ./Allrun                     coupled pressure-displacement (foam-extend)
-#   ./Allrun parallel            the same, in parallel
-#   ./Allrun petscSnesPressure   mixed displacement-pressure, PETSc SNES
-#                                (OpenFOAM.com/.org), one quasi-static step on
-#                                40 x 4 x 4 cells; CELLS_ACROSS=n gives
-#                                10n x n x n, in serial only
+#   ./Allrun                            coupled pressure-displacement
+#                                       (foam-extend)
+#   ./Allrun parallel                   the same, in parallel
+#   ./Allrun petscPressureQuasiStatic   mixed displacement-pressure, PETSc
+#                                       SNES (OpenFOAM.com/.org), one
+#                                       quasi-static step, in serial only
 #
 . $WM_PROJECT_DIR/bin/tools/RunFunctions
 
@@ -20,43 +20,29 @@ PARALLEL=false
 for arg in "$@"
 do
     case "$arg" in
-        petscSnesPressure) APPROACH=petscSnesPressure ;;
+        petscPressureQuasiStatic) APPROACH=petscPressureQuasiStatic ;;
         parallel) PARALLEL=true ;;
         *)
-            echo "Unknown argument '$arg': use petscSnesPressure or" \
+            echo "Unknown argument '$arg': use petscPressureQuasiStatic or" \
                 "parallel" >&2
             exit 1
             ;;
     esac
 done
 
-if [[ "$APPROACH" == "petscSnesPressure" && "$PARALLEL" == true ]]
+if [[ "$APPROACH" == "petscPressureQuasiStatic" && "$PARALLEL" == true ]]
 then
-    echo "petscSnesPressure runs in serial only" >&2
+    echo "petscPressureQuasiStatic runs in serial only" >&2
     exit 1
 fi
 
-if [[ "$APPROACH" == "petscSnesPressure" ]]
+if [[ "$APPROACH" == "petscPressureQuasiStatic" ]]
 then
-    APPROACH=petscSnesPressure
     solids4Foam::caseDoesNotRunWithFoamExtend
     solids4Foam::requirePetscOrExitSilently
 else
     solids4Foam::caseOnlyRunsWithFoamExtend
 fi
-
-# runApplication does not rerun an application whose log file exists, so a
-# second ./Allrun in a case that has already been run would keep the previous
-# mesh and solution, e.g. ignoring a new CELLS_ACROSS. Run ./Allclean first
-for log in log.blockMesh log.decomposePar log.solids4Foam log.reconstructPar
-do
-    if [[ -e "$log" ]]
-    then
-        echo "This case has already been run ($log exists): run ./Allclean" \
-            "before ./Allrun, e.g. to change the configuration" >&2
-        exit 1
-    fi
-done
 
 set -e
 
@@ -72,9 +58,9 @@ solids4Foam::convertCaseFormat .
 
 # reset
 rm -rf 0
-if [[ "$APPROACH" == "petscSnesPressure" ]]
+if [[ "$APPROACH" == "petscPressureQuasiStatic" ]]
 then
-    cp -rf 0.orig.petscSnesPressure 0
+    cp -rf 0.orig.petscPressureQuasiStatic 0
 else
     cp -rf 0.orig 0
 fi
@@ -83,21 +69,7 @@ fi
 touch case.foam
 
 # mesh
-if [[ "$APPROACH" == "petscSnesPressure" ]]
-then
-    n="${CELLS_ACROSS:-4}"
-    sed "s/(80 8 8)/($((10*n)) $n $n)/" system/blockMeshDict \
-        > system/blockMeshDict.petscSnesPressureMesh
-    if ! grep -qF "($((10*n)) $n $n)" system/blockMeshDict.petscSnesPressureMesh
-    then
-        echo "Could not set the mesh to $((10*n)) x $n x $n cells:" \
-            "(80 8 8) not found in system/blockMeshDict" >&2
-        exit 1
-    fi
-    runApplication blockMesh -dict system/blockMeshDict.petscSnesPressureMesh
-else
-    runApplication blockMesh
-fi
+runApplication blockMesh
 
 # Run solver
 if [[ "$PARALLEL" == true ]]
@@ -109,29 +81,19 @@ else
     runApplication solids4Foam
 fi
 
-if [[ "$APPROACH" == "petscSnesPressure" ]]
+if [[ "$APPROACH" == "petscPressureQuasiStatic" ]]
 then
-    # Deformed z of the material point (10, 0.5, 1) mm, against the range of
-    # the 23 solutions reported by Land et al. (2015), from the final Dz of
-    # the solidPointDisplacement file. A missing file, a malformed or
-    # nonnumeric data line, or a file without data is an error (probeZ.awk)
-    probe=postProcessing/0/solidPointDisplacement_tipPointDisp-1.dat
-    if [[ ! -r "$probe" ]]
-    then
-        echo "$probe: missing" >&2
-        exit 1
-    fi
-    if ! tipZ=$(awk -v z0=1 -f probeZ.awk "$probe")
-    then
-        echo "Cannot read the tip displacement in $probe" >&2
-        exit 1
-    fi
+    # Deformed z (mm) of the material point (10, 0.5, 1) mm, from the final
+    # Dz (m) of the solidPointDisplacement file, against the range of the 23
+    # solutions reported by Land et al. (2015)
+    tipZ=$(awk 'END {printf "%.4f", 1 + 1000*$4}' \
+        postProcessing/0/solidPointDisplacement_tipPointDisp-1.dat)
     echo "Deformed tip z = $tipZ mm (Land et al. (2015): 4.025 to 4.189 mm," \
         "median 4.168 mm)"
     if command -v gnuplot &> /dev/null
     then
         echo "Generating tipZ.png using gnuplot"
-        gnuplot -e "tipZ = $tipZ; n = ${n}" tipZ.gplt &> /dev/null \
+        gnuplot -e "tipZ = $tipZ" tipZ.gplt &> /dev/null \
             || echo "gnuplot failed; the result above is unaffected"
     fi
     exit 0

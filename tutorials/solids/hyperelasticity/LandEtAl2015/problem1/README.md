@@ -45,8 +45,8 @@ run.
 
 ```note
 The default approach is foam-extend-only because it uses the block-coupled
-pressure-displacement solid model from [1]. The `petscSnesPressure` approach
-below runs on OpenFOAM.com and OpenFOAM.org.
+pressure-displacement solid model from [1]. The `petscPressureQuasiStatic`
+approach below runs on OpenFOAM.com and OpenFOAM.org.
 ```
 
 ---
@@ -118,20 +118,21 @@ decomposed fields. If `gnuplot` is installed, the script also runs
 ### Mixed displacement-pressure approach
 
 ```bash
-./Allrun petscSnesPressure                  # 40 x 4 x 4 cells
-CELLS_ACROSS=8 ./Allrun petscSnesPressure   # 80 x 8 x 8 cells
+./Allrun petscPressureQuasiStatic
 ```
 
-This approach runs in serial only; `./Allrun petscSnesPressure parallel` is
-refused. `./Allrun` also stops if the case has already been run (an
-application log exists), instead of keeping the previous mesh and results:
-run `./Allclean` first, e.g. before changing `CELLS_ACROSS`.
+This approach runs in serial only; `./Allrun petscPressureQuasiStatic
+parallel` is refused. Run `./Allclean` before switching between approaches.
 
-`petscSnesPressure` solves the problem in one quasi-static load step with the
-mixed displacement-pressure formulation of the total-Lagrangian solid model
-and PETSc SNES. The material is the
+The default approach integrates the dynamic response of the beam, with
+inertia, over 2000 time steps. The benchmark result is the static deflection,
+so `petscPressureQuasiStatic` neglects inertia and applies the full pressure
+in one quasi-static load step, which Newton's method solves in a few
+iterations. It uses the mixed displacement-pressure formulation of the
+total-Lagrangian solid model and PETSc SNES, on the same 80 x 8 x 8 mesh as
+the default approach. The material is the
 transversely isotropic Guccione law of the problem, with the fibres along the
-beam and a bulk modulus of 16 MPa (`mechanicalProperties.petscSnesPressure`).
+beam and a bulk modulus of 16 MPa (`mechanicalProperties.petscPressureQuasiStatic`).
 The case uses one representative stabilisation configuration: momentum
 `diffStencilLaplacian` (scale factor 0.1) and pressure
 `generalisedEvenOrderLaplacian` with m = `laplacianPower` = 2 (counted from
@@ -141,23 +142,22 @@ with a coloured finite-difference Jacobian and PETSc LU. An ASM
 preconditioner supplies one sequential block in serial. The
 preconditioning matrix is built once, and the relative linear
 tolerance is 1e-3. The files of the approach have the
-suffix `.petscSnesPressure`, including `0.orig.petscSnesPressure`; those of
+suffix `.petscPressureQuasiStatic`, including
+`0.orig.petscPressureQuasiStatic`; those of
 the default approach have the suffix `.coupled`, and `Allclean` restores them.
 
 The factors quoted above are those tuned for an implicit stiffness of 2μ. The
 solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and
 divides the pressure stabilisation, so
-`constant/solidProperties.petscSnesPressure` holds the momentum factors
+`constant/solidProperties.petscPressureQuasiStatic` holds the momentum factors
 multiplied by 1.5 and the pressure factors by 2/3, which gives the same
 stabilisation.
 
 `Allrun` reports the deformed z of the material point (10, 0.5, 1) mm and,
 with gnuplot, plots it in `tipZ.png` against the minimum, median and maximum
-(4.025, 4.168 and 4.189 mm) of the 23 solutions reported in [2]. The default
-mesh is coarse and gives 3.704 mm, below that range; the 80 x 8 x 8 mesh gives
-4.038 mm, within it.
-`regressionTest.sh` checks the default mesh, and on foam-extend that the
-default coupled approach completes one time step.
+(4.025, 4.168 and 4.189 mm) of the 23 solutions reported in [2]: it gives
+4.038 mm, within that range. `regressionTest.sh` checks this value, and on
+foam-extend that the default coupled approach completes one time step.
 
 ---
 

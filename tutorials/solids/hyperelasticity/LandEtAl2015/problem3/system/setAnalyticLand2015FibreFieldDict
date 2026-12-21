@@ -13,16 +13,16 @@ FoamFile
     format      ascii;
     class       dictionary;
     location    "system";
-    object      setFibreFieldDict;
+    object      setAnalyticLand2015FibreFieldDict;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// The analytic fibre definition of problem 3 of Land et al. (2015): t and the
-// fibre direction follow from the ellipsoid parametrisation of the geometry,
-// with the fibre angle varying linearly from +90 degrees on the endocardium to
-// -90 degrees on the epicardium. Without this dictionary, setFibreField uses
-// its Laplace-based construction (method rossiLassila)
-method              analyticLand2015;
+// The analytic fibre definition of problem 3 of Land et al. (2015), read by
+// setAnalyticLand2015FibreField (src) in the petscSnesPressure approach: t and
+// the fibre direction follow from the ellipsoid parametrisation of the
+// geometry, with the fibre angle varying linearly from +90 degrees on the
+// endocardium to -90 degrees on the epicardium. The other approaches use
+// setFibreField, with its Laplace-based construction
 
 // Semi-axes of the endocardial and epicardial ellipsoids (m)
 rShortEndo          0.007;

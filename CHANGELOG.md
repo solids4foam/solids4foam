@@ -517,33 +517,29 @@ release. For complete commit-level details and contributor information, see the
   - `linearElasticity/cooksMembrane` (`petscSnesPressure`): the nearly
     incompressible membrane (nu = 0.4999), with a verification approach
     against Bijelonja et al. (2006);
-  - `hyperelasticity/cooksMembrane` (`petscSnesPressure`), with an optional
-    refinement (`CELLS_PER_SIDE`, OpenFOAM.com/.org only) and a plot against
-    the Abaqus and deal.II references;
-  - `LandEtAl2015/problem1` (`petscSnesPressure`), which previously ran on
-    foam-extend only, with a plot against the solutions of Land et al.
-    (2015) and a regression test. Like problem3's, its `./Allrun` now stops
-    if the case has already been run: run `./Allclean` first;
+  - `hyperelasticity/cooksMembrane` (`petscSnesPressure`), with a plot
+    against the Abaqus and deal.II references;
+  - `LandEtAl2015/problem1` (`petscPressureQuasiStatic`), which previously
+    ran on foam-extend only: one quasi-static load step on the default mesh,
+    within the range of the solutions of Land et al. (2015), with a plot
+    against them and a regression test;
   - `LandEtAl2015/problem2` (`petscPressureQuasiStatic`), quasi-static as
     published, with a verification variant;
   - `LandEtAl2015/problem3` (`petscSnesPressure`): the published
     configuration, with the analytic fibre definition of the benchmark, a bulk
     modulus of 160 MPa and quasi-static load steps, extracting the deformed
     apices and mid-wall line, with a plot and a regression arm (the first 10
-    of the 100 load steps, to keep the test quick). The results
-    of the existing `displacement` and `pressure` arms are unchanged, but
-    `./Allrun` now stops, for every arm, if the case has already been run
-    (an application log exists), instead of silently keeping the previous
-    mesh and results: run `./Allclean` first.
+    of the 100 load steps, to keep the test quick). The analytic fibre field,
+    evaluated from the ellipsoid parametrisation of the problem definition, is
+    set by the case's own `setAnalyticLand2015FibreField` utility (`src`), by
+    Aaron Mullen-Hales. The results of the existing `displacement` and
+    `pressure` arms are unchanged; their shared settings are now the
+    `*.displacement` files.
 - Tuned the mixed PETSc preconditioners in the linear Cook membrane and
   Land et al. problems 1 and 3. Land problem 1 uses a coloured
-  finite-difference preconditioning matrix with serial PETSc LU.
-
-- An `analyticLand2015` method for the `setFibreField` utility, selected in
-  `system/setFibreFieldDict`: `t` and the fibre field of problem 3 of Land et
-  al. (2015), evaluated from the ellipsoid parametrisation of the problem
-  definition, by Aaron Mullen-Hales. The default method, `rossiLassila`, is
-  unchanged.
+  finite-difference preconditioning matrix with serial PETSc LU. Like the
+  other tutorials, the mixed arms build the preconditioning matrix once per
+  time step (`snes_lag_jacobian -2`).
 - Cook's membrane verification studies now store the per-mesh tip
   displacements of the published references migrated from solid-benchmarks
   (Simo and Armero, César de Sá et al., Areias and Abaqus for the

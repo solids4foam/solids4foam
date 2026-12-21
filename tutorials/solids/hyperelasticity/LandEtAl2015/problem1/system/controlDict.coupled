@@ -17,8 +17,6 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// libs ("libztSolids4FoamModels.so");
-
 application     solids4Foam;
 
 startFrom       latestTime;

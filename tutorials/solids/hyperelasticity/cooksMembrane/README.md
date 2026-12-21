@@ -94,8 +94,7 @@ momentum `diffStencilLaplacian` (scale factor 0.1) and pressure
 zero), with scale factor and Jacobian scale factor 0.125, and the published
 PETSc settings: a Schur-complement field split with BoomerAMG
 blocks and a relative linear tolerance of 1e-3. On the default mesh it gives
-14.657 mm, within the regression band of the other approaches;
-`regressionTest.sh` also requires it to be within 0.2% of 14.657 mm.
+14.657 mm, within the regression band of the other approaches.
 
 The factors quoted above are those tuned for an implicit stiffness of 2μ. The
 solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and
@@ -104,13 +103,11 @@ divides the pressure stabilisation, so
 multiplied by 1.5 and the pressure factors by 2/3, which gives the same
 stabilisation.
 
-The mesh can be refined with `CELLS_PER_SIDE`, e.g.
-`CELLS_PER_SIDE=48 ./Allrun petscSnesPressure`; 48 x 48 gives 14.713 mm,
-against 14.698 mm from Abaqus on a mesh with the same number of cells. The
-refinement runs on OpenFOAM.com and OpenFOAM.org only. With
-gnuplot, every run writes `tipDisplacement.png`: the reference-point
-displacement against the load increment, with the Abaqus value for the same
-number of cells, where there is one, and the converged deal.II value.
+On a 48 x 48 mesh the mixed approach gives 14.713 mm, against 14.698 mm from
+Abaqus on a mesh with the same number of cells. With gnuplot, every run writes
+`tipDisplacement.png`: the reference-point displacement against the load
+increment, with the Abaqus value for the same number of cells and the
+converged deal.II value.
 
 ---
 

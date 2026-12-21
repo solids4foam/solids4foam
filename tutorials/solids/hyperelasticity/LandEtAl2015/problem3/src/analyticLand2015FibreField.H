@@ -16,8 +16,9 @@ License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 
 Description
-    The analytic fibre field of problem 3 of Land et al. (2015), selected in
-    setFibreField with "method analyticLand2015" in system/setFibreFieldDict.
+    The analytic fibre field of problem 3 of Land et al. (2015), set by the
+    setAnalyticLand2015FibreField utility of the problem3 tutorial from the
+    entries of system/setAnalyticLand2015FibreFieldDict.
 
     The wall is the region between the truncated ellipsoids
 
@@ -52,7 +53,8 @@ Description
     The direction is singular on the axis (rho = 0), so a cell or face centre
     within axisTolerance of the axis is a fatal error.
 
-    Entries of setFibreFieldDict (lengths in m, angles in degrees):
+    Entries of setAnalyticLand2015FibreFieldDict (lengths in m, angles in
+    degrees):
 
         rShortEndo, rShortEpi, rLongEndo, rLongEpi   the radii (required):
             positive, the epicardial ones larger than the endocardial ones
@@ -76,7 +78,6 @@ Author
 
 #include "fvCFD.H"
 #include "unitConversion.H"
-#include "compatibilityFunctions.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -158,7 +159,8 @@ inline scalar transmuralCoordinate
         FatalErrorInFunction
             << "Point " << X << " is inside the endocardial ellipsoid: "
             << "g(0) = " << g0 << nl
-            << "    Check the radii in setFibreFieldDict against the mesh, "
+            << "    Check the radii in setAnalyticLand2015FibreFieldDict "
+            << "against the mesh, "
             << "or increase ellipsoidBracketTolerance" << exit(FatalError);
     }
 
@@ -173,7 +175,8 @@ inline scalar transmuralCoordinate
         FatalErrorInFunction
             << "Point " << X << " is outside the epicardial ellipsoid: "
             << "g(1) = " << g1 << nl
-            << "    Check the radii in setFibreFieldDict against the mesh, "
+            << "    Check the radii in setAnalyticLand2015FibreFieldDict "
+            << "against the mesh, "
             << "or increase ellipsoidBracketTolerance" << exit(FatalError);
     }
 
@@ -279,7 +282,7 @@ inline void refuseOnAxis
 
 
 //- Set and write t, alphaRadians, f0 and f0f, from the entries of
-//  setFibreFieldDict
+//  setAnalyticLand2015FibreFieldDict
 inline void setFibreField(const fvMesh& mesh, const dictionary& dict)
 {
     const geometry geom
@@ -445,7 +448,7 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& dict)
     };
 
     // Cells
-    const vectorField& C = Foam::primitiveField(mesh.C());
+    const vectorField& C = mesh.C().primitiveField();
 
     forAll(C, cellI)
     {
@@ -461,7 +464,7 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& dict)
     }
 
     // Internal faces
-    const vectorField& Cf = Foam::primitiveField(mesh.Cf());
+    const vectorField& Cf = mesh.Cf().primitiveField();
 
     forAll(Cf, faceI)
     {
@@ -482,18 +485,10 @@ inline void setFibreField(const fvMesh& mesh, const dictionary& dict)
     // Boundary faces: t is exactly 0 on the endocardial patch and 1 on the
     // epicardial patch, whose face centres lie slightly inside the curved
     // surfaces they discretise
-#ifdef OPENFOAM_NOT_EXTEND
     volScalarField::Boundary& tBf = t.boundaryFieldRef();
     volScalarField::Boundary& alphaBf = alphaRadians.boundaryFieldRef();
     volVectorField::Boundary& f0Bf = f0.boundaryFieldRef();
     surfaceVectorField::Boundary& f0fBf = f0f.boundaryFieldRef();
-#else
-    volScalarField::GeometricBoundaryField& tBf = t.boundaryField();
-    volScalarField::GeometricBoundaryField& alphaBf =
-        alphaRadians.boundaryField();
-    volVectorField::GeometricBoundaryField& f0Bf = f0.boundaryField();
-    surfaceVectorField::GeometricBoundaryField& f0fBf = f0f.boundaryField();
-#endif
 
     forAll(mesh.boundary(), patchI)
     {

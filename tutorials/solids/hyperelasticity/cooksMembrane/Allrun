@@ -112,35 +112,11 @@ require_petsc_or_exit_silently
 
 select_approach
 
-# foam-extend reads the blockMeshDict from constant/polyMesh, where the case
-# conversion moves it, so the refinement below is OpenFOAM.com/.org only
-if [[ "${CELLS_PER_SIDE:-24}" != 24 \
-    && "$(solids4Foam::foamFlavour)" == foamextend ]]
-then
-    echo "CELLS_PER_SIDE refinement is not supported on foam-extend" >&2
-    exit 1
-fi
-
 # Check case version is correct
 solids4Foam::convertCaseFormat .
 
-# Create the mesh: 24 x 24 cells, or CELLS_PER_SIDE x CELLS_PER_SIDE for an
-# optional refinement study, e.g. CELLS_PER_SIDE=48 ./Allrun petscSnesPressure
-CELLS_PER_SIDE="${CELLS_PER_SIDE:-24}"
-if [[ "$CELLS_PER_SIDE" == 24 ]]; then
-    solids4Foam::runApplication blockMesh
-else
-    sed "s/(24 24 1)/($CELLS_PER_SIDE $CELLS_PER_SIDE 1)/" system/blockMeshDict \
-        > system/blockMeshDict.refined
-    divisions="($CELLS_PER_SIDE $CELLS_PER_SIDE 1)"
-    if ! grep -qF "$divisions" system/blockMeshDict.refined
-    then
-        echo "Could not set the mesh divisions to $divisions:" \
-            "(24 24 1) not found in system/blockMeshDict" >&2
-        exit 1
-    fi
-    solids4Foam::runApplication blockMesh -dict system/blockMeshDict.refined
-fi
+# Create mesh
+solids4Foam::runApplication blockMesh
 
 # Run solver
 solids4Foam::runApplication solids4Foam
@@ -149,8 +125,7 @@ solids4Foam::runApplication solids4Foam
 if command -v gnuplot > /dev/null 2>&1
 then
     echo "Generating tipDisplacement.png using gnuplot"
-    gnuplot -e "cells = $((CELLS_PER_SIDE*CELLS_PER_SIDE))" \
-        plotTipDisplacement.gnuplot > /dev/null 2>&1 \
+    gnuplot plotTipDisplacement.gnuplot > /dev/null 2>&1 \
         || echo "gnuplot failed; the results are unaffected"
 else
     echo "Install gnuplot to plot tipDisplacement.png"

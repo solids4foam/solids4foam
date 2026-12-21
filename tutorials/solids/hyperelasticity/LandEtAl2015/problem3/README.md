@@ -78,8 +78,8 @@ four ways (the `displacement` and `pressure` arms first, then
 `petscSnesPressure`):
 
 - **Fibre field:** `setFibreField` with the default `rossiLassila` method
-  (Laplace-based `t`); then `setFibreField` with `method analyticLand2015`,
-  the analytic definition of the benchmark.
+  (Laplace-based `t`); then the analytic definition of the benchmark, set by
+  the case's own `setAnalyticLand2015FibreField` utility (below).
 - **Bulk modulus:** 16 MPa; then 160 MPa.
 - **Load steps:** dynamic (`backward`, rho = 3000 kg/m^3); then quasi-static
   (`d2dt2Schemes steadyState`).
@@ -102,6 +102,18 @@ divides the pressure stabilisation, so
 `constant/solidProperties.petscSnesPressure` holds the momentum factors
 multiplied by 1.5 and the pressure factors by 2/3, which gives the same
 stabilisation.
+
+`setAnalyticLand2015FibreField`, in `src` and compiled by `Allrun`, reads
+`system/setAnalyticLand2015FibreFieldDict` and sets `t` and `f0` (cell and
+face values) directly from the ellipsoid parametrisation of the problem
+definition, without a Laplace solve: `t` is the root of the ellipsoid
+equation, found by bisection, and is exactly 0 and 1 on the endocardial and
+epicardial patches, and the fibre is `sin(alpha) n(dX/du) + cos(alpha)
+n(dX/dv)`. The log reports the largest departures from unit length, from
+tangency to the ellipsoids and from the prescribed angle. It runs in serial
+only, before `decomposePar`. The fibre direction is undefined on the long
+axis, so a cell or face centre on it is an error; none of meshes 1 to 6 has
+one.
 
 The two fibre definitions differ: on the default mesh the analytic fibres
 differ from the Laplace-based ones by 12 degrees (median) and up to 25 degrees,
@@ -163,19 +175,10 @@ MESH_NUMBER=2 ./Allrun
 ./Allrun petscSnesPressure
 ```
 
-The case can be cleaned with `./Allclean`. `./Allrun` stops if the case has
-already been run (an application log such as `log.solids4Foam` exists), since
-the OpenFOAM `runApplication` function would otherwise skip the applications
-and keep the previous results: run `./Allclean` before running again, in
-particular before changing the configuration. `./Allrun` links the
-`*.<configuration>` files of the selected configuration into place, replacing
-what is there, and links the shared `*.default` files only where no regular
-file has replaced the link. `./Allclean` removes and restores links only, so a
-regular file put in place of a link is kept. With `petscSnesPressure`,
-`./Allrun` stops at the first application that fails or does not complete,
-naming it, and exits with an error: no dependent application is launched and
-nothing is post-processed. It does not check numerical convergence; the
-solver log reports it, and `regressionTest.sh` checks it.
+The case can be cleaned with `./Allclean`; run it before changing the
+configuration. `./Allrun` links the `*.displacement` files, the default
+settings, into place, and then the files of the selected configuration over
+them, e.g. `system/fvSolution.pressure` for `pressure`.
 
 ## References
 
