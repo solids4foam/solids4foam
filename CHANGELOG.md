@@ -1849,8 +1849,9 @@ release. For complete commit-level details and contributor information, see the
   converging, and runs could stop with an error in the solid solver (#891).
   The mesh equation is discretised without a non-orthogonal correction, which
   the motion solver would lag by one coupling iteration: on a 128 x 128 mesh
-  sliding along the side walls that correction did not settle and the coupling
-  stalled. The mesh is also fixed on the side walls instead of sliding along
+  that correction did not settle, and the mesh motion diverged at t = 8.7 s
+  with fixed side walls and the coupling stalled with sliding walls. The mesh
+  is also fixed on the side walls instead of sliding along
   them: when sliding, the wall point below each opening rose past the fixed
   corner of the opening and inverted the wall face between them on the
   96 x 96 and 128 x 128 meshes. With fixed walls the fluid mesh passes

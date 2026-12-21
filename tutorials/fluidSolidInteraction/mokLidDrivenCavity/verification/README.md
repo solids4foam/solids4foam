@@ -226,27 +226,82 @@ nodes below the openings slide (only the nodes with $$y \ge 0.875$$ m are
 fixed), so it corresponds to the sliding walls; its peak lies 0.6-0.7% below
 the sliding-wall peak and 1.4-1.6% below the fixed-wall peak from 64 x 64 on.
 
-The other runs of the 128 x 128 level used sliding walls. An eight-rank
-run on UCD Sonic with the tutorial's mesh motion, an earlier development build,
-the strict coupling test (`requireAllResidualMeasures yes`, `nOuterCorr 100`),
+The following 128 x 128 run used sliding walls. An eight-rank run on UCD Sonic
+with the tutorial's mesh motion, an earlier development build, the strict
+coupling test (`requireAllResidualMeasures yes`, `nOuterCorr 100`),
 `nOuterCorrectors 100` for the fluid and the full normal-momentum interface
-pressure condition (`movingWallPressure` with `viscousTerm yes` in
-`0/fluid/p`) gives a peak, trough and mean of 0.2853 m, 0.2048 m and
-0.2443 m. All 2800 steps meet both residual measures; a step needs 4.0
-coupling iterations on average (median 3), 53 steps need more than 12, 27 more
-than 20 and 5 more than 50, and the worst, at $$t = 24.6$$ s, needs 72 of the
-100 allowed. The slow steps lie about 0.2 s after the midpoint peaks, at the
-phase at which the sliding-wall mesh has inverted faces. With fixed walls and
-the tutorial settings the 128 x 128 level needs at most 6 coupling iterations
-per step; the strict coupling settings have not been run at 128 x 128 with
-fixed walls. At 64 x 64 with fixed walls they need up to 27 coupling
-iterations (mean 3.2), in a group of steps after some of the peaks, against 6
-with the tutorial settings. With unrelaxed non-final PIMPLE outer correctors,
-`velocityLaplacian` and sliding walls, the 128 x 128 level does not complete:
-with both solids, with $$\Delta t = 0.1$$ and 0.025 s, with an initial
-relaxation factor of 0.02 and with eight outer correctors, the coupled
-iteration diverges within a single time step and the solid PETSc SNES solve
-then fails.
+pressure condition (`movingWallPressure` with `viscousTerm yes` in `0/fluid/p`)
+gives a peak, trough and mean of 0.2853 m, 0.2048 m and 0.2443 m. All 2800
+steps meet both residual measures; a step needs 4.0 coupling iterations on
+average (median 3), 53 steps need more than 12, 27 more than 20 and 5 more than
+50, and the worst, at $$t = 24.6$$ s, needs 72 of the 100 allowed. The slow
+steps lie about 0.2 s after the midpoint peaks, at the phase at which the
+sliding-wall mesh has inverted faces. With fixed walls the strict settings
+stall on the 96 x 96 and 128 x 128 meshes (see "Coupling with fixed side walls"
+below). With unrelaxed non-final PIMPLE outer correctors, `velocityLaplacian`
+and sliding walls, the 128 x 128 level does not complete: with both solids,
+with $$\Delta t = 0.1$$ and 0.025 s, with an initial relaxation factor of 0.02
+and with eight outer correctors, the coupled iteration diverges within a single
+time step and the solid PETSc SNES solve then fails.
+
+### Coupling with fixed side walls
+
+With fixed side walls and the tutorial settings, a step needs at most 6
+coupling iterations on the 64 x 64, 96 x 96 and 128 x 128 levels of the mesh
+study (mean 1.9 on the two finest). These settings accept a coupling iteration
+when either of the two residual measures meets the tolerance
+(`requireAllResidualMeasures` off), and the fluid PIMPLE loop often stops at
+its limit of 30 outer correctors without confirmed convergence: in 2788 of the
+5368 fluid solves on the 96 x 96 mesh and in 3468 of 5408 on the 128 x 128 mesh
+(52% and 64%), and about half of these solves are near the midpoint peaks.
+
+With the standard `corrected` scheme for the mesh motion
+(`laplacian(diffusivity,cellDisplacement)`) and otherwise the tutorial
+settings, the fixed-wall 128 x 128 run (four ranks, OpenFOAM v2512) does not
+complete. Up to $$t = 8.5$$ s the fluid mesh passes `checkMesh`
+(non-orthogonality 53 degrees, against 52 degrees with `uncorrected`), the
+coupling needs at most 6 iterations per step, and the midpoint follows the
+`uncorrected` run to within $$2.4 \times 10^{-5}$$ m. Then the initial
+residual of the mesh-motion equation grows from step to step, the largest
+Courant number rises from about 4 to 124 between $$t = 8.65$$ and 8.75 s, and
+the run aborts in the fluid solve at 8.75 s.
+
+The strict settings require both measures to meet the tolerance
+(`requireAllResidualMeasures yes`, `outerCorrTolerance 1e-5`,
+`couplingReuse 5` and `nOuterCorr 100` in `constant/fsiProperties.iqnils`)
+and allow up to 100 fluid outer correctors with residual control
+(`nOuterCorrectors 100`), with $$\Delta t = 0.025$$ s and the tutorial's
+mesh motion (UCD Sonic, solids4foam 62860e03f). With fixed walls the coupling
+then stalls near the midpoint peaks on the fine meshes: a step reaches the 100
+coupling iterations without meeting the tolerance:
+
+- 96 x 96, zero-gradient interface pressure (as in the tutorial), six ranks:
+  stalls at $$t = 14.475$$ s, with the residual between $$2 \times 10^{-5}$$
+  and $$3 \times 10^{-4}$$ over the 100 iterations. Every fluid solve
+  converges, and the mesh passes `checkMesh`, with a non-orthogonality of
+  60.9 degrees at 14.25 s and a skewness of up to 0.94.
+- 96 x 96, full normal-momentum interface pressure (`movingWallPressure`
+  with `viscousTerm yes`): stalls at $$t = 14.5$$ s and 19.475 s.
+- 128 x 128, zero-gradient interface pressure, eight ranks: stalls at
+  $$t = 14.4$$ s, at a midpoint peak, with a final residual of
+  $$1.0 \times 10^{-4}$$.
+- 128 x 128, full interface pressure: stalls at $$t = 14.4$$ s.
+- 16 x 16, 32 x 32 and 64 x 64, zero-gradient interface pressure: complete
+  to $$t = 70$$ s. On 64 x 64 the strict settings need up to 27 coupling
+  iterations (mean 3.2), in a group of steps after some of the peaks (see
+  "Rank count" below).
+
+The largest distortion on the 96 x 96 mesh at 14.25 s is in the first cell row
+on the membrane, in the corner where the membrane meets the left wall, not at
+the openings. With fixed walls the largest non-orthogonality (60.9 degrees;
+62.7 degrees at 14.5 s with the full interface pressure) is on the cells two
+to seven from the wall, $$x = 0.013$$-0.049 m. With sliding walls the same
+angle (60.7 degrees at 15 s) is further from the wall, on cells six to nine,
+$$x = 0.048$$-0.072 m, as the sliding wall nodes carry the shear away from the
+wall, and the sliding-wall 96 x 96 run with the strict settings converges
+with at most 19 coupling iterations. The largest angle alone therefore does
+not explain the stall; the distribution of the deformation in that corner
+likely does.
 
 ### Rank count (64 mesh)
 
@@ -365,12 +420,15 @@ relaxation methods, and the solids4foam Aitken implementation about as many.
 The relaxed PIMPLE outer correctors make each fluid solve more expensive: the
 tutorial (32 mesh, serial) takes 1.5 times as long as with four unrelaxed outer
 correctors, and on the 64 and 96 meshes about one fluid solve per time step
-reaches the limit of 30 outer correctors. In exchange the coupling converges
-also when every residual measure must meet the tolerance
-(`requireAllResidualMeasures`): with four unrelaxed correctors, IQN-ILS then
-stagnates above the tolerance in some time steps on the 16, 96 and 128 meshes
-and on the 64 mesh at $$\Delta t = 0.1$$ s, whereas with the relaxed
-correctors these runs meet it in every time step to $$t = 70$$ s. The
+reaches the limit of 30 outer correctors (with fixed side walls 52% and 64% of
+the fluid solves on the 96 and 128 meshes reach it; see "Coupling with fixed
+side walls"). In exchange the coupling converges also when every residual
+measure must meet the tolerance (`requireAllResidualMeasures`): with four
+unrelaxed correctors, IQN-ILS then stagnates above the tolerance in some time
+steps on the 16, 96 and 128 meshes and on the 64 mesh at $$\Delta t = 0.1$$ s,
+whereas with the relaxed correctors these runs meet it in every time step to
+$$t = 70$$ s. With fixed side walls the relaxed correctors do not prevent the
+stall on the 96 and 128 meshes (see "Coupling with fixed side walls"). The
 relaxation changes the peak, trough and mean of the tutorial by 0.10%, 0.21%
 and 0.14%.
 
@@ -546,8 +604,14 @@ check: `./Allverify --study monolithicMesh,monolithicTimestep --cores 6`. The
 - The study was run on OpenFOAM.com only. The tutorial also runs on OpenFOAM.org
   and foam-extend, but their results differ (see the tutorial README): on
   foam-extend, which runs with four unrelaxed PIMPLE outer correctors until #795
-  is fixed, the midpoint displacement at t = 5 s is 4% smaller and the vertical
-  force on the membrane about a tenth.
+  is fixed, and with `velocityLaplacian` and the mesh sliding along the side
+  walls (untested with fixed walls), the midpoint displacement at t = 5 s is 4%
+  smaller and the vertical force on the membrane about 0.08 of that on the
+  other forks. The difference includes the side-wall condition as well as a
+  lower pressure next to the membrane.
+- With fixed side walls, the strict coupling settings stall near the midpoint peaks
+  on the 96 x 96 and 128 x 128 meshes (see "Coupling with fixed side
+  walls").
 - Two group B references give the full history: Valdés, extracted from vector
   data, and the fixed-opening Kratos solution, as computed. Tiba et al. give
   scalar values only. The Kratos and solids4foam outlet and side-wall mesh

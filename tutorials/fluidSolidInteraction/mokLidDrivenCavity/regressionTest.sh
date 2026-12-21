@@ -29,12 +29,18 @@ DISP_TOL=2e-4
 FY_TOL=1e-5
 
 if [[ "${WM_PROJECT:-}" == "foam" ]]; then
-    # foam-extend 4.1: the pressure next to the membrane is lower than on the
-    # other forks, so the vertical force is about a tenth and the midpoint
-    # displacement 4% smaller. foam-extend runs with unrelaxed PIMPLE outer
-    # correctors (fvSolution.unrelaxed), as pimpleFluid there does not select
-    # pFinal and UFinal (#795). The references are from one local run, so the
-    # tolerances allow for the machine dependence seen on OpenFOAM.org
+    # foam-extend 4.1: the vertical force is about 0.08 of that on the other
+    # forks and the midpoint displacement 4% smaller. Part of the difference is
+    # the side-wall condition: foam-extend keeps the fluid mesh sliding along
+    # the side walls (slip for walls in 0/fluid/pointMotionU, with
+    # velocityLaplacian), which has not been tested with fixed walls there,
+    # whereas the other forks fix it; on OpenFOAM.com fixing the walls moves
+    # the midpoint at REG_END_TIME by 1.4e-3 m. The pressure next to the
+    # membrane is also lower than on the other forks. foam-extend runs with
+    # unrelaxed PIMPLE outer correctors (fvSolution.unrelaxed), as pimpleFluid
+    # there does not select pFinal and UFinal (#795). The references are from
+    # one local run, so the tolerances allow for the machine dependence seen on
+    # OpenFOAM.org
     REF_MID_UY=0.132567
     REF_FY=1.81995e-05
     DISP_TOL=1e-3

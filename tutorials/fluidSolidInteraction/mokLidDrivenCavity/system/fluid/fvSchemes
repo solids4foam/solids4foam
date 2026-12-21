@@ -41,9 +41,10 @@ laplacianSchemes
     laplacian((1|A(U)),p) Gauss linear corrected;
     laplacian(diffusivity,cellMotionU) Gauss linear corrected;
     // The motion solver solves once per coupling iteration, so a non-orthogonal
-    // correction would come from the previous iteration. On the deformed
-    // 128 x 128 mesh, with the mesh sliding along the side walls, that lagged
-    // correction did not settle, and the coupling stalled
+    // correction would come from the previous iteration. On the 128 x 128 mesh
+    // of the verification study that lagged correction does not settle: with
+    // the corrected scheme the mesh motion diverges at about t = 8.7 s, and
+    // with the mesh sliding along the side walls the coupling stalls
     laplacian(diffusivity,cellDisplacement) Gauss linear uncorrected;
     laplacian(rAU,p)   Gauss linear corrected;
 }

@@ -104,7 +104,12 @@ verification study, from 16 x 16 to 128 x 128, the mesh returns from
 $$t \approx 35$$ s to the same position in every lid period to within about
 0.4 mm. The equation is discretised on the current mesh without a
 non-orthogonal correction (`system/fluid/fvSchemes`), because the motion solver
-would take the correction from the previous coupling iteration. The mesh is
+would take the correction from the previous coupling iteration. On the
+128 x 128 mesh of the verification study that lagged correction does not
+settle: with the standard `corrected` scheme and the tutorial settings, the
+mesh motion diverges at about $$t = 8.7$$ s, and with the mesh sliding along the
+side walls the coupling stalls. This is a setting for this case, not a general
+recommendation (see the `fluidSolidInterfaces` README). The mesh is
 fixed on the side walls (`walls` in `0/fluid/pointDisplacement`): with the mesh
 sliding along them, the wall point below each opening rises past the fixed
 corner of the opening near every peak, and on the 96 x 96 and 128 x 128 meshes
@@ -117,23 +122,30 @@ volume by $$t = 70$$ s. The fluid solves then need more and more outer
 correctors until they no longer converge, and runs of this mesh stopped between
 $$t = 69$$ and 120 s (#891). The drift falls roughly in proportion to the time
 step. On foam-extend, where displacement-based mesh motion is not supported in
-FSI, `Allrun` selects `velocityLaplacian`.
+FSI, `Allrun` selects `velocityLaplacian`, and the mesh slides along the side
+walls (`slip` for `walls` in `0/fluid/pointMotionU`); fixed walls have not been
+tested there.
 
 In each coupling iteration the non-final PIMPLE outer correctors are
 under-relaxed (pressure 0.3, velocity 0.7) and repeated, up to 30 times, until
 the pressure and velocity residuals fall below $$10^{-4}$$ and $$10^{-6}$$; the
-final corrector is not relaxed (`system/fluid/fvSolution.relaxed`). This
-converges the fluid response to each interface displacement tightly enough for
-the coupling: with four unrelaxed outer correctors, IQN-ILS stagnates above its
-tolerance in some time steps on several meshes of the verification study when
-every residual measure must meet it (`requireAllResidualMeasures` in
-`fsiProperties`). Some fluid solves reach the limit of 30 without confirmed
-convergence, but raising the limit to 100, also with ten times tighter
-tolerances, changes the midpoint peak, trough and mean by at most 0.002% (see
-`verification/README.md`). On foam-extend, `Allrun` selects the four unrelaxed
-outer correctors instead (`system/fluid/fvSolution.unrelaxed`), because there
-`pimpleFluid` does not select the `pFinal` and `UFinal` factors and would relax
-the final corrector too (#795).
+final corrector is not relaxed (`system/fluid/fvSolution.relaxed`). With four
+unrelaxed outer correctors, `velocityLaplacian` and sliding side walls, IQN-ILS
+stagnates above its tolerance in some time steps on several meshes of the
+verification study when every residual measure must meet it
+(`requireAllResidualMeasures` in `fsiProperties`); the relaxed correctors
+remove that. The tutorial accepts a coupling iteration when either measure
+meets the tolerance (`requireAllResidualMeasures` off). Fluid solves can reach
+the limit of 30 without confirmed convergence: 52% and 64% of the fluid solves
+do on the 96 x 96 and 128 x 128 meshes of the verification study. Raising the
+limit to 100, also with ten times tighter tolerances, changes the midpoint
+peak, trough and mean by at most 0.002% on the members checked. With fixed side
+walls and every measure required, the coupling stalls near the midpoint peaks
+on the 96 x 96 and 128 x 128 meshes; see `verification/README.md`. On
+foam-extend, `Allrun` selects the four unrelaxed outer correctors instead
+(`system/fluid/fvSolution.unrelaxed`), because there `pimpleFluid` does not
+select the `pFinal` and `UFinal` factors and would relax the final corrector
+too (#795).
 
 ---
 
@@ -174,10 +186,11 @@ OpenFOAM-9 0.1372 m in CI. With the mesh sliding along the side walls and
 unrelaxed PIMPLE settings, OpenFOAM-9 gave 0.1360-0.1373 m depending on the
 machine. foam-extend 4.1, which runs with the
 unrelaxed outer correctors until #795 is fixed, and with `velocityLaplacian`
-and sliding side walls, gives 0.1326 m, with a lower pressure next to the
-membrane and a vertical force about a tenth of that on the other forks; the
-cause has not been investigated. The verification
-study was run on OpenFOAM.com.
+and sliding side walls, gives 0.1326 m and a vertical force about 0.08 of that
+on the other forks. The difference includes the side-wall condition: on
+OpenFOAM.com, fixing the side walls moves the midpoint at t = 5 s by 1.4 mm.
+foam-extend also gives a lower pressure next to the membrane; the cause has
+not been investigated. The verification study was run on OpenFOAM.com.
 
 ### Quasi-monolithic coupling
 
