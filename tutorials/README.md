@@ -13,7 +13,7 @@ The tutorials are organised into the following subdirectories:
 
 - `solids/` – solid mechanics cases
 - `fluids/` – fluid mechanics cases
-- `fluidSolidInteraction/` – monolithic FSI cases
+- `fluidSolidInteraction/` – fluid-solid interaction cases
 - `thermoFluidSolidInteraction/` – thermo-mechanical and coupled problems
 
 Lumped-parameter (0D) circulation networks, solved on their own or coupled to

@@ -677,6 +677,8 @@ void Foam::solidModels::nonLinGeomUpdatedLagSolid::correctStress()
 
         addSmoothedHydrostaticStress(sigma(), impK_, &J_);
 
+        solveImplicitGradientFields();
+
         return;
     }
 
@@ -691,6 +693,8 @@ void Foam::solidModels::nonLinGeomUpdatedLagSolid::correctStress()
         mesh().time().deltaTValue(),
         sigma()
     );
+
+    solveImplicitGradientFields();
 }
 
 
@@ -957,7 +961,10 @@ nonLinGeomUpdatedLagSolid::nonLinGeomUpdatedLagSolid
             "for example:\n\n"
             "    rTol    1e-06;\n"
             "    aTol    1e-50;\n"
-            "    sTol    1e-10;\n";
+            "    sTol    1e-10;\n\n"
+            "For criteria close to those of the removed entries, set aTol to "
+            "the\nvalue of solutionTolerance and sTol to that of "
+            "alternativeTolerance.\n";
 
         if (solutionAlg() == solutionAlgorithm::PETSC_SNES)
         {
@@ -1103,12 +1110,6 @@ bool nonLinGeomUpdatedLagSolid::evolve()
     {
         return evolveSnes();
     }
-    // else if (solutionAlg() == solutionAlgorithm::IMPLICIT_COUPLED)
-    // {
-    //     // Not yet implmented, although coupledUnsLinGeomLinearElasticSolid
-    //     // could be combined with PETSc to achieve this.. todo!
-    //     return evolveImplicitCoupled();
-    // }
     else if (solutionAlg() == solutionAlgorithm::IMPLICIT_SEGREGATED)
     {
         return evolveImplicitSegregated();

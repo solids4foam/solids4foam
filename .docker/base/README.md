@@ -12,6 +12,10 @@ These images are on Ubuntu 24.04.
   published as `philippic/openfoam-v2612:ubuntu-24.04`. It compiles OpenFOAM
   from the release source, as there are no v2612 Debian packages, with the
   layout, options and system libraries of the packages.
+- `Dockerfile.openfoamv2606-ubuntu24.04`: OpenFOAM-v2606 on Ubuntu 24.04,
+  published as `philippic/openfoam-v2606:ubuntu-24.04`. It compiles OpenFOAM
+  from the release source in the same way, as the v2606 Debian packages hold
+  a release candidate, not the release.
 - `Dockerfile.openfoamv2512-ubuntu24.04`: OpenFOAM-v2512 on Ubuntu 24.04,
   installed from the OpenCFD packages, published as
   `philippic/openfoam-v2512:ubuntu-24.04`.
@@ -42,10 +46,19 @@ the distribution, as its website has Linux binaries for amd64 only.
 
 The `docker-base-images.yml` workflow does the same. It runs on pull requests
 that change this folder, to check that the images still build, and pushes them
-to Docker Hub when it is run manually with `push` ticked. The v2612 image takes
-about 3.5 hours to compile, so it is built by manual runs only: check a change
-to its Dockerfile, or to the layers on top of it, with a manual run on the
-branch.
+to Docker Hub when it is run manually with `push` ticked. The v2612 and v2606
+images take about 3.5 hours each to compile, so they are built by manual runs
+only: check a change to their Dockerfiles, or to the layers on top of them,
+with a manual run on the branch.
+
+The CI tests these versions as follows; `buildAndTest.yml` and
+`buildAndRegressionTest.yml` list the jobs:
+
+| Version | PRs into `development` | PRs into `master`, manual runs |
+|---|---|---|
+| v2612 | yes | yes |
+| v2606 | with the label `test-openfoamv2606` | yes |
+| v2512 | with the label `test-openfoamv2512` | yes |
 
 ## Images of the older OpenFOAM versions
 

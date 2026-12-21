@@ -1518,6 +1518,11 @@ Foam::solidModel::solidModel
         dimensionedSymmTensor("zero", dimForce/dimArea, symmTensor::zero)
     ),
     sigmaQuadPtr_(),
+    gradDQuadNeiPtr_(),
+    gradDQuadNei0Ptr_(),
+    sigmaQuadNeiPtr_(),
+    interfaceTractionWeighting_(-1),
+    interfaceStabilisationScale_(-1),
     curTimeIndex_(-1),
     rhoPtr_(),
     g_
@@ -1614,7 +1619,8 @@ Foam::solidModel::solidModel
     sigmaHydPtr_(),
     useBoundaryFaceValuesSigmaHydPtr_(),
     gradSigmaHydPtr_(),
-    smoothingVolumetricResponsePtr_()
+    smoothingVolumetricResponsePtr_(),
+    implicitGradientFields_()
 #ifdef OPENFOAM_COM
     ,
     fvOptions_(fv::options::New(*meshPtr_))
@@ -3108,9 +3114,162 @@ Foam::solidModel::mechanicalManager() const
         (
             restartKinematicsAvailable_
         );
+
+        makeImplicitGradientFields();
     }
 
     return mechanicalManagerPtr_();
+}
+
+
+void Foam::solidModel::makeImplicitGradientFields() const
+{
+    const wordList names
+    (
+        mechanicalManagerPtr_->implicitGradientFieldNames()
+    );
+
+    implicitGradientFields_.setSize(names.size());
+
+    forAll(names, fieldI)
+    {
+        // Read on a restart, and otherwise zero, with zero flux on every
+        // boundary that is not a constraint
+        implicitGradientFields_.set
+        (
+            fieldI,
+            new volScalarField
+            (
+                IOobject
+                (
+                    names[fieldI],
+                    mesh().time().timeName(),
+                    mesh(),
+                    IOobject::READ_IF_PRESENT,
+                    IOobject::AUTO_WRITE
+                ),
+                mesh(),
+                dimensionedScalar("zero", dimless, 0.0),
+                zeroGradientFvPatchScalarField::typeName
+            )
+        );
+
+        Info<< "Solving the implicit-gradient field " << names[fieldI]
+            << " for the mechanical constitutive laws" << endl;
+    }
+}
+
+
+void Foam::solidModel::solveImplicitGradientFields()
+{
+    forAll(implicitGradientFields_, fieldI)
+    {
+        volScalarField& phi = implicitGradientFields_[fieldI];
+
+        volScalarField source
+        (
+            IOobject
+            (
+                phi.name() + "Source",
+                mesh().time().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE,
+                false
+            ),
+            mesh(),
+            dimensionedScalar("zero", phi.dimensions(), 0.0),
+            zeroGradientFvPatchScalarField::typeName
+        );
+
+        volScalarField lengthSqr
+        (
+            IOobject
+            (
+                phi.name() + "LengthSqr",
+                mesh().time().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE,
+                false
+            ),
+            mesh(),
+            dimensionedScalar("zero", dimArea, 0.0),
+            zeroGradientFvPatchScalarField::typeName
+        );
+
+        mechanicalManager().implicitGradientSource
+        (
+            phi.name(),
+            primitiveFieldRef(source),
+            primitiveFieldRef(lengthSqr)
+        );
+
+        // The processor and other coupled patches take the neighbours' values
+        lengthSqr.correctBoundaryConditions();
+
+        // The harmonic mean, which is zero where either cell's is
+        surfaceScalarField lengthSqrf
+        (
+            IOobject
+            (
+                phi.name() + "LengthSqrf",
+                mesh().time().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE,
+                false
+            ),
+            mesh(),
+            dimensionedScalar("zero", dimArea, 0.0)
+        );
+
+        const labelUList& own = mesh().owner();
+        const labelUList& nei = mesh().neighbour();
+        const scalarField& lengthSqrI = lengthSqr.internalField();
+        scalarField& lengthSqrfI = primitiveFieldRef(lengthSqrf);
+
+        forAll(lengthSqrfI, faceI)
+        {
+            const scalar a = lengthSqrI[own[faceI]];
+            const scalar b = lengthSqrI[nei[faceI]];
+
+            lengthSqrfI[faceI] = a + b > 0 ? 2.0*a*b/(a + b) : 0.0;
+        }
+
+        forAll(lengthSqrf.boundaryField(), patchI)
+        {
+            const fvPatchScalarField& pLengthSqr =
+                lengthSqr.boundaryField()[patchI];
+
+            const scalarField a(pLengthSqr.patchInternalField());
+            scalarField b(a);
+
+            if (pLengthSqr.coupled())
+            {
+                b = pLengthSqr.patchNeighbourField();
+            }
+
+            scalarField& pLengthSqrf = boundaryFieldRef(lengthSqrf)[patchI];
+
+            forAll(pLengthSqrf, faceI)
+            {
+                const scalar s = a[faceI] + b[faceI];
+
+                pLengthSqrf[faceI] =
+                    s > 0 ? 2.0*a[faceI]*b[faceI]/s : 0.0;
+            }
+        }
+
+        fvScalarMatrix phiEqn
+        (
+            fvm::Sp(dimensionedScalar("one", dimless, 1.0), phi)
+          - fvm::laplacian(lengthSqrf, phi, "laplacian(" + phi.name() + ")")
+         == source
+        );
+
+        phiEqn.solve();
+    }
 }
 
 
@@ -3316,28 +3475,43 @@ namespace
     // sides' stiffness scales. Every weighting is symmetric in the two
     // sides, so that the result does not depend on which is the owner, nor
     // on the order of the materials
+    // The interface traction weightings, in the order of their indices
+    const char* const interfaceWeightingNames[] =
+    {
+        "average", "harmonic", "stiffnessWeighted", "stiffer", "softer"
+    };
+    const Foam::label nInterfaceWeightings = 5;
+    enum interfaceWeighting
+    {
+        averageWeighting,
+        harmonicWeighting,
+        stiffnessWeighting,
+        stifferWeighting,
+        softerWeighting
+    };
+
     Foam::scalar interfaceOwnWeight
     (
-        const Foam::word& weighting,
+        const Foam::label weighting,
         const Foam::scalar aOwn,
         const Foam::scalar aNei
     )
     {
-        if (weighting == "harmonic")
+        if (weighting == harmonicWeighting)
         {
             // The more compliant side counts more
             return aNei/(aOwn + aNei);
         }
-        else if (weighting == "stiffnessWeighted")
+        else if (weighting == stiffnessWeighting)
         {
             // The stiffer side counts more
             return aOwn/(aOwn + aNei);
         }
-        else if (weighting == "stiffer" && aOwn != aNei)
+        else if (weighting == stifferWeighting && aOwn != aNei)
         {
             return (aOwn > aNei) ? 1.0 : 0.0;
         }
-        else if (weighting == "softer" && aOwn != aNei)
+        else if (weighting == softerWeighting && aOwn != aNei)
         {
             return (aOwn < aNei) ? 1.0 : 0.0;
         }
@@ -3514,6 +3688,41 @@ namespace
 }
 
 
+Foam::label Foam::solidModel::interfaceTractionWeighting() const
+{
+    if (interfaceTractionWeighting_ == -1)
+    {
+        const word weighting
+        (
+            highOrderCoeffsDict().lookupOrDefault<word>
+            (
+                "interfaceTractionWeighting",
+                "average"
+            )
+        );
+
+        for (label i = 0; i < nInterfaceWeightings; ++i)
+        {
+            if (weighting == interfaceWeightingNames[i])
+            {
+                interfaceTractionWeighting_ = i;
+            }
+        }
+
+        if (interfaceTractionWeighting_ == -1)
+        {
+            FatalIOErrorInFunction(highOrderCoeffsDict())
+                << "Unknown interfaceTractionWeighting '" << weighting << "'."
+                << nl << "    Valid weightings are average, harmonic, "
+                << "stiffnessWeighted, stiffer and softer"
+                << exit(FatalIOError);
+        }
+    }
+
+    return interfaceTractionWeighting_;
+}
+
+
 void Foam::solidModel::combineInterfaceTraction
 (
     surfaceVectorField& traction,
@@ -3521,30 +3730,7 @@ void Foam::solidModel::combineInterfaceTraction
     const volScalarField& impK
 ) const
 {
-    const word weighting
-    (
-        highOrderCoeffsDict().lookupOrDefault<word>
-        (
-            "interfaceTractionWeighting",
-            "average"
-        )
-    );
-
-    if
-    (
-        weighting != "average"
-     && weighting != "harmonic"
-     && weighting != "stiffnessWeighted"
-     && weighting != "stiffer"
-     && weighting != "softer"
-    )
-    {
-        FatalIOErrorInFunction(highOrderCoeffsDict())
-            << "Unknown interfaceTractionWeighting '" << weighting << "'."
-            << nl << "    Valid weightings are average, harmonic, "
-            << "stiffnessWeighted, stiffer and softer"
-            << exit(FatalIOError);
-    }
+    const label weighting = interfaceTractionWeighting();
 
     // The internal interface faces are those with neighbour-side points
     const labelList rowSizes(gradDQuadNei().sizes());
@@ -3622,11 +3808,6 @@ void Foam::solidModel::combineInterfaceTraction
     // one with no faces, whose interface face list is empty
     const boolList& interfaceFace =
         displacementLeastSquares().stencil().materialInterfaceFace();
-
-    if (!returnReduce(!interfaceFace.empty(), orOp<bool>()))
-    {
-        return;
-    }
 
     const label nInternalFaces = mesh().nInternalFaces();
     vectorField otherTraction
@@ -3776,42 +3957,70 @@ void Foam::solidModel::interfaceSeriesStiffness
 }
 
 
+Foam::scalar Foam::solidModel::interfaceStabilisationScale() const
+{
+    if (interfaceStabilisationScale_ < 0)
+    {
+        if (momentumStabilisation().type() == "multiple")
+        {
+            FatalErrorInFunction
+                << "The multiple momentum stabilisation is not supported "
+                << "with more than one material and the high-order face "
+                << "quadrature: on the faces between two materials its "
+                << "penalty would be rescaled by its outer scaleFactor "
+                << "alone." << nl
+                << "    With high order it can combine only alpha models, "
+                << "which is the same as one alpha model whose scaleFactor "
+                << "is the outer scaleFactor times the sum of theirs: use "
+                << "that" << exit(FatalError);
+        }
+
+        const scalar interfaceScale
+        (
+            highOrderCoeffsDict().lookupOrDefault<scalar>
+            (
+                "interfaceStabilisationScaleFactor",
+                1.0
+            )
+        );
+        const scalar scale = momentumStabilisation().scaleFactor();
+
+        // With the combined interface stencil both sides are one
+        // reconstruction, so the stabilisation need not hold them together
+        // and interfaceStabilisationScaleFactor 0 (no stabilisation on these
+        // faces) is allowed
+        const bool combinedInterface = jointFitMaterialInterface(mesh());
+
+        if
+        (
+            scale <= 0
+         || interfaceScale < 0
+         || (interfaceScale == 0 && !combinedInterface)
+        )
+        {
+            FatalIOErrorInFunction(highOrderCoeffsDict())
+                << "With more than one material, the momentum stabilisation "
+                << "is all that holds the two sides of a material interface "
+                << "together, so its scaleFactor (" << scale << ") and "
+                << "interfaceStabilisationScaleFactor (" << interfaceScale
+                << ") must be positive" << exit(FatalIOError);
+        }
+
+        interfaceStabilisationScale_ = interfaceScale;
+    }
+
+    return interfaceStabilisationScale_;
+}
+
+
 void Foam::solidModel::addInterfaceStabilisation
 (
     surfaceVectorField& traction,
     const surfaceScalarField& impKf
 ) const
 {
-    const scalar interfaceScale
-    (
-        highOrderCoeffsDict().lookupOrDefault<scalar>
-        (
-            "interfaceStabilisationScaleFactor",
-            1.0
-        )
-    );
+    const scalar interfaceScale = interfaceStabilisationScale();
     const scalar scale = momentumStabilisation().scaleFactor();
-
-    // Local option: with the combined interface stencil both sides are one
-    // reconstruction, so the stabilisation need not hold them together and
-    // interfaceStabilisationScaleFactor 0 (no stabilisation on these faces,
-    // the earlier local scheme) is allowed
-    const bool combinedInterface = jointFitMaterialInterface(mesh());
-
-    if
-    (
-        scale <= 0
-     || interfaceScale < 0
-     || (interfaceScale == 0 && !combinedInterface)
-    )
-    {
-        FatalIOErrorInFunction(highOrderCoeffsDict())
-            << "With more than one material, the momentum stabilisation is "
-            << "all that holds the two sides of a material interface "
-            << "together, so its scaleFactor (" << scale << ") and "
-            << "interfaceStabilisationScaleFactor (" << interfaceScale
-            << ") must be positive" << exit(FatalIOError);
-    }
 
     // faceVector holds scale times the jump term: add the difference
     const scalar extra = interfaceScale/scale - 1.0;
@@ -4313,6 +4522,50 @@ Foam::autoPtr<Foam::solidModel> Foam::solidModel::New
         modelPtr->smoothHydrostaticStress();
     }
 
+    // Likewise for the implicit-gradient fields: a model that does not solve
+    // them would leave them at their initial values
+    if
+    (
+        hasMechProps
+     && modelPtr->mechanicalManager().implicitGradientFieldNames().size()
+    )
+    {
+        const wordList names
+        (
+            modelPtr->mechanicalManager().implicitGradientFieldNames()
+        );
+
+        if (!modelPtr->supportsImplicitGradientFields())
+        {
+            FatalErrorIn("solidModel::New(Time&, const word&)")
+                << "The mechanical constitutive laws read the "
+                << "implicit-gradient fields " << names << ", and solid model "
+                << modelType << " cannot solve them." << nl
+                << "    They are solved by the updated Lagrangian, total "
+                << "Lagrangian and linear geometry total displacement "
+                << "models, with the cell-centred stress."
+                << exit(FatalError);
+        }
+
+        if
+        (
+            modelPtr->solutionAlg()
+         != solutionAlgorithm::IMPLICIT_SEGREGATED
+        )
+        {
+            FatalErrorIn("solidModel::New(Time&, const word&)")
+                << "The mechanical constitutive laws read the "
+                << "implicit-gradient fields " << names << ", and the "
+                << modelType << " solution algorithm is "
+                << solutionAlgorithmNames_[modelPtr->solutionAlg()] << "."
+                << nl
+                << "    The fields are solved once per outer iteration, "
+                << "lagged, which only the implicitSegregated algorithm "
+                << "converges."
+                << exit(FatalError);
+        }
+    }
+
     return modelPtr;
 }
 
@@ -4446,6 +4699,9 @@ void Foam::solidModel::clearLeastSquaresData()
 {
     gradDQuadPtr_.clear();
     sigmaQuadPtr_.clear();
+    gradDQuadNeiPtr_.clear();
+    gradDQuadNei0Ptr_.clear();
+    sigmaQuadNeiPtr_.clear();
     leastSquaresReconstruction::New(mesh()).clear();
 }
 

@@ -22,12 +22,21 @@ Description
     Constructs cell- and face-centred stencils for least-squares
     reconstruction using a nearest-neighbour strategy.
 
-    For local stencils, neighbouring cells are identified using layered
-    topological searches on the fvMesh. For non-local (remote) contributions
-    in parallel runs, candidate cells are identified using spatial bounding
-    boxes and exchanged between processors via MPI. Remote stencil entries
-    are stored using global indices and geometric information to ensure
-    consistency across processor boundaries.
+    The candidates of a face stencil are collected by a layered walk
+    through cell neighbours, from the face's cells, until there are enough
+    of them; the stencil is then the nearest of them to the face centre,
+    with any candidate as near as the last one within a relative tolerance,
+    so that cells at equal distances are all in the stencil or all out.
+    With more than one material the walk keeps to one connected region of
+    one material.
+
+    In parallel the walk continues across processor faces in global
+    numbering, so that a stencil holds the cells of the serial one whatever
+    the decomposition. Remote candidates are first found with spatial
+    bounding boxes (each processor's faces, grown by a multiple of the
+    first-halo depth), and their centres and neighbours are exchanged once.
+    When a walk reaches a cell beyond them, they are searched for again
+    further out. Remote stencil entries are stored using global indices.
 
     Face-centred stencils are constructed first, and corresponding
     cell-centred stencils are subsequently assembled by combining the
@@ -94,9 +103,6 @@ class leastSquaresStencil
          //- Stencil size for cells
         const label Nc_;
 
-        //- Marked cells at processor boundary
-        mutable autoPtr<boolList> procCellsPtr_;
-
         //- Face-centred least-squares stencils (global cell IDs)
         mutable autoPtr<CompactListList<label>> facesStencilPtr_;
 
@@ -154,6 +160,26 @@ class leastSquaresStencil
         mutable autoPtr<CompactListList<label>>
             interfaceNeighbourFacesStencilPtr_;
 
+        //- In parallel, for each boundary face (indexed from the first
+        //  boundary face): the global index of the cell on the other side of
+        //  a processor face, unless the face lies between two materials, and
+        //  -1 for every other face
+        mutable autoPtr<labelList> coupledFaceNeighbourPtr_;
+
+        //- In parallel, the neighbours of each remote stencil candidate
+        //  (in its own material region, with more than one material), in
+        //  global indices, through internal and processor faces alike. Held
+        //  only while the face stencils are built
+        mutable autoPtr<Map<labelList>> remoteRegionNeighboursPtr_;
+
+        //- The cell centre of each remote stencil candidate, by global cell
+        //  index. Held only while the face stencils are built
+        mutable autoPtr<Map<vector>> remoteCandidateCentresPtr_;
+
+        //- Number of face stencils on this rank whose neighbour walk reached
+        //  a remote cell that was not exchanged as a candidate
+        mutable label nIncompleteWalks_;
+
     // Private Member Functions
 
         //- Disallow default bitwise copy construct
@@ -171,9 +197,6 @@ class leastSquaresStencil
         //- Get average depth of first-halo cells for each processors
         List<scalar> calcFirstHaloDepth() const;
 
-        //- Mark cells at processor boundary
-        void calcProcessorCells() const;
-
         //- Calculate the material region of every local cell (empty with a
         //  single material) and mark the material interface faces. A
         //  material interface may lie on internal faces and on plain
@@ -182,10 +205,19 @@ class leastSquaresStencil
         //  refused
         void calcCellRegion() const;
 
-        //- Collect the material regions of the remote stencil candidates
+        //- Calculate the processor face neighbours
+        void calcCoupledFaceNeighbours() const;
+
+        //- The processor face neighbours
+        const labelList& coupledFaceNeighbour() const;
+
+        //- In parallel, collect the cell centres and neighbours of the
+        //  remote stencil candidates, and with more than one material their
+        //  material regions
         void calcRemoteRegions
         (
             const List<labelList>& remoteCells,
+            const List<vectorField>& remoteCellsCentres,
             const labelList& procToQuery
         ) const;
 
@@ -235,19 +267,27 @@ class leastSquaresStencil
             const labelList& procToQuery
         ) const;
 
-        //- Build face stencil
         //- Build the stencil of a face. Its cells are of the face's material
         //  region (faceRegion), or of region stencilRegion when that is
         //  given (>= 0)
         labelList buildFacesStencil
         (
             const label faceI,
-            const List<labelList>& remoteCells,
-            const List<vectorField>& remoteCellsCentres,
             const scalar relTol = 1e-8,
             const scalar overSampleFactor = 1.5,
-            const scalar searchExpansionFactor = 1.3,
             const label stencilRegion = -1
+        ) const;
+
+        //- Build the stencil of a face in parallel: the cells are collected
+        //  by walking through neighbours (of the stencil's material region,
+        //  -1 for any), across processor faces as within a processor, so
+        //  the candidates are those of the serial walk
+        labelList buildParallelFacesStencil
+        (
+            const label faceI,
+            const label stencilRegion,
+            const label nbOfCandidates,
+            const scalar relTol
         ) const;
 
         //- Filter unused cells and store cells IDs and their cell centres
@@ -259,6 +299,14 @@ class leastSquaresStencil
 
         //- Calculate faces stencil
         void calcFacesStencil() const;
+
+        //- Build the face stencils once, with the remote candidates searched
+        //  for within haloScale first-halo depths of this processor's faces
+        void buildFacesStencils
+        (
+            const List<scalar>& neighbourHaloDepth,
+            const scalar haloScale
+        ) const;
 
         //- Calculate cells stencil
         void calcCellsStencil(const scalar relTol = 1e-8) const;
@@ -295,9 +343,6 @@ public:
 
         //- Return overall cell stencil size using cell faces stencils
         tmp<labelField> cellFacesStencilSize() const;
-
-        //- Marked cells at processor boundary
-        const boolList& procCells() const;
 
         //- Returns face stencils (global indexing)
         const CompactListList<label>& facesStencil() const;

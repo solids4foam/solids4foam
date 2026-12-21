@@ -40,7 +40,8 @@ if [[ -z "${PETSC_DIR:-}" ]]; then
     echo "SKIP: PETSc is not installed"; exit 0
 fi
 
-# A copy of the high-order variant of the case
+# A copy of the high-order variant of the case, with movingLeastSquares (the
+# only scheme that takes jointFit) in place of its kExactLeastSquares
 make_case() {
     local dir="$1" item
     rm -rf "${dir}"; mkdir -p "${dir}"
@@ -55,6 +56,8 @@ make_case() {
         "${dir}/constant/solidProperties"
     cp "${dir}/system/fvSchemes.highOrder" "${dir}/system/fvSchemes"
     cp "${dir}/system/fvSolution.highOrder" "${dir}/system/fvSolution"
+    sed -i "s/type kExactLeastSquares;/type movingLeastSquares;/" \
+        "${dir}/constant/solidProperties"
     sed -i "s/^writePrecision .*/writePrecision  15;/" \
         "${dir}/system/controlDict"
 }
