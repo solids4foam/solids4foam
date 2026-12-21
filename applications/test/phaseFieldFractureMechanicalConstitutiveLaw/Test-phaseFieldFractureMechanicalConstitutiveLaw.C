@@ -272,8 +272,18 @@ public:
 
         manager_.updateStressFiniteStrain
         (
-            topo_, Ff, F0f, Finv, Finv0, J, J0, dt_, sigma,
-            nullptr, nullptr, tangentRequest::none
+            topo_,
+            Ff,
+            F0f,
+            Finv,
+            Finv0,
+            J,
+            J0,
+            dt_,
+            sigma,
+            nullptr,
+            nullptr,
+            tangentRequest::none
         );
 
         F0_ = F;
@@ -290,7 +300,14 @@ public:
 
         manager_.updateStressSmallStrain
         (
-            topo_, g, g0, dt_, sigma, nullptr, nullptr, tangentRequest::none
+            topo_,
+            g,
+            g0,
+            dt_,
+            sigma,
+            nullptr,
+            nullptr,
+            tangentRequest::none
         );
 
         gradD0_ = gradD;
@@ -696,7 +713,9 @@ int main(int argc, char *argv[])
 
         managerDriver smallStrain
         (
-            mesh, "smallStrainPhaseField", lawDict(fracture + hardening)
+            mesh,
+            "smallStrainPhaseField",
+            lawDict(fracture + hardening)
         );
 
         scalar maxErr = 0;

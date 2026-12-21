@@ -3986,7 +3986,10 @@ void Foam::mechanicalConstitutiveLawManager::implicitGradientSource
         const scalarField* sourcePtr =
             implicitGradientSourceOf
             (
-                laws_[lawI], entry.states_[lawI], name, length,
+                laws_[lawI],
+                entry.states_[lawI],
+                name,
+                length,
                 coefficientPtr
             );
 

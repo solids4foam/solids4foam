@@ -29,7 +29,8 @@ namespace Foam
 {
     defineTypeNameAndDebug
     (
-        linearElasticMisesPlasticPhaseFieldFractureMechanicalConstitutiveLaw, 1
+        linearElasticMisesPlasticPhaseFieldFractureMechanicalConstitutiveLaw,
+        1
     );
     addToRunTimeSelectionTable
     (
@@ -338,7 +339,11 @@ evaluate
 
     evaluateElasticPredictor
     (
-        epsilonETrial, inputs, state, epsilonE, response
+        epsilonETrial,
+        inputs,
+        state,
+        epsilonE,
+        response
     );
 
     forAll(epsilonP, i)
@@ -517,7 +522,8 @@ reportDiagnostics
 
     reportMisesPlasticDiagnostics
     (
-        debug, SubList<mechanicalConstitutiveLawDiagnostic>(diagnostics, 3)
+        debug,
+        SubList<mechanicalConstitutiveLawDiagnostic>(diagnostics, 3)
     );
 
     Info<< "Max local phase field A/(1 + A) = " << diagnostics[3].value()
