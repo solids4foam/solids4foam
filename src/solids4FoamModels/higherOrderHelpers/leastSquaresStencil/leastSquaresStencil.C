@@ -1429,10 +1429,12 @@ void leastSquaresStencil::calcFacesStencil() const
     // With more than one material in parallel, the stencils are walked
     // through neighbours across processors, and a walk can need a remote
     // cell beyond the candidates exchanged. The candidates are then searched
-    // for again further out, until every walk is complete. Otherwise one
-    // pass
+    // for again further out, until every walk is complete: a few times
+    // twice as far, then over the whole mesh, which completes every walk.
+    // Otherwise one pass
     scalar haloScale = haloDepthScale_;
-    const label maxPasses = 10;
+    const label nDoublings = 3;
+    bool wholeMesh = false;
 
     for (label passI = 0; ; ++passI)
     {
@@ -1453,21 +1455,39 @@ void leastSquaresStencil::calcFacesStencil() const
             break;
         }
 
-        if (passI + 1 >= maxPasses)
+        if (wholeMesh)
         {
             FatalErrorInFunction
                 << nIncomplete << " face stencils need cells beyond the "
-                << "remote candidates after " << maxPasses << " searches"
-                << exit(FatalError);
+                << "remote candidates, which cover the whole mesh"
+                << abort(FatalError);
         }
 
-        haloScale *= 2;
+        if (passI < nDoublings)
+        {
+            haloScale *= 2;
+        }
+        else
+        {
+            // A halo as deep as the mesh is wide reaches every cell. A
+            // processor with no processor faces has no halo depth, and no
+            // walk that leaves it
+            const scalar meshSpan =
+                mag(gMax(mesh_.points()) - gMin(mesh_.points()));
+            const scalar haloDepth = max(neighbourHaloDepth);
+
+            if (haloDepth > 0)
+            {
+                haloScale = max(haloScale, 2*meshSpan/haloDepth);
+            }
+
+            wholeMesh = true;
+        }
 
         if (debug)
         {
             Info<< "leastSquaresStencil: " << nIncomplete << " face stencils "
-                << "need more remote candidates; haloDepthScale "
-                << haloScale << endl;
+                << "need more remote candidates" << endl;
         }
     }
 
