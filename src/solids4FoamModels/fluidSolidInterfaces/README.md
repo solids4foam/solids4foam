@@ -241,11 +241,27 @@ Velocity-based solvers are path dependent: the interior mesh is advanced from
 its current state each time step, so under periodic or long-running motion the
 interior mesh can drift cycle after cycle and periodic quantities of interest
 may not become stationary. A displacement-based solver, e.g.
-`displacementLaplacian` with the same `diffusivity`, always solves from the
-reference points, so the mesh for a given interface position does not depend
-on how the interface got there. It is recommended for periodic or
-long-running FSI cases; add a `0/fluid/pointDisplacement` file, with
+`displacementLaplacian` with the same `diffusivity`, solves for the total
+displacement from the reference points, so the motion does not accumulate. Its
+equation is discretised on the current mesh, so the mesh still depends weakly
+on the previous one. A displacement-based solver is recommended for periodic
+or long-running FSI cases; add a `0/fluid/pointDisplacement` file, with
 `fixedValue` on the FSI patches, in place of `pointMotionU`.
+
+The solver solves once per coupling iteration, so the non-orthogonal correction
+of `laplacian(diffusivity,cellDisplacement)` comes from the previous iteration.
+In the `mokLidDrivenCavity` tutorial, on a strongly non-orthogonal 128 x 128
+mesh, this lagged correction does not settle: with the mesh fixed on the side
+walls the mesh motion diverges, and with the mesh sliding along them the
+coupling stalls. With an `uncorrected` scheme the tutorial settings complete
+with either wall condition there, although with fixed walls and stricter
+coupling settings the coupling still stalls on the finest meshes. This is a
+case-specific workaround, shown only for that tutorial, not a general
+recommendation: dropping the correction changes the mesh equation, not only its
+convergence, so the moved mesh, its quality and the coupled results can change.
+Before using it in another case, check the mesh quality through the largest
+deformation (e.g. `checkMesh` on the written times), and check the results
+against a `corrected` run where one completes.
 
 The `displacement` coupler sets the interface value from the current geometry,
 `points + increment - points0`, rather than accumulating increments, so it is
