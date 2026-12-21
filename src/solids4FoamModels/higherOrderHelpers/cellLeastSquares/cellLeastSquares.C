@@ -128,6 +128,17 @@ cellLeastSquares::faceBoundaryDataCoeffs() const
 }
 
 
+const CompactListList<point>& cellLeastSquares::boundaryDataPoints() const
+{
+    if (boundaryDataPointsPtr_.valid())
+    {
+        return autoPtrRef(boundaryDataPointsPtr_);
+    }
+
+    return quadrature().faceQuadPoints();
+}
+
+
 void cellLeastSquares::cellGradCoeffsAtPoint
 (
     const label cellI,
@@ -600,6 +611,10 @@ void cellLeastSquares::calcFaceGradCoeffs() const
         compactListListCRef(faceGradStencil());
     auto& faceQuadPoints =
         compactListListCRef(quadrature().faceQuadPoints());
+
+    // Points of the prescribed boundary data, which differ from the face
+    // quadrature points only on curved walls
+    auto& dataPoints = compactListListCRef(boundaryDataPoints());
 
     const labelUList& owner = mesh.owner();
     const labelUList& neighbour = mesh.neighbour();
@@ -1404,7 +1419,9 @@ void cellLeastSquares::calcFaceGradCoeffs() const
             {
                 const FixedList<label, 2>& address =
                     boundaryData[boundaryI];
-                const point& x = faceQuadPoints[address[0]][address[1]];
+                // The row sits where the value is given: at the face
+                // quadrature point, or at the matching point on a curved wall
+                const point& x = dataPoints[address[0]][address[1]];
                 const vector r = x - cellC;
                 componentPowers(r, rPow);
 
@@ -2272,6 +2289,8 @@ cellLeastSquares::cellLeastSquares
     faceGradCoeffsPtr_(),
     faceBoundaryDataStencilPtr_(),
     faceBoundaryDataCoeffsPtr_(),
+    boundaryDataPointsPtr_(),
+    boundaryDataPointsChecked_(false),
     cellConditionNumberPtr_()
 {
     if (polynomialOrder_ > 3 || polynomialOrder_ < 1)
@@ -2365,6 +2384,8 @@ void cellLeastSquares::clear() const
     faceGradCoeffsPtr_.clear();
     faceBoundaryDataStencilPtr_.clear();
     faceBoundaryDataCoeffsPtr_.clear();
+    boundaryDataPointsPtr_.clear();
+    boundaryDataPointsChecked_ = false;
     cellConditionNumberPtr_.clear();
 }
 

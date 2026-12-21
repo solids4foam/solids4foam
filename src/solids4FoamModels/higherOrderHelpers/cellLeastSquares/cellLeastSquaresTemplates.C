@@ -18,6 +18,7 @@ License
 \*---------------------------------------------------------------------------*/
 
 #include "cellLeastSquares.H"
+#include "patchQuadratureValues.H"
 
 namespace Foam
 {
@@ -154,6 +155,87 @@ void cellLeastSquares::exchangeProcessorPatchField
 
 
 template<class Type>
+void cellLeastSquares::setBoundaryDataPoints
+(
+    const GeometricField<Type, fvPatchField, volMesh>& vf
+) const
+{
+    if (boundaryDataPointsChecked_)
+    {
+        return;
+    }
+
+    boundaryDataPointsChecked_ = true;
+
+    bool curvedWall = false;
+
+    forAll(vf.boundaryField(), patchI)
+    {
+        if (!includePatchInStencils_[patchI])
+        {
+            continue;
+        }
+
+        const fvPatchField<Type>& pf = vf.boundaryField()[patchI];
+
+        autoPtr<CompactListList<point>> tWallPoints =
+            patchWallPoints(pf, quadrature());
+        autoPtr<CompactListList<Type>> tWallValues =
+            patchWallValues(pf, quadrature());
+
+        if (tWallPoints.valid() != tWallValues.valid())
+        {
+            FatalErrorInFunction
+                << "Patch field type " << pf.type() << " of field "
+                << vf.name() << " on patch " << pf.patch().name()
+                << " gives only one of wallPoints and wallValues"
+                << exit(FatalError);
+        }
+
+        if (!tWallPoints.valid())
+        {
+            continue;
+        }
+
+        if (boundaryDataPointsPtr_.empty())
+        {
+            boundaryDataPointsPtr_.set
+            (
+                new CompactListList<point>(quadrature().faceQuadPoints())
+            );
+        }
+
+        CompactListList<point>& dataPoints =
+            autoPtrRef(boundaryDataPointsPtr_);
+        auto& wallPoints = compactListListCRef(tWallPoints());
+        const label start = pf.patch().patch().start();
+
+        forAll(pf, patchFaceI)
+        {
+            forAll(wallPoints[patchFaceI], qpI)
+            {
+                dataPoints[start + patchFaceI][qpI] =
+                    wallPoints[patchFaceI][qpI];
+            }
+        }
+
+        curvedWall = true;
+    }
+
+    // Building the coefficients communicates, so every processor rebuilds
+    // them if any has a curved wall
+    reduce(curvedWall, orOp<bool>());
+
+    if (curvedWall)
+    {
+        faceGradCoeffsPtr_.clear();
+        faceBoundaryDataStencilPtr_.clear();
+        faceBoundaryDataCoeffsPtr_.clear();
+    }
+}
+
+
+template<class Type>
 void cellLeastSquares::fGrad
 (
     const GeometricField<Type, fvPatchField, volMesh>& vf,
@@ -161,6 +243,9 @@ void cellLeastSquares::fGrad
 ) const
 {
     typedef typename outerProduct<vector, Type>::type GradType;
+
+    // Before the coefficients below are built or bound
+    setBoundaryDataPoints(vf);
 
     // Preliminaries
     const fvMesh& mesh = mesh_;
@@ -496,8 +581,15 @@ void cellLeastSquares::fGrad
                 << abort(FatalError);
         }
 
+        // On a curved wall the values are given at its points, which the
+        // data rows use (setBoundaryDataPoints)
         autoPtr<CompactListList<Type>> patchValuesPtr =
-            patchFaceQuadValues(vf, patchI);
+            patchWallValues(pf, quadrature());
+
+        if (patchValuesPtr.empty())
+        {
+            patchValuesPtr.reset(patchFaceQuadValues(vf, patchI).ptr());
+        }
 #ifdef FOAMEXTEND
         CompactListList<Type>& patchValues = autoPtrRef(patchValuesPtr);
 #else

@@ -136,6 +136,15 @@ class cellLeastSquares
             List<CompactListList<vector>>
         > faceBoundaryDataCoeffsPtr_;
 
+        //- Points of the prescribed boundary data, in the layout of the face
+        //  quadrature points. When unset they are the face quadrature points;
+        //  a patch field that gives points on a curved wall (wallPoints)
+        //  sets them on its patch
+        mutable autoPtr<CompactListList<point>> boundaryDataPointsPtr_;
+
+        //- True once the patch fields were asked for points on a curved wall
+        mutable bool boundaryDataPointsChecked_;
+
         //- Cell condition number field of the least squares system
         mutable autoPtr<volScalarField> cellConditionNumberPtr_;
 
@@ -254,6 +263,9 @@ class cellLeastSquares
         const List<CompactListList<vector>>&
         faceBoundaryDataCoeffs() const;
 
+        //- Return the points of the prescribed boundary data
+        const CompactListList<point>& boundaryDataPoints() const;
+
         //- Solve using QR decomposition (Householder Method)
         QRSolution QRSolve
         (
@@ -312,6 +324,15 @@ class cellLeastSquares
             const processorFvPatch& procPatch,
             const Field<Type>& sendField,
             Field<Type>& receiveField
+        ) const;
+
+        //- Take the points of the prescribed boundary data from the patch
+        //  fields of vf that give points on a curved wall. Done once; the
+        //  face-gradient coefficients built before are cleared
+        template<class Type>
+        void setBoundaryDataPoints
+        (
+            const GeometricField<Type, fvPatchField, volMesh>& vf
         ) const;
 
         //- Evaluate the field gradient at internal- and processor-face

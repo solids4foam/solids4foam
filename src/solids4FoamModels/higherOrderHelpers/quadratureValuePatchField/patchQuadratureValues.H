@@ -181,6 +181,34 @@ void checkSameQuadraturePoints
 }
 
 
+//- Return true if values has one row per face of patch, with as many
+//  entries as the face has quadrature points in quad
+template<class T>
+bool sameQuadratureSizes
+(
+    const CompactListList<T>& values,
+    const fvPatch& patch,
+    const fvMeshQuadrature& quad
+)
+{
+    // faceQuadPoints is a list for the whole mesh
+    auto& faceQuadPoints = compactListListCRef(quad.faceQuadPoints());
+    auto& rows = compactListListCRef(values);
+    const label start = patch.patch().start();
+
+    bool sizesMatch = (rows.size() == patch.size());
+    for (label faceI = 0; sizesMatch && faceI < patch.size(); ++faceI)
+    {
+        sizesMatch =
+        (
+            rows[faceI].size() == faceQuadPoints[faceI + start].size()
+        );
+    }
+
+    return sizesMatch;
+}
+
+
 //- Return the values of patch field pf at the face quadrature points of quad
 template<class Type>
 autoPtr<CompactListList<Type>> patchQuadratureValues
@@ -189,10 +217,6 @@ autoPtr<CompactListList<Type>> patchQuadratureValues
     const fvMeshQuadrature& quad
 )
 {
-    // faceQuadPoints is a list for the whole mesh
-    auto& faceQuadPoints = compactListListCRef(quad.faceQuadPoints());
-    const label start = pf.patch().patch().start();
-
     const quadratureValuePatchField<Type>* qvpfPtr =
         dynamic_cast<const quadratureValuePatchField<Type>*>(&pf);
 
@@ -202,20 +226,7 @@ autoPtr<CompactListList<Type>> patchQuadratureValues
             qvpfPtr->quadratureValues(quad);
 
         // The values must match the quadrature points of quad on every face
-        auto& quadPointsValue =
-            compactListListCRef(autoPtrRef(tQuadPointsValue));
-
-        bool sizesMatch = (quadPointsValue.size() == pf.size());
-        for (label faceI = 0; sizesMatch && faceI < pf.size(); ++faceI)
-        {
-            sizesMatch =
-            (
-                quadPointsValue[faceI].size()
-             == faceQuadPoints[faceI + start].size()
-            );
-        }
-
-        if (!sizesMatch)
+        if (!sameQuadratureSizes(tQuadPointsValue(), pf.patch(), quad))
         {
             FatalErrorInFunction
                 << "Patch field type " << pf.type() << " of field "
@@ -258,6 +269,80 @@ autoPtr<CompactListList<Type>> patchQuadratureValues
     }
 
     return uniformQuadratureValues(pf, quad);
+}
+
+
+//- Return the points on the true (curved) wall that match the face
+//  quadrature points of quad on the patch of pf, in the layout of
+//  patchQuadratureValues. An empty pointer means that the patch faces are
+//  the wall
+template<class Type>
+autoPtr<CompactListList<point>> patchWallPoints
+(
+    const fvPatchField<Type>& pf,
+    const fvMeshQuadrature& quad
+)
+{
+    const quadratureValuePatchField<Type>* qvpfPtr =
+        dynamic_cast<const quadratureValuePatchField<Type>*>(&pf);
+
+    if (!qvpfPtr)
+    {
+        return autoPtr<CompactListList<point>>();
+    }
+
+    autoPtr<CompactListList<point>> tWallPoints = qvpfPtr->wallPoints(quad);
+
+    if
+    (
+        tWallPoints.valid()
+     && !sameQuadratureSizes(tWallPoints(), pf.patch(), quad)
+    )
+    {
+        FatalErrorInFunction
+            << "Patch field type " << pf.type() << " of field "
+            << internalFieldName(pf) << " on patch " << pf.patch().name()
+            << " returned a number of wall points per face that differs "
+            << "from the number of face quadrature points" << exit(FatalError);
+    }
+
+    return tWallPoints;
+}
+
+
+//- Return the values of patch field pf at patchWallPoints(pf, quad). An
+//  empty pointer means that the patch faces are the wall
+template<class Type>
+autoPtr<CompactListList<Type>> patchWallValues
+(
+    const fvPatchField<Type>& pf,
+    const fvMeshQuadrature& quad
+)
+{
+    const quadratureValuePatchField<Type>* qvpfPtr =
+        dynamic_cast<const quadratureValuePatchField<Type>*>(&pf);
+
+    if (!qvpfPtr)
+    {
+        return autoPtr<CompactListList<Type>>();
+    }
+
+    autoPtr<CompactListList<Type>> tWallValues = qvpfPtr->wallValues(quad);
+
+    if
+    (
+        tWallValues.valid()
+     && !sameQuadratureSizes(tWallValues(), pf.patch(), quad)
+    )
+    {
+        FatalErrorInFunction
+            << "Patch field type " << pf.type() << " of field "
+            << internalFieldName(pf) << " on patch " << pf.patch().name()
+            << " returned a number of wall values per face that differs "
+            << "from the number of face quadrature points" << exit(FatalError);
+    }
+
+    return tWallValues;
 }
 
 
