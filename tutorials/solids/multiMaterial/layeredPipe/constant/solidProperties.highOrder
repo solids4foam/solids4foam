@@ -53,8 +53,11 @@ linearGeometryTotalDisplacementCoeffs
 
         displacement
         {
-            // movingLeastSquares, kExactLeastSquares or pointLeastSquares
-            type movingLeastSquares;
+            // kExactLeastSquares, pointLeastSquares or movingLeastSquares.
+            // With more than one material, prefer the first two:
+            // movingLeastSquares converges more slowly at a material
+            // interface (see the README)
+            type kExactLeastSquares;
             polynomialOrder 3;
             faceStencilExtraCells 25;
             weightFunctionCoeffs

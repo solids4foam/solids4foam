@@ -169,7 +169,18 @@ does not depend on the order in which the materials are listed. A material
 interface may lie on a processor boundary, as with the `interface`
 decomposition: each processor then evaluates its own side, and the two sides'
 tractions are exchanged, giving the serial answer. A material interface on a
-cyclic patch is not supported.
+cyclic patch is not supported, nor is the `multiple` momentum stabilisation.
+
+The high-order variant uses `kExactLeastSquares`, and `pointLeastSquares` works
+equally well with more than one material. `movingLeastSquares` also runs, but
+converges more slowly at a material interface: on a manufactured solution with
+a planar interface, at polynomial order 3, its displacement error falls at
+about order 2.5 where the other two keep order 4. The likely reason is that a
+`movingLeastSquares` face is reconstructed by one fit centred on the face,
+which at an interface becomes two one-sided extrapolations, while the jump
+between the two sides is penalised through a different reconstruction.
+This tutorial cannot show the difference, as on its mesh every scheme's error
+is set by the second-order faceted representation of the circular interface.
 
 ```note
 For multi-material cases, solids4foam expects to find a cellZone for each

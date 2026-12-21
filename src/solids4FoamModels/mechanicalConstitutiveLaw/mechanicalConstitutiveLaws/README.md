@@ -162,14 +162,28 @@ meshed parts must be merged first, as in the `punch` tutorial.
 
 ### Multi-material limitations
 
-Some capabilities are single-material only, and fail with a clear error
-rather than silently giving a wrong answer:
+Some capabilities are single-material only or limited with more than one
+material. What is not supported fails with a clear error rather than silently
+giving a wrong answer:
+
+<!-- markdownlint-disable MD013 -->
 
 | Capability | Status with more than one material |
 | --- | --- |
-| Face-quadrature (high-order) gradient | Not implemented |
+| Face-quadrature (high-order) discretisation | `linearGeometryTotalDisplacement` and `nonLinearGeometryTotalLagrangianTotalDisplacement` only, with `highOrderJacobian false` |
+| `multiple` momentum stabilisation with high order | Refused |
+| Material interface on a cyclic or processorCyclic patch, with high order | Refused |
 | Hydrostatic stress smoothing (`solvePressureEqn`) | Refused |
 | `coupledPressureDisplacementSolid` | Refused |
+
+<!-- markdownlint-enable MD013 -->
+
+With the high-order discretisation and more than one material, use
+`kExactLeastSquares` or `pointLeastSquares`. On a manufactured solution with a
+planar material interface, both keep their fourth-order displacement
+convergence at polynomial order 3, while `movingLeastSquares` drops to about
+order 2.5. The `layeredPipe` tutorial describes how a face between two
+materials is evaluated.
 
 The vertex-centred solid model supports more than one material: each dual
 mesh face takes the law of the primary cell it lies in.

@@ -64,6 +64,15 @@ HIGH_ORDER_KSP_MAX=200
 # Parallel against serial, with the material interface on the processor
 # boundary: equal to the solver tolerance (about 1e-9 here)
 HIGH_ORDER_PARALLEL_REL_MAX=1e-7
+# The plate with a thin soft inclusion, parallel against serial in D and
+# sigma: the stencils are those of the serial run, so the two agree to
+# round-off (about 1e-14 measured, with a tight solver tolerance). A stencil
+# that reaches across the inclusion in parallel differs by about 1e-2 in D
+INCLUSION_PARALLEL_REL_MAX=1e-9
+# A restart of the plastic plate against the uninterrupted run: the same
+# computation, so equal to round-off (about 3e-14 measured). Restarting with
+# the neighbour-side plastic strain zeroed differs by about 2e-5
+RESTART_REL_MAX=1e-8
 
 R1=0.05
 R2=0.07
@@ -765,7 +774,7 @@ run_high_order_arm() {
 
     for d in "${dir}" "${swapped}"; do
         sed -i.bak \
-            "s/type movingLeastSquares;/type ${scheme};/" \
+            "s/type kExactLeastSquares;/type ${scheme};/" \
             "${d}/constant/solidProperties"
         rm -f "${d}/constant/solidProperties.bak"
     done
@@ -896,7 +905,7 @@ run_high_order_processor_interface_arm() {
     dir="${REGRESSION_ROOT}/${arm}"
 
     copy_case_to "${dir}"
-    sed -i.bak "s/type movingLeastSquares;/type ${scheme};/" \
+    sed -i.bak "s/type kExactLeastSquares;/type ${scheme};/" \
         "${dir}/constant/solidProperties"
     rm -f "${dir}/constant/solidProperties.bak"
 
@@ -993,6 +1002,348 @@ run_high_order_processor_interface_arm() {
     fi
 }
 
+# ------------------------------------------------------------
+# High order in parallel beside a thin region of another material
+# ------------------------------------------------------------
+# A 40 x 36 cell plate with a soft inclusion 3 cells wide and 20 tall (the
+# layeredPipe materials: E ratio 10), fixed on the left and pulled on the
+# right. The processor boundary runs parallel to the inclusion, two cells to
+# its left. The cells of the plate on the far side of the inclusion are in
+# the same material region and within reach of a stencil by distance, but a
+# stencil walked through neighbours of its own region goes around the
+# inclusion instead, as in serial; the parallel run must give the serial
+# answer to round-off
+write_inclusion_plate_case() {
+    local dir="$1"
+    local scheme="$2"
+
+    copy_case_to "${dir}"
+    sed -i.bak "s/type kExactLeastSquares;/type ${scheme};/" \
+        "${dir}/constant/solidProperties"
+    rm -f "${dir}/constant/solidProperties.bak"
+
+    # A tight solver tolerance, so that serial and parallel agree to
+    # round-off
+    awk '{ print } /snes_type newtonls;/ { print "            snes_rtol \"1e-12\";" }' \
+        "${dir}/system/fvSolution" > "${dir}/system/fvSolution.tmp"
+    mv "${dir}/system/fvSolution.tmp" "${dir}/system/fvSolution"
+
+    cat > "${dir}/system/blockMeshDict" << 'MESHEOF'
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      blockMeshDict;
+}
+
+convertToMeters 0.001;
+
+vertices
+(
+    (0 0 0) (40 0 0) (40 36 0) (0 36 0)
+    (0 0 1) (40 0 1) (40 36 1) (0 36 1)
+);
+
+blocks
+(
+    hex (0 1 2 3 4 5 6 7) (40 36 1) simpleGrading (1 1 1)
+);
+
+boundary
+(
+    left { type patch; faces ((0 4 7 3)); }
+    right { type patch; faces ((1 2 6 5)); }
+    topAndBottom { type patch; faces ((3 7 6 2) (0 1 5 4)); }
+    frontAndBack { type empty; faces ((0 3 2 1) (4 5 6 7)); }
+);
+MESHEOF
+
+    cat > "${dir}/0/D" << 'DEOF'
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volVectorField;
+    object      D;
+}
+
+dimensions      [0 1 0 0 0 0 0];
+
+internalField   uniform (0 0 0);
+
+boundaryField
+{
+    left
+    {
+        type            fixedDisplacement;
+        value           uniform (0 0 0);
+    }
+    right
+    {
+        type            solidTraction;
+        traction        uniform (1e6 0 0);
+        pressure        uniform 0;
+        value           uniform (0 0 0);
+    }
+    topAndBottom
+    {
+        type            solidTraction;
+        traction        uniform (0 0 0);
+        pressure        uniform 0;
+        value           uniform (0 0 0);
+    }
+    frontAndBack
+    {
+        type            empty;
+    }
+}
+DEOF
+
+    # The inclusion is the soft inner material, in cells 22-24 in x and 8-27
+    # in y; the simple decomposition cuts at x = 20 mm
+    cat > "${dir}/batch.setSet" << 'SETEOF'
+cellSet inner new boxToCell (0.022 0.008 -1) (0.025 0.028 1)
+cellSet outer new cellToCell inner
+cellSet outer invert
+SETEOF
+
+    # No sampling: the tutorial's sample line is the pipe's
+    cat > "${dir}/Allrun" << 'RUNEOF'
+#!/bin/bash
+. $WM_PROJECT_DIR/bin/tools/RunFunctions
+source solids4FoamScripts.sh
+
+solids4Foam::convertCaseFormat .
+solids4Foam::runApplication blockMesh
+solids4Foam::runApplication setSet -batch batch.setSet
+solids4Foam::runApplication setsToZones
+
+if [[ "${1:-}" == parallel ]]
+then
+    cp system/decomposeParDict.simple system/decomposeParDict
+    solids4Foam::runApplication decomposePar
+    solids4Foam::runParallel solids4Foam
+    solids4Foam::runApplication reconstructPar -latestTime
+else
+    solids4Foam::runApplication solids4Foam
+fi
+RUNEOF
+    chmod +x "${dir}/Allrun"
+}
+
+run_inclusion_plate_arm() {
+    local scheme="$1"
+    local arm="highOrder-${scheme}-inclusionPlate"
+    local serial="${REGRESSION_ROOT}/${arm}"
+    local parallel="${REGRESSION_ROOT}/${arm}-parallel"
+    local d
+
+    write_inclusion_plate_case "${serial}" "${scheme}"
+    write_inclusion_plate_case "${parallel}" "${scheme}"
+
+    ( cd "${serial}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+    ( cd "${parallel}" && run_bounded ./Allrun parallel \
+        > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+
+    for d in "${serial}" "${parallel}"; do
+        if ! grep -q "^End" "${d}/${SOLVER_LOGFILE}" 2>/dev/null
+        then
+            echo "FAIL: ${arm}: $(basename "${d}") did not run to completion"
+            failures=$((failures + 1))
+            return
+        fi
+    done
+
+    if [[ ! -d "${parallel}/processor1" ]]
+    then
+        echo "FAIL: ${arm}: did not run in parallel"
+        failures=$((failures + 1))
+        return
+    fi
+
+    local t fld cmp rel max1 max2
+    t="$(solids4Foam::latestTime "${serial}")"
+
+    for fld in D sigma; do
+        if ! cmp=$(compare_internal_vector_fields \
+            "${serial}/${t}/${fld}" "${parallel}/${t}/${fld}")
+        then
+            echo "FAIL: ${arm}: could not compare ${fld} with the serial run"
+            failures=$((failures + 1))
+            continue
+        fi
+
+        read -r rel max1 max2 <<< "${cmp}"
+
+        if awk "BEGIN {exit !(${rel} < ${INCLUSION_PARALLEL_REL_MAX})}"
+        then
+            printf "PASS: %s: parallel %s differs from serial by %.4g\n" \
+                "${arm}" "${fld}" "${rel}"
+        else
+            printf "FAIL: %s: parallel %s differs from serial by %.4g\n" \
+                "${arm}" "${fld}" "${rel}"
+            failures=$((failures + 1))
+        fi
+    done
+}
+
+# ------------------------------------------------------------
+# High-order restart with plastic history on both sides of an interface
+# ------------------------------------------------------------
+# The inclusion plate, both materials elastoplastic, pulled in steps of 1 s:
+# one run goes straight to t = 8, the other stops at t = 6, after points on
+# both sides of the interface have yielded, and continues to t = 8. The
+# neighbour side of each interface face has its own plastic history, which
+# the restart must read back; the two displacements must agree
+setup_restart_case() {
+    local dir="$1"
+    local end_time="$2"
+
+    write_inclusion_plate_case "${dir}" kExactLeastSquares
+
+    # Default solver tolerance: a plastic step does not reach the tight one
+    grep -v snes_rtol "${dir}/system/fvSolution" \
+        > "${dir}/system/fvSolution.tmp"
+    mv "${dir}/system/fvSolution.tmp" "${dir}/system/fvSolution"
+
+    # Second order in space, which the plastic steps converge with, and the
+    # fields a restart needs
+    awk '
+        /polynomialOrder 3;/ { sub(/3;/, "2;") }
+        /faceStencilExtraCells 25;/ { sub(/25;/, "10;") }
+        { print }
+        /solutionAlgorithm/ { print "    restart yes;" }' \
+        "${dir}/constant/solidProperties" > "${dir}/constant/solidProperties.tmp"
+    mv "${dir}/constant/solidProperties.tmp" "${dir}/constant/solidProperties"
+
+    # Both materials elastoplastic, in plane strain, which the plastic law
+    # needs
+    awk '
+        $1 == "planeStress" { print "planeStress     no;"; next }
+        $1 == "type" && $2 == "linearElastic;" {
+            print "        type            linearElasticMisesPlastic;"
+            next
+        }
+        { print }
+        $1 == "nu" {
+            print "        \"file|fileName\" \"$FOAM_CASE/constant/plasticStrainVsYieldStress\";"
+            print "        outOfBounds     clamp;"
+        }' \
+        "${dir}/constant/mechanicalProperties" \
+        > "${dir}/constant/mechanicalProperties.tmp"
+    mv "${dir}/constant/mechanicalProperties.tmp" \
+        "${dir}/constant/mechanicalProperties"
+
+    awk '
+        /traction        uniform \(1e6 0 0\);/ {
+            print "        tractionSeries"
+            print "        {"
+            print "            \"fileName|file\" \"$FOAM_CASE/constant/timeVsTraction\";"
+            print "            outOfBounds clamp;"
+            print "        }"
+            next
+        }
+        { print }' "${dir}/0/D" > "${dir}/0/D.tmp"
+    mv "${dir}/0/D.tmp" "${dir}/0/D"
+
+    printf '(\n    (0 1e6)\n    (0.001 2e6)\n)\n' \
+        > "${dir}/constant/plasticStrainVsYieldStress"
+    printf '(\n    (0 (0 0 0))\n    (10 (1.3e6 0 0))\n)\n' \
+        > "${dir}/constant/timeVsTraction"
+
+    sed -i.bak \
+        -e 's/^deltaT .*/deltaT          1;/' \
+        -e 's/^writeInterval .*/writeInterval   1;/' \
+        -e "s/^endTime .*/endTime         ${end_time};/" \
+        "${dir}/system/controlDict"
+    rm -f "${dir}/system/controlDict.bak"
+}
+
+run_restart_arm() {
+    local arm="highOrder-restart"
+    local cont="${REGRESSION_ROOT}/${arm}-continuous"
+    local rest="${REGRESSION_ROOT}/${arm}-restarted"
+
+    setup_restart_case "${cont}" 8
+    setup_restart_case "${rest}" 6
+
+    ( cd "${cont}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+    ( cd "${rest}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+
+    local d
+    for d in "${cont}" "${rest}"; do
+        if ! grep -q "^End" "${d}/${SOLVER_LOGFILE}" 2>/dev/null
+        then
+            echo "FAIL: ${arm}: $(basename "${d}") did not run to completion"
+            failures=$((failures + 1))
+            return
+        fi
+    done
+
+    # The neighbour-side plastic history must be on disk, and plastic, or
+    # the restart would be exact without it
+    local f yielded=false
+    for f in "${rest}"/6/*_compactFaceInterfaceNeighbour_epsilonPEq; do
+        [[ -f "${f}" ]] || continue
+        if awk '
+            /^\($/ { inList = 1; next }
+            /^\)$/ { inList = 0 }
+            inList && $1 + 0 > 1e-12 { found = 1 }
+            END { exit !found }' "${f}"
+        then
+            yielded=true
+        fi
+    done
+
+    if [[ "${yielded}" == true ]]
+    then
+        echo "PASS: ${arm}: neighbour-side interface points have yielded" \
+            "by t = 6"
+    else
+        echo "FAIL: ${arm}: no neighbour-side plastic history at t = 6"
+        failures=$((failures + 1))
+        return
+    fi
+
+    sed -i.bak \
+        -e 's/^startFrom .*/startFrom       latestTime;/' \
+        -e 's/^endTime .*/endTime         8;/' \
+        "${rest}/system/controlDict"
+    rm -f "${rest}/system/controlDict.bak"
+
+    if ! ( cd "${rest}" && solids4Foam > log.solids4Foam.restart 2>&1 ) \
+        || ! grep -q "^End" "${rest}/log.solids4Foam.restart"
+    then
+        echo "FAIL: ${arm}: the restart did not finish"
+        failures=$((failures + 1))
+        return
+    fi
+
+    local cmp rel max1 max2
+    if ! cmp=$(compare_internal_vector_fields \
+        "${cont}/8/D" "${rest}/8/D")
+    then
+        echo "FAIL: ${arm}: could not compare D at t = 8"
+        failures=$((failures + 1))
+        return
+    fi
+
+    read -r rel max1 max2 <<< "${cmp}"
+
+    if awk "BEGIN {exit !(${rel} < ${RESTART_REL_MAX})}"
+    then
+        printf "PASS: %s: D at t = 8 differs from the uninterrupted run" \
+            "${arm}"
+        printf " by %.4g\n" "${rel}"
+    else
+        printf "FAIL: %s: D at t = 8 differs from the uninterrupted run" \
+            "${arm}"
+        printf " by %.4g\n" "${rel}"
+        failures=$((failures + 1))
+    fi
+}
+
 if [ "$CHECK_ONLY" = false ]; then
     run_parallel_arm interface
     run_parallel_arm simple
@@ -1015,6 +1366,10 @@ if [ "$CHECK_ONLY" = false ]; then
             emptyProcessor
         run_high_order_processor_interface_arm kExactLeastSquares \
             emptyProcessor
+        run_inclusion_plate_arm movingLeastSquares
+        run_inclusion_plate_arm kExactLeastSquares
+        run_inclusion_plate_arm pointLeastSquares
+        run_restart_arm
     fi
 fi
 

@@ -363,12 +363,21 @@ release. For complete commit-level details and contributor information, see the
   stabilisation holds the two sides together, with the series stiffness of
   the two materials and its own scale factor,
   `interfaceStabilisationScaleFactor` in `highOrderCoeffs` (default 1); a
-  weaker penalty can stall the Krylov solver. The result does not depend on
-  the order of the materials, and an interface on a processor boundary gives
-  the serial result; interfaces on cyclic and processorCyclic patches are
-  still refused. The `layeredPipe` tutorial gets high-order regression arms
-  that check all three schemes against the analytical solution, with the
-  materials in both orders and in parallel. Contributed in part by Li Chen.
+  weaker penalty can stall the Krylov solver; the `multiple` momentum
+  stabilisation is refused. The result does not depend on the order of the
+  materials, and an interface on a processor boundary gives the serial
+  result; interfaces on cyclic and processorCyclic patches are still refused.
+  In parallel, a stencil's cells are collected by walking through neighbours
+  of its own material region across processor faces as well, so a parallel
+  stencil is the serial one even beside a thin region of another material.
+  `kExactLeastSquares` or `pointLeastSquares` is recommended: at a material
+  interface `movingLeastSquares` converges at about order 2.5 instead of 4.
+  The `layeredPipe` tutorial's high-order variant uses `kExactLeastSquares`,
+  and gets regression arms that check all three schemes against the
+  analytical solution, with the materials in both orders and in parallel, a
+  plate with a thin inclusion that must give the serial answer in parallel,
+  and a restart with plastic history on both sides of the interface.
+  Contributed in part by Li Chen.
 - Non-local forms of `linearElasticMisesPlasticLemaitreDamage`
   (`nonLocal classic` or `effective`, with a `characteristicLength`): the
   stress is degraded by the implicit non-local damage of Peerlings et al.,
@@ -1633,6 +1642,13 @@ release. For complete commit-level details and contributor information, see the
   point already did, and a processor face forms it from the neighbour values
   the rank holds. A point-centred point takes the average of the law's cells
   around it. Both took the value of whichever cell was visited last.
+- A prescribed material state, such as a fibre direction, reaches a point on
+  a face between two materials from the law's own cell, not as the
+  interpolated face value, which blends the two materials. This applies to
+  every face topology, with the second-order discretisation too, so it
+  changes the results of a multi-material case that prescribes a state on a
+  face-based topology. Coupling inputs that are continuous across materials,
+  such as a temperature, still take the interpolated face value.
 - A law dictionary that still sets an entry only the removed legacy laws read,
   such as `pressureDisplacement`, `impKcoeff`, `tangentEps`, `regionName` or
   `pressureFieldRegion`, gives a warning naming it; the entries were ignored
