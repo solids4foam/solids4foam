@@ -267,13 +267,13 @@ Courant number rises from about 4 to 124 between $$t = 8.65$$ and 8.75 s, and
 the run aborts in the fluid solve at 8.75 s.
 
 The strict settings require both measures to meet the tolerance
-(`requireAllResidualMeasures yes`, `outerCorrTolerance 1e-5`,
-`couplingReuse 5` and `nOuterCorr 100` in `constant/fsiProperties.iqnils`)
-and allow up to 100 fluid outer correctors with residual control
-(`nOuterCorrectors 100`), with $$\Delta t = 0.025$$ s and the tutorial's
-mesh motion (UCD Sonic, solids4foam 62860e03f). With fixed walls the coupling
-then stalls near the midpoint peaks on the fine meshes: a step reaches the 100
-coupling iterations without meeting the tolerance:
+(`requireAllResidualMeasures yes`, `outerCorrTolerance 1e-5`, `couplingReuse 5`
+and `nOuterCorr 100` in `constant/fsiProperties.iqnils`) and allow up to 100
+fluid outer correctors with residual control (`nOuterCorrectors 100`), with the
+tutorial's mesh motion and, on the 96 x 96 and 128 x 128 meshes,
+$$\Delta t = 0.025$$ s (UCD Sonic, solids4foam 62860e03f). With fixed walls the
+coupling then stalls near the midpoint peaks on the fine meshes, where a step
+reaches the 100 coupling iterations without meeting the tolerance:
 
 - 96 x 96, zero-gradient interface pressure (as in the tutorial), six ranks:
   stalls at $$t = 14.475$$ s, with the residual between $$2 \times 10^{-5}$$
