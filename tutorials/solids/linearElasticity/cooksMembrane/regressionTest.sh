@@ -23,12 +23,22 @@ fi
 TOP_RIGHT_MIN=0.031
 TOP_RIGHT_MAX=0.033
 
+# petscSnesPressure: the nearly incompressible material
+# (mechanicalProperties.petscSnesPressure). The 20 x 20 mesh gives
+# 7.52867e-3 m on OpenFOAM.com (v2312 macOS, v2512 Linux) and OpenFOAM.org
+# (OpenFOAM-9 CI) with PETSc, and 7.52575e-3 m (0.04% lower) on foam-extend
+# 4.1 (CI), 2.6% below the converged 7.73e-3 m of Bijelonja et al. (2006). The
+# band is about 2% either side
+MIXED_TOP_RIGHT_MIN=0.0074
+MIXED_TOP_RIGHT_MAX=0.0077
+
 SOLVER_LOGFILE="log.solids4Foam"
 ALLRUN_LOGFILE="log.Allrun"
 
 APPROACHES=(
     segregated
     petscSnes
+    petscSnesPressure
     highOrder-movingLeastSquares
     highOrder-kExactLeastSquares
     highOrder-pointLeastSquares
@@ -42,6 +52,7 @@ GRADIENT_LOGFILE="log.Test-leastSquaresS4fGrad.serial"
 echo "============================================================"
 echo "cooksMembrane regression test"
 echo "Top-right displacement in [${TOP_RIGHT_MIN}, ${TOP_RIGHT_MAX}] m"
+echo "(petscSnesPressure: [${MIXED_TOP_RIGHT_MIN}, ${MIXED_TOP_RIGHT_MAX}] m)"
 echo "Gradient relative tolerance: ${GRADIENT_REL_TOL}"
 echo "============================================================"
 echo
@@ -276,6 +287,20 @@ run_patch_quadrature_values_test() {
 check_top_right_disp() {
     local approach="$1"
     local top_right_disp
+    local min="${TOP_RIGHT_MIN}"
+    local max="${TOP_RIGHT_MAX}"
+
+    if [[ "${approach}" == "petscSnesPressure" ]]; then
+        min="${MIXED_TOP_RIGHT_MIN}"
+        max="${MIXED_TOP_RIGHT_MAX}"
+        # The Newton solve must converge without a failed linear solve
+        if ! grep -q 'Nonlinear solve converged' "${CASE_DIR}/${SOLVER_LOGFILE}" \
+        || grep -q 'Linear solve did not converge' "${CASE_DIR}/${SOLVER_LOGFILE}"
+        then
+            echo "FAIL: petscSnesPressure did not converge cleanly"
+            return 1
+        fi
+    fi
 
     top_right_disp=$(extract_top_right_disp) || return 1
     if [[ -z "${top_right_disp}" ]]; then
@@ -283,7 +308,7 @@ check_top_right_disp() {
         return 1
     fi
 
-    if awk "BEGIN {exit !(${top_right_disp} >= ${TOP_RIGHT_MIN} && ${top_right_disp} <= ${TOP_RIGHT_MAX})}"; then
+    if awk "BEGIN {exit !(${top_right_disp} >= ${min} && ${top_right_disp} <= ${max})}"; then
         printf "PASS: Top-right displacement = %.6g\n" "${top_right_disp}"
         return 0
     fi

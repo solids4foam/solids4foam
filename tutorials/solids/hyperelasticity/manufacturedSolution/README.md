@@ -26,8 +26,8 @@ Prepared by Ivan Batistić,  Pablo Castrillo and Philip Cardiff
 
 ## Case Overview
 
-The domain is the unit cube $[0, 1]^3$ with Young's modulus 1 MPa, Poisson's
-ratio 0.3, and density 1000 kg/m$^3$. The manufactured displacement is
+The domain is the unit cube $$[0, 1]^3$$ with Young's modulus 1 MPa, Poisson's
+ratio 0.3, and density 1000 kg/m$$^3$$. The manufactured displacement is
 
 $$
 \boldsymbol{u}(\boldsymbol{X}, t) = \boldsymbol{a}\, S(\boldsymbol{X})\, T(t),
@@ -35,10 +35,10 @@ $$
 S(\boldsymbol{X}) = \sin(\pi X)\sin(\pi Y)\sin(\pi Z),
 $$
 
-so that $\boldsymbol{u} = \boldsymbol{0}$ on the whole boundary. The
-deformation gradient is $\boldsymbol{F} = \boldsymbol{I} + \boldsymbol{a}
-\otimes \nabla_0 q$ with $q = S\,T$, and its Jacobian
-$J = 1 + \boldsymbol{a} \cdot \nabla_0 q$ departs from unity by up to
+so that $$\boldsymbol{u} = \boldsymbol{0}$$ on the whole boundary. The
+deformation gradient is $$\boldsymbol{F} = \boldsymbol{I} + \boldsymbol{a}
+\otimes \nabla_0 q$$ with $$q = S\,T$$, and its Jacobian
+$$J = 1 + \boldsymbol{a} \cdot \nabla_0 q$$ departs from unity by up to
 approximately 0.34 at full load, so the strains are finite. The body force
 per unit reference volume that balances the momentum equation,
 
@@ -47,8 +47,8 @@ $$
 - \nabla_0 \cdot \boldsymbol{P}(\boldsymbol{u}),
 $$
 
-is evaluated in closed form from the rank-one structure of $\nabla_0
-\boldsymbol{u}$, for the neo-Hookean strain energy with isochoric-volumetric
+is evaluated in closed form from the rank-one structure of $$\nabla_0
+\boldsymbol{u}$$, for the neo-Hookean strain energy with isochoric-volumetric
 split used by the `neoHookeanElastic` law,
 
 $$
@@ -81,14 +81,14 @@ The case runs in one of two modes, selected by `Allrun`, which differ only in
 `controlDict`, `fvSchemes`, and the parameters file, each kept with a
 `.steady` or `.dynamic` suffix:
 
-- `steady`: $T = \min(t, 1)$, a quasi-static load ramp in four increments
+- `steady`: $$T = \min(t, 1)$$, a quasi-static load ramp in four increments
   with the `steadyState` second time derivative scheme and
-  $\boldsymbol{a} = (0.08, 0.06, 0.04)$ m. The errors at $t = 1$ measure the
+  $$\boldsymbol{a} = (0.08, 0.06, 0.04)$$ m. The errors at $$t = 1$$ measure the
   spatial discretisation error.
-- `dynamic`: $T = 1 - \cos(\omega_t t)$ with $\omega_t = 20\pi$ rad/s and
-  $\boldsymbol{a} = (0.04, 0.03, 0.02)$ m, so that the solid starts from
-  rest and the displacement reaches its peak $2\boldsymbol{a}S$ at the end
-  time $t = 0.05$ s. With the mesh fixed, the errors measure the temporal
+- `dynamic`: $$T = 1 - \cos(\omega_t t)$$ with $$\omega_t = 20\pi$$ rad/s and
+  $$\boldsymbol{a} = (0.04, 0.03, 0.02)$$ m, so that the solid starts from
+  rest and the displacement reaches its peak $$2\boldsymbol{a}S$$ at the end
+  time $$t = 0.05$$ s. With the mesh fixed, the errors measure the temporal
   discretisation error. Before the solver, `Allrun` runs
   `initialiseNeoHookeanManufacturedSolution`, which writes the exact
   solution before the start time: the old-time displacements `D_0`,
@@ -96,17 +96,17 @@ The case runs in one of two modes, selected by `Allrun`, which differ only in
   velocity and acceleration, `NewmarkV(D)` and `NewmarkA(D)`, for
   `NewmarkBeta` (cell averages for `kExactLeastSquares`). The time scheme
   then runs at its full order from the first time step, as if the solid had
-  followed the manufactured solution before $t = 0$. With the high-order
+  followed the manufactured solution before $$t = 0$$. With the high-order
   approaches, the inertia term is the cell average of the reconstructed
   acceleration. The alternative `timeFunction cosineSquared`,
-  $T = \tfrac{1}{2}(1 - \cos(\omega_t t))^2$, also has zero initial
+  $$T = \tfrac{1}{2}(1 - \cos(\omega_t t))^2$$, also has zero initial
   acceleration.
 
 ---
 
 ## Running the Case
 
-The default run is the steady mode on a $10 \times 10 \times 10$ hexahedral
+The default run is the steady mode on a $$10 \times 10 \times 10$$ hexahedral
 mesh with the segregated solution procedure, which takes seconds:
 
 ```bash
@@ -217,7 +217,7 @@ order and the cell-centred stress, which involves the gradient of the
 displacement, at between first and second order in the L2 norm, as for the
 small-strain `manufacturedSolution` tutorial. The cubic reconstructions give
 fourth order in displacement and about third order in stress, and on the
-$40^3$ mesh their errors are 300 to 400 times smaller. On the structured and
+$$40^3$$ mesh their errors are 300 to 400 times smaller. On the structured and
 unstructured tetrahedral meshes (5, 10, 15, and 20 cells per side) they give
 net orders of 3.8 to 4.2 in displacement and 2.9 to 3.2 in stress; on the
 distorted hexahedral mesh the cubic reconstruction does not converge, so that
@@ -225,8 +225,8 @@ combination is not part of the verification sweep.
 
 ### Temporal convergence (`dynamic` mode)
 
-On the fixed $10^3$ mesh, the error with respect to the exact solution levels
-off at the spatial error of about $1.5 \times 10^{-3}$ m, so the temporal
+On the fixed $$10^3$$ mesh, the error with respect to the exact solution levels
+off at the spatial error of about $$1.5 \times 10^{-3}$$ m, so the temporal
 order is measured from the differences between the final displacement fields
 of successive time-step sizes. The observed orders from the L2 norm of these
 differences are, for the end time 0.05 s divided into the given numbers of
@@ -244,7 +244,7 @@ time steps:
 Every scheme shows its design order with both time functions: first for
 `Euler` and second for `backward` and `NewmarkBeta`. With the `cosine` time
 function of the dynamic mode, the initial acceleration is nonzero,
-$\boldsymbol{a} S \omega_t^2$; `NewmarkBeta` keeps second order because it
+$$\boldsymbol{a} S \omega_t^2$$; `NewmarkBeta` keeps second order because it
 starts from the exact initial acceleration, whereas from a zero stored
 acceleration its displacement error would be first order. The `Euler` error
 with `cosine` converges at about second order on the coarse levels and
@@ -258,8 +258,8 @@ second-order discretisation.
 ### Spatial convergence (`dynamic` mode)
 
 With `BDF4` and 160 time steps the time error is far below the spatial error:
-on the $10^3$ mesh, the final `pointLeastSquares` displacement fields with 80
-and 160 time steps differ by $7.0 \times 10^{-8}$ m in the L2 norm, about 650
+on the $$10^3$$ mesh, the final `pointLeastSquares` displacement fields with 80
+and 160 time steps differ by $$7.0 \times 10^{-8}$$ m in the L2 norm, about 650
 times less than the error. The errors at the end time then measure the
 spatial error of the transient solution. For the cubic reconstructions, with
 OpenFOAM.com v2606:
@@ -283,7 +283,7 @@ The displacement converges at about fourth order, as in the steady mode,
 because the inertia term is the cell average of the reconstructed
 acceleration. With the acceleration at the cell centres instead, the
 displacement orders of `pointLeastSquares` and `movingLeastSquares` between
-the $10^3$ and $15^3$ meshes would be 2.4 and 2.7. To reproduce a row, set the
+the $$10^3$$ and $$15^3$$ meshes would be 2.4 and 2.7. To reproduce a row, set the
 number of cells per side in `system/blockMeshDict` and
 `deltaT 0.0003125;` in `system/controlDict.dynamic`, and run, e.g.:
 

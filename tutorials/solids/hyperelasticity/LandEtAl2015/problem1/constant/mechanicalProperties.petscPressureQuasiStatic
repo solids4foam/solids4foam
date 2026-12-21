@@ -1,0 +1,43 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      mechanicalProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Problem 1 of Land et al. (2015): the transversely isotropic Guccione law,
+// C = 2 kPa, bf = 8, bt = 2, bfs = 4, with the fibres along the beam. The
+// material is nearly incompressible here, with a bulk modulus of 16 MPa, as
+// the mixed formulation solves for the pressure
+
+planeStress     no;
+
+mechanical
+(
+    heartTissue
+    {
+        type            GuccioneElastic;
+        rho             rho [1 -3 0 0 0 0 0] 1000;
+        k               k [1 -1 -2 0 0 0 0] 2e3;
+        cf              8;
+        ct              2;
+        cfs             4;
+        uniformFibreField yes;
+        f0              (1 0 0);
+        bulkModulus     bulkModulus [1 -1 -2 0 0 0 0] 16e6;
+    }
+);
+
+// ************************************************************************* //

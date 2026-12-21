@@ -28,7 +28,7 @@ The problem is 1-D axisymmetric in nature, but for demonstration purposes one
 eighth of the vessel is modelled here and symmetry planes are used. The outer
 surface of the vessel is stress/traction free and the heat flux is given by
 Newton’s law of cooling (a simplified convection boundary condition). The
-internal pressure and temperature are a function of time $t$:
+internal pressure and temperature are a function of time $$t$$:
 
 $$
 \begin{align}
@@ -114,7 +114,7 @@ seen, the mesh in the fluent format is converted to the OpenFOAM format before
 running the `solids4Foam` solver.
 
 ```tip
-A tutorial case can be cleaned and reset using the included `Allrun` script,
+A tutorial case can be cleaned and reset using the included `Allclean` script,
  i.e. `./Allclean`.
 ```
 
@@ -686,7 +686,7 @@ $$
 The values of impK can affect convergence, but not the answer, assuming
 convergence is achieved.
 
-#### `mechanicalLaw`
+#### `mechanicalConstitutiveLaw`
 
 The stress is calculated by the laws of the mechanicalConstitutiveLaw
 framework, selected in the `mechanicalProperties` dictionary: here

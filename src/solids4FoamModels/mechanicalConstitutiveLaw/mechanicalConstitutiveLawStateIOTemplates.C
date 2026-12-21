@@ -79,7 +79,7 @@ bool Foam::mechanicalConstitutiveLawStateIO::readSerialList
     return readListFrom
     (
         // dbDir() is the region name, and empty for the default region
-        globalCasePath(mesh)/mesh.time().timeName()/mesh.dbDir(),
+        globalCasePath(mesh)/restartTimeName(mesh)/mesh.dbDir(),
         mesh,
         name,
         data,
@@ -151,7 +151,7 @@ bool Foam::mechanicalConstitutiveLawStateIO::readOwnFile
     IOobject readIO
     (
         name,
-        mesh.time().timeName(),
+        restartTimeName(mesh),
         mesh,
         IOobject::MUST_READ,
         IOobject::NO_WRITE
@@ -442,7 +442,7 @@ void Foam::mechanicalConstitutiveLawStateIO::restartField
         if (!restored)
         {
             FatalErrorInFunction
-                << "Restarting from time " << mesh.time().timeName()
+                << "Restarting from time " << restartTimeName(mesh)
                 << " but the constitutive state field '" << name
                 << "' is not there." << nl
                 << "A history dependent material cannot continue without it."
@@ -502,7 +502,7 @@ bool Foam::mechanicalConstitutiveLawStateIO::gatherFromProcessors
     // mesh, so the pieces can be put back together without knowing how the
     // mesh was cut
     const fileName casePath(globalCasePath(mesh));
-    const word timeName(mesh.time().timeName());
+    const word timeName(restartTimeName(mesh));
 
     // What a value at each undecomposed mesh entity is
     HashTable<Type, label, Hash<label>> valueOf(4*serialEntities.size());

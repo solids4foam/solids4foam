@@ -7,9 +7,9 @@ sub-dictionary of `highOrderCoeffs`. It is unrelated to the OpenFOAM
 
 ## What is stored and what is reconstructed
 
-The stored cell unknown $u_P$ is the field value at the cell centre. For every
-cell one polynomial of order $p$ (1, 2 or 3), centred at the cell centre and
-with its constant fixed to $u_P$, is fitted by weighted least squares to the
+The stored cell unknown $$u_P$$ is the field value at the cell centre. For every
+cell one polynomial of order $$p$$ (1, 2 or 3), centred at the cell centre and
+with its constant fixed to $$u_P$$, is fitted by weighted least squares to the
 point values of the stencil cells:
 
 $$
@@ -20,9 +20,9 @@ u_P^R(\boldsymbol{x})=u_P
 \boldsymbol{r}=\boldsymbol{x}-\boldsymbol{x}_P,
 $$
 
-so that $u_P^R(\boldsymbol{x}_P)=u_P$. Each stencil cell $N$ supplies one
-equation $u_N-u_P=\sum_\alpha \boldsymbol{d}_{PN}^{\alpha}/\alpha!\;
-\partial^\alpha u_P$. The cell polynomial is then reused for values and
+so that $$u_P^R(\boldsymbol{x}_P)=u_P$$. Each stencil cell $$N$$ supplies one
+equation $$u_N-u_P=\sum_\alpha \boldsymbol{d}_{PN}^{\alpha}/\alpha!\;
+\partial^\alpha u_P$$. The cell polynomial is then reused for values and
 derivatives at the cell centre, the face centres, the face quadrature points
 and arbitrary points.
 
@@ -37,10 +37,10 @@ This differs from
 
 `pointLeastSquares` is the k-exact formulation with every positive-order central
 cell moment set to zero: the averaged monomial of a neighbour reduces to the
-point monomial $\boldsymbol{d}_{PN}^{\alpha}$, the owner-cell averages of the
+point monomial $$\boldsymbol{d}_{PN}^{\alpha}$$, the owner-cell averages of the
 non-constant terms vanish, the mirrored observations on symmetry patches
 become monomials of the mirrored offset, the prescribed-value boundary
-observation $u_b(\boldsymbol{x}_q)-u_P$ loses its moment term, and the value
+observation $$u_b(\boldsymbol{x}_q)-u_P$$ loses its moment term, and the value
 coefficients at a point lose the derivative-moment contractions. No cell
 moments are computed or exchanged. Everything else, from the stencils and
 weights to the face-gradient coefficients, the boundary treatment and the

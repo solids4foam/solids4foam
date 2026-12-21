@@ -9,6 +9,12 @@
 # e.g. > ./Allrun pressure
 # The "pressure" and "parallel" arguments can be combined in any order.
 
+# The argument "petscSnesPressure" selects the configuration of the published
+# mixed-formulation results instead: the analytic fibre definition of the
+# benchmark, a bulk modulus of 160 MPa, quasi-static load steps, and the
+# generalised even-order Laplacian pressure stabilisation with m = 2. It
+# writes the deformed apex positions and mid-wall line, and plots the line
+
 # You can set the mesh number with the MESH_NUMBER variable, which defaults to
 # 1, e.g. > MESH_NUMBER=2 ./Allrun parallel
 
@@ -39,13 +45,21 @@ do
     if [[ "$arg" == "pressure" ]]
     then
         APPROACH="pressure"
+    elif [[ "$arg" == "petscSnesPressure" ]]
+    then
+        APPROACH="petscSnesPressure"
     fi
 done
 echo "Using the $APPROACH formulation"
 
-for file in $(find ./system ./constant -name "*.$APPROACH")
+# The *.displacement files are the default settings: the other approaches
+# use them where they have no file of their own, so they are linked first
+for suffix in displacement "$APPROACH"
 do
-    ln -vnsf "${file##*/}" "${file%.*}"
+    for file in $(find ./system ./constant -name "*.$suffix")
+    do
+        ln -vnsf "${file##*/}" "${file%.*}"
+    done
 done
 
 # Restore 0 directory frm 0.orig
@@ -62,8 +76,15 @@ runApplication extrudeMesh \
 runApplication createPatch \
     $(solids4Foam::createPatchOptions) -overwrite
 
-# Set the fibre field
-runApplication setFibreField
+# Set the fibre field. The petscSnesPressure approach uses the analytic fibre
+# definition of the benchmark, set by this case's own utility in src
+if [[ "$APPROACH" == "petscSnesPressure" ]]
+then
+    wmake src
+    runApplication setAnalyticLand2015FibreField
+else
+    runApplication setFibreField
+fi
 
 # Run the solver
 if [[ " $* " == *" parallel "* ]]
@@ -79,4 +100,27 @@ then
 else
     # Run the solver in serial
     runApplication solids4Foam
+fi
+
+if [[ "$APPROACH" == "petscSnesPressure" ]]
+then
+    # Sample D along the undeformed mid-wall line (system/sampleMidLine)
+    runApplication postProcess -func sampleMidLine -latestTime
+
+    # Deformed apex z coordinates (mm), from the initial z (mm) and the final
+    # Dz (m) of the solidPointDisplacement files
+    probe=postProcessing/0/solidPointDisplacement
+    endoZ=$(awk 'END {printf "%.4f", -17 + 1000*$4}' "${probe}_endoApex.dat")
+    epiZ=$(awk 'END {printf "%.4f", -20 + 1000*$4}' "${probe}_epiApex.dat")
+    echo "Deformed endocardial apex z = $endoZ mm, epicardial apex z = $epiZ mm"
+    echo "(the converged incompressible solution of one participant of Land et"
+    echo "al. (2015), Simula-FEniCS, is -12.35 mm and -15.45 mm)"
+
+    if command -v gnuplot &> /dev/null
+    then
+        echo "Generating midLine.png using gnuplot"
+        gnuplot -e "endoZ = $endoZ; epiZ = $epiZ" plotMidLine.gnuplot \
+            &> /dev/null \
+            || echo "gnuplot failed; the results above are unaffected"
+    fi
 fi
