@@ -39,7 +39,7 @@ that proposed this benchmark. The density is 1200.0 kg/m3, Young's modulus is
 
 The case demonstrates a strong coupling between the fluid and the solid due to
 the high fluid-to-solid density ratio. When using a partitioned solution
-approach (as in solids4foam), the so-called 'added-mass operator' makes the
+approach, the so-called 'added-mass operator' makes the
 problem difficult to solve due to numerical instabilities.
 
 Currently, in solids4foam, there are two classes of approaches for partitioned
@@ -82,7 +82,7 @@ convergence, for example, see
 effects in strongly coupled fluid–solid interaction problems,” Engineering with
 Computers, 2019, doi: 10.1007/s00366-019-00880-4.](https://doi.org/10.1007/s00366-019-00880-4).
 
-In this tutorial, we will compare seven variants of the approaches above:
+In this tutorial, we will compare eight variants of the approaches above:
 
 1. **Dirichlet-Neumann formulation with Aitken's acceleration and an
    incompressible fluid model**: We use the `pimpleFluid` fluid model.
@@ -103,7 +103,7 @@ In this tutorial, we will compare seven variants of the approaches above:
    recommended with it.
 6. **Dirichlet-Neumann formulation with IQNILS acceleration and an
    incompressible fluid model using preCICE**: This approach is the same as
-   approach 1, except the [preCICE](http://precice.org) coupling implementation
+   approach 2, except the [preCICE](http://precice.org) coupling implementation
    is used. preCICE is an open-source coupling library for partitioned
    multi-physics simulations. In this case, `solids4Foam` is used as the solid
    solver, and standard `pimpleFoam` is used as the fluid solver (as opposed to

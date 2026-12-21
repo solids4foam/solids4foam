@@ -1,0 +1,61 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      solidProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+solidModel     linearGeometryTotalDisplacement;
+
+linearGeometryTotalDisplacementCoeffs
+{
+    solutionAlgorithm PETScSNES;
+
+    // Mixed displacement-pressure formulation, compression-positive pressure
+    solvePressure     yes;
+
+    // One representative stabilisation configuration: the pressure term is
+    // the generalised even-order Laplacian with m = laplacianPower = 2. Its
+    // scale factor is 10/512: the response of this operator to the mode that
+    // alternates from cell to cell in both directions is 512 = (4*2)^3 times
+    // scaleFactor/h^2
+    //
+    // The factors reproduce the stabilisation tuned for an implicit
+    // stiffness of 2*mu. impK is (4/3)*mu: it multiplies the momentum
+    // term and divides the pressure term (through the momentum
+    // diagonal), so the momentum factors are 1.5 times, and the
+    // pressure factors 2/3 of, the tuned values (momentum 0.1;
+    // pressure 10/512). The pressure Jacobian scale is tuned separately
+    // for the Schur preconditioner.
+    stabilisation
+    {
+        momentum
+        {
+            type        diffStencilLaplacian;
+            scaleFactor 0.15;
+            scaleFactorJacobian 1.5;
+        }
+
+        pressure
+        {
+            type                generalisedEvenOrderLaplacian;
+            laplacianPower      2;
+            scaleFactor         0.0130208333333333;
+            scaleFactorJacobian 2.66666666666667;
+        }
+    }
+}
+
+// ************************************************************************* //

@@ -42,6 +42,29 @@ namespace Foam
 
 typedef SymmTensor3rdOrder<scalar> symmTensor3rdOrder;
 
+// Declare the explicit specialisations of the static data members, which are
+// defined in symmTensor3rdOrder.C. Without these declarations, a use such as
+// symmTensor3rdOrder::zero implicitly instantiates the generic member, and a
+// later specialisation in the same translation unit, e.g. in a unity build, is
+// ill-formed. Clang rejects it ([temp.expl.spec]).
+template<>
+const char* const symmTensor3rdOrder::typeName;
+
+template<>
+const char* symmTensor3rdOrder::componentNames[];
+
+template<>
+const symmTensor3rdOrder symmTensor3rdOrder::zero;
+
+template<>
+const symmTensor3rdOrder symmTensor3rdOrder::one;
+
+template<>
+const symmTensor3rdOrder symmTensor3rdOrder::max;
+
+template<>
+const symmTensor3rdOrder symmTensor3rdOrder::min;
+
 #ifdef OPENFOAM_COM
 
 //- Data are contiguous if component type is contiguous

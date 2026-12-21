@@ -21,8 +21,11 @@ fi
 # Regression tolerances
 # ------------------------------------------------------------
 
-# solids4foam gives 0.0146148 m on the 24 x 24 mesh with both approaches
-# (OpenFOAM-v2512). The band is +/- 0.5% about this value. For comparison,
+# solids4foam gives 0.0146148 m on the 24 x 24 mesh with the segregated and
+# petscSnes approaches (OpenFOAM-v2512). The band is +/- 0.5% about this
+# value; the mixed displacement-pressure approach (petscSnesPressure) gives
+# 0.014657 m, also within it, on OpenFOAM.com, OpenFOAM.org and foam-extend
+# 4.1 (0.0146554 m), with PETSc. For comparison,
 # Abaqus CPE4H gives 0.0146183 m on a mesh with the same number of cells
 # (576), and the mesh-converged deal.II Q2 value is 0.01474 m; see
 # reference/abaqus_tipDisplacement.dat and reference/dealII_tipDisplacement.dat
@@ -38,6 +41,7 @@ SOLVER_LOGFILE="log.solids4Foam"
 APPROACHES=(
     segregated
     petscSnes
+    petscSnesPressure
 )
 
 # The ddtSchemes (backward) and d2dt2Schemes (steadyState) defaults of this
@@ -95,6 +99,16 @@ check_solver_log() {
         || ! grep -q '^End' "${log_file}"
     then
         echo "FAIL: solids4Foam did not complete for ${approach}"
+        return 1
+    fi
+
+    # The mixed approach must converge every load increment without a
+    # failed linear solve
+    if [[ "${approach}" == "petscSnesPressure" ]] \
+    && { grep -q 'Nonlinear solve did not converge' "${log_file}" \
+         || grep -q 'Linear solve did not converge' "${log_file}"; }
+    then
+        echo "FAIL: ${approach} did not converge cleanly"
         return 1
     fi
 
