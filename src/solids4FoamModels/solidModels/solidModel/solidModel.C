@@ -1518,6 +1518,11 @@ Foam::solidModel::solidModel
         dimensionedSymmTensor("zero", dimForce/dimArea, symmTensor::zero)
     ),
     sigmaQuadPtr_(),
+    gradDQuadNeiPtr_(),
+    gradDQuadNei0Ptr_(),
+    sigmaQuadNeiPtr_(),
+    interfaceTractionWeighting_(-1),
+    interfaceStabilisationScale_(-1),
     curTimeIndex_(-1),
     rhoPtr_(),
     g_
@@ -3367,28 +3372,43 @@ namespace
     // sides' stiffness scales. Every weighting is symmetric in the two
     // sides, so that the result does not depend on which is the owner, nor
     // on the order of the materials
+    // The interface traction weightings, in the order of their indices
+    const char* const interfaceWeightingNames[] =
+    {
+        "average", "harmonic", "stiffnessWeighted", "stiffer", "softer"
+    };
+    const Foam::label nInterfaceWeightings = 5;
+    enum interfaceWeighting
+    {
+        averageWeighting,
+        harmonicWeighting,
+        stiffnessWeighting,
+        stifferWeighting,
+        softerWeighting
+    };
+
     Foam::scalar interfaceOwnWeight
     (
-        const Foam::word& weighting,
+        const Foam::label weighting,
         const Foam::scalar aOwn,
         const Foam::scalar aNei
     )
     {
-        if (weighting == "harmonic")
+        if (weighting == harmonicWeighting)
         {
             // The more compliant side counts more
             return aNei/(aOwn + aNei);
         }
-        else if (weighting == "stiffnessWeighted")
+        else if (weighting == stiffnessWeighting)
         {
             // The stiffer side counts more
             return aOwn/(aOwn + aNei);
         }
-        else if (weighting == "stiffer" && aOwn != aNei)
+        else if (weighting == stifferWeighting && aOwn != aNei)
         {
             return (aOwn > aNei) ? 1.0 : 0.0;
         }
-        else if (weighting == "softer" && aOwn != aNei)
+        else if (weighting == softerWeighting && aOwn != aNei)
         {
             return (aOwn < aNei) ? 1.0 : 0.0;
         }
@@ -3565,6 +3585,41 @@ namespace
 }
 
 
+Foam::label Foam::solidModel::interfaceTractionWeighting() const
+{
+    if (interfaceTractionWeighting_ == -1)
+    {
+        const word weighting
+        (
+            highOrderCoeffsDict().lookupOrDefault<word>
+            (
+                "interfaceTractionWeighting",
+                "average"
+            )
+        );
+
+        for (label i = 0; i < nInterfaceWeightings; ++i)
+        {
+            if (weighting == interfaceWeightingNames[i])
+            {
+                interfaceTractionWeighting_ = i;
+            }
+        }
+
+        if (interfaceTractionWeighting_ == -1)
+        {
+            FatalIOErrorInFunction(highOrderCoeffsDict())
+                << "Unknown interfaceTractionWeighting '" << weighting << "'."
+                << nl << "    Valid weightings are average, harmonic, "
+                << "stiffnessWeighted, stiffer and softer"
+                << exit(FatalIOError);
+        }
+    }
+
+    return interfaceTractionWeighting_;
+}
+
+
 void Foam::solidModel::combineInterfaceTraction
 (
     surfaceVectorField& traction,
@@ -3572,30 +3627,7 @@ void Foam::solidModel::combineInterfaceTraction
     const volScalarField& impK
 ) const
 {
-    const word weighting
-    (
-        highOrderCoeffsDict().lookupOrDefault<word>
-        (
-            "interfaceTractionWeighting",
-            "average"
-        )
-    );
-
-    if
-    (
-        weighting != "average"
-     && weighting != "harmonic"
-     && weighting != "stiffnessWeighted"
-     && weighting != "stiffer"
-     && weighting != "softer"
-    )
-    {
-        FatalIOErrorInFunction(highOrderCoeffsDict())
-            << "Unknown interfaceTractionWeighting '" << weighting << "'."
-            << nl << "    Valid weightings are average, harmonic, "
-            << "stiffnessWeighted, stiffer and softer"
-            << exit(FatalIOError);
-    }
+    const label weighting = interfaceTractionWeighting();
 
     // The internal interface faces are those with neighbour-side points
     const labelList rowSizes(gradDQuadNei().sizes());
@@ -3642,11 +3674,6 @@ void Foam::solidModel::combineInterfaceTraction
     // one with no faces, whose interface face list is empty
     const boolList& interfaceFace =
         displacementLeastSquares().stencil().materialInterfaceFace();
-
-    if (!returnReduce(!interfaceFace.empty(), orOp<bool>()))
-    {
-        return;
-    }
 
     const label nInternalFaces = mesh().nInternalFaces();
     vectorField otherTraction
@@ -3796,31 +3823,59 @@ void Foam::solidModel::interfaceSeriesStiffness
 }
 
 
+Foam::scalar Foam::solidModel::interfaceStabilisationScale() const
+{
+    if (interfaceStabilisationScale_ < 0)
+    {
+        if (momentumStabilisation().type() == "multiple")
+        {
+            FatalErrorInFunction
+                << "The multiple momentum stabilisation is not supported "
+                << "with more than one material and the high-order face "
+                << "quadrature: on the faces between two materials its "
+                << "penalty would be rescaled by its outer scaleFactor "
+                << "alone." << nl
+                << "    With high order it can combine only alpha models, "
+                << "which is the same as one alpha model whose scaleFactor "
+                << "is the outer scaleFactor times the sum of theirs: use "
+                << "that" << exit(FatalError);
+        }
+
+        const scalar interfaceScale
+        (
+            highOrderCoeffsDict().lookupOrDefault<scalar>
+            (
+                "interfaceStabilisationScaleFactor",
+                1.0
+            )
+        );
+        const scalar scale = momentumStabilisation().scaleFactor();
+
+        if (interfaceScale <= 0 || scale <= 0)
+        {
+            FatalIOErrorInFunction(highOrderCoeffsDict())
+                << "With more than one material, the momentum stabilisation "
+                << "is all that holds the two sides of a material interface "
+                << "together, so its scaleFactor (" << scale << ") and "
+                << "interfaceStabilisationScaleFactor (" << interfaceScale
+                << ") must be positive" << exit(FatalIOError);
+        }
+
+        interfaceStabilisationScale_ = interfaceScale;
+    }
+
+    return interfaceStabilisationScale_;
+}
+
+
 void Foam::solidModel::addInterfaceStabilisation
 (
     surfaceVectorField& traction,
     const surfaceScalarField& impKf
 ) const
 {
-    const scalar interfaceScale
-    (
-        highOrderCoeffsDict().lookupOrDefault<scalar>
-        (
-            "interfaceStabilisationScaleFactor",
-            1.0
-        )
-    );
+    const scalar interfaceScale = interfaceStabilisationScale();
     const scalar scale = momentumStabilisation().scaleFactor();
-
-    if (interfaceScale <= 0 || scale <= 0)
-    {
-        FatalIOErrorInFunction(highOrderCoeffsDict())
-            << "With more than one material, the momentum stabilisation is "
-            << "all that holds the two sides of a material interface "
-            << "together, so its scaleFactor (" << scale << ") and "
-            << "interfaceStabilisationScaleFactor (" << interfaceScale
-            << ") must be positive" << exit(FatalIOError);
-    }
 
     if (mag(interfaceScale - scale) < SMALL*scale)
     {
@@ -4459,6 +4514,9 @@ void Foam::solidModel::clearLeastSquaresData()
 {
     gradDQuadPtr_.clear();
     sigmaQuadPtr_.clear();
+    gradDQuadNeiPtr_.clear();
+    gradDQuadNei0Ptr_.clear();
+    sigmaQuadNeiPtr_.clear();
     leastSquaresReconstruction::New(mesh()).clear();
 }
 
