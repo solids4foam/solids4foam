@@ -278,6 +278,9 @@ stabilisation alone, with upwind convection, changes the waveforms by at most
   prevention of backflow divergence with relevance to blood flow simulations.
   *Computational Mechanics*, 48(3), 277-291.
   <https://doi.org/10.1007/s00466-011-0599-0>
+- Healy, A. (2024). Developing lumped-parameter models for porcine-to-human
+  cardiac xenotransplantation. ME thesis, School of Mechanical and Materials
+  Engineering, University College Dublin.
 - Korakianitis, T. and Shi, Y. (2006). A concentrated parameter model for the
   human cardiovascular system including heart valve dynamics and
   atrioventricular interaction. *Medical Engineering & Physics*, 28(7),
