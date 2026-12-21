@@ -54,7 +54,7 @@ of point $$A$$ is $$0.47$$, i.e. $$47 \%$$ of the overall height.
 
 ![Geometry](./images/punch-results-displacement.png)
 
-**Figure 2 - Deformed geometry, coloured with displacement $D_z$**
+**Figure 2 - Deformed geometry, coloured with displacement $$D_z$$**
 
 ---
 

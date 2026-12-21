@@ -74,6 +74,11 @@ if [[ "${meshMotion}" == diffusion* ]]; then
     solids4Foam::caseDoesNotRunWithOpenFOAMOrg
 fi
 
+# petscOptions.meshMotion uses the hypre preconditioner
+if [[ "${meshMotion}" == "diffusionElasticSnes" ]]; then
+    solids4Foam::requirePetscWithHypreOrExitSilently
+fi
+
 echo "Using ${coupling} coupling setup"
 echo "Using ${meshMotion} fluid mesh motion"
 

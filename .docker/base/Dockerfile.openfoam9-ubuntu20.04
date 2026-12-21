@@ -1,0 +1,33 @@
+################################################################################
+# Base image: OpenFOAM-9 on Ubuntu 20.04, with solids4foam changes to its source
+#
+# Published as philippic/openfoam-9-ubuntu20.04:latest
+# Not built by a workflow; see .docker/base/README.md
+################################################################################
+
+FROM ubuntu:20.04
+
+LABEL maintainer="Philip Cardiff <philip.cardiff@ucd.ie>"
+
+SHELL ["/bin/bash", "-c"]
+
+# Number of parallel make jobs; empty uses every CPU the build can see
+ARG BUILD_JOBS=
+
+# Install OpenFOAM-9 from the OpenFOAM Foundation Debian repository
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        wget software-properties-common patch && \
+    wget -q -O /etc/apt/trusted.gpg.d/openfoam.asc \
+        https://dl.openfoam.org/gpg.key && \
+    add-apt-repository http://dl.openfoam.org/ubuntu && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y openfoam9 && \
+    rm -rf /var/lib/apt/lists/*
+
+# Change the OpenFOAM source and rebuild the libraries
+COPY patches/openfoam-9.patch /tmp/
+RUN patch -d /opt/openfoam9 -p1 < /tmp/openfoam-9.patch && \
+    rm -f /tmp/openfoam-9.patch && \
+    source /opt/openfoam9/etc/bashrc && \
+    cd "${FOAM_SRC}" && \
+    ./Allwmake -j"${BUILD_JOBS:-$(nproc)}" -s -k

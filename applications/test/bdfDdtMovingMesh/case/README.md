@@ -38,7 +38,12 @@ for each order:
    history on the second step: the ddt error of the run without them at
    the same time step, to a relative `1e-6`, and the implicit form and the
    conservation law, to `1e-9`;
-7. in every run, that `fvc::ddt(psi)` rebuilt from the weights returned by
+7. with a variable time step, cycling through `0.6` to `1.4` times `deltaT`
+   (`-variableStep`): the observed order from the time steps `0.025` and
+   `0.0125`, which must be at least `q - 0.5`, exactness for the polynomial
+   motion and field, and the implicit form and the conservation law, to
+   `1e-9`;
+8. in every run, that `fvc::ddt(psi)` rebuilt from the weights returned by
    `fieldWeights(psi)` and the scheme's volume levels agrees with
    `fvc::ddt(psi)` to `1e-9`, and that the order of the final step is `q`.
 

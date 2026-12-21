@@ -121,6 +121,20 @@ reused.
 Implementation:
 `IQNILSCouplingInterface/IQNILSCouplingInterface.{H,C}`
 
+### `NewtonQuasiMonolithic`
+
+Quasi-monolithic coupling: the fluid and solid equations and the interface
+conditions are solved together, with one PETSc SNES Newton solve per time step.
+The fluid mesh is moved to a predicted interface position before the solve. It
+is available with OpenFOAM.com and PETSc only, and needs the `newtonIcoFluid`
+fluid model and a velocity-based solid model.
+
+See `newtonQuasiMonolithicCouplingInterface/README.md` for the method and its
+settings.
+
+Implementation:
+`newtonQuasiMonolithicCouplingInterface/newtonQuasiMonolithicCouplingInterface.{H,C}`
+
 ### `oneWayCoupling`
 
 Pseudo-coupling scheme for one-way FSI. The fluid solution is assumed to be

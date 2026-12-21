@@ -43,8 +43,8 @@ Description
 
     The solid models' explicit inertia terms read their scheme from
     d2dt2Schemes too (#502), so no ddtSchemes entry is needed. An optional
-    "d2dt2\(.*\)" BDF entry in ddtSchemes also makes the linear predictor,
-    which calls fvc::d2dt2 directly, use this scheme. The velocity from
+    "d2dt2\(.*\)" BDF entry in ddtSchemes also makes the linear predictor use
+    this scheme. The velocity from
     fvc::ddt keeps the ddtSchemes default scheme. The vertex-centred solid
     models select their own d2dt2 schemes and do not use this scheme.
 

@@ -60,7 +60,7 @@ $$
 =-\frac{P}{N}\left(r+\frac{a^2b^2}{r^3}-\frac{a^2+b^2}{r}\right)\cos (\theta).
 $$
 
-where $a$ is beam inner radius, $b$ is beam outer radius and $P$ is applied
+where $$a$$ is beam inner radius, $$b$$ is beam outer radius and $$P$$ is applied
 shear force.
 
 The analytical solution is generated alongside solution fields using the
@@ -124,14 +124,6 @@ creates the mesh using `blockMesh` (`> ./blockMesh`), runs the `solids4foam`
 solver (`> ./solids4Foam`), and then runs the `> ./sample` utility. Optionally,
 if `gnuplot` is installed, the stress distribution is plotted in the
 `sigmaAtTheta45deg.png` file.
-
-```warning
-The coupled version of this case, which uses the
-`coupledUnsLinearGeometryLinearElastic`, can currently only be run using
-solids4foam built on foam-extend. To modify the case to run with the segregated
-`linearGeometryTotalDisplacement` solid model, follow the instructions in
-`tutorials/solids/linearElasticity/narrowTmember/README.md` file.
-```
 
 ## Verification and Convergence Study
 

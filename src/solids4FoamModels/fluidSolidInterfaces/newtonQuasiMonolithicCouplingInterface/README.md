@@ -106,10 +106,10 @@ On the fluid interface patch:
   `snGrad` of the adjacent fluid cell velocity; the matrix-free residual
   contains the full form.
 
-On the solid interface patch, use a `solidTraction` condition, as for the
-partitioned couplings, with a zero `pressure`: the coupling sets the complete
-interface traction, and a nonzero pressure, which the solid would apply in
-addition to it, stops the run.
+On the solid interface patch of `D`, use a `solidTraction` condition, as for the
+partitioned couplings, with a zero `pressure`; `U` is `zeroGradient` there. The
+coupling sets the complete interface traction, and a nonzero pressure, which the
+solid would apply in addition to it, stops the run.
 
 ## Fluid Mesh Motion
 
@@ -354,6 +354,13 @@ a transient step) and the solve would stop at `snes_max_it`, whereas
 residual at the start is already below the floor needs no Newton iteration.
 `R_b` is written to `uniform/blockConvergenceReferences` in the fluid time
 directories and read on a restart, so a restarted run uses the same floor.
+It is written at full double precision whatever the `writePrecision`, so the
+restored value is exact, and the solver reports it at full precision at the
+first solve. A run continued from a written time without this file (e.g. a
+`uniform` directory that was pruned, or results written before the per-block
+test existed) restarts each `R_b` from that step and prints a warning, as the
+convergence decisions, and so the results, may then differ slightly from those
+of a continuous run. A new run starts `R_b` from zero without a warning.
 
 As `R_b` is the largest step reference of the whole run, a large early
 transient, e.g. an impulsive start or the first coupled step after
@@ -461,7 +468,9 @@ monolithic variant are:
   `meshMotionTotalDisplacement` fluid mesh motion stiffened near the plate and
   the cylinder;
 - `womersleyTube`, against the exact Womersley solution;
-- `3dTube`, a 3-D pressure wave in an elastic tube.
+- `3dTube`, a 3-D pressure wave in an elastic tube;
+- `mokLidDrivenCavity`, a very thin, very flexible membrane under a
+  lid-driven cavity flow.
 
 The verification drivers of `womersleyTube` (`Allverify --monolithic`),
 `TurekHron2006` (`Allverify --coupling monolithic`) and `3dTube`

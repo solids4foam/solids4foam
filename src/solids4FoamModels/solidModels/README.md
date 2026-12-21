@@ -353,10 +353,6 @@ finite volume discretisation unless stated otherwise.
     based on
     [https://doi.org/10.1002/nag.2361](https://doi.org/10.1002/nag.2361).
 
-  - `coupledUnsLinGeomLinearElasticSolid`: a block-coupled linear elastic solid
-    model using the _uns_ discretisation, based on
-    [https://doi.org/10.1016/j.compstruc.2016.07.004](https://doi.org/10.1016/j.compstruc.2016.07.004);
-    _currently only available with foam-extend_.
   - `vertexCentredLinGeomSolid`: a block-coupled vertex-centred finite volume
     approach which solves for the total displacement at the mesh vertices/points
     (`pointD`), described in
@@ -456,11 +452,6 @@ Known limitations, at the time of writing:
 - With the `backward` `d2dt2` scheme, a restart with a different `deltaT` has
   been reported to give different results from a continuous run
   ([#490](https://github.com/solids4foam/solids4foam/issues/490)).
-- The old-old levels `D_0_0` and `DD_0_0` are requested, but were found to
-  be missing from the time directories written by a continued run (OpenFOAM
-  v2412, `backward` `d2dt2`), so a further restart from those times starts
-  the `backward` scheme from incomplete old-time data
-  ([#555](https://github.com/solids4foam/solids4foam/issues/555)).
 - `nonLinGeomUpdatedLagSolid` does not reproduce a continuous run exactly, and
   with `highOrderResidual` it stops rather than continue a run
   ([#837](https://github.com/solids4foam/solids4foam/issues/837)); see its own

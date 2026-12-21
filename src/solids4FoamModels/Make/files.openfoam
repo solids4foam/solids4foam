@@ -5,7 +5,6 @@ solidModels/solidModel/lookupSolidModel.C
 solidModels/solidModel/checkConvergence.C
 solidModels/solidModel/setCellDisplacements/setCellDisplacements.C
 
-solidModels/coupledUnsLinGeomLinearElasticSolid/coupledUnsLinGeomLinearElasticSolid.C
 solidModels/kirchhoffPlateSolid/kirchhoffPlateSolid.C
 solidModels/kirchhoffPlateSolid/clampedMoment/clampedMomentFaPatchScalarField.C
 solidModels/kirchhoffPlateSolid/freeEdgeDisplacement/freeEdgeDisplacementFaPatchScalarField.C
@@ -58,8 +57,8 @@ $(interfaceToInterface)/ggiInterfaceToInterfaceMapping/ggiInterfaceToInterfaceMa
 $(interfaceToInterface)/directMapInterfaceToInterfaceMapping/directMapInterfaceToInterfaceMapping.C
 $(interfaceToInterface)/rbfInterfaceToInterfaceMapping/rbfInterfaceToInterfaceMapping.C
 
-materialModels/thermalModel/thermalModel.C
-thermalLaws = materialModels/thermalModel/thermalLaws
+thermalModel/thermalModel.C
+thermalLaws = thermalModel/thermalLaws
 $(thermalLaws)/thermalLaw/thermalLaw.C
 $(thermalLaws)/constantThermal/constantThermal.C
 
@@ -89,6 +88,7 @@ $(mechanicalConstitutiveLaw)/anisotropicBiotElasticMechanicalConstitutiveLaw/ani
 $(mechanicalConstitutiveLaw)/linearElasticMohrCoulombPlasticMechanicalConstitutiveLaw/linearElasticMohrCoulombPlasticMechanicalConstitutiveLaw.C
 $(mechanicalConstitutiveLaw)/OgdenElasticMechanicalConstitutiveLaw/OgdenElasticMechanicalConstitutiveLaw.C
 $(mechanicalConstitutiveLaw)/linearElasticMisesPlasticMechanicalConstitutiveLaw/linearElasticMisesPlasticMechanicalConstitutiveLaw.C
+$(mechanicalConstitutiveLaw)/linearElasticMisesPlasticLemaitreDamageMechanicalConstitutiveLaw/linearElasticMisesPlasticLemaitreDamageMechanicalConstitutiveLaw.C
 $(mechanicalConstitutiveLaw)/neoHookeanElasticMechanicalConstitutiveLaw/neoHookeanElasticMechanicalConstitutiveLaw.C
 $(mechanicalConstitutiveLaw)/diffusionElasticMechanicalConstitutiveLaw/diffusionElasticMechanicalConstitutiveLaw.C
 $(mechanicalConstitutiveLaw)/diffusionHyperElasticMechanicalConstitutiveLaw/diffusionHyperElasticMechanicalConstitutiveLaw.C
@@ -218,10 +218,12 @@ numerics/AMIInterpolationS4F/faceAreaWeightAMIS4F/faceAreaWeightAMIS4F.C
 numerics/backwardD2dt2Scheme/backwardD2dt2Schemes.C
 numerics/bdfD2dt2Scheme/bdfD2dt2Schemes.C
 numerics/bdfDdtScheme/bdfDdtSchemes.C
+numerics/bdfDdtScheme/bdfDdtTimeSteps.C
 numerics/NewmarkBetaD2dt2Scheme/NewmarkBetaD2dt2Schemes.C
 numerics/boolIOList/boolIOList.C
 numerics/cellPointLeastSquaresVectors/cellPointLeastSquaresVectors.C
 numerics/deltaVectors/deltaVectors.C
+numerics/enhancedVolPointInterpolation/enhancedVolPointInterpolation.C
 numerics/foamPetscSnesHelper/foamPetscMeshAssembly.C
 numerics/foamPetscSnesHelper/foamPetscSnesSolver.C
 numerics/foamPetscSnesHelper/foamPetscSnesHelper.C
@@ -239,37 +241,27 @@ numerics/leastSquaresS4fGrad/leastSquaresS4fGrads.C
 numerics/leastSquaresS4fGrad/leastSquaresS4fVectors.C
 numerics/leastSquaresS4fGrad/cellZoneInterface.C
 numerics/logExpVolFields/eig3/eig3.C
-numerics/logExpVolFields/eig3Field.C
-numerics/logExpVolFields/expVolFields.C
-numerics/logExpVolFields/logVolFields.C
-numerics/mechanicalEnergies/mechanicalEnergies.C
 numerics/meshDual/meshDual.C
 numerics/meshDual/dualMeshToMeshMap.C
 numerics/meshDual/meshDualiser.C
-numerics/minEdgeLength/minEdgeLength.C
 numerics/multiplyCoeff/multiplyCoeff.C
+numerics/newLeastSquaresVolPointInterpolation/newLeastSquaresVolPointInterpolation.C
 
 numerics/newAMIInterpolation/newAMIInterpolationName.C
 numerics/newFvMeshSubset/newFvMeshSubset.C
 numerics/orientedBoundBox/orientedBoundBox.C
 numerics/patchCorrectionVectors/patchCorrectionVectors.C
-numerics/pointFieldFunctions/pointFieldFunctions.C
 
 numerics/pointPointLeastSquaresVectors/pointPointLeastSquaresVectors.C
-numerics/realEigenValues/realEigenValues.C
 numerics/rotation/RodriguesRotation.C
 numerics/stabilisationModels/stabilisationModel/stabilisationModel.C
 numerics/stabilisationModels/alphaStab/alphaStab.C
 numerics/stabilisationModels/diffStencilLaplacianStab/diffStencilLaplacianStab.C
 numerics/stabilisationModels/diffStencilLaplacianStab/RhieChowStab/RhieChowStab.C
 numerics/stabilisationModels/generalisedEvenOrderLaplacianStab/generalisedEvenOrderLaplacianStab.C
-numerics/stabilisationModels/gradDivStab/gradDivStab.C
 numerics/stabilisationModels/JamesonSchmidtTurkelStab/JamesonSchmidtTurkelStab.C
 numerics/stabilisationModels/laplacianStab/laplacianStab.C
 numerics/stabilisationModels/multipleStabilisationModels/multipleStabilisationModels.C
-numerics/stabilisationModels/volStrainRateStab/volStrainRateStab.C
-numerics/SymmTensor4thOrder/labelSymmTensor4thOrder/labelSymmTensor4thOrder.C
-numerics/SymmTensor4thOrder/symmTensor4thOrder/symmTensor4thOrder.C
 numerics/vfvCellPoint/vfvcCellPoint.C
 numerics/vfvCellPoint/vfvmCellPoint.C
 

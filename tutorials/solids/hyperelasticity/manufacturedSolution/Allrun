@@ -150,7 +150,8 @@ case "$MESH" in
         # The cell size is set in gmsh/meshSpacing.geo
         solids4Foam::runApplication gmsh -3 -format msh2 "gmsh/$GMSH_MESH.geo"
         solids4Foam::runApplication gmshToFoam "gmsh/$GMSH_MESH.msh"
-        solids4Foam::runApplication createPatch -overwrite
+        solids4Foam::runApplication createPatch \
+            $(solids4Foam::createPatchOptions) -overwrite
         mv 0.tmp 0
         ;;
 esac

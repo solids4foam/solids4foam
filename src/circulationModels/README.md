@@ -30,13 +30,12 @@ coupler talks to the network through ports. The coupling is described in
 ## Time scheme
 
 Coupling orders 3 and 4 want a higher-order time scheme in the CFD, so that the
-CFD time error does not dominate. OpenFOAM and solids4foam have no
-first-derivative `ddtScheme` above second order (the solids4foam `bdfD2dt2`
-scheme is a second-derivative scheme, `d2dt2Schemes`, for solid dynamics), so
-the tutorials use `backward`, which limits the coupled solution to second
-order. The coupler prints a warning when the CFD time scheme is of lower order
-than the coupling. A `BDF` ddt scheme of order 1 to 6 is being proposed
-separately.
+CFD time error does not dominate. The solids4foam `BDF` scheme gives it, for
+example `default BDF 3;` in `ddtSchemes`. It is not A-stable above second order
+and needs a constant time step, so it can diverge with a large time step. The
+tutorials use `backward`, which limits the coupled solution to second order.
+The coupler prints a warning when the CFD time scheme is of lower order than
+the coupling.
 
 The application is `applications/solvers/circulationFoam`, which solves a
 circulation network with no mesh.

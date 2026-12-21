@@ -183,7 +183,6 @@ rejected with OpenFOAM's own message.
 Name output columns in a `metrics` dictionary and get one row per cardiac
 cycle in `metrics.dat` (and the latest pressure-volume loop in
 `<name>.pvLoop.dat`), in 0D and CFD runs alike:
-runs alike:
 
 ```c++
 metrics

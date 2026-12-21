@@ -432,7 +432,7 @@ run_case_args() {
     ) || true
 }
 
-if [[ "${WM_PROJECT_VERSION:-}" == v* && -n "${PETSC_DIR:-}" ]]; then
+if [[ "${WM_PROJECT_VERSION:-}" == v* ]] && solids4Foam::petscHasHypre; then
     # Conformal, serial
     mono_dir="${REGRESSION_ROOT}/monolithic"
     prepare_case "${mono_dir}"
@@ -590,7 +590,7 @@ if [[ "${WM_PROJECT_VERSION:-}" == v* && -n "${PETSC_DIR:-}" ]]; then
     fi
     echo
 else
-    echo "Skipping the monolithic arms: they need OpenFOAM.com and PETSc"
+    echo "Skipping the monolithic arms: they need OpenFOAM.com, PETSc, hypre"
     echo
 fi
 

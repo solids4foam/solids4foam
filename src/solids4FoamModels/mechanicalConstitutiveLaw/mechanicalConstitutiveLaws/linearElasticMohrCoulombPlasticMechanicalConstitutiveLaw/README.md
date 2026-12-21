@@ -14,7 +14,7 @@ linearElasticMohrCoulombPlastic
 
 It is normally used as the effective-stress law inside `poroMechanicalLaw`.
 The dictionary layout common to all laws is described in the
-[material models page](../../../materialModels/README.md).
+[material models page](../README.md).
 
 ---
 
@@ -140,8 +140,8 @@ mechanical
 
 - `regionName` is no longer read. The legacy law silently ignored
   `solvePressureEqn`; the solid model now refuses it for this law.
-- The legacy check that `frictionAngle` has a magnitude of at least `1e-3`
-  degrees is not present, and no warning is given for a zero `sigma0`.
+- A `frictionAngle` below `1e-3` degrees in magnitude is an error. No warning
+  is given for a zero `sigma0`.
 - Only `deltaSigma` and `activeYield` are kept. The accumulated plastic strain
   `epsilonP`, `epsilonPEq` and the increments `DEpsilon` and `DEpsilonP` are
   no longer computed or written, and the end-of-step report of plastic strain

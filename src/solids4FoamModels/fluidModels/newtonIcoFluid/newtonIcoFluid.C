@@ -31,6 +31,7 @@ License
 #include "hofvc.H"
 #include "emptyFvPatchFields.H"
 #include "OStringStream.H"
+#include "wallNormalMomentum.H"
 #include <cstring>
 
 
@@ -51,15 +52,22 @@ void scaleFvScalarMatrix(Foam::fvScalarMatrix& matrix, const Foam::scalar scale)
         matrix.lower() *= scale;
     }
 
-    Foam::FieldField<Foam::Field, Foam::scalar>& internalCoeffs =
-        matrix.internalCoeffs();
-    Foam::FieldField<Foam::Field, Foam::scalar>& boundaryCoeffs =
-        matrix.boundaryCoeffs();
-
-    forAll(internalCoeffs, patchI)
+    forAll(matrix.psi().mesh().boundary(), patchI)
     {
-        internalCoeffs[patchI] *= scale;
-        boundaryCoeffs[patchI] *= scale;
+        Foam::SubField<Foam::scalar> internalCoeffs
+        (
+            Foam::patchInternalCoeffs(matrix, patchI)
+        );
+        Foam::SubField<Foam::scalar> boundaryCoeffs
+        (
+            Foam::patchBoundaryCoeffs(matrix, patchI)
+        );
+
+        forAll(internalCoeffs, faceI)
+        {
+            internalCoeffs[faceI] *= scale;
+            boundaryCoeffs[faceI] *= scale;
+        }
     }
 }
 
@@ -1460,9 +1468,10 @@ newtonIcoFluid::newtonIcoFluid
         {
             Info<< "Patch " << mesh().boundary()[patchI].name()
                 << ": the fixedGradient pressure gradient is set from the "
-                << "wall-normal momentum equation, dp/dn = n.(nu*lap(U) - "
-                << "ddt(U)); use uniformFixedGradient for a prescribed "
-                << "gradient" << endl;
+                << "wall-normal momentum equation at the wall faces, "
+                << "dp/dn = n.(div(nuEff*(grad(U) + T(grad(U)))) - ddt(U)); "
+                << "use uniformFixedGradient for a prescribed gradient"
+                << endl;
         }
     }
 
@@ -2692,21 +2701,17 @@ void newtonIcoFluid::updatePressureGradientBoundary
         cachedDdtU().boundaryField()[patchI]
     );
 
-    // Viscous term in the cells next to the boundary, as in the momentum
-    // residual: the Laplacian and the transpose part of the viscous stress.
-    // Without the transpose part the wall pressure gradient is inconsistent
-    // with the momentum equation wherever the discrete velocity gradient is
-    // not trace-free, which gives a first-order error in the wall pressure
-    // and traction (blobInTreacle). The fields are those of the cache, which
-    // evaluates them for the current velocity (this function runs before
-    // formResidual updates the stored gradU) and shares them between the
-    // patches, the residual and the traction
-    const volVectorField& laplacianU = cachedLaplacianU();
-    const volVectorField& divTranspose = cachedDivViscousStressTranspose();
-    const vectorField viscousTerm
+    // Normal viscous term at the boundary faces (see wallNormalMomentum),
+    // from the current wall and wall-cell velocities: the viscous Laplacian
+    // of a wall cell has an O(1) truncation error in its normal component,
+    // which would make the wall pressure and the interface traction only
+    // first-order accurate
+    const scalarField viscousNormal
     (
-        laplacianU.boundaryField()[patchI].patchInternalField()
-      + divTranspose.boundaryField()[patchI].patchInternalField()
+        wallNormalMomentum::faceViscousNormal
+        (
+            mesh().boundary()[patchI], U, turbulence_->nuEff()()
+        )
     );
 
     // Unit normals pointing out of the fluid
@@ -2726,8 +2731,10 @@ void newtonIcoFluid::updatePressureGradientBoundary
     }
 #endif
 
+    const vectorField sourceAcceleration(bodyForce - acceleration);
+
     refCast<fixedGradientFvPatchScalarField>(pPatch).gradient() =
-        n & (viscousTerm - acceleration + bodyForce);
+        viscousNormal + (n & sourceAcceleration);
 
     // The value of fixedGradientCorrected reads the registered grad(p): set
     // it from the current pressure first, so that the boundary value, and the
@@ -3242,8 +3249,20 @@ label newtonIcoFluid::formJacobian
         {
             if (!mesh.boundary()[patchI].coupled())
             {
-                pEqn.internalCoeffs()[patchI] = 0.0;
-                pEqn.boundaryCoeffs()[patchI] = 0.0;
+                SubField<scalar> internalCoeffs
+                (
+                    patchInternalCoeffs(pEqn, patchI)
+                );
+                SubField<scalar> boundaryCoeffs
+                (
+                    patchBoundaryCoeffs(pEqn, patchI)
+                );
+
+                forAll(internalCoeffs, faceI)
+                {
+                    internalCoeffs[faceI] = 0.0;
+                    boundaryCoeffs[faceI] = 0.0;
+                }
             }
         }
     }

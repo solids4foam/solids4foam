@@ -30,8 +30,6 @@ License
 #include "basicSymmetryFvPatchFields.H"
 #ifdef OPENFOAM_NOT_EXTEND
     #include "primitivePatchInterpolation.H"
-#else
-    #include "blockSolidTractionFvPatchVectorField.H"
 #endif
 #include "fvcGradf.H"
 #include "wedgePolyPatch.H"
@@ -1542,6 +1540,7 @@ Foam::solidModel::solidModel
     momentumStabilisationPtr_(),
     pressureStabilisationPtr_(),
     rAUfPtr_(),
+    mixedPressureScale_(1.0),
     infoFrequency_
     (
         solidModelDict().lookupOrAddDefault<int>("infoFrequency", 100)
@@ -1610,7 +1609,8 @@ Foam::solidModel::solidModel
     sigmaHydPtr_(),
     useBoundaryFaceValuesSigmaHydPtr_(),
     gradSigmaHydPtr_(),
-    smoothingVolumetricResponsePtr_()
+    smoothingVolumetricResponsePtr_(),
+    implicitGradientFields_()
 #ifdef OPENFOAM_COM
     ,
     fvOptions_(fv::options::New(*meshPtr_))
@@ -3002,9 +3002,162 @@ Foam::solidModel::mechanicalManager() const
         (
             restartKinematicsAvailable_
         );
+
+        makeImplicitGradientFields();
     }
 
     return mechanicalManagerPtr_();
+}
+
+
+void Foam::solidModel::makeImplicitGradientFields() const
+{
+    const wordList names
+    (
+        mechanicalManagerPtr_->implicitGradientFieldNames()
+    );
+
+    implicitGradientFields_.setSize(names.size());
+
+    forAll(names, fieldI)
+    {
+        // Read on a restart, and otherwise zero, with zero flux on every
+        // boundary that is not a constraint
+        implicitGradientFields_.set
+        (
+            fieldI,
+            new volScalarField
+            (
+                IOobject
+                (
+                    names[fieldI],
+                    mesh().time().timeName(),
+                    mesh(),
+                    IOobject::READ_IF_PRESENT,
+                    IOobject::AUTO_WRITE
+                ),
+                mesh(),
+                dimensionedScalar("zero", dimless, 0.0),
+                zeroGradientFvPatchScalarField::typeName
+            )
+        );
+
+        Info<< "Solving the implicit-gradient field " << names[fieldI]
+            << " for the mechanical constitutive laws" << endl;
+    }
+}
+
+
+void Foam::solidModel::solveImplicitGradientFields()
+{
+    forAll(implicitGradientFields_, fieldI)
+    {
+        volScalarField& phi = implicitGradientFields_[fieldI];
+
+        volScalarField source
+        (
+            IOobject
+            (
+                phi.name() + "Source",
+                mesh().time().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE,
+                false
+            ),
+            mesh(),
+            dimensionedScalar("zero", phi.dimensions(), 0.0),
+            zeroGradientFvPatchScalarField::typeName
+        );
+
+        volScalarField lengthSqr
+        (
+            IOobject
+            (
+                phi.name() + "LengthSqr",
+                mesh().time().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE,
+                false
+            ),
+            mesh(),
+            dimensionedScalar("zero", dimArea, 0.0),
+            zeroGradientFvPatchScalarField::typeName
+        );
+
+        mechanicalManager().implicitGradientSource
+        (
+            phi.name(),
+            primitiveFieldRef(source),
+            primitiveFieldRef(lengthSqr)
+        );
+
+        // The processor and other coupled patches take the neighbours' values
+        lengthSqr.correctBoundaryConditions();
+
+        // The harmonic mean, which is zero where either cell's is
+        surfaceScalarField lengthSqrf
+        (
+            IOobject
+            (
+                phi.name() + "LengthSqrf",
+                mesh().time().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE,
+                false
+            ),
+            mesh(),
+            dimensionedScalar("zero", dimArea, 0.0)
+        );
+
+        const labelUList& own = mesh().owner();
+        const labelUList& nei = mesh().neighbour();
+        const scalarField& lengthSqrI = lengthSqr.internalField();
+        scalarField& lengthSqrfI = primitiveFieldRef(lengthSqrf);
+
+        forAll(lengthSqrfI, faceI)
+        {
+            const scalar a = lengthSqrI[own[faceI]];
+            const scalar b = lengthSqrI[nei[faceI]];
+
+            lengthSqrfI[faceI] = a + b > 0 ? 2.0*a*b/(a + b) : 0.0;
+        }
+
+        forAll(lengthSqrf.boundaryField(), patchI)
+        {
+            const fvPatchScalarField& pLengthSqr =
+                lengthSqr.boundaryField()[patchI];
+
+            const scalarField a(pLengthSqr.patchInternalField());
+            scalarField b(a);
+
+            if (pLengthSqr.coupled())
+            {
+                b = pLengthSqr.patchNeighbourField();
+            }
+
+            scalarField& pLengthSqrf = boundaryFieldRef(lengthSqrf)[patchI];
+
+            forAll(pLengthSqrf, faceI)
+            {
+                const scalar s = a[faceI] + b[faceI];
+
+                pLengthSqrf[faceI] =
+                    s > 0 ? 2.0*a[faceI]*b[faceI]/s : 0.0;
+            }
+        }
+
+        fvScalarMatrix phiEqn
+        (
+            fvm::Sp(dimensionedScalar("one", dimless, 1.0), phi)
+          - fvm::laplacian(lengthSqrf, phi, "laplacian(" + phi.name() + ")")
+         == source
+        );
+
+        phiEqn.solve();
+    }
 }
 
 
@@ -3170,6 +3323,59 @@ Foam::tmp<Foam::volScalarField> Foam::solidModel::lawImpK
     );
 
     return tImpK;
+}
+
+
+void Foam::solidModel::setMixedPressureScale(const volScalarField& impK)
+{
+    // With the PETSc pressure unknown pHat = p/s and the pressure rows of the
+    // residual multiplied by s, F(D, p) = (F_D, F_p) = 0 becomes
+    // (F_D(D, s*pHat), s*F_p(D, s*pHat)) = 0, which has the same roots: the
+    // converged D and p are unchanged, while the conditioning and the norm
+    // of the nonlinear stopping test change. The assembled blocks become
+    // A_DD, s*A_Dp, s*A_pD and s*s*A_pp. impK has the dimensions of a
+    // stress, so pHat is a strain-like unknown, as the displacement gradient
+    // is: the scaling balances magnitudes, it does not nondimensionalise
+    const scalarField& impKI = impK;
+    const scalarField& V = mesh().V();
+
+    scalar impKV = 0;
+    scalar Vtot = 0;
+    forAll(impKI, cellI)
+    {
+        impKV += impKI[cellI]*V[cellI];
+        Vtot += V[cellI];
+    }
+    reduce(impKV, sumOp<scalar>());
+    reduce(Vtot, sumOp<scalar>());
+
+    mixedPressureScale_ = impKV/max(Vtot, VSMALL);
+
+    if (!(mixedPressureScale_ > VSMALL) || mixedPressureScale_ > VGREAT)
+    {
+        FatalErrorInFunction
+            << "The volume average of the implicit stiffness impK, "
+            << mixedPressureScale_ << ", is not a finite positive scale for "
+            << "the mixed displacement-pressure system" << abort(FatalError);
+    }
+
+    Info<< "Mixed system pressure scale (volume average of impK): "
+        << mixedPressureScale_ << endl;
+
+    // One scale serves the whole mesh. Where impK varies, e.g. between
+    // materials, the stiffer and softer regions are not balanced equally
+    const scalar minImpK = gMin(impKI);
+    const scalar maxImpK = gMax(impKI);
+
+    if (maxImpK > 2.0*minImpK)
+    {
+        WarningInFunction
+            << "impK varies from " << minImpK << " to " << maxImpK
+            << ", but the mixed displacement-pressure system is scaled by"
+            << " its volume average only." << nl
+            << "    If the nonlinear or linear solves converge poorly, this"
+            << " single scale is a possible cause" << endl;
+    }
 }
 
 
@@ -3427,6 +3633,50 @@ Foam::autoPtr<Foam::solidModel> Foam::solidModel::New
         modelPtr->smoothHydrostaticStress();
     }
 
+    // Likewise for the implicit-gradient fields: a model that does not solve
+    // them would leave them at their initial values
+    if
+    (
+        hasMechProps
+     && modelPtr->mechanicalManager().implicitGradientFieldNames().size()
+    )
+    {
+        const wordList names
+        (
+            modelPtr->mechanicalManager().implicitGradientFieldNames()
+        );
+
+        if (!modelPtr->supportsImplicitGradientFields())
+        {
+            FatalErrorIn("solidModel::New(Time&, const word&)")
+                << "The mechanical constitutive laws read the "
+                << "implicit-gradient fields " << names << ", and solid model "
+                << modelType << " cannot solve them." << nl
+                << "    They are solved by the updated Lagrangian, total "
+                << "Lagrangian and linear geometry total displacement "
+                << "models, with the cell-centred stress."
+                << exit(FatalError);
+        }
+
+        if
+        (
+            modelPtr->solutionAlg()
+         != solutionAlgorithm::IMPLICIT_SEGREGATED
+        )
+        {
+            FatalErrorIn("solidModel::New(Time&, const word&)")
+                << "The mechanical constitutive laws read the "
+                << "implicit-gradient fields " << names << ", and the "
+                << modelType << " solution algorithm is "
+                << solutionAlgorithmNames_[modelPtr->solutionAlg()] << "."
+                << nl
+                << "    The fields are solved once per outer iteration, "
+                << "lagged, which only the implicitSegregated algorithm "
+                << "converges."
+                << exit(FatalError);
+        }
+    }
+
     return modelPtr;
 }
 
@@ -3444,18 +3694,6 @@ void Foam::solidModel::setTraction
 
         patchD.setTraction(traction);
     }
-#ifdef FOAMEXTEND
-    else if
-    (
-        tractionPatch.type() == blockSolidTractionFvPatchVectorField::typeName
-    )
-    {
-        blockSolidTractionFvPatchVectorField& patchD =
-            refCast<blockSolidTractionFvPatchVectorField>(tractionPatch);
-
-        patchD.traction() = traction;
-    }
-#endif
     else
     {
         FatalErrorIn
@@ -3470,10 +3708,6 @@ void Foam::solidModel::setTraction
             << " for patch " << tractionPatch.patch().name()
             << " should instead be type "
             << solidTractionFvPatchVectorField::typeName
-#ifdef FOAMEXTEND
-            << " or "
-            << blockSolidTractionFvPatchVectorField::typeName
-#endif
             << abort(FatalError);
     }
 }
@@ -3530,18 +3764,6 @@ void Foam::solidModel::setPressure
 
         patchD.pressure() = pressure;
     }
-#ifdef FOAMEXTEND
-    else if
-    (
-        tractionPatch.type() == blockSolidTractionFvPatchVectorField::typeName
-    )
-    {
-        blockSolidTractionFvPatchVectorField& patchD =
-            refCast<blockSolidTractionFvPatchVectorField>(tractionPatch);
-
-        patchD.pressure() = pressure;
-    }
-#endif
     else
     {
         FatalErrorIn
@@ -3556,10 +3778,6 @@ void Foam::solidModel::setPressure
             << " for patch " << tractionPatch.patch().name()
             << " should instead be type "
             << solidTractionFvPatchVectorField::typeName
-#ifdef FOAMEXTEND
-            << " or "
-            << blockSolidTractionFvPatchVectorField::typeName
-#endif
             << abort(FatalError);
     }
 }

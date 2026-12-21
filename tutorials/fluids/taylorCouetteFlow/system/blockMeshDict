@@ -1,0 +1,123 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      blockMeshDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// The annulus 0.5 < r < 1 m, in four blocks of a quarter each. nr cells cross
+// the gap and nt cells span each quarter. With nt = 2.5 nr the cells are
+// close to square at the mid radius. The cell edges are straight, so the
+// walls are polygons with their vertices on the cylinders
+nr      8;
+nt      20;
+
+scale   1;
+
+vertices
+(
+    // Inner cylinder, r = 0.5
+    (0.5 0 0)
+    (0 0.5 0)
+    (-0.5 0 0)
+    (0 -0.5 0)
+
+    // Outer cylinder, r = 1
+    (1 0 0)
+    (0 1 0)
+    (-1 0 0)
+    (0 -1 0)
+
+    // The same at z = 0.1
+    (0.5 0 0.1)
+    (0 0.5 0.1)
+    (-0.5 0 0.1)
+    (0 -0.5 0.1)
+    (1 0 0.1)
+    (0 1 0.1)
+    (-1 0 0.1)
+    (0 -1 0.1)
+);
+
+blocks
+(
+    hex (0 4 5 1 8 12 13 9) ($nr $nt 1) simpleGrading (1 1 1)
+    hex (1 5 6 2 9 13 14 10) ($nr $nt 1) simpleGrading (1 1 1)
+    hex (2 6 7 3 10 14 15 11) ($nr $nt 1) simpleGrading (1 1 1)
+    hex (3 7 4 0 11 15 12 8) ($nr $nt 1) simpleGrading (1 1 1)
+);
+
+edges
+(
+    arc 0 1 (0.353553390593274 0.353553390593274 0)
+    arc 1 2 (-0.353553390593274 0.353553390593274 0)
+    arc 2 3 (-0.353553390593274 -0.353553390593274 0)
+    arc 3 0 (0.353553390593274 -0.353553390593274 0)
+    arc 4 5 (0.707106781186548 0.707106781186548 0)
+    arc 5 6 (-0.707106781186548 0.707106781186548 0)
+    arc 6 7 (-0.707106781186548 -0.707106781186548 0)
+    arc 7 4 (0.707106781186548 -0.707106781186548 0)
+    arc 8 9 (0.353553390593274 0.353553390593274 0.1)
+    arc 9 10 (-0.353553390593274 0.353553390593274 0.1)
+    arc 10 11 (-0.353553390593274 -0.353553390593274 0.1)
+    arc 11 8 (0.353553390593274 -0.353553390593274 0.1)
+    arc 12 13 (0.707106781186548 0.707106781186548 0.1)
+    arc 13 14 (-0.707106781186548 0.707106781186548 0.1)
+    arc 14 15 (-0.707106781186548 -0.707106781186548 0.1)
+    arc 15 12 (0.707106781186548 -0.707106781186548 0.1)
+);
+
+boundary
+(
+    inner
+    {
+        type patch;
+        faces
+        (
+            (0 8 9 1)
+            (1 9 10 2)
+            (2 10 11 3)
+            (3 11 8 0)
+        );
+    }
+    outer
+    {
+        type patch;
+        faces
+        (
+            (4 5 13 12)
+            (5 6 14 13)
+            (6 7 15 14)
+            (7 4 12 15)
+        );
+    }
+    frontAndBack
+    {
+        type empty;
+        faces
+        (
+            (0 1 5 4)
+            (1 2 6 5)
+            (2 3 7 6)
+            (3 0 4 7)
+            (8 12 13 9)
+            (9 13 14 10)
+            (10 14 15 11)
+            (11 15 12 8)
+        );
+    }
+);
+
+// ************************************************************************* //
