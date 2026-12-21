@@ -33,6 +33,9 @@ SourceFiles
 #include "fvMesh.H"
 #include "surfaceFields.H"
 #include "vectorList.H"
+#ifdef OPENFOAM_COM
+    #include "mapDistribute.H"
+#endif
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -71,6 +74,12 @@ class leastSquaresS4fVectors
         //  cell in wideStencil_
         mutable List<vectorList> wideVectors_;
 
+#ifdef OPENFOAM_COM
+        //- Distribution map for point neighbours on other processors
+        mutable autoPtr<mapDistribute> wideMap_;
+
+#endif
+
         //- Number of cells that remained rank-deficient after widening the
         //  stencil when the warning was last issued. The vectors are
         //  recomputed on every mesh change, so the warning is repeated only
@@ -82,6 +91,16 @@ class leastSquaresS4fVectors
 
         //- Construct Least-squares gradient vectors
         void calcLeastSquaresVectors() const;
+
+#ifdef OPENFOAM_COM
+        //- Build the wide stencil across processor interfaces and collect
+        //  the neighbour cell centres
+        void makeDistributedWideStencil
+        (
+            const labelList& materialID,
+            vectorField& centres
+        ) const;
+#endif
 
         //- Replace the face stencil by the wider point-cell stencil in cells
         //  where the face stencil does not span three directions
@@ -149,6 +168,31 @@ public:
         const labelListList& wideStencil() const
         {
             return wideStencil_;
+        }
+
+        //- Collect values in the compact indexing of wideStencil()
+        template<class Type>
+        tmp<Field<Type>> wideStencilValues(const Field<Type>& values) const
+        {
+#ifdef OPENFOAM_COM
+            if (wideMap_.valid())
+            {
+                tmp<Field<Type>> tValues
+                (
+                    new Field<Type>(wideMap_().constructSize(), Zero)
+                );
+                Field<Type>& gathered = tValues.ref();
+
+                forAll(values, i)
+                {
+                    gathered[i] = values[i];
+                }
+
+                wideMap_().distribute(gathered);
+                return tValues;
+            }
+#endif
+            return tmp<Field<Type>>(values);
         }
 
         //- Return the least-squares vectors of each cell in wideCells()

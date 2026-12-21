@@ -22,6 +22,10 @@ License
 #include "symmetryPolyPatch.H"
 #include "compatibilityFunctions.H"
 #include "cellZoneInterface.H"
+#ifdef OPENFOAM_COM
+    #include "CPCCellToCellStencil.H"
+    #include "DynamicList.H"
+#endif
 #ifdef OPENFOAM_NOT_EXTEND
     #include "symmetryPlanePolyPatch.H"
 #endif
@@ -707,6 +711,73 @@ void Foam::leastSquaresS4fVectors::calcLeastSquaresVectors() const
 }
 
 
+#ifdef OPENFOAM_COM
+void Foam::leastSquaresS4fVectors::makeDistributedWideStencil
+(
+    const labelList& materialID,
+    vectorField& centres
+) const
+{
+    const fvMesh& mesh = this->mesh();
+    const CPCCellToCellStencil pointStencil(mesh);
+    const globalIndex& cellFaceIDs = pointStencil.globalNumbering();
+    const globalIndex cellIDs(mesh.nCells());
+
+    forAll(wideCells_, i)
+    {
+        const labelList& neighbours = pointStencil[wideCells_[i]];
+        const label ownGlobal = cellIDs.toGlobal(wideCells_[i]);
+        DynamicList<label> cells(neighbours.size());
+
+        forAll(neighbours, j)
+        {
+            const label proc = cellFaceIDs.whichProcID(neighbours[j]);
+            const label local = cellFaceIDs.toLocal(proc, neighbours[j]);
+
+            // The OpenFOAM stencil also contains physical boundary faces.
+            // Handle their contributions separately, as on a serial mesh.
+            if (local < cellIDs.localSize(proc))
+            {
+                const label global = cellIDs.toGlobal(proc, local);
+                if (global != ownGlobal)
+                {
+                    cells.append(global);
+                }
+            }
+        }
+
+        wideStencil_[i].transfer(cells);
+    }
+
+    List<Map<label>> compactMap;
+    wideMap_.reset(new mapDistribute(cellIDs, wideStencil_, compactMap));
+
+    const Field<label> ownMaterials(materialID);
+    const Field<label> materials(wideStencilValues(ownMaterials));
+
+    forAll(wideCells_, i)
+    {
+        labelList& compact = wideStencil_[i];
+        const label material = materialID[wideCells_[i]];
+        label n = 0;
+
+        forAll(compact, j)
+        {
+            if (materials[compact[j]] == material)
+            {
+                compact[n] = compact[j];
+                ++n;
+            }
+        }
+
+        compact.setSize(n);
+    }
+
+    centres = wideStencilValues(mesh.C().primitiveField());
+}
+#endif
+
+
 void Foam::leastSquaresS4fVectors::calcWideStencilVectors
 (
     const symmTensorField& dd
@@ -780,6 +851,9 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
             << returnReduce(maxCond, maxOp<scalar>()) << endl;
     }
 
+#ifdef OPENFOAM_COM
+    wideMap_.clear();
+#endif
     wideCells_.setSize(nWide);
     wideStencil_.setSize(nWide);
     wideVectors_.setSize(nWide);
@@ -816,29 +890,62 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
     // boundary has to be skipped explicitly
     const List<boolList> interfaceCoupled(cellZoneInterfaceCoupled(mesh));
 
-    forAll(wideCells_, wcI)
+    bool distributed = false;
+    vectorField remoteCentres;
+#ifdef OPENFOAM_COM
+    // Processor patches need no coordinate or field transforms. Keep the
+    // local stencil on meshes with other coupled patch types.
+    distributed = Pstream::parRun();
+    if (distributed)
     {
-        const label cellI = wideCells_[wcI];
-        const labelList& curCellPoints = cellPoints[cellI];
-        const label cellMaterial = materialID[cellI];
-
-        labelHashSet stencil;
-        forAll(curCellPoints, cpI)
+        forAll(mesh.boundary(), patchi)
         {
-            const labelList& curPointCells = pointCells[curCellPoints[cpI]];
-
-            forAll(curPointCells, pcI)
+            const fvPatch& patch = mesh.boundary()[patchi];
+            if (patch.coupled() && patch.type() != "processor")
             {
-                if (materialID[curPointCells[pcI]] == cellMaterial)
-                {
-                    stencil.insert(curPointCells[pcI]);
-                }
+                distributed = false;
+                break;
             }
         }
-        stencil.erase(cellI);
-
-        wideStencil_[wcI] = stencil.toc();
+        reduce(distributed, andOp<bool>());
     }
+
+    if (distributed)
+    {
+        makeDistributedWideStencil(materialID, remoteCentres);
+    }
+#endif
+
+    if (!distributed)
+    {
+        forAll(wideCells_, wcI)
+        {
+            const label cellI = wideCells_[wcI];
+            const labelList& curCellPoints = cellPoints[cellI];
+            const label cellMaterial = materialID[cellI];
+
+            labelHashSet stencil;
+            forAll(curCellPoints, cpI)
+            {
+                const labelList& curPointCells = pointCells[curCellPoints[cpI]];
+
+                forAll(curPointCells, pcI)
+                {
+                    if (materialID[curPointCells[pcI]] == cellMaterial)
+                    {
+                        stencil.insert(curPointCells[pcI]);
+                    }
+                }
+            }
+            stencil.erase(cellI);
+
+            wideStencil_[wcI] = stencil.toc();
+        }
+    }
+
+    const vectorField& localCentres = C;
+    const vectorField& stencilCentres =
+        distributed ? remoteCentres : localCentres;
 
     // Assemble the wide moment tensor. All contributions use an inverse
     // distance squared weight: the face-area weight used by the face stencil
@@ -852,7 +959,7 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
 
         forAll(stencil, i)
         {
-            const vector d = C[stencil[i]] - C[cellI];
+            const vector d = stencilCentres[stencil[i]] - C[cellI];
 
             wideDd[wcI] += (1.0/magSqr(d))*sqr(d);
         }
@@ -876,7 +983,11 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
             {
                 const label wcI = cellToWide[faceCells[patchFacei]];
 
-                if (wcI != -1 && !interfaceCoupled[patchi][patchFacei])
+                if
+                (
+                    !distributed && wcI != -1
+                 && !interfaceCoupled[patchi][patchFacei]
+                )
                 {
                     const vector& d = pd[patchFacei];
 
@@ -1085,7 +1196,7 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
 
         forAll(stencil, i)
         {
-            const vector d = C[stencil[i]] - C[cellI];
+            const vector d = stencilCentres[stencil[i]] - C[cellI];
 
             lsVecs[i] = (1.0/magSqr(d))*(wideInvDd[wcI] & d);
         }
@@ -1127,7 +1238,13 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
             {
                 const label wcI = cellToWide[faceCells[patchFacei]];
 
-                if (wcI != -1 && !interfaceCoupled[patchi][patchFacei])
+                if (distributed && wcI != -1)
+                {
+                    // The remote face neighbour is already in the point
+                    // stencil and must not be counted again.
+                    patchLsP[patchFacei] = vector::zero;
+                }
+                else if (wcI != -1 && !interfaceCoupled[patchi][patchFacei])
                 {
                     const vector& d = pd[patchFacei];
 
