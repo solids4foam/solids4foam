@@ -278,7 +278,6 @@ tmp<vectorField> solidSpringDashpotFvPatchVectorField::springDashpotTraction
 ) const
 {
     const vectorField n(patch().nf());
-    const symmTensorField nn(sqr(n));
     const scalar rDeltaT = 1.0/db().time().deltaTValue();
 
     // Boundary displacement extrapolated from the adjacent cell with the
@@ -344,18 +343,30 @@ tmp<vectorField> solidSpringDashpotFvPatchVectorField::springDashpotTraction
 
     const vectorField& DoldP = DoldExtrap_;
 
-    return tmp<vectorField>
-    (
-        new vectorField
-        (
-            traction_ - nPressure*pressure_
-          - areaRatio
-           *(
-                ((kNormal_*nn + kTangential_*(I - nn)) & DP)
-              + rDeltaT*((cNormal_*nn + cTangential_*(I - nn)) & (DP - DoldP))
-            )
-        )
-    );
+    tmp<vectorField> tTraction(new vectorField(n.size()));
+    vectorField& result = tmpRef(tTraction);
+
+    forAll(result, facei)
+    {
+        const vector& normal = n[facei];
+        const vector& displacement = DP[facei];
+        const vector velocity = rDeltaT*(displacement - DoldP[facei]);
+
+        const vector normalD = (normal & displacement)*normal;
+        const vector normalU = (normal & velocity)*normal;
+        const vector spring =
+            kNormal_[facei]*normalD
+          + kTangential_[facei]*(displacement - normalD);
+        const vector dashpot =
+            cNormal_[facei]*normalU
+          + cTangential_[facei]*(velocity - normalU);
+
+        result[facei] =
+            traction_[facei] - pressure_[facei]*nPressure[facei]
+          - areaRatio[facei]*(spring + dashpot);
+    }
+
+    return tTraction;
 }
 
 

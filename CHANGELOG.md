@@ -1891,6 +1891,9 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- The `solidSpringDashpot` finite-volume condition evaluates the normal
+  and tangential traction per face. The previous field expression could
+  give different tractions when the same patch was decomposed.
 - On OpenFOAM.com meshes with standard processor patches,
   `leastSquaresS4f` now includes point-connected neighbours across processor
   boundaries when it widens the cell gradient stencil. This makes the wide
