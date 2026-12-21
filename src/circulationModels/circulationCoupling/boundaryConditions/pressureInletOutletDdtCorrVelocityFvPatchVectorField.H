@@ -105,6 +105,13 @@ public:
             pressureInletOutletVelocityFvPatchVectorField(ptf, p, iF, mapper)
         {}
 
+#if (OPENFOAM >= 2606)
+        //- No copy construct without an internal field
+        pressureInletOutletDdtCorrVelocityFvPatchVectorField
+        (
+            const pressureInletOutletDdtCorrVelocityFvPatchVectorField&
+        ) = delete;
+#else
         //- Copy construct
         pressureInletOutletDdtCorrVelocityFvPatchVectorField
         (
@@ -112,16 +119,6 @@ public:
         )
         :
             pressureInletOutletVelocityFvPatchVectorField(ptf)
-        {}
-
-        //- Copy construct setting internal field reference
-        pressureInletOutletDdtCorrVelocityFvPatchVectorField
-        (
-            const pressureInletOutletDdtCorrVelocityFvPatchVectorField& ptf,
-            const DimensionedField<vector, volMesh>& iF
-        )
-        :
-            pressureInletOutletVelocityFvPatchVectorField(ptf, iF)
         {}
 
         //- Construct and return a clone
@@ -132,6 +129,17 @@ public:
                 new pressureInletOutletDdtCorrVelocityFvPatchVectorField(*this)
             );
         }
+#endif
+
+        //- Copy construct setting internal field reference
+        pressureInletOutletDdtCorrVelocityFvPatchVectorField
+        (
+            const pressureInletOutletDdtCorrVelocityFvPatchVectorField& ptf,
+            const DimensionedField<vector, volMesh>& iF
+        )
+        :
+            pressureInletOutletVelocityFvPatchVectorField(ptf, iF)
+        {}
 
         //- Construct and return a clone setting internal field reference
         virtual tmp<fvPatchVectorField> clone

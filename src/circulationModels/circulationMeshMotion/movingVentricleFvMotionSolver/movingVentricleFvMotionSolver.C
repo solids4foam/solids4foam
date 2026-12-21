@@ -25,6 +25,7 @@ License
 #include "PatchTools.H"
 #include "primitivePatch.H"
 #include "mapPolyMesh.H"
+#include "syncTools.H"
 #include "addToRunTimeSelectionTable.H"
 #include <algorithm>
 
@@ -66,10 +67,30 @@ void Foam::movingVentricleFvMotionSolver::initialize()
         << gSum(fvMesh_.cellVolumes()) << ")" << endl;
 
     // Read the wall flux series
-    const interpolationTable<scalar> flowTable
-    (
-        coeffDict().subDict("timeVsFlowSeries")
-    );
+    const dictionary& flowDict = coeffDict().subDict("timeVsFlowSeries");
+
+    // The target volume is integrated from the flux samples and held at its
+    // first and last values outside them, so the other outOfBounds modes of
+    // interpolationTable would be ignored
+    const bounds::repeatableBounding outOfBounds =
+        bounds::repeatableBoundingNames.getOrDefault
+        (
+            "outOfBounds",
+            flowDict,
+            bounds::repeatableBounding::CLAMP
+        );
+
+    if (outOfBounds != bounds::repeatableBounding::CLAMP)
+    {
+        FatalIOErrorInFunction(flowDict)
+            << "outOfBounds "
+            << bounds::repeatableBoundingNames[outOfBounds]
+            << " is not supported: the target volume is held at its values"
+            << " at the first and last samples (clamp), so give samples that"
+            << " cover the whole run" << exit(FatalIOError);
+    }
+
+    const interpolationTable<scalar> flowTable(flowDict);
 
     times_.setSize(flowTable.size());
     flowRates_.setSize(flowTable.size());
@@ -317,13 +338,25 @@ Foam::scalar Foam::movingVentricleFvMotionSolver::calculateVolume
     const labelList& wallPoints =
         fvMesh_.boundaryMesh()[patchID_].meshPoints();
 
-    pointField newPoints(points0());
+    vectorField trialDisplacement(fvMesh_.nPoints(), Zero);
     forAll(wallPoints, pointi)
     {
-        newPoints[wallPoints[pointi]] += displacement[pointi];
+        trialDisplacement[wallPoints[pointi]] = displacement[pointi];
     }
 
-    return meshVolume(newPoints);
+    // A processor can hold a wall point without a wall face that uses it.
+    // It takes the displacement of the processors that have the point on
+    // the wall, as in the mesh motion (pointConstraints), so that the
+    // processor faces cancel in meshVolume.
+    syncTools::syncPointList
+    (
+        fvMesh_,
+        trialDisplacement,
+        maxMagSqrEqOp<vector>(),
+        vector::zero
+    );
+
+    return meshVolume(points0() + trialDisplacement);
 }
 
 
@@ -360,15 +393,6 @@ Foam::movingVentricleFvMotionSolver::movingVentricleFvMotionSolver
     diffusivityPtr_
     (
         motionDiffusivity::New(fvMesh_, coeffDict().lookup("diffusivity"))
-    ),
-    frozenPointsZone_
-    (
-        coeffDict().found("frozenPointsZone")
-      ? fvMesh_.pointZones().findZoneID
-        (
-            coeffDict().get<word>("frozenPointsZone")
-        )
-      : -1
     ),
     patchID_
     (
@@ -417,15 +441,6 @@ Foam::movingVentricleFvMotionSolver::movingVentricleFvMotionSolver
     (
         motionDiffusivity::New(fvMesh_, coeffDict().lookup("diffusivity"))
     ),
-    frozenPointsZone_
-    (
-        coeffDict().found("frozenPointsZone")
-      ? fvMesh_.pointZones().findZoneID
-        (
-            coeffDict().get<word>("frozenPointsZone")
-        )
-      : -1
-    ),
     patchID_
     (
         mesh.boundaryMesh().findPatchID(coeffDict().get<word>("patchName"))
@@ -470,20 +485,8 @@ Foam::movingVentricleFvMotionSolver::curPoints() const
     (
         points0() + pointDisplacement_.primitiveField()
     );
-    pointField& curPoints = tcurPoints.ref();
 
-    // Implement frozen points
-    if (frozenPointsZone_ != -1)
-    {
-        const pointZone& pz = fvMesh_.pointZones()[frozenPointsZone_];
-
-        forAll(pz, i)
-        {
-            curPoints[pz[i]] = points0()[pz[i]];
-        }
-    }
-
-    twoDCorrectPoints(curPoints);
+    twoDCorrectPoints(tcurPoints.ref());
 
     return tcurPoints;
 }

@@ -64,7 +64,7 @@ Usage
         timeVsFlowSeries
         {
             file        "$FOAM_CASE/constant/timeVsFlow";
-            outOfBounds clamp;
+            outOfBounds clamp;      // the only mode allowed (clamp)
         }
         diffusivity     quadratic inverseDistance (WALL);
     }
@@ -116,10 +116,6 @@ class movingVentricleFvMotionSolver
 
         //- Diffusivity used to control the motion
         autoPtr<motionDiffusivity> diffusivityPtr_;
-
-        //- Frozen points (that are not on patches). -1 or points that are
-        //  fixed to be at points0_ location
-        label frozenPointsZone_;
 
         //- Index of the moving wall patch
         const label patchID_;
