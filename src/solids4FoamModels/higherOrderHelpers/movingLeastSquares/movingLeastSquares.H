@@ -372,11 +372,13 @@ private:
         //- Return the face quadrature points gradient coefficients
         virtual const List<CompactListList<vector>>& faceGradCoeffs() const;
 
-        //- Neighbour-side interface face-gradient stencil (local change)
+        //- Neighbour-side interface face-gradient stencil, or nullptr with one
+        //  material
         virtual const CompactListList<label>*
         interfaceNeighbourFaceGradStencilPtr() const;
 
-        //- Neighbour-side interface face-gradient coefficients (local change)
+        //- Neighbour-side interface face-gradient coefficients, or nullptr
+        //  with one material
         virtual const List<CompactListList<vector>>*
         interfaceNeighbourFaceGradCoeffsPtr() const;
 

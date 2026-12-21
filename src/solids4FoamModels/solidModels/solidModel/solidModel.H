@@ -239,7 +239,7 @@ private:
         mutable autoPtr<CompactListList<tensor>> gradDQuadNei0Ptr_;
 
         //- Face traction (elastic plus stabilisation) at the previous time
-        //  step, for the optional tractionStiffnessDamping (local patch)
+        //  step, for the optional tractionStiffnessDamping
         mutable autoPtr<surfaceVectorField> tractionDamping0Ptr_;
 
         //- Undamped face traction of the latest residual evaluation, rolled
@@ -672,11 +672,10 @@ protected:
         //  model wanting one does not necessarily want the other
         void rollOverQuadratureHistory();
 
-        //- Stiffness-proportional damping of the discrete face traction
-        //  (local patch). With tractionStiffnessDamping beta [s] > 0 in the
-        //  solid model coefficients, adds beta*(t - t_old)/deltaT to the face
-        //  traction t (elastic, stabilisation and interface terms). Off by
-        //  default
+        //- Stiffness-proportional damping of the discrete face traction.
+        //  With tractionStiffnessDamping beta [s] > 0 in the solid model
+        //  coefficients, adds beta*(t - t_old)/deltaT to the face traction t
+        //  (elastic, stabilisation and interface terms). Off by default
         void addTractionStiffnessDamping(surfaceVectorField& traction) const;
 
         //- The tractionStiffnessDamping coefficient beta [s] (0 when absent)

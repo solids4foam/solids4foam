@@ -1327,7 +1327,7 @@ label linGeomTotalDispSolid::formResidual
         addInterfaceStabilisation(traction, impKf_);
     }
 
-    // Optional stiffness damping of the whole discrete traction (local patch)
+    // Optional stiffness damping of the whole discrete traction
     addTractionStiffnessDamping(traction);
 
     // Enforce traction boundary conditions
@@ -1550,7 +1550,7 @@ label linGeomTotalDispSolid::formJacobian
             );
             const volScalarField& K = tK();
 
-            // tractionDampingInJacobian (local option, not from PR #708): the
+            // tractionDampingInJacobian: the
             // residual adds (beta/dt)*(t - t0) to the whole face traction, so
             // its derivative is (1 + beta/dt) times the undamped one
             const scalar dampJ =

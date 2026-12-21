@@ -252,8 +252,8 @@ namespace Foam
         return interface;
     }
 
-    // The solid model coefficients sub-dictionary holding the material
-    // interface options, or nullptr when there is none
+    // The solid model coefficients sub-dictionary, or nullptr when there is
+    // none
     static const dictionary* solidModelCoeffsDict(const fvMesh& mesh)
     {
         const objectRegistry& db = mesh.time();
@@ -298,64 +298,6 @@ namespace Foam
         }
 
         return nullptr;
-    }
-
-
-    // materialInterfaceReconstruction in the solid model coeffs:
-    //  - twoSided (default): #708's reconstruction, one stencil per side,
-    //    each within its own material
-    //  - jointFit: one least-squares stencil over both materials, shared by
-    //    the two sides of a material interface face
-    word materialInterfaceReconstruction(const fvMesh& mesh)
-    {
-        const dictionary* dictPtr = solidModelCoeffsDict(mesh);
-
-        if (!dictPtr)
-        {
-            return word("twoSided");
-        }
-
-        const dictionary& dict = *dictPtr;
-
-        // The earlier switch of this branch read backwards (true meant one
-        // shared stencil); stop rather than silently use the default
-        if (dict.found("twoSidedMaterialInterface"))
-        {
-            FatalIOErrorInFunction(dict)
-                << "twoSidedMaterialInterface has been replaced by "
-                << "materialInterfaceReconstruction." << nl
-                << "    twoSidedMaterialInterface true  ->  "
-                << "materialInterfaceReconstruction jointFit;" << nl
-                << "    twoSidedMaterialInterface false ->  "
-                << "materialInterfaceReconstruction twoSided;"
-                << exit(FatalIOError);
-        }
-
-        const word reconstruction
-        (
-            dict.lookupOrDefault<word>
-            (
-                "materialInterfaceReconstruction",
-                "twoSided"
-            )
-        );
-
-        if (reconstruction != "twoSided" && reconstruction != "jointFit")
-        {
-            FatalIOErrorInFunction(dict)
-                << "Unknown materialInterfaceReconstruction '"
-                << reconstruction << "'." << nl
-                << "    Valid reconstructions are twoSided and jointFit"
-                << exit(FatalIOError);
-        }
-
-        return reconstruction;
-    }
-
-
-    bool jointFitMaterialInterface(const fvMesh& mesh)
-    {
-        return materialInterfaceReconstruction(mesh) == "jointFit";
     }
 
 

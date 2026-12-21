@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
-# Tests of the material interface options of PR #807 on the layeredPipe case,
-# beyond the default arms of regressionTest.sh:
-#   - materialInterfaceReconstruction jointFit (movingLeastSquares, also with
-#     interfaceTractionWeighting softer), against a looser bound
-#   - highOrderJacobian true with two materials (twoSided and jointFit): the
-#     same solution as the matrix-free solve with the same reconstruction
-#   - jointFit with kExactLeastSquares, the replaced keyword
-#     twoSidedMaterialInterface and an unknown value stop
+# Checks of the high-order Jacobian with two materials on the layeredPipe
+# case, beyond the arms of regressionTest.sh: with highOrderJacobian true the
+# solve must reach the solution of the matrix-free solve, within the
+# Krylov iteration bound and against the analytical solution
 #
 # Run from this directory: ./testInterfaceOptions.sh
 # Needs OpenFOAM.com with PETSc, as the high-order arms of regressionTest.sh
@@ -20,14 +16,8 @@ SOLIDS4FOAM_SCRIPTS="${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamS
 
 # Same bounds and analytical solution as regressionTest.sh
 D_ERR_MAX=1e-4
-# jointFit fits one polynomial across the interface, where the displacement
-# gradient jumps, so it is far less accurate than twoSided: on this mesh
-# 6.5e-3 (average) and 3.0e-3 (softer), against 5.1e-5 for twoSided and
-# 1.6e-3 for the second-order discretisation. This bound only guards it from
-# getting worse
-JOINT_D_ERR_MAX=1e-2
 # The high-order Jacobian must converge to the solution of the matrix-free
-# solve with the same reconstruction, to the solver tolerance
+# solve, to the solver tolerance
 JACOBIAN_REL_MAX=1e-7
 KSP_MAX=200
 R1=0.05; R2=0.07; R3=0.1
@@ -40,8 +30,8 @@ if [[ -z "${PETSC_DIR:-}" ]]; then
     echo "SKIP: PETSc is not installed"; exit 0
 fi
 
-# A copy of the high-order variant of the case, with movingLeastSquares (the
-# only scheme that takes jointFit) in place of its kExactLeastSquares
+# A copy of the high-order variant of the case, with movingLeastSquares in
+# place of its kExactLeastSquares
 make_case() {
     local dir="$1" item
     rm -rf "${dir}"; mkdir -p "${dir}"
@@ -62,16 +52,7 @@ make_case() {
         "${dir}/system/controlDict"
 }
 
-# Set an entry of the solid model coeffs (where the option is read)
-set_coeff() {
-    local dir="$1" entry="$2"
-    sed -i "/^    solutionAlgorithm/a\\    ${entry}" \
-        "${dir}/constant/solidProperties"
-}
-
-set_scheme()    { sed -i "s/type movingLeastSquares;/type $2;/" "$1/constant/solidProperties"; }
-set_weighting() { sed -i "s/interfaceTractionWeighting average;/interfaceTractionWeighting $2;/" "$1/constant/solidProperties"; }
-set_jacobian()  { sed -i "s/highOrderJacobian false;/highOrderJacobian true;/" "$1/constant/solidProperties"; }
+set_jacobian() { sed -i "s/highOrderJacobian false;/highOrderJacobian true;/" "$1/constant/solidProperties"; }
 
 run_case() {
     local dir="$1"
@@ -149,21 +130,8 @@ check_solve() {
     fi
 }
 
-# Run an arm that should stop with a fatal error naming the given text
-check_refused() {
-    local name="$1" dir="$2" text="$3"
-    run_case "${dir}"
-    if grep -q "FOAM FATAL" "${dir}/${LOG}" 2>/dev/null \
-    && grep -q "${text}" "${dir}/${LOG}"; then
-        echo "PASS: ${name}: stopped with \"${text}\""
-    else
-        echo "FAIL: ${name}: did not stop with \"${text}\" (see ${dir}/${LOG})"
-        failures=$((failures + 1))
-    fi
-}
-
 echo "============================================================"
-echo "layeredPipe: material interface options of PR #807"
+echo "layeredPipe: the high-order Jacobian with two materials"
 echo "============================================================"
 
 # Relative difference of the final D of two cases
@@ -191,64 +159,22 @@ check_same() {
     fi
 }
 
-# 1. Matrix-free reference solves, movingLeastSquares
-d="${ROOT}/twoSided"
+# The matrix-free reference solve
+d="${ROOT}/matrixFree"
 make_case "${d}"
-set_coeff "${d}" "materialInterfaceReconstruction twoSided;"
-check_solve "twoSided" "${d}"
+check_solve "matrixFree" "${d}"
 
-d="${ROOT}/jointFit"
-make_case "${d}"
-set_coeff "${d}" "materialInterfaceReconstruction jointFit;"
-check_solve "jointFit" "${d}" "${JOINT_D_ERR_MAX}"
-
-# 2. jointFit evaluated by the softer material (the earlier local scheme)
-d="${ROOT}/jointFit-softer"
-make_case "${d}"; set_weighting "${d}" softer
-set_coeff "${d}" "materialInterfaceReconstruction jointFit;"
-check_solve "jointFit-softer" "${d}" "${JOINT_D_ERR_MAX}"
-
-if [[ -n "$(solids4Foam::latestTime "${ROOT}/jointFit" 2>/dev/null)" ]]; then
-    printf "INFO: jointFit vs twoSided: max D difference / max D = %s\n" \
-        "$(d_rel_diff "${ROOT}/twoSided" "${ROOT}/jointFit")"
-fi
-
-# 3. The high-order Jacobian with two materials: same solution as the
-# matrix-free solve with the same reconstruction
-for recon in twoSided jointFit; do
-    d="${ROOT}/jacobian-${recon}"
-    make_case "${d}"; set_jacobian "${d}"
-    set_coeff "${d}" "materialInterfaceReconstruction ${recon};"
-    if [[ "${recon}" == jointFit ]]; then
-        check_solve "highOrderJacobian-${recon}" "${d}" "${JOINT_D_ERR_MAX}"
-    else
-        check_solve "highOrderJacobian-${recon}" "${d}"
-    fi
-    check_same "highOrderJacobian-${recon} vs matrix-free" \
-        "${ROOT}/${recon}" "${d}"
-done
-
-# 4. A cell reconstruction does not use the face stencils, so jointFit
-# would change nothing with kExactLeastSquares: it stops
-d="${ROOT}/jointFit-kExact"
-make_case "${d}"; set_scheme "${d}" kExactLeastSquares
-set_coeff "${d}" "materialInterfaceReconstruction jointFit;"
-check_refused "jointFit-kExactLeastSquares" "${d}" "not available with a cell reconstruction"
-
-# 5. The replaced keyword and an unknown value stop
-d="${ROOT}/oldKeyword"
-make_case "${d}"; set_coeff "${d}" "twoSidedMaterialInterface true;"
-check_refused "oldKeyword" "${d}" "has been replaced by"
-
-d="${ROOT}/unknownValue"
-make_case "${d}"; set_coeff "${d}" "materialInterfaceReconstruction joint;"
-check_refused "unknownValue" "${d}" "Unknown materialInterfaceReconstruction"
+# The high-order Jacobian: the same solution as the matrix-free solve
+d="${ROOT}/highOrderJacobian"
+make_case "${d}"; set_jacobian "${d}"
+check_solve "highOrderJacobian" "${d}"
+check_same "highOrderJacobian vs matrix-free" "${ROOT}/matrixFree" "${d}"
 
 echo
 if (( failures == 0 )); then
-    echo "All interface option tests PASSED"
+    echo "All high-order Jacobian tests PASSED"
 else
-    echo "Interface option tests FAILED (${failures} checks)"
+    echo "High-order Jacobian tests FAILED (${failures} checks)"
 fi
 echo "Cases kept in ${ROOT}"
 exit $(( failures > 0 ))

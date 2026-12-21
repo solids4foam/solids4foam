@@ -420,7 +420,7 @@ static label hofvmLaplacianPETSc
     const label nCoeffCmpts = blockSize*blockSize;
     List<PetscScalar> values(nCoeffCmpts, 0.0);
 
-    // Local change (#708 branch): faces between two materials. The residual
+    // Faces between two materials. The residual
     // takes the face traction as ownWeight*(owner side) + (1 - ownWeight)*
     // (neighbour side), each side reconstructed from its own stencil and
     // evaluated by its own material (solidModel::combineInterfaceTraction).
@@ -1035,8 +1035,8 @@ label Foam::hofvm::initialiseJacobian
             rowCols[neiCellID].insert(globalCellID);
         }
 
-        // Local change (#708 branch): the neighbour-side stencil of a face
-        // between two materials enters the high-order Jacobian too
+        // The neighbour-side stencil of a face between two materials enters
+        // the high-order Jacobian too
         if
         (
             initNeiStencilsPtr
@@ -1504,10 +1504,10 @@ void Foam::hofvm::insertAlphaStabIntoPETScMatrix
         }
     };
 
-    // Local change: on faces between two materials the residual scales the
-    // stabilisation by interfaceStabilisationScaleFactor/scaleFactor
-    // (solidModel::addInterfaceStabilisation, PR #708); apply the same
-    // factor here (registered as materialInterfaceStabMultiplier)
+    // On faces between two materials the residual scales the stabilisation
+    // by interfaceStabilisationScaleFactor/scaleFactor
+    // (solidModel::addInterfaceStabilisation); apply the same factor here
+    // (registered as materialInterfaceStabMultiplier)
     const surfaceScalarField* interfaceMultPtr =
         mesh.foundObject<surfaceScalarField>("materialInterfaceStabMultiplier")
       ? &mesh.lookupObject<surfaceScalarField>
@@ -1524,10 +1524,6 @@ void Foam::hofvm::insertAlphaStabIntoPETScMatrix
             interfaceMultPtr
           ? Foam::primitiveField(*interfaceMultPtr)[faceI]
           : 1.0;
-        if (interfaceMult == 0)
-        {
-            continue;
-        }
         const label ownCellID = owner[faceI];
         const label neiCellID = neighbour[faceI];
         const PetscInt globalOwnRow =

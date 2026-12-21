@@ -2756,15 +2756,13 @@ void Foam::solidModel::rollOverQuadratureHistory()
     }
 #endif
 
-    // tractionStiffnessDamping (local patch): roll the traction over
+    // tractionStiffnessDamping: roll the traction over
     if (tractionDampingLastPtr_.valid())
     {
         tractionDamping0() = tractionDampingLastPtr_();
     }
 }
 
-
-// Local patch: tractionStiffnessDamping
 
 Foam::scalar Foam::solidModel::tractionStiffnessDamping() const
 {
@@ -3347,17 +3345,13 @@ void Foam::solidModel::checkHighOrderMaterials() const
         return;
     }
 
-    // Local change: the high-order Jacobian is allowed with more than one
-    // material. With either the joint interface stencil
-    // (materialInterfaceReconstruction jointFit) or PR #708's per-side
-    // stencils (twoSided), hofvm assembles the consistent two-sided interface
-    // contribution using each side's stencil, material stiffness and
-    // interfaceTractionWeighting
-    // (internal faces; processor interface faces keep the owner side only).
+    // With more than one material, hofvm assembles both sides of an internal
+    // interface face into the high-order Jacobian, each with its own stencil
+    // and material stiffness, weighted as the interface traction is;
+    // processor interface faces are assembled from the owner side only
     if
     (
         highOrderJacobian()
-     && !jointFitMaterialInterface(mesh())
      && !displacementLeastSquares().interfaceNeighbourFaceGradCoeffsPtr()
     )
     {
@@ -3744,8 +3738,8 @@ void Foam::solidModel::combineInterfaceTraction
     vectorField& tractionI = primitiveFieldRef(traction);
     const vectorField& neiTractionI = neighbourTraction;
 
-    // Local change: register the owner weight of each interface face, so that
-    // the high-order Jacobian (hofvm) combines the two sides alike
+    // Register the owner weight of each interface face, so that the
+    // high-order Jacobian (hofvm) combines the two sides alike
     const word weightName("materialInterfaceOwnerWeight");
     if (!mesh().foundObject<surfaceScalarField>(weightName))
     {
@@ -3985,18 +3979,7 @@ Foam::scalar Foam::solidModel::interfaceStabilisationScale() const
         );
         const scalar scale = momentumStabilisation().scaleFactor();
 
-        // With the combined interface stencil both sides are one
-        // reconstruction, so the stabilisation need not hold them together
-        // and interfaceStabilisationScaleFactor 0 (no stabilisation on these
-        // faces) is allowed
-        const bool combinedInterface = jointFitMaterialInterface(mesh());
-
-        if
-        (
-            scale <= 0
-         || interfaceScale < 0
-         || (interfaceScale == 0 && !combinedInterface)
-        )
+        if (interfaceScale <= 0 || scale <= 0)
         {
             FatalIOErrorInFunction(highOrderCoeffsDict())
                 << "With more than one material, the momentum stabilisation "
@@ -4025,9 +4008,9 @@ void Foam::solidModel::addInterfaceStabilisation
     // faceVector holds scale times the jump term: add the difference
     const scalar extra = interfaceScale/scale - 1.0;
 
-    // Local change: register the factor interfaceScale/scale on the
-    // interface faces, so that the high-order Jacobian
-    // (hofvm::insertAlphaStabIntoPETScMatrix) scales those faces alike
+    // Register the factor interfaceScale/scale on the interface faces, so
+    // that the high-order Jacobian (hofvm::insertAlphaStabIntoPETScMatrix)
+    // scales those faces alike
     {
         const word name("materialInterfaceStabMultiplier");
         if (!mesh().foundObject<surfaceScalarField>(name))

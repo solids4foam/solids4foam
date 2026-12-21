@@ -16,15 +16,10 @@ release. For complete commit-level details and contributor information, see the
   `pointLeastSquares` (through `cellLeastSquares`) now support the per-side
   material interface reconstruction and processor interfaces, as
   `movingLeastSquares` does. On `layeredPipe` the high-order Jacobian takes
-  the linear iterations from 22-24 to 2 (`movingLeastSquares`) and 6
+  the linear iterations from 20-22 (50 for `movingLeastSquares` at a
+  stiffness ratio of 20 000) to 1 (`movingLeastSquares`) and 4
   (`kExactLeastSquares`, `pointLeastSquares`), up to a stiffness ratio of
   20 000, with the same answer.
-- `materialInterfaceReconstruction twoSided | jointFit` in the solid model
-  coefficients. `twoSided` (default) reconstructs each side of a material
-  interface face from its own material. `jointFit` shares one stencil over
-  both materials, with `movingLeastSquares` only; it is much less accurate, as
-  the displacement gradient jumps at the interface, and is kept as an option.
-  `layeredPipe/testInterfaceOptions.sh` tests both.
 - Optional traction stiffness damping in `linGeomTotalDispSolid` and
   `nonLinGeomTotalLagTotalDispSolid`: `tractionStiffnessDamping` (s) adds
   `beta*(t - t0)/dt` to the face traction, and `tractionDampingInJacobian`
@@ -375,7 +370,7 @@ release. For complete commit-level details and contributor information, see the
   `nonLinearGeometryTotalLagrangianTotalDisplacement` (other solid models
   still refuse it). The least-squares stencils (`movingLeastSquares`,
   `kExactLeastSquares` and `pointLeastSquares`) keep to one connected region
-  of one material, except with `materialInterfaceReconstruction jointFit`.
+  of one material.
   Each material interface face is evaluated from both sides: each side has its
   own reconstruction, its own law and history and, at finite strain, its own F
   and J. The face traction is the weighted mean of the two sides' tractions,

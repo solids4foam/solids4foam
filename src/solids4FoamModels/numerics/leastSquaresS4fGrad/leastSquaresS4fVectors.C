@@ -437,8 +437,7 @@ void Foam::leastSquaresS4fVectors::calcLeastSquaresVectors() const
 
     const fvMesh& mesh = this->mesh();
 
-    // Local patch (formerly the LD_PRELOAD parallelGradientFix): every rank
-    // must initialise the lazy communication schedule before any
+    // Every rank must initialise the lazy communication schedule before any
     // cell-dependent work, including ranks with no cells of one material
     (void)mesh.lduAddr();
 
@@ -743,10 +742,10 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
 
     const cellList& cells = mesh.cells();
 
-    // Local patch (formerly the LD_PRELOAD parallelGradientFix): count only
-    // the samples admitted by the material-aware stencil. A full-rank cell may
-    // still have too few samples once traction faces and material interfaces
-    // are excluded; widen it as well, in addition to the rank/simplex checks
+    // Count only the samples admitted by the material-aware stencil. A
+    // full-rank cell may still have too few samples once traction faces and
+    // material interfaces are excluded; widen it as well, in addition to the
+    // rank/simplex checks
     const Field<bool> interface(cellZoneInterface(mesh));
     const List<boolList> interfaceCoupled(cellZoneInterfaceCoupled(mesh));
     labelList effectiveSamples(mesh.nCells(), 0);
