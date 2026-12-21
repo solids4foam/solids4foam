@@ -72,7 +72,9 @@ public:
         //- Return, for each face quadrature point of quad, the matching
         //  point on the true (curved) wall, in the same layout as
         //  quadratureValues. An empty pointer, the default, means that the
-        //  patch faces are the wall.
+        //  patch faces are the wall. The reconstructions read the points
+        //  once, and again only after the mesh moves, so they must depend
+        //  on the mesh alone.
         virtual autoPtr<CompactListList<point>> wallPoints
         (
             const fvMeshQuadrature&
