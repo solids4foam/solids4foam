@@ -25,7 +25,8 @@ boundaryField
 {
     // The exact Taylor-Couette velocity at the face centres and at the face
     // quadrature points of the high-order residual. With boundaryData wall,
-    // the condition gives the velocity of the rotating cylinder wall instead
+    // the condition gives the velocity of the rotating cylinder wall instead,
+    // and with curvedWall it also gives it at the matching cylinder points
     "(inner|outer)"
     {
         type            taylorCouetteVelocity;

@@ -15,7 +15,8 @@ Prepared by Amirhossein Taran
   steady flow between two rotating cylinders.
 - Shows what the flat faces of a mesh wall cost. With the exact velocity on
   the wall faces the k = 3 residual stays fourth order, while with the
-  velocity of the rotating wall the error is second order.
+  velocity of the rotating wall the error is second order. Imposing the wall
+  velocity at points on the cylinders instead keeps it fourth order.
 - Checks that the k = 3 residual reproduces a rigid rotation to round-off on
   the curved mesh.
 
@@ -75,12 +76,18 @@ and at the face quadrature points of the high-order residual, and its
 - `wall`: the velocity of the nearer cylinder wall, $$\omega r$$, as a wall
   condition gives it. On a flat face this differs from the exact velocity by
   $$O(h^2)$$, the distance between the face and the cylinder.
+- `curvedWall`: as `wall` at the face points, and in addition the velocity of
+  the cylinder wall, $$\omega R$$, at the point of the cylinder on the radius
+  through each face quadrature point. The k-exact residual imposes this
+  velocity there, in the reconstruction it uses for the velocity gradient at
+  the wall faces.
 
-Both give the velocity of a circular motion at points on the flat faces. Its
-component normal to a face is odd about the face centre, so the net mass flux
-through each face is zero, but the faces are not impermeable point by point.
-The `wall` study therefore prescribes the motion of the wall on the flat
-faces, not zero normal velocity on each of them.
+All three give the velocity of a circular motion at points on the flat
+faces. Its component normal to a face is odd about the face centre, so the
+net mass flux through each face is zero, but the faces are not impermeable
+point by point. The `wall` and `curvedWall` studies therefore prescribe the
+motion of the wall on the flat faces, not zero normal velocity on each of
+them.
 
 The pressure gradients are the exact $$dp/dr$$ on the cylinders, with the
 normal pointing out of the domain. The high-order residual takes the
@@ -152,7 +159,7 @@ fastest and the streamlines curve most.
 
 ## Verification and Convergence Study
 
-The opt-in `verification/Allverify` script runs three studies on meshes of
+The opt-in `verification/Allverify` script runs four studies on meshes of
 level $$L$$, with $$2^L$$ cells across the gap and $$5 \cdot 2^{L-1}$$ in each
 quarter, so $$10 \cdot 4^L$$ cells. It compares the cell values with the
 exact cell averages, which it integrates over each cell with Gauss
@@ -173,19 +180,31 @@ on the flat faces too. The L2 errors are:
 | 640 | 1.1e-13 | 4.2e-14 |
 
 The second study, `order`, solves the Taylor-Couette flow with the exact wall
-data, and the third, `wall`, with the rotating wall data. The L2 errors are
-below, where the last two columns are the k = 3 errors of the `wall` study:
+data. The third, `wall`, gives the rotating wall data on the flat faces, and
+the fourth, `curvedWall`, gives them on the cylinders. The L2 errors of the
+`order` study are:
 
-| Cells | 2nd-order U | 2nd-order p | k = 3 U | k = 3 p | Wall U | Wall p |
-| --- | --- | --- | --- | --- | --- | --- |
-| 160 | 5.7e-2 | 3.0e-2 | 3.8e-3 | 1.9e-4 | 4.4e-3 | 1.4e-4 |
-| 640 | 1.3e-2 | 6.9e-3 | 2.1e-4 | 2.0e-5 | 4.5e-4 | 3.1e-5 |
-| 2560 | 2.3e-3 | 1.3e-3 | 1.1e-5 | 1.3e-6 | 1.1e-4 | 1.0e-5 |
-| 10240 | 3.7e-4 | 2.6e-4 | 6.7e-7 | 7.6e-8 | 2.9e-5 | 2.8e-6 |
-| 40960 | 5.6e-5 | 5.8e-5 | 4.2e-8 | 4.3e-9 | 7.2e-6 | 7.0e-7 |
-| Order, two finest | 2.73 | 2.17 | 3.98 | 4.14 | 1.98 | 1.98 |
+| Cells | 2nd-order U | 2nd-order p | k = 3 U | k = 3 p |
+| --- | --- | --- | --- | --- |
+| 160 | 5.7e-2 | 3.0e-2 | 3.8e-3 | 1.9e-4 |
+| 640 | 1.3e-2 | 6.9e-3 | 2.1e-4 | 2.0e-5 |
+| 2560 | 2.3e-3 | 1.3e-3 | 1.1e-5 | 1.3e-6 |
+| 10240 | 3.7e-4 | 2.6e-4 | 6.7e-7 | 7.6e-8 |
+| 40960 | 5.6e-5 | 5.8e-5 | 4.2e-8 | 4.3e-9 |
+| Order, two finest | 2.73 | 2.17 | 3.98 | 4.14 |
 
-![Taylor-Couette flow mesh convergence of the second-order and k = 3 residuals, with exact and rotating wall data](images/taylorCouetteFlowConvergence.png)
+and the k = 3 L2 errors of the `wall` and `curvedWall` studies are:
+
+| Cells | `wall` U | `wall` p | `curvedWall` U | `curvedWall` p |
+| --- | --- | --- | --- | --- |
+| 160 | 4.4e-3 | 1.4e-4 | 3.8e-3 | 1.7e-4 |
+| 640 | 4.5e-4 | 3.1e-5 | 2.1e-4 | 1.9e-5 |
+| 2560 | 1.1e-4 | 1.0e-5 | 1.1e-5 | 1.3e-6 |
+| 10240 | 2.9e-5 | 2.8e-6 | 6.7e-7 | 7.6e-8 |
+| 40960 | 7.2e-6 | 7.0e-7 | 4.3e-8 | 4.3e-9 |
+| Order, two finest | 1.98 | 1.98 | 3.98 | 4.14 |
+
+![Taylor-Couette flow mesh convergence of the second-order and k = 3 residuals, with exact wall data and with rotating wall data on the flat faces and on the cylinders](images/taylorCouetteFlowConvergence.png)
 
 With the exact wall data the k = 3 residual converges at fourth order in the
 velocity and in the pressure, on a mesh with trapezoidal cells and polygonal
@@ -206,31 +225,43 @@ from the exact velocity at the face points by $$O(h^2)$$, and this error
 spreads across the whole gap. On the finest mesh the k = 3 velocity error is
 then 170 times that with the exact wall data, though still 9 times below the
 second-order one. A high-order solution next to a curved wall needs boundary
-data that accounts for the curvature, for example by imposing the wall
-velocity at points on the true wall in the reconstructions of the cells next
-to it [^ollivier2002].
+data that accounts for the curvature.
 
-The default levels run the three studies, with the first four rows of the
-second table, in about a minute and a half. The 40960-cell row and its order
-need the 10240-cell mesh too
-(`--studies order wall --configs secondOrder k3 --levels 5 6`). Each
-40960-cell k = 3 run takes about 5 minutes, with at most 600 GMRES
+The `curvedWall` study gives it, by imposing the wall velocity at points on
+the true wall in the reconstructions next to it [^ollivier2002]. The k-exact
+residual reconstructs the velocity gradient at each wall face quadrature
+point from the cell averages around the face and the wall velocity. With
+`curvedWall` the wall velocity enters this reconstruction at the points of
+the cylinders, where it is exact, instead of at the face points. The k = 3
+residual then converges at fourth order again, and from 2560 cells on its
+errors are within 1% of those with the exact wall data. The velocity in the
+convective and mass fluxes at the face points is still $$\omega r$$. Here
+that does not limit the order, because the wall velocity is tangential to the
+cylinders and its error normal to a flat face is odd about the face centre.
+On other curved walls these fluxes will need the velocity from the
+reconstruction too.
+
+The default levels run the four studies, with the first four rows of the
+tables, in about two and a half minutes. The 40960-cell rows and their
+orders need the 10240-cell mesh too
+(`--studies order wall curvedWall --configs secondOrder k3 --levels 5 6`).
+Each 40960-cell k = 3 run takes about 5 minutes, with at most 600 GMRES
 iterations per linear solve.
 
 An observed order passes when it is at most 0.2 below the expected one, so
-the k = 3 orders with the exact wall data must reach 3.8 and the second-order
-ones 1.8.
+the k = 3 orders with the exact wall data and with `curvedWall` must reach
+3.8 and the second-order ones 1.8.
 
-Run some of the studies with `--studies exactness order wall`, other
-residuals with `--configs secondOrder k2 k3` and other meshes with
+Run some of the studies with `--studies exactness order wall curvedWall`,
+other residuals with `--configs secondOrder k2 k3` and other meshes with
 `--levels`. The errors are written to
 `verification/postProcessing/taylor_couette_errors.csv`.
 
 The case's `regressionTest.sh` runs the tutorial and checks that Newton's
 method converges, that the `exactness` study passes, and that the k = 3
-errors of the `order` study on 160 and 640 cells match reference values to
-within 1%. It takes about 15 seconds, and it skips the last two checks
-when `python3` is not available.
+errors of the `order` and `curvedWall` studies on 160 and 640 cells match
+reference values to within 1%. It takes about 20 seconds, and it skips the
+last three checks when `python3` is not available.
 
 ---
 

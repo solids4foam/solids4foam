@@ -37,6 +37,15 @@ release. For complete commit-level details and contributor information, see the
   tutorial's `taylorCouetteVelocity` condition gives either velocity, also at
   the face quadrature points, and its `regressionTest.sh` checks the
   convergence, the rigid rotation and the k = 3 errors on two meshes.
+- The `kExactLeastSquares` and `pointLeastSquares` reconstructions can impose
+  fixed-value wall data at points on the true curved wall instead of at the
+  quadrature points of the flat wall faces, in the reconstruction of the face
+  gradient. A patch field derived from `quadratureValuePatchField` gives the
+  points and the values there with the new `wallPoints` and `wallValues`,
+  whose defaults keep the current behaviour. The `taylorCouetteFlow`
+  tutorial's `boundaryData curvedWall` uses them, and its new `curvedWall`
+  study shows that k = 3 then stays fourth order with the rotating wall
+  velocity, which on the flat faces limits it to second order.
 - `solids4Foam::requirePetscWithHypreOrExitSilently` in
   `solids4FoamScripts.sh` skips a case, as `requirePetscOrExitSilently` does
   without PETSc, when PETSc is built without hypre. The `kovasznayFlow`,

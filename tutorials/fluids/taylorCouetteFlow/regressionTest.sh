@@ -15,8 +15,9 @@ fi
 # taylorCouetteFlow regression test
 # Checks that the tutorial converges, that the k = 3 residual reproduces the
 # rigid rotation to round-off, and the k = 3 Taylor-Couette L2 errors on 160
-# and 640 cells. These two meshes are not yet in the asymptotic range, so the
-# errors are compared with references rather than orders
+# and 640 cells, with the exact wall data and with the wall velocity given on
+# the cylinders (curvedWall). These two meshes are not yet in the asymptotic
+# range, so the errors are compared with references rather than orders
 # ============================================================
 
 # Relative tolerance of the Taylor-Couette L2 errors
@@ -121,15 +122,15 @@ else
         failures=$((failures + 1))
     fi
 
-    # The Taylor-Couette flow with exact wall data: k = 3 on levels 2 and
-    # 3. The order check of the study needs finer meshes, so its overall
-    # result is not used here
+    # The Taylor-Couette flow with exact wall data and with the wall velocity
+    # on the cylinders: k = 3 on levels 2 and 3. The order checks of the
+    # studies need finer meshes, so their overall result is not used here
     if [ "$CHECK_ONLY" = false ]; then
         rm -f "${csv}"
         (
             cd "${CASE_DIR}" \
-         && ./verification/Allverify --studies order --configs k3 \
-                --levels 2 3 > "${order_log}" 2>&1
+         && ./verification/Allverify --studies order curvedWall \
+                --configs k3 --levels 2 3 > "${order_log}" 2>&1
         ) || true
     fi
 
@@ -148,28 +149,31 @@ else
         fi
     }
 
-    # One "level U_L2 p_L2" reference per mesh level
+    # One "study level U_L2 p_L2" reference per study and mesh level
     for reference in \
-        "2 3.80659e-03 1.88967e-04" \
-        "3 2.09935e-04 1.97031e-05"
+        "order 2 3.80659e-03 1.88967e-04" \
+        "order 3 2.09935e-04 1.97031e-05" \
+        "curvedWall 2 3.78246e-03 1.70353e-04" \
+        "curvedWall 3 2.09785e-04 1.92883e-05"
     do
-        IFS=' ' read -r level u_ref p_ref <<< "${reference}"
+        IFS=' ' read -r study level u_ref p_ref <<< "${reference}"
         u=""
         p=""
         if [[ -f "${csv}" ]]; then
-            IFS=' ' read -r u p <<< "$(awk -F, -v level="${level}" '
+            IFS=' ' read -r u p <<< "$(awk -F, -v study="${study}" \
+                -v level="${level}" '
                 {sub(/\r$/, "")}
                 NR == 1 {for (i = 1; i <= NF; i++) col[$i] = i; next}
-                $col["study"] == "order" && $col["config"] == "k3" \
+                $col["study"] == study && $col["config"] == "k3" \
                     && $col["level"] == level {
                     print $col["U_L2"], $col["p_L2"]
                 }
             ' "${csv}")"
         fi
-        check_relative "Taylor-Couette k3 level ${level} U L2" "${u:-}" \
-            "${u_ref}"
-        check_relative "Taylor-Couette k3 level ${level} p L2" "${p:-}" \
-            "${p_ref}"
+        check_relative "Taylor-Couette ${study} k3 level ${level} U L2" \
+            "${u:-}" "${u_ref}"
+        check_relative "Taylor-Couette ${study} k3 level ${level} p L2" \
+            "${p:-}" "${p_ref}"
     done
 fi
 

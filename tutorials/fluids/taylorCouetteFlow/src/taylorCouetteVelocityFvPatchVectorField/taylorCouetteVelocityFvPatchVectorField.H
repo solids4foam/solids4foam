@@ -42,8 +42,9 @@ Description
     - curvedWall: as wall at the patch points. In addition, the condition
       gives the point on the nearer cylinder along the radius through each
       face quadrature point, and the wall velocity omega R there
-      (quadratureValuePatchField::wallPoints and wallValues), for schemes
-      that impose the wall velocity on the curved wall.
+      (quadratureValuePatchField::wallPoints and wallValues). The k-exact
+      residual imposes it there, in the reconstruction of the velocity
+      gradient at the wall faces.
 
     In all three, the velocity normal to a flat face is odd about the face
     centre, so each face has zero net mass flux but is not impermeable point

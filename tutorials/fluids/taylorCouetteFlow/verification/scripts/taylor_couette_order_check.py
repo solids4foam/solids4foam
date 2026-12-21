@@ -18,11 +18,15 @@ to a constant.
   then carry no geometric error.
 - wall: the same flow, with the velocity of the rotating walls on the flat
   faces (boundaryData wall), as a wall condition would give.
+- curvedWall: the same flow, with the velocity of the rotating walls given at
+  the points of the cylinders that match the face quadrature points
+  (boundaryData curvedWall). The k-exact residual imposes it there in its
+  wall-face reconstruction.
 
-In the order and wall studies the observed order of the L2 error between the
-two finest meshes must be at least the expected order (see EXPECTED) minus
-ORDER_TOLERANCE. The studies run the second-order residual (secondOrder) and
-the k-exact residual with polynomialOrder 2 or 3 (k2, k3).
+In the order, wall and curvedWall studies the observed order of the L2 error
+between the two finest meshes must be at least the expected order (see
+EXPECTED) minus ORDER_TOLERANCE. The studies run the second-order residual
+(secondOrder) and the k-exact residual with polynomialOrder 2 or 3 (k2, k3).
 """
 
 from __future__ import annotations
@@ -62,17 +66,20 @@ CONFIGS = {"secondOrder": 0, "k2": 2, "k3": 3}
 # 4.07 between levels 4 and 5 and 4.14 between levels 5 and 6. Should the
 # near-wall order fall to three on finer meshes, the L2 order would tend to
 # 3.5 and the pressure expectation would need to follow.
-# With the rotating wall data the O(h^2) distance between the flat wall faces
-# and the cylinders limits k = 3 to second order
+# With the rotating wall data on the flat faces the O(h^2) distance between
+# the faces and the cylinders limits k = 3 to second order. Given on the
+# cylinders, the same data keep k = 3 fourth order
 EXPECTED = {
     "order": {"secondOrder": (2, 2), "k2": (2, 2), "k3": (4, 4)},
     "wall": {"secondOrder": (2, 2), "k2": (2, 2), "k3": (2, 2)},
+    "curvedWall": {"secondOrder": (2, 2), "k2": (2, 2), "k3": (4, 4)},
 }
 
 DEFAULT_CONFIGS = {
     "exactness": ["k3"],
     "order": ["secondOrder", "k3"],
     "wall": ["k3"],
+    "curvedWall": ["k3"],
 }
 
 # Level L has nr = 2^L cells across the gap and nt = 5*2^(L - 1) cells in
@@ -81,6 +88,7 @@ DEFAULT_LEVELS = {
     "exactness": [1, 2, 3],
     "order": [2, 3, 4, 5],
     "wall": [2, 3, 4, 5],
+    "curvedWall": [2, 3, 4, 5],
 }
 
 # Gauss-Legendre points and weights on [-1, 1], exact for degree 9
@@ -205,9 +213,9 @@ def prepare_case(case: Path, study: str, config: str, level: int) -> None:
                 rf"(^\s*{patch}\s*\{{[^}}]*?gradient\s+uniform\s+)[^;]+;",
                 rf"\g<1>{gradient!r};", 1,
             )
-    elif study == "wall":
+    elif study in ("wall", "curvedWall"):
         substitute(case / "0" / "U", r"boundaryData(\s+)exact;",
-                   r"boundaryData\g<1>wall;", 1)
+                   rf"boundaryData\g<1>{study};", 1)
 
     run(["blockMesh"], case, case / "log.blockMesh")
 
@@ -381,7 +389,10 @@ def report(study: str, configs: list[str], rows: list[dict]) -> bool:
     title = {
         "exactness": "Rigid rotation exactness check",
         "order": "Taylor-Couette order study, exact wall data",
-        "wall": "Taylor-Couette order study, rotating wall data",
+        "wall": "Taylor-Couette order study, rotating wall data on the "
+                "flat faces",
+        "curvedWall": "Taylor-Couette order study, rotating wall data on "
+                      "the cylinders",
     }[study]
     print(f"\n{title}")
     for config in configs:
@@ -422,9 +433,10 @@ def write_csv(rows: list[dict]) -> Path:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    studies = ["exactness", "order", "wall", "curvedWall"]
     parser.add_argument(
-        "--studies", nargs="+", default=["exactness", "order", "wall"],
-        choices=["exactness", "order", "wall"], help="studies to run",
+        "--studies", nargs="+", default=studies, choices=studies,
+        help="studies to run",
     )
     parser.add_argument(
         "--configs", nargs="+", choices=list(CONFIGS),
