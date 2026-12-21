@@ -273,7 +273,7 @@ fluid outer correctors with residual control (`nOuterCorrectors 100`), with the
 tutorial's mesh motion and, on the 96 x 96 and 128 x 128 meshes,
 $$\Delta t = 0.025$$ s (UCD Sonic, solids4foam 62860e03f). With fixed walls the
 coupling then stalls near the midpoint peaks on the fine meshes, where a step
-reaches the 100 coupling iterations without meeting the tolerance:
+reaches the coupling iteration limit without meeting the tolerance:
 
 - 96 x 96, zero-gradient interface pressure (as in the tutorial), six ranks:
   stalls at $$t = 14.475$$ s, with the residual between $$2 \times 10^{-5}$$
@@ -281,15 +281,19 @@ reaches the 100 coupling iterations without meeting the tolerance:
   converges, and the mesh passes `checkMesh`, with a non-orthogonality of
   60.9 degrees at 14.25 s and a skewness of up to 0.94.
 - 96 x 96, full normal-momentum interface pressure (`movingWallPressure`
-  with `viscousTerm yes`): stalls at $$t = 14.5$$ s and 19.475 s.
+  with `viscousTerm yes`): with `nOuterCorr 50` the coupling stalls at
+  $$t = 14.5$$ s; restarted with `nOuterCorr 100`, the run passes 14.5 s and
+  stalls at 19.475 s, with the residual between $$10^{-4}$$ and $$10^{-3}$$.
 - 128 x 128, zero-gradient interface pressure, eight ranks: stalls at
   $$t = 14.4$$ s, at a midpoint peak, with a final residual of
   $$1.0 \times 10^{-4}$$.
 - 128 x 128, full interface pressure: stalls at $$t = 14.4$$ s.
-- 16 x 16, 32 x 32 and 64 x 64, zero-gradient interface pressure: complete
-  to $$t = 70$$ s. On 64 x 64 the strict settings need up to 27 coupling
-  iterations (mean 3.2), in a group of steps after some of the peaks (see
-  "Rank count" below).
+- 16 x 16 (two ranks), 32 x 32 and 64 x 64, zero-gradient interface
+  pressure: complete to $$t = 70$$ s, with at most 19 coupling iterations per
+  step on 16 x 16 and 18 on 32 x 32. A serial 16 x 16 run diverges within one
+  step at $$t = 39.2$$ s (the residual jumps to 1), whereas restarts from 35 s
+  with `couplingReuse 0` and 5 both complete, so that failure depends on the
+  accumulated IQN-ILS history.
 
 The largest distortion on the 96 x 96 mesh at 14.25 s is in the first cell row
 on the membrane, in the corner where the membrane meets the left wall, not at
