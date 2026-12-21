@@ -1891,6 +1891,9 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- The `solidSpringDashpot` finite-volume condition evaluates the normal
+  and tangential traction per face. The previous field expression could
+  give different tractions when the same patch was decomposed.
 - A restart of a high-order run (`highOrderResidual true`) with a
   history-dependent mechanical law, such as `linearElasticMisesPlastic`, no
   longer stops at its first time step with "the constitutive state field
