@@ -145,6 +145,11 @@ class cellLeastSquares
         //- True once the patch fields were asked for points on a curved wall
         mutable bool boundaryDataPointsChecked_;
 
+        //- For each patch, true if its boundary data points are on a curved
+        //  wall. Every field given to fGrad must then give its values there
+        //  on exactly these patches
+        mutable boolList boundaryDataOnWall_;
+
         //- Cell condition number field of the least squares system
         mutable autoPtr<volScalarField> cellConditionNumberPtr_;
 
@@ -413,7 +418,10 @@ public:
         //- Return addressing associated with face-gradient coefficients
         virtual const CompactListList<label>& faceGradStencil() const;
 
-        //- Return face-gradient reconstruction coefficients
+        //- Return face-gradient reconstruction coefficients. With boundary
+        //  data on a curved wall (wallPoints) the first fGrad call rebuilds
+        //  them, so use them only after that call and keep no reference to
+        //  them across it
         virtual const List<CompactListList<vector>>& faceGradCoeffs() const;
 
         //- Clear owned geometry-dependent data and coefficients

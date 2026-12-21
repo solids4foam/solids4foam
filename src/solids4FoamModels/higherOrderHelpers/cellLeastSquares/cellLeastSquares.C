@@ -2291,6 +2291,7 @@ cellLeastSquares::cellLeastSquares
     faceBoundaryDataCoeffsPtr_(),
     boundaryDataPointsPtr_(),
     boundaryDataPointsChecked_(false),
+    boundaryDataOnWall_(),
     cellConditionNumberPtr_()
 {
     if (polynomialOrder_ > 3 || polynomialOrder_ < 1)
@@ -2386,6 +2387,7 @@ void cellLeastSquares::clear() const
     faceBoundaryDataCoeffsPtr_.clear();
     boundaryDataPointsPtr_.clear();
     boundaryDataPointsChecked_ = false;
+    boundaryDataOnWall_.clear();
     cellConditionNumberPtr_.clear();
 }
 

@@ -166,6 +166,7 @@ void cellLeastSquares::setBoundaryDataPoints
     }
 
     boundaryDataPointsChecked_ = true;
+    boundaryDataOnWall_ = boolList(vf.boundaryField().size(), false);
 
     bool curvedWall = false;
 
@@ -235,6 +236,7 @@ void cellLeastSquares::setBoundaryDataPoints
             }
         }
 
+        boundaryDataOnWall_[patchI] = true;
         curvedWall = true;
     }
 
@@ -601,6 +603,23 @@ void cellLeastSquares::fGrad
         // data rows use (setBoundaryDataPoints)
         autoPtr<CompactListList<Type>> patchValuesPtr =
             patchWallValues(pf, quadrature());
+
+        // The points were set by the first field given here, so a later
+        // field must give its values at the same points
+        if (patchValuesPtr.valid() != boundaryDataOnWall_[patchI])
+        {
+            const char* const onWall = "points on a curved wall";
+            const char* const onFaces = "the face quadrature points";
+
+            FatalErrorInFunction
+                << "Field " << vf.name() << " gives its values on patch "
+                << pf.patch().name() << " at "
+                << (patchValuesPtr.valid() ? onWall : onFaces)
+                << ", but the first field given to this reconstruction set"
+                << " its boundary data points there to "
+                << (boundaryDataOnWall_[patchI] ? onWall : onFaces)
+                << exit(FatalError);
+        }
 
         if (patchValuesPtr.empty())
         {
