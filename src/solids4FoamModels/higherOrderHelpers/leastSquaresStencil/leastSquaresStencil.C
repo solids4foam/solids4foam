@@ -449,8 +449,7 @@ void leastSquaresStencil::calcCoupledFaceNeighbours() const
     );
     labelList& coupledNbr = autoPtrRef(coupledFaceNeighbourPtr_);
 
-    // Collective: every rank takes this branch, or none does
-    if (!multiMaterial() || !Pstream::parRun())
+    if (!Pstream::parRun())
     {
         return;
     }
@@ -509,7 +508,7 @@ void leastSquaresStencil::calcCoupledFaceNeighbours() const
 
             // The two cells of a face between two materials are in two
             // regions; those of any other processor face are in one
-            if (!interfaceFace[faceI])
+            if (interfaceFace.empty() || !interfaceFace[faceI])
             {
                 coupledNbr[faceI - nInternalFaces] = label(nbrID[i] + 0.5);
             }
@@ -540,25 +539,18 @@ void leastSquaresStencil::calcRemoteRegions
     remoteRegionNeighboursPtr_.reset(new Map<labelList>());
     remoteCandidateCentresPtr_.reset(new Map<vector>());
 
-    // Collective: every rank takes this branch, or none does
-    if (!multiMaterial())
+    // Serial: there are no remote candidates
+    if (!Pstream::parRun())
     {
         return;
     }
 
-    const labelList& region = cellRegion();
-
-    const List<Field<label>> regions =
-        remoteCandidatesValues(remoteCells, procToQuery, region);
-
-    Map<label>& remoteRegion = autoPtrRef(remoteRegionPtr_);
     Map<vector>& remoteCentres = autoPtrRef(remoteCandidateCentresPtr_);
 
     forAll(remoteCells, procI)
     {
         forAll(remoteCells[procI], i)
         {
-            remoteRegion.set(remoteCells[procI][i], regions[procI][i]);
             remoteCentres.set
             (
                 remoteCells[procI][i], remoteCellsCentres[procI][i]
@@ -566,13 +558,30 @@ void leastSquaresStencil::calcRemoteRegions
         }
     }
 
-    if (!Pstream::parRun())
+    // With more than one material, the candidates' regions. Collective:
+    // every rank takes this branch, or none does
+    const bool multiMat = multiMaterial();
+    const labelList& region = cellRegion();
+
+    if (multiMat)
     {
-        return;
+        const List<Field<label>> regions =
+            remoteCandidatesValues(remoteCells, procToQuery, region);
+
+        Map<label>& remoteRegion = autoPtrRef(remoteRegionPtr_);
+
+        forAll(remoteCells, procI)
+        {
+            forAll(remoteCells[procI], i)
+            {
+                remoteRegion.set(remoteCells[procI][i], regions[procI][i]);
+            }
+        }
     }
 
-    // The neighbours of every local cell in its own region, in global
-    // numbering, through internal and processor faces
+    // The neighbours of every local cell (in its own region, with more than
+    // one material), in global numbering, through internal and processor
+    // faces
     const labelListList& cellCells = mesh_.cellCells();
     const cellList& cells = mesh_.cells();
     const labelList& coupledNbr = coupledFaceNeighbour();
@@ -587,7 +596,7 @@ void leastSquaresStencil::calcRemoteRegions
 
         forAll(nbrs, i)
         {
-            if (region[nbrs[i]] == region[cellI])
+            if (!multiMat || region[nbrs[i]] == region[cellI])
             {
                 localNbrs[cellI].append(globalCells_.toGlobal(nbrs[i]));
             }
@@ -723,35 +732,11 @@ void leastSquaresStencil::calcFaceRegion() const
 }
 
 
-void  leastSquaresStencil::calcProcessorCells() const
-{
-    procCellsPtr_.reset(new boolList(mesh_.nCells(), false));
-    boolList& procCells = autoPtrRef(procCellsPtr_);
-
-    forAll(mesh_.boundaryMesh(), patchI)
-    {
-        const polyPatch& pp = mesh_.boundaryMesh()[patchI];
-
-        if (isA<processorPolyPatch>(pp))
-        {
-            const labelUList& faceCells = pp.faceCells();
-            forAll(faceCells, i)
-            {
-                procCells[faceCells[i]] = true;
-            }
-        }
-    }
-}
-
-
 labelList leastSquaresStencil::buildFacesStencil
 (
     const label faceI,
-    const List<labelList>& remoteCells,
-    const List<vectorField>& remoteCellsCentres,
     const scalar relTol,
     const scalar overSampleFactor,
-    const scalar searchExpansionFactor,
     const label stencilRegionIn
 ) const
 {
@@ -783,14 +768,12 @@ labelList leastSquaresStencil::buildFacesStencil
       ? stencilRegionIn
       : faceRegionPtr_()[faceI];
 
-    // With more than one material in parallel, the candidates are walked
-    // across the processor faces too: a search by distance would reach
-    // cells of the face's region on the far side of a thin region of
-    // another material, which the serial walk goes around
-    if (stencilRegion != -1 && Pstream::parRun())
+    // In parallel the same walk continues across the processor faces, so
+    // that a stencil does not depend on the decomposition
+    if (Pstream::parRun())
     {
         return
-            buildRegionWalkFacesStencil
+            buildParallelFacesStencil
             (
                 faceI, stencilRegion, nbOfCandidates, relTol
             );
@@ -852,17 +835,6 @@ labelList leastSquaresStencil::buildFacesStencil
         currentLayer.transfer(nextLayer);
     }
 
-    // Above algorithm works only on owned faces since for remote cells we did
-    // not transfered cellCells structure.
-
-    // Algorithm: 1) Sort current candidates (distance based)
-    //            2) Loop over existing candidates and check if some cell is
-    //               at processor boundary. Looping is done up to N position.
-    //            3) Get radius of the cell that is at position 1.3*N
-    //            4) Check if any remote cell fits into this radius, in case it
-    //               is inside this radius add it to the candidates list.
-    //            5) Sort again and take first N cells into stencil
-
     // Phase 1: Build distance list for local candidates
     //          Using squared distance for efficiency
 
@@ -899,208 +871,40 @@ labelList leastSquaresStencil::buildFacesStencil
         }
     );
 
-    // Phase 2: Check first N local candidates if internal cells is at processor
-    //          boundary to activate looping over remote cells
-
-    bool localStencil = true;
-    const label nCheck = min(N_, localDist.size());
-
-    for (label pos = 0; pos < nCheck; ++pos)
-    {
-        const label& cellID = localDist[pos].first();
-        if (procCells()[cellID])
-        {
-            localStencil = false;
-            break;
-        }
-    }
-
-    // If stencil is local we can already return the stencil
-    if (localStencil)
-    {
-        if ( localList.size() < N_ )
-        {
-            FatalErrorInFunction
-                << "Local candidates for stencil have size of: "
-                << localList.size()
-                << " but required minimum  stencil size is larger: " << N_ << nl
-                << "Increase the mesh size!"
-                << exit(FatalError);
-        }
-
-        // When building stencils, stencil is larger than N if there are cells
-        // with equall distance. We use relTol to detect such cases.
-        // This results in symmetric stencils on regular meshes.
-        const scalar cut = localDist[N_-1].second();
-        const scalar cutTol = cut*(1.0 + relTol);
-
-        label nPick = N_;
-        while (nPick < localDist.size() && localDist[nPick].second() <= cutTol)
-        {
-            ++nPick;
-        }
-
-        labelList stencil(nPick);
-        for (label i = 0; i < nPick; ++i)
-        {
-            const label localCellID = localDist[i].first();
-            stencil[i] = globalCells_.toGlobal(localCellID);
-        }
-
-        return stencil;
-    }
-
-    // Phase 3: Radius from position posR = ceil(searchExpansionFactor*N)
-
-    const label unboundedPosR =
-        label(std::ceil(searchExpansionFactor * scalar(N_)));
-
-    label posR = min(max(unboundedPosR, 0), localDist.size()-1);
-
-    const scalar R2 = localDist[posR].second();
-
-    DynamicList<Tuple2<label, scalar>> allDist;
-    allDist.reserve((posR + 1) + 100);
-
-    // Local cells within extended stencil radius squared R2
-    for (label i = 0; i <= posR; ++i)
-    {
-        const label cellID = localDist[i].first();
-        const label globalCellID = globalCells_.toGlobal(cellID);
-        allDist.append
-        (
-            Tuple2<label, scalar>(globalCellID, localDist[i].second())
-        );
-    }
-
-    // Phase 4: Add remote cells within radius squared R2
-    forAll(remoteCells, p)
-    {
-        const labelList& procCells = remoteCells[p];
-        const vectorField& procCellCentres = remoteCellsCentres[p];
-
-        if (procCells.empty())
-        {
-            continue;
-        }
-
-        forAll(procCells, i)
-        {
-            if
-            (
-                stencilRegion != -1
-             && regionOfGlobalCell(procCells[i]) != stencilRegion
-            )
-            {
-                continue;
-            }
-            const scalar d2 = magSqr(procCellCentres[i] - faceCentre);
-            if (d2 <= R2)
-            {
-                allDist.append(Tuple2<label, scalar>(procCells[i], d2));
-            }
-        }
-    }
-
-    // Phase 5: Sort again local and remote cells together
-    Foam::sort
-    (
-        allDist,
-        [](const Tuple2<label, scalar>& A, const Tuple2<label, scalar>& B)
-        {
-            return A.second() < B.second();
-        }
-    );
-
-    // The local radius is under-estimated if the processor partition contains
-    // too few local cells; use all exchanged remote candidates before failing.
-    if (allDist.size() < N_ && unboundedPosR >= localDist.size())
-    {
-        allDist.clear();
-        allDist.reserve(localDist.size() + 100);
-
-        forAll(localDist, i)
-        {
-            const label cellID = localDist[i].first();
-            const label globalCellID = globalCells_.toGlobal(cellID);
-            allDist.append
-            (
-                Tuple2<label, scalar>(globalCellID, localDist[i].second())
-            );
-        }
-
-        forAll(remoteCells, p)
-        {
-            const labelList& procCells = remoteCells[p];
-            const vectorField& procCellCentres = remoteCellsCentres[p];
-
-            if (procCells.empty())
-            {
-                continue;
-            }
-
-            forAll(procCells, i)
-            {
-                if
-                (
-                    stencilRegion != -1
-                 && regionOfGlobalCell(procCells[i]) != stencilRegion
-                )
-                {
-                    continue;
-                }
-                allDist.append
-                (
-                    Tuple2<label, scalar>
-                    (
-                        procCells[i],
-                        magSqr(procCellCentres[i] - faceCentre)
-                    )
-                );
-            }
-        }
-
-        Foam::sort
-        (
-            allDist,
-            [](const Tuple2<label, scalar>& A, const Tuple2<label, scalar>& B)
-            {
-                return A.second() < B.second();
-            }
-        );
-    }
-
-    // Check minimum stencil size
-    if ( allDist.size() < N_ )
+    if ( localList.size() < N_ )
     {
         FatalErrorInFunction
-            << "Candidates for stencil have size of: " << allDist.size()
-            << " but required minimum stencil size is larger: " << N_ << nl
+            << "Local candidates for stencil have size of: "
+            << localList.size()
+            << " but required minimum  stencil size is larger: " << N_ << nl
             << "Increase the mesh size!"
             << exit(FatalError);
     }
 
-    // Enlarge stencil to include cells with the same distance
-    const scalar cut = allDist[N_-1].second();
+    // When building stencils, stencil is larger than N if there are cells
+    // with equall distance. We use relTol to detect such cases.
+    // This results in symmetric stencils on regular meshes.
+    const scalar cut = localDist[N_-1].second();
     const scalar cutTol = cut*(1.0 + relTol);
 
     label nPick = N_;
-    while (nPick < allDist.size() && allDist[nPick].second() <= cutTol)
+    while (nPick < localDist.size() && localDist[nPick].second() <= cutTol)
     {
         ++nPick;
     }
 
-    labelList faceStencil(nPick);
+    labelList stencil(nPick);
     for (label i = 0; i < nPick; ++i)
     {
-        faceStencil[i] = allDist[i].first();
+        const label localCellID = localDist[i].first();
+        stencil[i] = globalCells_.toGlobal(localCellID);
     }
 
-    return faceStencil;
+    return stencil;
 }
 
 
-labelList leastSquaresStencil::buildRegionWalkFacesStencil
+labelList leastSquaresStencil::buildParallelFacesStencil
 (
     const label faceI,
     const label stencilRegion,
@@ -1117,9 +921,15 @@ labelList leastSquaresStencil::buildRegionWalkFacesStencil
     const Map<vector>& remoteCentres = remoteCandidateCentresPtr_();
 
     // The walk of the serial stencil, in global numbering: complete layers
-    // of neighbours in the stencil's region, from the face's cells, until
-    // there are enough candidates. A cell on another processor continues the
-    // walk through its exchanged neighbours
+    // of neighbours (in the stencil's material region, with more than one
+    // material), from the face's cells, until there are enough candidates.
+    // A cell on another processor continues the walk through its exchanged
+    // neighbours, which are already restricted to its own region
+    const auto inRegion = [&](const label cellI)
+    {
+        return stencilRegion == -1 || region[cellI] == stencilRegion;
+    };
+
     labelHashSet candidates;
     DynamicList<label> currentLayer;
     DynamicList<label> nextLayer;
@@ -1145,7 +955,7 @@ labelList leastSquaresStencil::buildRegionWalkFacesStencil
     };
 
     const label ownerCell = mesh_.faceOwner()[faceI];
-    if (region[ownerCell] == stencilRegion)
+    if (inRegion(ownerCell))
     {
         visit(globalCells_.toGlobal(ownerCell));
 
@@ -1163,7 +973,7 @@ labelList leastSquaresStencil::buildRegionWalkFacesStencil
     if (faceI < nInternalFaces)
     {
         const label nei = mesh_.faceNeighbour()[faceI];
-        if (region[nei] == stencilRegion)
+        if (inRegion(nei))
         {
             visit(globalCells_.toGlobal(nei));
         }
@@ -1186,7 +996,7 @@ labelList leastSquaresStencil::buildRegionWalkFacesStencil
 
                 forAll(nbrs, i)
                 {
-                    if (region[nbrs[i]] == stencilRegion)
+                    if (inRegion(nbrs[i]))
                     {
                         visit(globalCells_.toGlobal(nbrs[i]));
                     }
@@ -1426,12 +1236,11 @@ void leastSquaresStencil::calcFacesStencil() const
     // Get average first halo depth per processor boundary
     const List<scalar> neighbourHaloDepth = calcFirstHaloDepth();
 
-    // With more than one material in parallel, the stencils are walked
-    // through neighbours across processors, and a walk can need a remote
-    // cell beyond the candidates exchanged. The candidates are then searched
-    // for again further out, until every walk is complete: a few times
-    // twice as far, then over the whole mesh, which completes every walk.
-    // Otherwise one pass
+    // In parallel, the stencils are walked through neighbours across
+    // processors, and a walk can need a remote cell beyond the candidates
+    // exchanged. The candidates are then searched for again further out,
+    // until every walk is complete: a few times twice as far, then over the
+    // whole mesh, which completes every walk. In serial, one pass
     scalar haloScale = haloDepthScale_;
     const label nDoublings = 3;
     bool wholeMesh = false;
@@ -1442,7 +1251,7 @@ void leastSquaresStencil::calcFacesStencil() const
 
         buildFacesStencils(neighbourHaloDepth, haloScale);
 
-        if (!multiMaterial() || !Pstream::parRun())
+        if (!Pstream::parRun())
         {
             break;
         }
@@ -1555,12 +1364,7 @@ void leastSquaresStencil::buildFacesStencils
     for (label faceI = 0; faceI < mesh_.nInternalFaces(); ++faceI)
     {
         facesStencil[faceI] =
-            buildFacesStencil
-            (
-                faceI,
-                remoteCells,
-                remoteCellsCentres
-            );
+            buildFacesStencil(faceI);
     }
 
     // Build stencil for boundary faces
@@ -1579,12 +1383,7 @@ void leastSquaresStencil::buildFacesStencils
             const label faceI = pp.start() + i;
 
             facesStencil[faceI] =
-                buildFacesStencil
-                (
-                    faceI,
-                    remoteCells,
-                    remoteCellsCentres
-                );
+                buildFacesStencil(faceI);
         }
     }
 
@@ -1605,16 +1404,7 @@ void leastSquaresStencil::buildFacesStencils
             if (neiRegion != region[own[faceI]])
             {
                 interfaceNeighbourStencil[faceI] =
-                    buildFacesStencil
-                    (
-                        faceI,
-                        remoteCells,
-                        remoteCellsCentres,
-                        1e-8,
-                        1.5,
-                        1.3,
-                        neiRegion
-                    );
+                    buildFacesStencil(faceI, 1e-8, 1.5, neiRegion);
             }
         }
     }
@@ -1838,7 +1628,6 @@ leastSquaresStencil::leastSquaresStencil
     haloDepthScale_(haloDepthScale),
     N_(N),
     Nc_(Nc),
-    procCellsPtr_(),
     facesStencilPtr_(),
     cellsStencilPtr_(),
     remoteCellsPerProcPtr_(),
@@ -1977,17 +1766,6 @@ const List<vectorField>& leastSquaresStencil::remoteCentresPerProc() const
 }
 
 
-const boolList& leastSquaresStencil::procCells() const
-{
-    if (procCellsPtr_.empty())
-    {
-        calcProcessorCells();
-    }
-
-    return autoPtrRef(procCellsPtr_);
-}
-
-
 const Map<vector>& leastSquaresStencil::remoteCentresMap() const
 {
     if (!remoteCentresMapPtr_.valid())
@@ -2084,7 +1862,6 @@ void leastSquaresStencil::clear() const
     cellsStencilPtr_.clear();
     remoteCellsPerProcPtr_.clear();
     remoteCentresPerProcPtr_.clear();
-    procCellsPtr_.clear();
     remoteCentresMapPtr_.clear();
     remoteCellLocationPtr_.clear();
     cellRegionPtr_.clear();

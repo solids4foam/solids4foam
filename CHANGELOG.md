@@ -1659,6 +1659,18 @@ release. For complete commit-level details and contributor information, see the
   changes the results of a multi-material case that prescribes a state on a
   face-based topology. Coupling inputs that are continuous across materials,
   such as a temperature, still take the interpolated face value.
+- In parallel, the high-order least-squares stencils (`movingLeastSquares`,
+  `kExactLeastSquares` and `pointLeastSquares`) are those of the serial run,
+  with one material too. A stencil's cells are collected by the serial walk
+  through cell neighbours, continued across processor faces, instead of
+  being taken by distance beyond the processor boundary. The distance rule
+  chose other cells than serial on tetrahedral meshes, on 3-D hexahedral
+  meshes and beside a narrow slot, where it reached across the slot, so the
+  parallel results differed from serial: by about 1e-2 in D, and more in
+  sigma, beside a one-cell slot (#683). A small partition, which could stop
+  with too few stencil candidates (#696), now gets the serial stencils too.
+  The `layeredPipe` regression test checks a slotted plate of one material
+  in parallel against serial.
 - A law dictionary that still sets an entry only the removed legacy laws read,
   such as `pressureDisplacement`, `impKcoeff`, `tangentEps`, `regionName` or
   `pressureFieldRegion`, gives a warning naming it; the entries were ignored
