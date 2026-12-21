@@ -96,14 +96,50 @@ argument which specifies the solution approach:
 ./Allrun             # Defaults to the segregated approach
 ./Allrun segregated  # Segregated second-order approach
 ./Allrun petscSnes   # PETSc SNES second-order approach [5]
+./Allrun petscSnesPressure # mixed displacement-pressure, nearly incompressible
 ./Allrun highOrder   # PETSc SNES high-order approach [6]
 ```
 
 The `Allrun` script starts by updating the files in the case to match the
 selected approach; the following files are updated:
-`constant/solidProperties`, `system/fvSchemes`, and `system/fvSolution`.
+`constant/solidProperties`, `constant/mechanicalProperties` (the
+`segregated` file unless the approach has its own), `system/fvSchemes`, and
+`system/fvSolution`.
 Subsequently, the mesh is created with `blockMesh`, followed by running the
 solver `solids4Foam`.
+
+### Nearly incompressible mixed approach
+
+`./Allrun petscSnesPressure` solves the nearly incompressible membrane
+(`mechanicalProperties.petscSnesPressure`: ν = 0.4999, E = 250 MPa, with the
+same traction) with the mixed displacement-pressure formulation
+(`solvePressure yes`), the setting it is designed for, where a
+displacement-only formulation locks. With these values the top-right
+vertical displacement converges to the 7.73 mm of Bijelonja et al. [4]. The
+case uses one representative stabilisation configuration: momentum
+`diffStencilLaplacian` (scale factor 0.1), and pressure
+`generalisedEvenOrderLaplacian` with m = `laplacianPower` = 2 (counted from
+zero) and scale factor 0.01953125. On a uniform mesh of spacing h the
+response of this operator to the mode that alternates from cell to cell in
+both directions is 512 times `scaleFactor`/h^2.
+
+The PETSc solver uses a lower Schur field split with BoomerAMG on
+displacement and Jacobi on the diagonal-based Schur approximation
+(`selfp`). It uses a relative linear tolerance of 1e-3 and
+Walker–Pernice differencing with `mat_mffd_err "1e-6"`. The pressure
+Jacobian scale of 8/3 tunes the preconditioner.
+
+The factors quoted above are those tuned for an implicit stiffness of 2μ. The
+solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and
+divides the pressure stabilisation, so
+`constant/solidProperties.petscSnesPressure` holds the momentum factors
+multiplied by 1.5 and the pressure residual factor by 2/3.
+
+The default 20 x 20 mesh gives 7.53 mm, and the regression test checks it.
+`verification/Allverify --approach petscSnesPressure` runs the 3 to 96 cells
+per side sweep against the digitised series of Bijelonja et al. [4]
+(`verification/reference/Bijelonja2006.csv`): the 96 x 96 mesh gives 7.722 mm,
+0.1% from the reference, with a net order of 1.69.
 
 ## Verification study
 

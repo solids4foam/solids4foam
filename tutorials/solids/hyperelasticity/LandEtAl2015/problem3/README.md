@@ -54,6 +54,10 @@ finite-strain approach and solved with PETSc SNES:
 - `displacement` (default): the displacement-based formulation;
 - `pressure`: the mixed displacement-pressure formulation.
 
+A third option, `petscSnesPressure`, is the configuration of the published
+mixed-formulation results, described in
+[Published mixed configuration](#published-mixed-configuration-petscsnespressure).
+
 ## Expected Results
 
 The ventricle deforms under the combined action of the applied pressure and
@@ -62,10 +66,88 @@ is written to the `postProcessing` directory by the `solidPointDisplacement`
 function object. On the coarsest mesh with the displacement formulation, the
 final displacement magnitude at this point is approximately `0.85 mm`.
 
-```note
-This README is a short summary. A comparison with the benchmark results of
-Land et al. [1] has not yet been added.
-```
+The `petscSnesPressure` option compares its deformed apices with the
+benchmark results of Land et al. [1]; see
+[Published mixed configuration](#published-mixed-configuration-petscsnespressure).
+
+## Published mixed configuration (`petscSnesPressure`)
+
+`./Allrun petscSnesPressure` solves the benchmark as published with the mixed
+displacement-pressure formulation. It differs from the two arms above in
+four ways (the `displacement` and `pressure` arms first, then
+`petscSnesPressure`):
+
+- **Fibre field:** `setFibreField` with the default `rossiLassila` method
+  (Laplace-based `t`); then the analytic definition of the benchmark, set by
+  the case's own `setAnalyticLand2015FibreField` utility (below).
+- **Bulk modulus:** 16 MPa; then 160 MPa.
+- **Load steps:** dynamic (`backward`, rho = 3000 kg/m^3); then quasi-static
+  (`d2dt2Schemes steadyState`).
+- **Pressure stabilisation:** `RhieChow` (`pressure` arm); then
+  `generalisedEvenOrderLaplacian`, m = `laplacianPower` = 2 (counted from
+  zero).
+
+The active tension and endocardial pressure ramp together over 100 load
+steps. The solid model uses momentum `diffStencilLaplacian` with the published
+scale factor 20 and pressure scale factors 0.1 (residual) and 1 (Jacobian),
+held in the dictionary rescaled as described below. The matrix-free Newton
+solver uses a lower Schur field split with BoomerAMG on displacement and
+Jacobi on the diagonal-based `selfp` Schur approximation. The relative linear
+tolerance is 1e-3. Each load step must meet the nonlinear residual tolerance
+of 1e-6, and a failed linear solve stops the run.
+
+The factors quoted above are those tuned for an implicit stiffness of 2μ. The
+solid model's `impK` is (4/3)μ, which multiplies the momentum stabilisation and
+divides the pressure stabilisation, so
+`constant/solidProperties.petscSnesPressure` holds the momentum factors
+multiplied by 1.5 and the pressure factors by 2/3, which gives the same
+stabilisation.
+
+`setAnalyticLand2015FibreField`, in `src` and compiled by `Allrun`, reads
+`system/setAnalyticLand2015FibreFieldDict` and sets `t` and `f0` (cell and
+face values) directly from the ellipsoid parametrisation of the problem
+definition, without a Laplace solve: `t` is the root of the ellipsoid
+equation, found by bisection, and is exactly 0 and 1 on the endocardial and
+epicardial patches, and the fibre is `sin(alpha) n(dX/du) + cos(alpha)
+n(dX/dv)`. The log reports the largest departures from unit length, from
+tangency to the ellipsoids and from the prescribed angle. It runs in serial
+only, before `decomposePar`. The fibre direction is undefined on the long
+axis, so a cell or face centre on it is an error; none of meshes 1 to 6 has
+one.
+
+The two fibre definitions differ: on the default mesh the analytic fibres
+differ from the Laplace-based ones by 12 degrees (median) and up to 25 degrees,
+almost entirely because the Laplace transmural coordinate `t` differs from the
+analytic one (by up to 0.14). Only the fibre direction enters the material
+laws, so the orientation (the sign) of `f0` does not matter.
+
+After the solve, `Allrun` reports the deformed z coordinates of the
+endocardial and epicardial apices (the mesh points at z = -17 mm and -20 mm,
+through the `endoApex` and `epiApex` function objects: deformed z = z + Dz),
+samples the displacement along the undeformed mid-wall line
+(`r_s = 8.5 mm`, `r_l = 18.5 mm`, 100 points, written to
+`postProcessing/sampleMidLine/1/midLine_D.xy`), and plots the deformed
+mid-wall line to `midLine.png` with gnuplot.
+
+| Mesh | Cells | Endocardial apex z (mm) | Epicardial apex z (mm) |
+| --- | ---: | ---: | ---: |
+| 1 (default) | 1 620 | -11.935 | -15.780 |
+| 2 | 12 960 | -12.022 | -15.654 |
+
+For comparison, the converged incompressible solution of one participant of
+Land et al. [1] (Simula-FEniCS) is -12.35 mm and -15.45 mm. Refinement moves
+both apices towards it. To stay quick, `regressionTest.sh` runs only the first
+10 of the 100 load steps of this arm, and checks the apex displacements there;
+the full run is `./Allrun petscSnesPressure`.
+
+The material law differs from the benchmark in two respects: the bulk
+modulus is a large but finite penalty (8e4 times `k`) rather than exact
+incompressibility, and `GuccioneElastic` builds `Q` from the isochoric
+Green-Lagrange strain, which coincides with the benchmark law only in the
+incompressible limit.
+
+Use `MESH_NUMBER=2 ./Allrun petscSnesPressure` to refine the mesh. Meshes 3
+to 6 are larger still.
 
 ## Running the Case
 
@@ -88,9 +170,15 @@ The script accepts the following options, which can be combined:
 
 # Use a finer mesh: 1 is the coarsest and 6 is the finest
 MESH_NUMBER=2 ./Allrun
+
+# The published mixed configuration (analytic fibres, 160 MPa, quasi-static)
+./Allrun petscSnesPressure
 ```
 
-The case can be cleaned with `./Allclean`.
+The case can be cleaned with `./Allclean`; run it before changing the
+configuration. `./Allrun` links the `*.displacement` files, the default
+settings, into place, and then the files of the selected configuration over
+them, e.g. `system/fvSolution.pressure` for `pressure`.
 
 ## References
 
