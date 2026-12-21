@@ -39,6 +39,7 @@ Author
 
 #include "autoPtr.H"
 #include "CompactListList.H"
+#include "point.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -67,6 +68,28 @@ public:
         (
             const fvMeshQuadrature& quad
         ) const = 0;
+
+        //- Return, for each face quadrature point of quad, the matching
+        //  point on the true (curved) wall, in the same layout as
+        //  quadratureValues. An empty pointer, the default, means that the
+        //  patch faces are the wall.
+        virtual autoPtr<CompactListList<point>> wallPoints
+        (
+            const fvMeshQuadrature&
+        ) const
+        {
+            return autoPtr<CompactListList<point>>();
+        }
+
+        //- Return the patch values at wallPoints(quad). An empty pointer,
+        //  the default, means that the patch faces are the wall.
+        virtual autoPtr<CompactListList<Type>> wallValues
+        (
+            const fvMeshQuadrature&
+        ) const
+        {
+            return autoPtr<CompactListList<Type>>();
+        }
 };
 
 
