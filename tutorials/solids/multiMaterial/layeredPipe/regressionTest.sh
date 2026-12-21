@@ -1132,15 +1132,17 @@ RUNEOF
     chmod +x "${dir}/Allrun"
 }
 
+# The same comparison, with "slot" on the slotted plate
 run_inclusion_plate_arm() {
     local scheme="$1"
-    local arm="highOrder-${scheme}-inclusionPlate"
+    local plate="${2:-inclusion}"
+    local arm="highOrder-${scheme}-${plate}Plate"
     local serial="${REGRESSION_ROOT}/${arm}"
     local parallel="${REGRESSION_ROOT}/${arm}-parallel"
     local d
 
-    write_inclusion_plate_case "${serial}" "${scheme}"
-    write_inclusion_plate_case "${parallel}" "${scheme}"
+    "write_${plate}_plate_case" "${serial}" "${scheme}"
+    "write_${plate}_plate_case" "${parallel}" "${scheme}"
 
     ( cd "${serial}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
     ( cd "${parallel}" && run_bounded ./Allrun parallel \
@@ -1186,6 +1188,42 @@ run_inclusion_plate_arm() {
             failures=$((failures + 1))
         fi
     done
+}
+
+# ------------------------------------------------------------
+# High order in parallel beside a narrow slot, with one material
+# ------------------------------------------------------------
+# The plate of one material, with a slot one cell wide cut from the bottom
+# edge to y = 20 mm, in the cells at x = 20-21 mm, where the simple
+# decomposition cuts. A cell beside the slot is near cells on its far side,
+# but its stencil, walked through neighbours as in serial, goes around the
+# end of the slot; the parallel run must give the serial answer to round-off
+write_slot_plate_case() {
+    local dir="$1"
+    local scheme="$2"
+
+    write_inclusion_plate_case "${dir}" "${scheme}"
+
+    # One material: the inner law removed
+    awk '
+        /^    inner$/ { skip = 1 }
+        !skip { print }
+        skip && /^    }$/ { skip = 0 }
+    ' "${dir}/constant/mechanicalProperties" \
+        > "${dir}/constant/mechanicalProperties.tmp"
+    mv "${dir}/constant/mechanicalProperties.tmp" \
+        "${dir}/constant/mechanicalProperties"
+
+    cat > "${dir}/batch.setSet" << 'SETEOF'
+cellSet slot new boxToCell (0.020 -1 -1) (0.021 0.020 1)
+cellSet keep new cellToCell slot
+cellSet keep invert
+SETEOF
+
+    sed -i.bak \
+        -e 's/^solids4Foam::runApplication setsToZones$/solids4Foam::runApplication subsetMesh keep -patch topAndBottom -overwrite/' \
+        "${dir}/Allrun"
+    rm -f "${dir}/Allrun.bak"
 }
 
 # ------------------------------------------------------------
@@ -1369,6 +1407,7 @@ if [ "$CHECK_ONLY" = false ]; then
         run_inclusion_plate_arm movingLeastSquares
         run_inclusion_plate_arm kExactLeastSquares
         run_inclusion_plate_arm pointLeastSquares
+        run_inclusion_plate_arm kExactLeastSquares slot
         run_restart_arm
     fi
 fi
