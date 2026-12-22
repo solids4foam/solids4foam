@@ -183,7 +183,12 @@ run_restart_test() {
     if [ "$CHECK_ONLY" = false ]; then
         rm -rf "${MISSING_DIR:?}"
         cp -a "${RESTART_DIR}" "${MISSING_DIR}"
-        rm -rf "${MISSING_DIR:?}/${END_TIME:?}"
+        # The times after the restart time, which the resumed steps wrote
+        for name in $(solids4Foam::solverTimes \
+            "${RESTART_DIR}/${SOLVER_LOGFILE}")
+        do
+            rm -rf "${MISSING_DIR:?}/${name:?}"
+        done
         rm -f "${MISSING_DIR:?}/${RESTART_TIME:?}"/*IntegrationPointTopology_effectiveStressMechanicalLaw_*
 
         if ( cd "${MISSING_DIR}" && solids4Foam > "${SOLVER_LOGFILE}" 2>&1 )
