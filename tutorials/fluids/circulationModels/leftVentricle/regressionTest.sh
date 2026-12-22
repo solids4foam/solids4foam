@@ -11,9 +11,9 @@ source "${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
 # ============================================================
 # leftVentricle regression test
 #
-# The full case is three cardiac cycles (30,000 steps), so the test runs the
-# first 0.01 s (100 steps, the wall moving from about t = 0.003 s) on the
-# coarsest mesh of the study (M1, 39,433 cells) on 2 ranks, for
+# The test runs the first 0.01 s (100 steps, the wall moving from about
+# t = 0.003 s) on the coarsest mesh of the study (M1, 39,433 cells) on 2 ranks,
+# with the time step and outer tolerance of ./Allrun medium, for
 # 1. implicit: the tutorial's set-up (implicit coupling of order 4,
 #    solids4Foam, second-order convection with the backflow stabilisation);
 # 2. explicit: the same with the explicit coupling of order 4;
@@ -43,10 +43,15 @@ PARALLEL_N_PROCS=2
 # Mesh M1 (system/meshDict)
 MAX_CELL_SIZE=1.96e-3
 FIRST_LAYER=2.94e-4
+N_LAYERS=7
+
+# As ./Allrun medium
+DELTA_T=1e-4
+OUTER_TOLERANCE=1e-8
 
 # Largest |dV_LV + dV_0D| over the run (mL): 2.0e-8 (implicit, pimpleFoam,
 # upwind) and 6.5e-8 (explicit) against a volume change of 0.0135 mL by
-# t = 0.01 s; the full case reaches 7e-7 mL over three cycles
+# t = 0.01 s; ./Allrun medium reaches 7e-7 mL over three cycles
 VOLUME_TOL=1e-6
 
 # Patch pressures at t = END_TIME (Pa) and their tolerance. The scatter
@@ -111,14 +116,21 @@ prepare_case() {
 
     set_entry "${d}/system/controlDict" endTime "${END_TIME}"
     set_entry "${d}/system/controlDict" writeInterval "${END_TIME}"
+    set_entry "${d}/system/controlDict" deltaT "${DELTA_T}"
+    set_entry "${d}/system/fvSolution" \
+        PIMPLE/residualControl/U/tolerance "${OUTER_TOLERANCE}"
     set_entry "${d}/system/decomposeParDict" numberOfSubdomains "${PARALLEL_N_PROCS}"
     set_entry "${d}/system/meshDict" maxCellSize "${MAX_CELL_SIZE}"
     set_entry "${d}/system/meshDict" boundaryLayers/maxFirstLayerThickness \
         "${FIRST_LAYER}"
+    set_entry "${d}/system/meshDict" boundaryLayers/nLayers "${N_LAYERS}"
     for patch in INLET OUTLET; do
         set_entry "${d}/system/meshDict" \
             "boundaryLayers/patchBoundaryLayers/${patch}/maxFirstLayerThickness" \
             "${FIRST_LAYER}"
+        set_entry "${d}/system/meshDict" \
+            "boundaryLayers/patchBoundaryLayers/${patch}/nLayers" \
+            "${N_LAYERS}"
     done
 }
 

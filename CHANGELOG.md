@@ -16,8 +16,10 @@ release. For complete commit-level details and contributor information, see the
   `./Allrun pimpleFoam`, stock `pimpleFoam`. Convection is second order, with
   the valve planes stabilised against backflow by the `inflowTotalPressure`
   option of `circulationPressure`; `./Allrun upwind` runs first-order upwind
-  convection without it. It plots the interface waveforms and the volume
-  exchanged between the 3D and 0D models (gnuplot). It comes with:
+  convection without it. The default is a coarse mesh and one cardiac cycle;
+  `./Allrun medium` and `./Allrun fine` run three cycles on finer meshes. It
+  plots the interface waveforms and the volume exchanged between the 3D and 0D
+  models (gnuplot). It comes with:
   - the `circulationMeshMotion` library and its `movingVentricle` mesh motion
     solver, which moves a wall so that the cavity volume follows the integral
     of a prescribed wall flux (optionally a cubic spline, `smoothFlow`);

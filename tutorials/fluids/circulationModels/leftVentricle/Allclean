@@ -11,6 +11,20 @@ cleanCase
 # The mesh made by cartesianMesh
 rm -rf constant/polyMesh
 
+# The coarse mesh, and its time step, duration, outer tolerance and number of
+# ranks (./Allrun medium and ./Allrun fine change them)
+set_entry()
+{
+    sed -i.bak -e "s/^\( *$2  *\)[^ ].*;/\1$3;/" "$1" && rm -f "$1.bak"
+}
+set_entry system/meshDict maxCellSize 2.8e-3
+set_entry system/meshDict maxFirstLayerThickness 5.0e-4
+set_entry system/meshDict nLayers 4
+set_entry system/controlDict deltaT 2e-4
+set_entry system/controlDict endTime 1
+set_entry system/fvSolution outerTolerance 1e-6
+set_entry system/decomposeParDict numberOfSubdomains 4
+
 # The default convection scheme and backflow stabilisation (./Allrun upwind
 # changes them)
 sed -i.bak -e "s/^\( *div(phi,U) *\).*;/\1bounded Gauss linearUpwind grad(U);/" \

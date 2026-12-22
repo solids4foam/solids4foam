@@ -22,44 +22,46 @@ FoamFile
 // OUTLET (aortic valve plane)
 surfaceFile "constant/geometry/leftVentricle.fms";
 
-// Mesh M3 of the mesh study (86,048 cells). The five meshes of the study
-// scale maxCellSize and maxFirstLayerThickness together, keeping the number
-// of layers and their growth ratio:
+// The coarse mesh of the default set-up (10,431 cells). ./Allrun medium sets
+// mesh M3 and ./Allrun fine mesh M5 of the mesh study, whose five meshes scale
+// maxCellSize and maxFirstLayerThickness together, keeping the number of
+// layers and their growth ratio:
 //
-//   mesh   maxCellSize   maxFirstLayerThickness   cells
-//   M1     1.96e-3       2.94e-4                   39,433
-//   M2     1.656502e-3   2.484753e-4               57,872
-//   M3     1.4e-3        2.1e-4                    86,048
-//   M4     1.183216e-3   1.774824e-4              128,585
-//   M5     1.0e-3        1.5e-4                   192,223
-maxCellSize 1.4e-3;
+//   mesh     maxCellSize   maxFirstLayerThickness   nLayers   cells
+//   coarse   2.8e-3        5.0e-4                   4          10,431
+//   M1       1.96e-3       2.94e-4                  7          39,433
+//   M2       1.656502e-3   2.484753e-4              7          57,872
+//   M3       1.4e-3        2.1e-4                   7          86,048
+//   M4       1.183216e-3   1.774824e-4              7         128,585
+//   M5       1.0e-3        1.5e-4                   7         192,223
+maxCellSize 2.8e-3;
 
 checkForGluedMesh 1;
 
-// Seven boundary layers growing by 1.08, on the wall and the valve planes
+// Boundary layers growing by 1.08, on the wall and the valve planes
 boundaryLayers
 {
     enableBoundaryLayers true;
 
-    nLayers 7;
+    nLayers 4;
     thicknessRatio 1.08;
-    maxFirstLayerThickness 2.1e-4;
+    maxFirstLayerThickness 5.0e-4;
 
     patchBoundaryLayers
     {
         INLET
         {
-            nLayers 7;
+            nLayers 4;
             thicknessRatio 1.08;
-            maxFirstLayerThickness 2.1e-4;
+            maxFirstLayerThickness 5.0e-4;
             allowDiscontinuity true;
         }
 
         OUTLET
         {
-            nLayers 7;
+            nLayers 4;
             thicknessRatio 1.08;
-            maxFirstLayerThickness 2.1e-4;
+            maxFirstLayerThickness 5.0e-4;
             allowDiscontinuity true;
         }
     }

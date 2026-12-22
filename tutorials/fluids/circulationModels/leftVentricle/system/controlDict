@@ -30,10 +30,11 @@ startTime       0;
 
 stopAt          endTime;
 
-// Three cardiac cycles from rest; the analysis uses the third, 2-3 s
-endTime         3;
+// One cardiac cycle from rest. ./Allrun medium and fine run three (the
+// analysis uses the third, 2-3 s) with deltaT 1e-4
+endTime         1;
 
-deltaT          1e-4;
+deltaT          2e-4;
 
 adjustTimeStep  no;
 

@@ -17,6 +17,10 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
+// Tolerance on the initial residual of U that ends the outer (PIMPLE)
+// iterations; ./Allrun medium and fine set 1e-8
+outerTolerance  1e-6;
+
 solvers
 {
     p
@@ -88,7 +92,7 @@ PIMPLE
     {
         U
         {
-            tolerance   1e-8;
+            tolerance   $outerTolerance;
             relTol      0;
         }
     }

@@ -21,6 +21,23 @@ Prepared by David Kelly
 
 ---
 
+## Quick Start
+
+`./Allrun` runs a coarse case that shows one filling and one ejection in about
+12 minutes. The medium mesh gives the reference results below; it and the fine
+mesh are meant for a workstation or a cluster.
+
+| Command | Mesh | Cells | `deltaT` (s) | Cycles | Ranks | Run time |
+| --- | --- | --- | --- | --- | --- | --- |
+| `./Allrun` | coarse | 10,431 | 2e-4 | 1 | 4 | 12 min, 4 cores |
+| `./Allrun medium` | M3 | 86,048 | 1e-4 | 3 | 8 | 10 h, 32 cores |
+| `./Allrun fine` | M5 | 192,223 | 1e-4 | 3 | 8 | not timed |
+
+Run `./Allclean` before changing from one to another. See
+[Running the Case](#running-the-case) for the other options.
+
+---
+
 ## Case Overview
 
 ### Geometry and mesh
@@ -30,9 +47,20 @@ Prepared by David Kelly
 The domain is a left ventricle cavity of about 78 mL with two open valve
 planes, `INLET` (mitral) and `OUTLET` (aortic), and a wall `WALL`. The surface
 is `constant/geometry/leftVentricle.fms`, and `cartesianMesh` (cfMesh) makes
-a hexahedral-dominant mesh of 86,048 cells with seven boundary layers growing
-by 1.08 (`system/meshDict`). This is mesh M3 of the mesh study below; the
-cell sizes of all five meshes are listed in `system/meshDict`.
+a hexahedral-dominant mesh with boundary layers growing by 1.08
+(`system/meshDict`):
+
+| Mesh | `maxCellSize` (m) | First layer (m) | Layers | Cells | Set by |
+| --- | --- | --- | --- | --- | --- |
+| coarse | 2.8e-3 | 5.0e-4 | 4 | 10,431 | `./Allrun` |
+| M1 | 1.96e-3 | 2.94e-4 | 7 | 39,433 | by hand |
+| M2 | 1.656502e-3 | 2.484753e-4 | 7 | 57,872 | by hand |
+| M3 | 1.4e-3 | 2.1e-4 | 7 | 86,048 | `./Allrun medium` |
+| M4 | 1.183216e-3 | 1.774824e-4 | 7 | 128,585 | by hand |
+| M5 | 1.0e-3 | 1.5e-4 | 7 | 192,223 | `./Allrun fine` |
+
+M1 to M5 are the meshes of the mesh study below; the coarse mesh is not part
+of it.
 
 ### Wall motion
 
@@ -97,7 +125,7 @@ While a valve is shut or its jet decelerates, fluid flows into the ventricle
 through part of a valve plane and out through the rest. Upwind convection
 damps this, but with second-order convection and a uniform pressure on the
 plane the in-and-out circulation grows, up to face velocities of about
-10 m/s, until the coupling diverges: at t = 0.38 s on this mesh, and earlier on
+10 m/s, until the coupling diverges: at t = 0.38 s on mesh M3, and earlier on
 finer meshes. `inflowTotalPressure yes;` on both `circulationPressure`
 patches (`0/p`) prevents this. The circuit's pressure `P` becomes the
 area-weighted mean over the plane, and each face gets
@@ -118,8 +146,9 @@ fluid delivers slightly more power through the plane than `P Q`.
 
 ### Solver settings
 
-- Three cardiac cycles from rest, `endTime 3`, with a period `Tcycle` of 1 s.
-- `deltaT 1e-4`, implicit coupling of order 4 (`coupling` in
+- One cardiac cycle from rest with `deltaT 2e-4`; `medium` and `fine` run
+  three cycles with `deltaT 1e-4`. The period `Tcycle` is 1 s.
+- Implicit coupling of order 4 (`coupling` in
   `constant/circulationProperties`), and the CFD time scheme `BDF 4 1`, the
   BDF scheme of the same order (`system/fvSchemes`).
 - The ventricle is solved by `solids4Foam` with the `pimpleFluid` fluid model
@@ -127,7 +156,8 @@ fluid delivers slightly more power through the plane than `P Q`.
   `pimpleFoam` algorithm and gives the same results as stock `pimpleFoam`.
 - The circuit is integrated with `RKDP45` at a relative tolerance of 1e-12.
 - PIMPLE iterates to convergence of the velocity (`residualControl` on `U`,
-  1e-8), with at most 200 outer correctors and no relaxation.
+  the `outerTolerance` of `system/fvSolution`: 1e-6, and 1e-8 with `medium`
+  and `fine`), with at most 200 outer correctors and no relaxation.
 - Convection is second order, `bounded Gauss linearUpwind grad(U)` with a
   limited least-squares gradient (`cellLimited leastSquares 1`), with the
   backflow stabilisation above; the other terms are second order too.
@@ -142,10 +172,15 @@ with the `circulationModels` module: `libs` in `system/controlDict` loads
 `constant/dynamicMeshDict` loads `libcirculationMeshMotion`.
 
 ```bash
-# cartesianMesh, checkMesh, decomposePar, solids4Foam on the
-# numberOfSubdomains (8) ranks of system/decomposeParDict, then the
+# the coarse mesh: cartesianMesh, checkMesh, decomposePar, solids4Foam on the
+# numberOfSubdomains (4) ranks of system/decomposeParDict, then the
 # volume-conservation record and the plots
 ./Allrun
+# the medium mesh (M3) or the fine mesh (M5), three cycles on 8 ranks
+./Allrun medium
+./Allrun fine
+# the medium (or fine) mesh on another number of ranks
+NPROCS=32 ./Allrun medium
 # the ventricle solved by stock pimpleFoam instead
 ./Allrun pimpleFoam
 # first-order upwind convection, without the backflow stabilisation
@@ -154,18 +189,32 @@ with the `circulationModels` module: `libs` in `system/controlDict` loads
 ./Allclean
 ```
 
-The options combine, e.g. `./Allrun pimpleFoam upwind`. `upwind` edits
-`div(phi,U)` in `system/fvSchemes` and `inflowTotalPressure` in `0/p`, and the
-files keep that set-up until `./Allclean`.
+The options combine, e.g. `./Allrun medium pimpleFoam upwind`. They edit the
+case files, which keep that set-up until `./Allclean` restores the default:
 
-The run has 30,000 time steps and is meant for a workstation or a cluster:
-it took about 10 hours on 32 cores (AMD EPYC 7H12), and about 9 hours with
-`upwind`; watch it with `tail -f log.solids4Foam` (or `log.pimpleFoam`). Around
-peak ejection a few steps per cycle (2, 22 and 97 in the three cycles) reach
-the limit of 200 outer correctors, with the velocity residual levelling off at
-2-7e-8, just above the 1e-8 tolerance. This is a convergence floor, not an
-instability: the waveforms stay smooth, and no fluid enters through either
-valve plane there. Every step is logged in
+- `medium` and `fine` set the cell size, first-layer thickness and number of
+  layers in `system/meshDict`, `deltaT` and `endTime` in `system/controlDict`,
+  `outerTolerance` in `system/fvSolution` and `numberOfSubdomains` in
+  `system/decomposeParDict`;
+- `upwind` sets `div(phi,U)` in `system/fvSchemes` and `inflowTotalPressure`
+  in `0/p`.
+
+Watch a run with `tail -f log.solids4Foam` (or `log.pimpleFoam`).
+
+**Coarse:** 5000 time steps, about 12 min on 4 cores (Apple M1 Ultra). The outer
+loop converges at every step, in 4 iterations on average.
+
+**Medium:** 30,000 time steps, about 10 hours on 32 cores (AMD EPYC 7H12), and
+about 9 hours with `upwind`. Around peak ejection a few steps per cycle (2, 22
+and 97 in the three cycles) reach the limit of 200 outer correctors, with the
+velocity residual levelling off at 2-7e-8, just above the 1e-8 tolerance. This
+is a convergence floor, not an instability: the waveforms stay smooth, and no
+fluid enters through either valve plane there.
+
+**Fine:** also 30,000 time steps, on 2.2 times as many cells as `medium`. The
+mesh study ran M5 with `upwind`.
+
+Every step is logged in
 `postProcessing/circulationCoupling/0/coupling.dat`: the flow and imposed
 pressure at each valve plane, then every element's pressure, volume and flow.
 `Allrun` then writes `volumeConservation.dat`, the change in the ventricle
@@ -187,48 +236,93 @@ Variations to try:
 - **another coupling**: `scheme explicit;` or `order 1` to `4` in
   `constant/circulationProperties`, with `BDF <order> 1` in
   `system/fvSchemes` (see the stability limits below);
-- **another mesh**: `maxCellSize` and `maxFirstLayerThickness` of another
-  mesh from the table in `system/meshDict`.
+- **another mesh**: `maxCellSize`, `maxFirstLayerThickness` and `nLayers` of
+  another mesh from the table, set in `system/meshDict`, with `deltaT 1e-4`;
+- **more cycles**: `endTime 3` in `system/controlDict`. The circulation settles
+  from its initial pressures over the first cycles.
+
+`./Allrun` without a mesh option keeps these edits, but `./Allclean` puts back
+the mesh, `deltaT`, `endTime`, `outerTolerance` and `numberOfSubdomains` of the
+default.
 
 ---
 
 ## Expected Results
 
-![Ventricle-circulation interface over the third cycle](images/interface.png)
+### Coarse mesh (the default)
 
-Over the third cycle the ventricle fills through the mitral plane in two
-waves, rapid filling (peak 368 mL/s) and atrial contraction, then ejects
-through the aortic plane (peak 419 mL/s). The stroke volume is 58.1 mL and
-the peak pressures are 99.0 mmHg at the mitral plane and 88.9 mmHg at the
-aortic plane (100.3 mmHg at the mitral plane with `upwind`; the other values
-agree to within 0.2 %). Where the prescribed wall flux is zero (0.3 to 0.5 s
-of each cycle) both valves are shut: blood leaks back through both, from the aortic
+![Coarse mesh: ventricle-circulation interface over the first cycle](images/interfaceCoarse.png)
+
+The coarse case runs the first cycle, from rest. The ventricle fills through
+the mitral plane in two waves, rapid filling and atrial contraction, then
+ejects through the aortic plane. The coarse and medium meshes compare as
+follows; the coarse case was also run for three cycles (`endTime 3`), to compare
+the same cycle:
+
+| Quantity | Coarse, cycle 1 (default) | Coarse, cycle 3 | Medium (M3), cycle 3 |
+| --- | --- | --- | --- |
+| Peak mitral flow (mL/s) | 365 | 368 | 368 |
+| Peak aortic flow (mL/s) | 415 | 418 | 419 |
+| Stroke volume (mL) | 56.1 | 57.9 | 58.1 |
+| Peak pressure, mitral plane (mmHg) | 108.2 | 103.2 | 99.0 |
+| Peak pressure, aortic plane (mmHg) | 93.3 | 88.7 | 88.9 |
+| Largest volume imbalance (mL) | 1.2e-5 | 1.2e-5 | 7e-7 |
+
+- **Mesh, time step and outer tolerance** (the two cycle 3 columns): the flows,
+  the stroke volume and the aortic pressure agree to within 0.4 %, as the
+  prescribed wall motion and the circuit largely set them. The peak mitral
+  pressure during ejection, which depends on the flow inside the cavity, is
+  about 4 mmHg (4 %) too high.
+- **Start-up** (the two coarse columns): the first cycle starts from the
+  initial pressures of the circuit, so its pressures are about 5 mmHg higher
+  and its stroke volume 1.8 mL lower than those of the third.
+
+Use the coarse case to learn the set-up, not for quantitative results.
+
+### Medium mesh (`./Allrun medium`)
+
+![Medium mesh (M3): ventricle-circulation interface over the third cycle](images/interface.png)
+
+On mesh M3, over the third cycle the ventricle fills through the mitral plane
+in two waves, rapid filling (peak 368 mL/s) and atrial contraction, then ejects
+through the aortic plane (peak 419 mL/s). The stroke volume is 58.1 mL and the
+peak pressures are 99.0 mmHg at the mitral plane and 88.9 mmHg at the aortic
+plane (100.3 mmHg at the mitral plane with `upwind`; the other values agree to
+within 0.2 %). Where the prescribed wall flux is zero (0.3 to 0.5 s of each
+cycle) both valves are shut: blood leaks back through both, from the aortic
 sinus to the left atrium at about 12 mL/s, and the cavity pressure settles
 where the two leaks balance. The circuit parameters are not calibrated to the
 prescribed wall motion, so the pressures are not meant to be physiological.
 
-![Volume exchanged between the ventricle and the circulation](images/volumeConservation.png)
+![Medium mesh (M3): volume exchanged between the ventricle and the circulation](images/volumeConservation.png)
 
 The circuit exchanges volume only with the ventricle, through the two valve
 planes, so the change in the ventricle volume (the mesh) must be balanced by
-the opposite change in the volume the circulation stores (its compliances
-and chambers). The two are computed independently and agree to within
-7e-7 mL over three cycles, about 1e-8 of the stroke volume, with either
+the opposite change in the volume the circulation stores (its compliances and
+chambers). The two are computed independently and agree to within 7e-7 mL over
+three cycles on mesh M3, about 1e-8 of the stroke volume, with either
 convection scheme (3.1e-5 mL with the implicit coupling of order 2). The
 difference is periodic, does not accumulate, and falls at the order of the
 coupling as the time step is reduced.
+
+### Fine mesh (`./Allrun fine`)
+
+The fine mesh is M5, the finest of the mesh study. Its results are part of the
+spatial convergence below, which was run with `upwind`; waveforms with the
+second-order convection of the default are not shown here.
 
 ---
 
 ## Verification and Convergence Study
 
-This study used first-order upwind convection (`./Allrun upwind`) and was
-run with this case. On meshes M1 to M5 (39,433
-to 192,223 cells), the interface waveforms of the explicit and implicit
-couplings of order 2 converge at close to second order in space (1.96 for
-the mitral pressure, 2.21 for the aortic pressure, 2.08 for the flows), and
-M3 is within 0.1 % of the extrapolated stroke volume and peak aortic flow and
-pressure, and within 1.04 % of the peak mitral pressure.
+This study used first-order upwind convection and three cardiac cycles, the
+set-up of `./Allrun medium upwind` with the mesh, time step and coupling
+varied. On meshes M1 to M5 (39,433 to 192,223 cells), the interface waveforms
+of the explicit and implicit couplings of order 2 converge at close to second
+order in space (1.96 for the mitral pressure, 2.21 for the aortic pressure,
+2.08 for the flows), and M3 is within 0.1 % of the extrapolated stroke volume
+and peak aortic flow and pressure, and within 1.04 % of the peak mitral
+pressure.
 
 On M3, the observed temporal orders by successive time-step halving (the
 root-mean-square difference between the runs at `deltaT` and `deltaT/2` over
@@ -260,14 +354,14 @@ oscillation, and the implicit couplings stall at the end of rapid filling
 (t = 0.30 to 0.35 s), the outer loop no longer converging. BDF 3 and 4 are
 not A-stable, and a warning is printed.
 
-With second-order convection and the backflow stabilisation (the default),
-the implicit coupling of order 4 on M3 at `deltaT 1e-4` differs from the
-`upwind` run over the third cycle by 0.04 % (flows), 0.22 % (aortic pressure)
-and 0.39 % (mitral pressure) RMS of their ranges. The largest difference is
-in the mitral pressure during ejection, up to 1.5 mmHg lower with second
-order, behind the shut mitral valve; the stroke volume differs by 0.05 %. The
-stabilisation alone, with upwind convection, changes the waveforms by at most
-0.44 % of their ranges.
+With second-order convection and the backflow stabilisation
+(`./Allrun medium`), the implicit coupling of order 4 on M3 at `deltaT 1e-4`
+differs from the `upwind` run over the third cycle by 0.04 % (flows), 0.22 %
+(aortic pressure) and 0.39 % (mitral pressure) RMS of their ranges. The
+largest difference is in the mitral pressure during ejection, up to 1.5 mmHg
+lower with second order, behind the shut mitral valve; the stroke volume
+differs by 0.05 %. The stabilisation alone, with upwind convection, changes
+the waveforms by at most 0.44 % of their ranges.
 
 ---
 
