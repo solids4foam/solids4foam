@@ -170,8 +170,6 @@ interface may lie on a processor boundary, as with the `interface`
 decomposition: each processor then evaluates its own side, and the two sides'
 tractions are exchanged, giving the serial answer. A material interface on a
 cyclic patch is not supported, nor is the `multiple` momentum stabilisation.
-`./testInterfaceOptions.sh` checks that the high-order Jacobian
-(`highOrderJacobian true`) with two materials reaches the matrix-free solution.
 
 The high-order variant uses `kExactLeastSquares`, and `pointLeastSquares` works
 equally well with more than one material. `movingLeastSquares` also runs, but

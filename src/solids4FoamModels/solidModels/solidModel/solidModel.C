@@ -3281,12 +3281,14 @@ void Foam::solidModel::checkHighOrderMaterials() const
      && !displacementLeastSquares().interfaceNeighbourFaceGradCoeffsPtr()
     )
     {
-        WarningInFunction
-            << "highOrderJacobian with more than one material and per-side "
-            << "interface stencils: the reconstruction scheme provides no "
-            << "neighbour-side coefficients, so the Jacobian uses the owner "
-            << "side only (preconditioner only; the residual is unchanged)"
-            << endl;
+        FatalErrorInFunction
+            << "highOrderJacobian is not supported with more than one "
+            << "material by this reconstruction scheme: it provides no "
+            << "neighbour-side coefficients for the material interface "
+            << "faces." << nl
+            << "    Set highOrderJacobian false, or use movingLeastSquares, "
+            << "kExactLeastSquares or pointLeastSquares"
+            << exit(FatalError);
     }
 
     if (highOrderResidual() && !supportsMaterialInterfaceQuad())
@@ -3977,6 +3979,32 @@ void Foam::solidModel::addInterfaceStabilisation
             if (!interfaceFaces.empty() && interfaceFaces[faceI])
             {
                 mI[faceI] = interfaceScale/scale;
+            }
+        }
+
+        // Processor faces between two materials, which the residual scales
+        // below as well
+        if (!interfaceFaces.empty())
+        {
+            forAll(mesh().boundary(), patchI)
+            {
+                const fvPatch& patch = mesh().boundary()[patchI];
+
+                if (!isA<processorFvPatch>(patch))
+                {
+                    continue;
+                }
+
+                const label start = patch.patch().start();
+                scalarField& patchMult = boundaryFieldRef(mult)[patchI];
+
+                forAll(patchMult, i)
+                {
+                    if (interfaceFaces[start + i])
+                    {
+                        patchMult[i] = interfaceScale/scale;
+                    }
+                }
             }
         }
     }

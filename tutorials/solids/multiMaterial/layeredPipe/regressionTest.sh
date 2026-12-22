@@ -101,10 +101,9 @@ prepare_case() {
 
     for item in "${SCRIPT_DIR}"/*; do
         base_item=$(basename "${item}")
-        case "${base_item}" in
-            regressionTests|interfaceOptionTests|testInterfaceOptions.sh)
-                continue ;;
-        esac
+        if [[ "${base_item}" == "regressionTests" ]]; then
+            continue
+        fi
         cp -a "${item}" "${CASE_DIR}/"
     done
 }
@@ -347,9 +346,7 @@ run_parallel_arm() {
 
     rm -rf "${dir}"; mkdir -p "${dir}"
     for item in "${SCRIPT_DIR}"/*; do
-        case "$(basename "${item}")" in
-            regressionTests|interfaceOptionTests|testInterfaceOptions.sh) continue ;;
-        esac
+        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
         cp -a "${item}" "${dir}/"
     done
 
@@ -475,9 +472,7 @@ run_one_cell_thick_arm() {
 
     rm -rf "${dir}"; mkdir -p "${dir}"
     for item in "${SCRIPT_DIR}"/*; do
-        case "$(basename "${item}")" in
-            regressionTests|interfaceOptionTests|testInterfaceOptions.sh) continue ;;
-        esac
+        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
         cp -a "${item}" "${dir}/"
     done
 
@@ -531,9 +526,7 @@ copy_case_to() {
 
     rm -rf "${dir}"; mkdir -p "${dir}"
     for item in "${SCRIPT_DIR}"/*; do
-        case "$(basename "${item}")" in
-            regressionTests|interfaceOptionTests|testInterfaceOptions.sh) continue ;;
-        esac
+        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
         cp -a "${item}" "${dir}/"
     done
 

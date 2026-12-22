@@ -1593,8 +1593,9 @@ void Foam::hofvm::insertAlphaStabIntoPETScMatrix
         }
     };
 
-    // On faces between two materials the residual scales the stabilisation
-    // by interfaceStabilisationScaleFactor/scaleFactor
+    // On faces between two materials, internal and processor faces, the
+    // residual scales the stabilisation by
+    // interfaceStabilisationScaleFactor/scaleFactor
     // (solidModel::addInterfaceStabilisation); apply the same factor here
     // (registered as materialInterfaceStabMultiplier)
     const surfaceScalarField* interfaceMultPtr =
@@ -1758,8 +1759,12 @@ void Foam::hofvm::insertAlphaStabIntoPETScMatrix
                 const vector d =
                     neighbourCellCentres[patchFaceI] - C[ownCellID];
 
+                const scalar interfaceMult =
+                    interfaceMultPtr
+                  ? interfaceMultPtr->boundaryField()[patchI][patchFaceI]
+                  : 1.0;
                 const scalar faceScale =
-                    scaleFactor*patchDiffusivity[patchFaceI]
+                    interfaceMult*scaleFactor*patchDiffusivity[patchFaceI]
                    *patchMagSf[patchFaceI]
                    /max(mag(patchN[patchFaceI] & d), VSMALL);
 
