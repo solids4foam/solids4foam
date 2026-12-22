@@ -15,8 +15,10 @@
 #       1. A case outside of a source tree gets the recorded root
 #       2. A case inside a source tree is left to find its own root
 #       3. SOLIDS4FOAM_ROOT from the environment is kept
-#       4. Nothing is set if the recorded source tree does not exist
-#       5. Every tutorial Make/options that needs the root builds with it, and
+#       4. An interactive shell is left as it is
+#       5. The path of the source tree can have special characters
+#       6. Nothing is set if the recorded source tree does not exist
+#       7. Every tutorial Make/options that needs the root builds with it, and
 #          stops with a clear error without it
 #
 # Usage
@@ -69,9 +71,27 @@ check "inside a source tree" "unset" \
 check "SOLIDS4FOAM_ROOT is kept" "/some/root" \
     "$(export SOLIDS4FOAM_ROOT=/some/root; \
        root_from "${INSTALLED}" "${WORK_DIR}/case")"
-sed "s|'${REPO}'|'/no/such/tree'|" "${INSTALLED}" > "${WORK_DIR}/bin/moved"
+check "interactive shell" "unset" \
+    "$(cd "${WORK_DIR}/case" && bash --norc -i -c \
+       "source '${INSTALLED}'; echo \${SOLIDS4FOAM_ROOT:-unset}" 2> /dev/null)"
+
+# A source tree with special characters in its path, before and after it is
+# removed
+ODD="${WORK_DIR}/R&D o'brien a|b"
+mkdir -p "${ODD}/applications/scripts" "${ODD}/etc" \
+    "${ODD}/src/solids4FoamModels" "${WORK_DIR}/bin2"
+cp "${REPO}/applications/scripts/Allwmake" \
+    "${REPO}/applications/scripts/solids4FoamScripts.sh" \
+    "${ODD}/applications/scripts/"
+cp "${REPO}/etc/wmake-options" "${ODD}/etc/"
+FOAM_USER_APPBIN="${WORK_DIR}/bin2" "${ODD}/applications/scripts/Allwmake" \
+    > /dev/null
+ODD_INSTALLED="${WORK_DIR}/bin2/solids4FoamScripts.sh"
+check "special characters in the path" "${ODD}" \
+    "$(root_from "${ODD_INSTALLED}" "${WORK_DIR}/case")"
+rm -rf "${ODD}"
 check "recorded source tree missing" "unset" \
-    "$(root_from "${WORK_DIR}/bin/moved" "${WORK_DIR}/case")"
+    "$(root_from "${ODD_INSTALLED}" "${WORK_DIR}/case")"
 
 # Make/options, read by make in a directory outside of the source tree
 cat > "${WORK_DIR}/case/Makefile" << 'MAKEFILE'

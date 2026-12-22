@@ -2,8 +2,10 @@
 cd "${0%/*}" || exit  # Run from this directory
 
 # Install the scripts, recording the root of this source tree in the installed
-# copy: cases outside the tree need it to build their local libraries
-ROOT=$(cd ../.. && pwd | \sed 's/[\\&|]/\\&/g')
+# copy: cases outside the tree need it to build their local libraries. The root
+# is quoted for bash and then escaped for sed
+ROOT=$(cd ../.. && pwd)
+ROOT=$(printf '%q' "${ROOT}" | \sed 's/[\\&|]/\\&/g')
 echo; echo "Copying solids4FoamScripts.sh to ${FOAM_USER_APPBIN}"; echo
 \sed "s|@SOLIDS4FOAM_ROOT@|${ROOT}|" solids4FoamScripts.sh \
     > "${FOAM_USER_APPBIN}/solids4FoamScripts.sh" \

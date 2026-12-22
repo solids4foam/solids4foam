@@ -54,16 +54,17 @@ export SCOTCH_PTHREAD_NUMBER="${SCOTCH_PTHREAD_NUMBER:-1}"
 #     already set, or if the current directory is inside a source tree, where
 #     the Make/options find the root of that tree. applications/scripts/Allwmake
 #     writes the root in the installed copy of this script. It runs when this
-#     script is sourced.
+#     script is sourced, e.g. by an Allrun. An interactive shell is left as it
+#     is, so that the variable does not affect later builds in that shell.
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 function solids4Foam::exportSourceRoot()
 {
-    if [[ -n "${SOLIDS4FOAM_ROOT:-}" ]]
+    if [[ -n "${SOLIDS4FOAM_ROOT:-}" || $- == *i* ]]
     then
         return 0
     fi
 
-    local ROOT='@SOLIDS4FOAM_ROOT@'
+    local ROOT=@SOLIDS4FOAM_ROOT@
     local DIR="${PWD}"
 
     while [[ -n "${DIR}" ]]
@@ -2062,9 +2063,9 @@ function solids4Foam::runSolidModel()
     CASE_DIR=$1
     SOLID_MODEL=$2
 
-    # Directory containing the template solid model dicts
-    # Note: the Allwmake script replaces /Users/philipc/OpenFOAM/philipc-v2012/solids4foam/applications/scripts with $(pwd)
-    DICTS_PARENT_DIR=/Users/philipc/OpenFOAM/philipc-v2012/solids4foam/applications/scripts
+    # Directory containing the template solid model dicts, in the source tree
+    # that Allwmake records in the installed copy of this script
+    DICTS_PARENT_DIR=@SOLIDS4FOAM_ROOT@/applications/scripts
     DICTS_DIR=${DICTS_PARENT_DIR}/solidModelDicts/${SOLID_MODEL}
 
     # Check default dictionaries exist for the specified solid model
