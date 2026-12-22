@@ -237,14 +237,6 @@ private:
         //  non-empty
         mutable autoPtr<CompactListList<tensor>> gradDQuadNeiPtr_;
         mutable autoPtr<CompactListList<tensor>> gradDQuadNei0Ptr_;
-
-        //- Face traction (elastic plus stabilisation) at the previous time
-        //  step, for the optional tractionStiffnessDamping
-        mutable autoPtr<surfaceVectorField> tractionDamping0Ptr_;
-
-        //- Undamped face traction of the latest residual evaluation, rolled
-        //  over to tractionDamping0Ptr_ at the end of each time step
-        mutable autoPtr<surfaceVectorField> tractionDampingLastPtr_;
         mutable autoPtr<CompactListList<symmTensor>> sigmaQuadNeiPtr_;
 
         //- The interfaceTractionWeighting of highOrderCoeffs, as an index
@@ -671,19 +663,6 @@ protected:
         //  can still roll the history over: the two do unrelated work, and a
         //  model wanting one does not necessarily want the other
         void rollOverQuadratureHistory();
-
-        //- Stiffness-proportional damping of the discrete face traction.
-        //  With tractionStiffnessDamping beta [s] > 0 in the solid model
-        //  coefficients, adds beta*(t - t_old)/deltaT to the face traction t
-        //  (elastic, stabilisation and interface terms). Off by default
-        void addTractionStiffnessDamping(surfaceVectorField& traction) const;
-
-        //- The tractionStiffnessDamping coefficient beta [s] (0 when absent)
-        scalar tractionStiffnessDamping() const;
-
-        //- Old-time face traction for tractionStiffnessDamping, read from the
-        //  start time when present so that a restart continues consistently
-        surfaceVectorField& tractionDamping0() const;
 
         //- Does the case ask for the hydrostatic stress to be smoothed?
         //  That is solvePressureEqn, read from the law entry in

@@ -20,10 +20,6 @@ release. For complete commit-level details and contributor information, see the
   stiffness ratio of 20 000) to 1 (`movingLeastSquares`) and 4
   (`kExactLeastSquares`, `pointLeastSquares`), up to a stiffness ratio of
   20 000, with the same answer.
-- Optional traction stiffness damping in `linGeomTotalDispSolid` and
-  `nonLinGeomTotalLagTotalDispSolid`: `tractionStiffnessDamping` (s) adds
-  `beta*(t - t0)/dt` to the face traction, and `tractionDampingInJacobian`
-  scales the stiffness of the Jacobian by `1 + beta/dt`. Off by default.
 - `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
   with the RBF mesh motion solver and its default boundary error blending. On
   the coarse mesh it runs to t = 1 s with a valid mesh, while without the
@@ -2043,13 +2039,6 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
-- `leastSquaresS4fVectors` in parallel multi-material cases: every rank now
-  initialises the communication schedule before any material-dependent work,
-  also a rank with no cells of one material. The cells left with too few
-  effective samples once traction faces and material interfaces are excluded
-  are reported (`sparseCells=`), and get the wide stencil, as rank-deficient
-  cells already do, with `wideStencilForSparseSamples true` in the solid model
-  coefficients (default off, as it changes their gradient).
 - On foam-extend, the previous-time displacement gradient at the face
   quadrature points (`gradDQuad0`) is advanced at the end of each time step,
   as on the other forks. It kept its first value, so from the second time

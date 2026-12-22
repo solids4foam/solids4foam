@@ -67,11 +67,6 @@ namespace Foam
     //  across it in parallel and not in serial, and the two would disagree
     List<boolList> cellZoneInterfaceCoupled(const fvMesh& mesh);
 
-    //- Whether leastSquaresS4fVectors gives a cell with too few samples
-    //  (traction faces and material interfaces excluded) the wide stencil:
-    //  wideStencilForSparseSamples in the solid model coeffs, default false
-    bool wideStencilForSparseSamples(const fvMesh& mesh);
-
 } // End namespace Foam
 
 

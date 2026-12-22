@@ -1707,9 +1707,6 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
         addInterfaceStabilisation(traction, impKf_);
     }
 
-    // Optional stiffness damping of the whole discrete traction
-    addTractionStiffnessDamping(traction);
-
     // Calculate the force at the faces
     surfaceVectorField force
     (
@@ -1913,25 +1910,10 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
         );
         const volScalarField& K = tK();
 
-        // tractionDampingInJacobian: the
-        // residual adds (beta/dt)*(t - t0) to the whole face traction, so its
-        // derivative is (1 + beta/dt) times the undamped one
-        const scalar dampJ =
-            (
-                solidModelDict().lookupOrDefault<Switch>
-                (
-                    "tractionDampingInJacobian",
-                    false
-                )
-             && tractionStiffnessDamping() > 0
-            )
-          ? 1.0 + tractionStiffnessDamping()/runTime().deltaTValue()
-          : 1.0;
-
-        tmp<volScalarField> tMu = dampJ*(impK_ - K)*(3.0/4.0);
+        tmp<volScalarField> tMu = (impK_ - K)*(3.0/4.0);
         const volScalarField& mu = tMu();
 
-        tmp<volScalarField> tLambda = dampJ*impK_ - 2.0*mu;
+        tmp<volScalarField> tLambda = impK_ - 2.0*mu;
         const volScalarField& lambda = tLambda();
 
         const leastSquaresScheme& reconstruction =
@@ -1966,17 +1948,6 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
 
         if (momentumStabilisation().supportsHighOrderResidual())
         {
-            const scalar dampJStab =
-                (
-                    solidModelDict().lookupOrDefault<Switch>
-                    (
-                        "tractionDampingInJacobian",
-                        false
-                    )
-                 && tractionStiffnessDamping() > 0
-                )
-              ? 1.0 + tractionStiffnessDamping()/runTime().deltaTValue()
-              : 1.0;
             hofvm::insertAlphaStabIntoPETScMatrix
             (
                 jac,
@@ -1984,7 +1955,7 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
                 reconstruction,
                 D,
                 impKf_,
-                dampJStab*momentumStabilisation().scaleFactor()
+                momentumStabilisation().scaleFactor()
             );
         }
 

@@ -18,7 +18,6 @@ License
 \*---------------------------------------------------------------------------*/
 
 #include "cellZoneInterface.H"
-#include "Switch.H"
 #include "fvMesh.H"
 #include "IOdictionary.H"
 #include "volFields.H"
@@ -251,74 +250,6 @@ namespace Foam
 
         return interface;
     }
-
-    // The solid model coefficients sub-dictionary, or nullptr when there is
-    // none
-    static const dictionary* solidModelCoeffsDict(const fvMesh& mesh)
-    {
-        const objectRegistry& db = mesh.time();
-
-        if (!db.foundObject<IOdictionary>("solidProperties"))
-        {
-            return nullptr;
-        }
-
-        const IOdictionary& props =
-            db.lookupObject<IOdictionary>("solidProperties");
-
-        if (!props.found("solidModel"))
-        {
-            return nullptr;
-        }
-
-        const word model(props.lookup("solidModel"));
-        const word coeffs(model + "Coeffs");
-
-        if (props.found(coeffs))
-        {
-            return &props.subDict(coeffs);
-        }
-
-        // Derived solidModels (e.g. thermalTotalLagRestart,
-        // thermalNonLinGeomTotalLagTotalDispSolid) inherit their base-class
-        // Coeffs sub-dictionary rather than defining <model>Coeffs.
-        static const char* const baseCoeffs[] =
-        {
-            "nonLinearGeometryTotalLagrangianTotalDisplacementCoeffs",
-            "nonLinearGeometryUpdatedLagrangianCoeffs",
-            "linearGeometryTotalDisplacementCoeffs"
-        };
-
-        for (const char* const fb : baseCoeffs)
-        {
-            if (props.found(fb))
-            {
-                return &props.subDict(fb);
-            }
-        }
-
-        return nullptr;
-    }
-
-
-    // wideStencilForSparseSamples in the solid model coeffs, default false:
-    // in leastSquaresS4fVectors, give a cell the wide stencil when too few
-    // samples are left once traction faces and material interfaces are
-    // excluded. Off by default, as it changes the gradient of such cells
-    // (for example the corner cells of a 2-D mesh with two traction faces)
-    bool wideStencilForSparseSamples(const fvMesh& mesh)
-    {
-        const dictionary* dictPtr = solidModelCoeffsDict(mesh);
-
-        return
-            dictPtr
-         && dictPtr->lookupOrDefault<Switch>
-            (
-                "wideStencilForSparseSamples",
-                false
-            );
-    }
-
 
 } // End namespace Foam
 
