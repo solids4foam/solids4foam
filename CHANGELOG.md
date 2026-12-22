@@ -1212,6 +1212,17 @@ release. For complete commit-level details and contributor information, see the
   `polynomialOrder 3`, the nonlinear solution takes 84 s instead of 127 s
   with `pointLeastSquares` and 74 s instead of 110 s with
   `movingLeastSquares`.
+- `kExactLeastSquares` and `pointLeastSquares` evaluate the gradients at the
+  internal-face and processor-face quadrature points from the derivatives of
+  the owner and neighbour cell reconstructions at their cell centres, which
+  are computed once per cell. Before, they were evaluated from coefficients
+  stored over the merged owner and neighbour stencils of every internal face.
+  The gradients are the same up to round-off, so results change only at the
+  round-off level. The internal-face coefficients are now built only for the
+  implicit high-order operators (`highOrderJacobian`): on a steady neo-Hookean
+  manufactured solution on 30x30x30 hexahedra with `polynomialOrder 3` and
+  `pointLeastSquares`, the nonlinear solution takes 52 s instead of 83 s, and
+  the peak memory is 1.4 GB instead of 3.0 GB.
 - The matrix-free PETSc SNES options of the `wobblyNewton` and
   `LandEtAl2015/problem2` tutorials (`petscOptions.mf.hypre`,
   `petscOptions.hypre`) use GMRES with a restart of 100 and an inexact Newton
