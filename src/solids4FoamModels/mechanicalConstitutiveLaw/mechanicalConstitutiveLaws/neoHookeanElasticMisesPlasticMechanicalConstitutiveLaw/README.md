@@ -75,7 +75,7 @@ from this law's dictionary. The number of rows decides the algorithm:
 | 3 or more | Nonlinear hardening | Local Newton iteration |
 
 For two rows, `Hp` is the slope between them and
-`DLambda = fTrial/(2*muBar*(1 + Hp/(3*muBar)))`. The Newton iteration uses a
+`DLambda = fTrial/(2*muBar*(1 + J*Hp/(3*muBar)))`. The Newton iteration uses a
 forward-difference derivative and stops when the correction, relative to the
 largest `mag(bEbarTrial)` over this law's points on all processors, falls
 below `NewtonLoopTol`; a warning is printed if `NewtonMaxIter` is reached.

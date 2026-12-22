@@ -1982,8 +1982,14 @@ release. For complete commit-level details and contributor information, see the
   with a slope of 10 GPa and a table that ends at a plastic strain of 0.01,
   and by 30% in one large step. `outOfBounds error` did not stop the run in
   the step that passed the end. Cases whose plastic strain stays within the
-  table are unchanged. The new test application
+  table are unchanged, except as in the next entry. The new test application
   `Test-misesPlasticHardeningTable` checks both laws.
+- `neoHookeanElasticMisesPlastic` multiplies the slope of a two-point
+  hardening table by `J` in its closed-form return, as it does the yield
+  stress. Results change slightly for cases with a sloping two-point table
+  where `J` differs from 1: with a slope of 10 GPa, the stress in a check
+  changes by 0.02% at `J = 1.003` and by 0.12% at `J = 1.02`. Tables of three
+  or more points, and of constant yield stress, are not affected.
 - The `solidSpringDashpot` finite-volume condition evaluates the normal
   and tangential traction per face. The previous field expression could
   give different tractions when the same patch was decomposed.

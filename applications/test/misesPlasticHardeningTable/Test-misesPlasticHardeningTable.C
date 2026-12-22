@@ -44,6 +44,7 @@ Author
 #include "mechanicalConstitutiveLawTangentRequest.H"
 #include "mat66.H"
 #include "IStringStream.H"
+#include "OStringStream.H"
 
 using namespace Foam;
 
@@ -615,6 +616,65 @@ int main(int argc, char *argv[])
             "its yield stress",
             err, 1e-10
         );
+    }
+
+    // 7. The neo-Hookean law with a volume change, within the table, where the
+    // closed form is used: the yield stress and its slope are multiplied by J
+    {
+        const scalar volumeRatios[3] = {0.98, 1.003, 1.02};
+        const scalar axialStrains[3] = {0.004, 0.006, 0.009};
+
+        for (label ratioI = 0; ratioI < 3; ++ratioI)
+        {
+            const scalar J = volumeRatios[ratioI];
+
+            plasticDriver driver(laws[1], "shortHardening", "clamp");
+            plasticDriver newton(laws[1], "shortHardeningThreePoints", "clamp");
+
+            scalar err = 0;
+            scalar diff = 0;
+
+            for (label i = 0; i < 3; ++i)
+            {
+                driver.step(axialStrains[i], J);
+                newton.step(axialStrains[i], J);
+
+                err = max(err, driver.error(400e6 + H*driver.r(), J));
+
+                diff =
+                    max
+                    (
+                        diff,
+                        max
+                        (
+                            mag(driver.q() - newton.q())/newton.q(),
+                            mag(driver.r() - newton.r())/newton.r()
+                        )
+                    );
+            }
+
+            OStringStream volumeRatio;
+            volumeRatio << "at a volume ratio of " << J << ", ";
+
+            check
+            (
+                err <= 1e-12 && driver.r() > 0.005 && driver.r() < 0.01,
+                laws[1],
+                volumeRatio.str()
+              + "steps within the table return to its yield stress",
+                err, 1e-12
+            );
+
+            check
+            (
+                diff <= 1e-10,
+                laws[1],
+                volumeRatio.str()
+              + "the closed form for two points gives the return of the "
+                "Newton loop for three points on the same line",
+                diff, 1e-10
+            );
+        }
     }
 
     Info<< nl << "Hardening table checks: " << nPass << " passed, " << nFail

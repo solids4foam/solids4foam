@@ -20,9 +20,14 @@ the law is that of the table:
    with the slope of the table within it and none past its end.
 6. For `neoHookeanElasticMisesPlastic`, with a volume change, past the end of
    the table.
+7. For `neoHookeanElasticMisesPlastic`, at volume ratios below and above one,
+   within the table, where the return is in closed form. The result is also
+   compared with that of the Newton loop, for the same line written as three
+   points.
 
 `constant/boundedHardening` starts past zero and ends early;
-`constant/shortHardening` starts at zero, as `error` needs.
+`constant/shortHardening` starts at zero, as `error` needs, and
+`constant/shortHardeningThreePoints` is the same line written as three points.
 
 Run it with:
 

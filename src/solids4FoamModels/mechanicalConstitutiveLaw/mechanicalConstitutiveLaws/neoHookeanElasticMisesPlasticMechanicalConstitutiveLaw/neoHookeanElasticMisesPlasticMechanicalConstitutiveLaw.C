@@ -488,12 +488,14 @@ void Foam::neoHookeanElasticMisesPlasticMechanicalConstitutiveLaw::evaluate
             }
             else
             {
-                // Linear hardening has a closed-form return
+                // Linear hardening has a closed-form return. The slope is
+                // multiplied by J, as the yield stress is, since the return
+                // is in Kirchhoff stress; curSigmaY is a Cauchy stress
                 dLambda = fTrial/(2.0*muBar);
 
                 if (mag(Hp_) > SMALL)
                 {
-                    dLambda /= 1.0 + Hp_/(3.0*muBar);
+                    dLambda /= 1.0 + Ji*Hp_/(3.0*muBar);
                     curSigmaY = sigmaYOld + sqrt(2.0/3.0)*dLambda*Hp_;
                 }
 
