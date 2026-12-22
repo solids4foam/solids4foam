@@ -846,3 +846,20 @@ situation with stub commands and require neither macOS nor a build of
 ```bash
 ./applications/scripts/tests/testGnuSedResolution.sh
 ```
+
+---
+
+## Tutorial libraries outside the source tree
+
+Some tutorials build a small library in their `src` directory, whose
+`Make/options` need the root of the solids4foam source tree. Sourcing the
+installed `solids4FoamScripts.sh`, as every `Allrun` does, sets
+`SOLIDS4FOAM_ROOT` to the source tree that `Allwmake` installed the script from
+(`solids4Foam::exportSourceRoot`), so a copy of a tutorial can be run from any
+directory. It is not changed if it is already set, and not set in a case inside
+a source tree, which uses the root of that tree. The tests are in
+`applications/scripts/tests/testSourceRoot.sh`:
+
+```bash
+./applications/scripts/tests/testSourceRoot.sh
+```

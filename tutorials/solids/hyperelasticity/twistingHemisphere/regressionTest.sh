@@ -20,11 +20,8 @@ solids4Foam::requireGnuSed
 # the full indentation (t = 0 to 4) and the first 40 degrees of twist
 # (t = 4 to 6; angle = 20*(t - 4) degrees).
 #
-# The checks are made only at time steps whose momentum loop converged.
-# On the shipped coarse mesh, the increments from t = 3.8 to 5.7 (the end of
-# the indentation and the stick-to-slip transition at the start of the
-# twist) reach the 2000-corrector limit without meeting the tolerance, so
-# their values depend on the iteration path and are not used. The checks are:
+# The run stops with an error if the momentum loop of a time step does not
+# converge. The checks are:
 #   1. the vertical force at t = 3.5 (indentation) and the vertical force
 #      and twisting torque at t = 6 (40 degrees) against the values this
 #      test was calibrated with (regression check);

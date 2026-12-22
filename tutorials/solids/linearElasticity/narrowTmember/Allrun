@@ -53,33 +53,16 @@ case "$APPROACH" in
         ;;
 esac
 
-link_files_for_suffix() {
-    local suffix="$1"
-    local found=0
-    while IFS= read -r -d '' f; do
-        found=1
-        ln -vnsf "$(basename "$f")" "${f%.*}"
-    done < <(find ./0 ./constant ./system -type f -name "*.${suffix}" -print0 2>/dev/null || true)
-
-    if (( !found )); then
-        echo "Warning: No *.${suffix} files found under ./0 ./constant ./system."
-    fi
-}
-
-require_petsc_or_exit_silently() {
-    solids4Foam::requirePetscOrExitSilently
-}
-
 select_approach() {
     case "$APPROACH" in
         segregated)
             echo "Using the segregated approach"
-            link_files_for_suffix "segregated"
+            solids4Foam::selectCaseVariant . segregated
             ;;
         petscSnes|*)
             echo "Using the petscSnes approach"
-            require_petsc_or_exit_silently
-            link_files_for_suffix "petscSnes"
+            solids4Foam::requirePetscOrExitSilently
+            solids4Foam::restoreCaseVariant .
             ;;
     esac
 }

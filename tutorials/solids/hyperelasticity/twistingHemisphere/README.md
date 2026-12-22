@@ -105,23 +105,16 @@ installed, the vertical force and the twisting torque on the
 `sphere-displacement` patch are plotted against the reference data in the
 `force.png` and `torque.png` files.
 
-With foam-extend-4.1, the complete run (130 increments) takes about 13 minutes
-on one core. In 20 increments, between $$t = 3.8$$ and $$t = 5.7$$ (the end of
-the indentation and the start of the twisting, when the contact changes from
-stick to slip), the momentum loop reaches its limit of 2 000 correctors before
-meeting the tolerance; all other increments converge. Such an increment is
-reported in `log.solids4Foam` by the warning
-`Failed - Maximum iterations reached.`, and the run goes on to the next
-increment (`stopOnError no` in `constant/solidProperties`).
+With foam-extend-4.1, the complete run (130 increments) takes about 8 minutes
+on one core. The momentum loop converges in every increment within its limit of
+2 000 correctors (`nCorrectors` in `constant/solidProperties`); the run stops
+with an error if it does not.
 
 The `regressionTest.sh` script runs a shortened version of the case to keep the
 test short: it stops at $$t = 6$$, i.e. after the full indentation and the first
-$$40^{\circ}$$ of the twist (about 6 minutes). Its checks are made only at
-increments whose momentum loop converged, because values from the
-non-converged stick-to-slip increments ($$t = 3.8$$ to $$5.7$$) depend on the
-iteration path and are not reliable regression targets. The script confirms
-from the solver log that the increments at $$t = 3.5$$ and $$t = 6$$ converged,
-and checks:
+$$40^{\circ}$$ of the twist (about 3 minutes). The script confirms from the
+solver log that the increments at $$t = 3.5$$ and $$t = 6$$ converged, and
+checks:
 
 - the vertical force at $$t = 3.5$$ (indentation) and the vertical force and
   twisting torque at $$t = 6$$ ($$40^{\circ}$$) against their calibrated
@@ -129,7 +122,7 @@ and checks:
 - the vertical force and twisting torque at $$40^{\circ}$$ against the solution
   of [3], interpolated from `reference/deLorenzisForce.dat` and
   `reference/deLorenzisMoment.dat` (to within 3% and 25%, respectively; the
-  calibration run gives deviations of 0.8% and 18%).
+  calibration run gives deviations of 2.6% and 19.5%).
 
 The twisting phase beyond $$40^{\circ}$$ is not part of the regression test.
 
@@ -157,19 +150,19 @@ foam-extend-4.1) with the digitised solutions of [3]
 
 | Angle | S4F force | Force [3] | S4F torque | Torque [3] | Torque [2] |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0° | 1.282 | 1.230 | 0.000 | 0.002 | 0.003 |
-| 20° | 1.241 | 1.234 | 0.139 | 0.146 | 0.144 |
-| 40° | 1.235 | 1.245 | 0.219 | 0.267 | 0.273 |
-| 80° | 1.241 | 1.273 | 0.313 | 0.395 | 0.395 |
-| 120° | 1.249 | 1.282 | 0.346 | 0.403 | 0.410 |
-| 180° | 1.254 | 1.289 | 0.361 | 0.401 | 0.405 |
+| 0° | 1.299 | 1.230 | 0.000 | 0.002 | 0.003 |
+| 20° | 1.271 | 1.234 | 0.139 | 0.146 | 0.144 |
+| 40° | 1.277 | 1.245 | 0.215 | 0.267 | 0.273 |
+| 80° | 1.302 | 1.273 | 0.301 | 0.395 | 0.395 |
+| 120° | 1.322 | 1.282 | 0.328 | 0.403 | 0.410 |
+| 180° | 1.337 | 1.289 | 0.337 | 0.401 | 0.405 |
 
-Over the twisting phase, the vertical force agrees with [3] to 2.4% RMS (4.3% at
+Over the twisting phase, the vertical force agrees with [3] to 3.0% RMS (5.6% at
 most, at $$0^{\circ}$$). The torque is higher than the references at small
-angles (16% at $$10^{\circ}$$) and agrees with them to about 4% at
+angles (25% to 30% at $$10^{\circ}$$) and agrees with them to about 5% at
 $$20^{\circ}$$, but on the coarse mesh the transition from stick to slip is
-more gradual, so the torque is up to 22% lower around $$60^{\circ}$$ and is
-10% lower than [3] at $$180^{\circ}$$, where it is still slowly increasing.
+more gradual, so the torque is up to 25% lower around $$60^{\circ}$$ and is
+16% lower than [3] at $$180^{\circ}$$.
 
 Figures 3 and 4 show the corresponding results obtained in [1] on the
 35 424-cell mesh. On that mesh the twisting torque agrees well with [2] and [3]

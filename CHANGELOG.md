@@ -1299,7 +1299,7 @@ release. For complete commit-level details and contributor information, see the
   `rigidRotation` set `rTol` and `sTol` to 1e-12. A time step that reaches
   `nCorrectors` now stops the run unless `stopOnError no` is set; before,
   the run went on with a warning. `cylinderCrush` (both), `neckingBar`,
-  `pipeCrush`, `shallowIroning`, `twistingHemisphere` and `upsetBillet` set
+  `pipeCrush`, `shallowIroning` and `upsetBillet` set
   `stopOnError no`, because some of their steps reach `nCorrectors`. With
   this model, `residualFile` no longer writes anything to `residual.dat`.
 - `coupledPressureDisplacementSolid` reads its convergence tolerance from
@@ -2027,6 +2027,19 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- Tutorials that build a library in their `src` directory can be run from a
+  copy outside the solids4foam tree on every variant: the installed
+  `solids4FoamScripts.sh` sets `SOLIDS4FOAM_ROOT` to the source tree it was
+  built from. If the source tree is not found, the build stops and says to set
+  `SOLIDS4FOAM_ROOT`, where it failed before with errors such as "undeclared
+  identifier 'mathematicalConstant'" (#693).
+- `cylinderInChannel`: `./Allrun shortOutlet` runs on the short channel with
+  foam-extend too. It ran on the full channel there, so no flow came back
+  through the outlet (#733).
+- `narrowTmember`: `./Allrun segregated` has its own `system/fvSolution`. It
+  stopped with "Unknown symmetric matrix solver type petsc" (#882).
+- `twistingHemisphere`: `stopOnError no` is removed, as every time step
+  converges, and the README gives the results of the current solver.
 - On foam-extend, the previous-time displacement gradient at the face
   quadrature points (`gradDQuad0`) is advanced at the end of each time step,
   as on the other forks. It kept its first value, so from the second time

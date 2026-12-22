@@ -47,6 +47,46 @@ export SOLIDS4FOAM_SED
 export SCOTCH_PTHREAD_NUMBER="${SCOTCH_PTHREAD_NUMBER:-1}"
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# exportSourceRoot
+#     Exports SOLIDS4FOAM_ROOT, the root of the solids4foam source tree, for a
+#     case outside of a source tree: the Make/options of the libraries inside
+#     tutorial cases need it to build. Nothing is changed if SOLIDS4FOAM_ROOT is
+#     already set, or if the current directory is inside a source tree, where
+#     the Make/options find the root of that tree. applications/scripts/Allwmake
+#     writes the root in the installed copy of this script. It runs when this
+#     script is sourced.
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::exportSourceRoot()
+{
+    if [[ -n "${SOLIDS4FOAM_ROOT:-}" ]]
+    then
+        return 0
+    fi
+
+    local ROOT="@SOLIDS4FOAM_ROOT@"
+    local DIR="${PWD}"
+
+    while [[ -n "${DIR}" ]]
+    do
+        if [[ -f "${DIR}/etc/wmake-options" \
+           && -d "${DIR}/src/solids4FoamModels" ]]
+        then
+            return 0
+        fi
+        DIR="${DIR%/*}"
+    done
+
+    if [[ -f "${ROOT}/etc/wmake-options" ]]
+    then
+        export SOLIDS4FOAM_ROOT="${ROOT}"
+    fi
+
+    return 0
+}
+
+solids4Foam::exportSourceRoot
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # Case format
 #
 #     Tutorial cases are stored in the OpenFOAM.com (ESI) format. At run time,
