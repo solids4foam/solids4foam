@@ -11,15 +11,18 @@ release. For complete commit-level details and contributor information, see the
 - The high-order Jacobian (`highOrderJacobian true`) with more than one
   material: on an internal material interface face both sides' reconstruction
   coefficients are assembled, each with its own cell's stiffness, weighted
-  like the interface traction in the residual, with the stabilisation scaled
-  by `interfaceStabilisationScaleFactor`. `kExactLeastSquares` and
-  `pointLeastSquares` (through `cellLeastSquares`) now support the per-side
-  material interface reconstruction and processor interfaces, as
-  `movingLeastSquares` does. On `layeredPipe` the high-order Jacobian takes
-  the linear iterations from 20-22 (50 for `movingLeastSquares` at a
-  stiffness ratio of 20 000) to 1 (`movingLeastSquares`) and 4
-  (`kExactLeastSquares`, `pointLeastSquares`), up to a stiffness ratio of
-  20 000, with the same answer.
+  like the interface traction in the residual, with the stabilisation of the
+  interface faces, internal and processor, scaled by
+  `interfaceStabilisationScaleFactor` as in the residual. A processor
+  interface face is assembled from each processor's own side.
+  `kExactLeastSquares` and `pointLeastSquares` (through `cellLeastSquares`)
+  now support the per-side material interface reconstruction and processor
+  interfaces, as `movingLeastSquares` does. On `layeredPipe` the high-order
+  Jacobian takes the linear iterations of the solve from about 20 to 1
+  (`movingLeastSquares`) and 4 (`kExactLeastSquares`, `pointLeastSquares`),
+  with the same answer; with every interface face on a processor boundary it
+  takes about 100 and 50. A reconstruction scheme without the neighbour-side
+  coefficients stops with `highOrderJacobian true` and more than one material.
 - `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
   with the RBF mesh motion solver and its default boundary error blending. On
   the coarse mesh it runs to t = 1 s with a valid mesh, while without the

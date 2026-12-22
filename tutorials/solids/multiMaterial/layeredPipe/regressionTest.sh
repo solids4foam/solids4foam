@@ -64,6 +64,19 @@ HIGH_ORDER_KSP_MAX=200
 # Parallel against serial, with the material interface on the processor
 # boundary: equal to the solver tolerance (about 1e-9 here)
 HIGH_ORDER_PARALLEL_REL_MAX=1e-7
+# The high-order Jacobian (highOrderJacobian true), which with two materials
+# assembles both sides of each interface face. Krylov iterations of the whole
+# solve in serial: 1 with movingLeastSquares and 4 with kExactLeastSquares
+# and pointLeastSquares, against about 20 with the compact Jacobian of the
+# matrix-free arms. With the interface decomposition every interface face is
+# a processor face, which each processor assembles from its own side only:
+# about 100 with movingLeastSquares and 50 with the other two; a Jacobian
+# without the interface scaling of the stabilisation there takes over 500
+# with movingLeastSquares. Its answer is the matrix-free arm's to the solver
+# tolerance
+HIGH_ORDER_JACOBIAN_KSP_MAX=10
+HIGH_ORDER_JACOBIAN_PARALLEL_KSP_MAX=200
+HIGH_ORDER_JACOBIAN_REL_MAX=1e-7
 # The plate with a thin soft inclusion, parallel against serial in D and
 # sigma: the stencils are those of the serial run, so the two agree to
 # round-off (about 1e-14 measured, with a tight solver tolerance). A stencil
@@ -1026,6 +1039,137 @@ run_high_order_processor_interface_arm() {
     fi
 }
 
+# The high-order Jacobian with two materials, in serial and with the
+# interface decomposition, where every interface face is a processor face.
+# Each arm is held to the analytical bound, to a bound on the Krylov
+# iterations, and to the matrix-free serial arm of the same scheme
+run_high_order_jacobian_arm() {
+    local scheme="$1"
+    local decomposition="${2:-}"
+    local arm="highOrder-${scheme}-jacobian"
+    local dir serial="${REGRESSION_ROOT}/highOrder-${scheme}"
+
+    if [[ -n "${decomposition}" ]]
+    then
+        arm="${arm}-parallel-${decomposition}"
+    fi
+    dir="${REGRESSION_ROOT}/${arm}"
+
+    copy_case_to "${dir}"
+    sed -i.bak \
+        -e "s/type kExactLeastSquares;/type ${scheme};/" \
+        -e "s/highOrderJacobian false;/highOrderJacobian true;/" \
+        "${dir}/constant/solidProperties"
+    rm -f "${dir}/constant/solidProperties.bak"
+
+    if ! grep -q "highOrderJacobian true;" "${dir}/constant/solidProperties"
+    then
+        echo "FAIL: ${arm}: could not set highOrderJacobian true"
+        failures=$((failures + 1))
+        return
+    fi
+
+    ( cd "${dir}" && ./Allclean > /dev/null 2>&1 ) || true
+    if [[ -n "${decomposition}" ]]
+    then
+        ( cd "${dir}" && run_bounded ./Allrun parallel "${decomposition}" \
+            > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+    else
+        ( cd "${dir}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+    fi
+
+    if solids4Foam::regressionCaseSkipped "${dir}/${ALLRUN_LOGFILE}"
+    then
+        echo "SKIP: ${arm} does not run in this environment"
+        return
+    fi
+
+    if ! grep -q "^End" "${dir}/${SOLVER_LOGFILE}" 2>/dev/null
+    then
+        echo "FAIL: ${arm}: did not run to completion"
+        failures=$((failures + 1))
+        return
+    fi
+
+    # foam-extend has a writeCellCentres utility, which writes the
+    # components ccx, ccy and ccz rather than C
+    if [[ "$(solids4Foam::foamFlavour)" == foamextend ]]
+    then
+        ( cd "${dir}" && writeCellCentres -latestTime \
+            > log.writeCellCentres 2>&1 ) || true
+    else
+        ( cd "${dir}" && postProcess -func writeCellCentres -latestTime \
+            > log.writeCellCentres 2>&1 ) || true
+    fi
+
+    local nKsp kspMax="${HIGH_ORDER_JACOBIAN_KSP_MAX}"
+    if [[ -n "${decomposition}" ]]
+    then
+        kspMax="${HIGH_ORDER_JACOBIAN_PARALLEL_KSP_MAX}"
+    fi
+    nKsp=$(awk '/Linear solve converged/ {n += $NF} END {print n + 0}' \
+        "${dir}/${SOLVER_LOGFILE}")
+
+    if grep -q "Linear solve did not converge" "${dir}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: ${arm}: a linear solve did not converge"
+        failures=$((failures + 1))
+    elif [[ "${nKsp}" -gt 0 && "${nKsp}" -le "${kspMax}" ]]
+    then
+        echo "PASS: ${arm}: ${nKsp} Krylov iterations in all"
+    else
+        echo "FAIL: ${arm}: ${nKsp} Krylov iterations in all" \
+            "(at most ${kspMax})"
+        failures=$((failures + 1))
+    fi
+
+    # kExactLeastSquares stores cell averages, the others cell-centre values
+    local err mode=centre what="cell-centre values"
+    if [[ "${scheme}" == kExactLeastSquares ]]
+    then
+        mode=average
+        what="cell averages"
+    fi
+    err="$(compute_displacement_err "${dir}" "${mode}")" || err=""
+
+    if [[ -z "${err}" ]]
+    then
+        echo "FAIL: ${arm}: could not compute the displacement error"
+        failures=$((failures + 1))
+    elif awk "BEGIN {exit !(${err} < ${HIGH_ORDER_D_ERR_MAX})}"
+    then
+        printf "PASS: %s: max displacement error = %.4g, against %s\n" \
+            "${arm}" "${err}" "${what}"
+    else
+        printf "FAIL: %s: max displacement error = %.4g, against %s\n" \
+            "${arm}" "${err}" "${what}"
+        failures=$((failures + 1))
+    fi
+
+    local t cmp rel max1 max2
+    t="$(solids4Foam::latestTime "${serial}")"
+
+    if ! cmp=$(compare_internal_vector_fields \
+        "${serial}/${t}/D" "${dir}/${t}/D")
+    then
+        echo "FAIL: ${arm}: could not compare with the matrix-free arm"
+        failures=$((failures + 1))
+        return
+    fi
+
+    read -r rel max1 max2 <<< "${cmp}"
+
+    if awk "BEGIN {exit !(${rel} < ${HIGH_ORDER_JACOBIAN_REL_MAX})}"
+    then
+        printf "PASS: %s: differs from the matrix-free arm by %.4g\n" \
+            "${arm}" "${rel}"
+    else
+        printf "FAIL: %s: differs from the matrix-free arm by %.4g\n" \
+            "${arm}" "${rel}"
+        failures=$((failures + 1))
+    fi
+}
+
 # ------------------------------------------------------------
 # High order in parallel beside a thin region of another material
 # ------------------------------------------------------------
@@ -1486,6 +1630,11 @@ if [ "$CHECK_ONLY" = false ]; then
         run_high_order_processor_interface_arm movingLeastSquares
         run_high_order_processor_interface_arm kExactLeastSquares
         run_high_order_processor_interface_arm pointLeastSquares
+        for scheme in movingLeastSquares kExactLeastSquares pointLeastSquares
+        do
+            run_high_order_jacobian_arm "${scheme}"
+            run_high_order_jacobian_arm "${scheme}" interface
+        done
         # foam-extend's polyMesh refuses a processor without cells in a 2-D
         # case, as it finds no empty direction there
         if [[ "$(solids4Foam::foamFlavour)" == foamextend ]]; then

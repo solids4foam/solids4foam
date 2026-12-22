@@ -31,9 +31,11 @@ linearGeometryTotalDisplacementCoeffs
 
     highOrderCoeffs
     {
-        // The high-order Jacobian also works with more than one material:
-        // each side of an interface face enters with its own stencil and
-        // stiffness
+        // false: the Krylov solver is preconditioned with the compact
+        // second-order Jacobian. true: with the high-order Jacobian, which
+        // with more than one material assembles each side of an interface
+        // face with its own stencil and stiffness, and takes fewer
+        // iterations (regressionTest.sh runs both)
         highOrderJacobian false;
         highOrderResidual true;
 

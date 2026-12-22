@@ -171,6 +171,15 @@ decomposition: each processor then evaluates its own side, and the two sides'
 tractions are exchanged, giving the serial answer. A material interface on a
 cyclic patch is not supported, nor is the `multiple` momentum stabilisation.
 
+With `highOrderJacobian true` the Krylov solver is preconditioned with the
+high-order Jacobian, which assembles each side of an interface face with its
+own stencil and stiffness, weighted as the two sides' tractions are, and scales
+the stabilisation of the interface faces as the residual does. On a processor
+face each processor assembles its own side only, so in parallel the Jacobian is
+approximate there; it is a preconditioner, so the answer does not change.
+`regressionTest.sh` runs it with the three schemes, in serial and with the
+`interface` decomposition.
+
 The high-order variant uses `kExactLeastSquares`, and `pointLeastSquares` works
 equally well with more than one material. `movingLeastSquares` also runs, but
 can converge more slowly at a material interface: on a manufactured solution
