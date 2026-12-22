@@ -539,7 +539,8 @@ if [ "$CHECK_ONLY" = false ]; then
         ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
 
         if [[ "${RUN_MODE}" == "parallel" ]]; then
-            run_parallel_case \
+            # In a subshell, as it exits where the case cannot run
+            ( run_parallel_case ) \
                 > "${CASE_DIR}/${ALLRUN_LOGFILE}" 2>&1
         else
             (
