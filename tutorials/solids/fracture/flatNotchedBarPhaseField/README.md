@@ -85,25 +85,59 @@ displacement, the displacement of the upper boundary over the half-length of
 the plate (Figure 1). The normalised stress rises to a maximum of
 $$348.7$$ MPa at a normalised displacement of $$0.0042$$, against
 $$348.8$$ MPa for Borden et al., and follows their curve up to it. The
-crack then runs across the notched section, and the stress
-falls sharply at a normalised displacement of $$0.00466$$, against
-$$0.00455$$ for Borden et al. and Eldahshan et al. With half the step, the
-stress is the same to within $$0.5\%$$ up to a normalised displacement of
-$$0.0046$$, and the crack runs slightly earlier.
+crack then runs across the notched section, and the stress falls sharply
+between normalised displacements of $$0.00462$$ and $$0.00465$$, from
+$$325$$ to $$163$$ MPa, against $$0.00455$$ for Borden et al. and Eldahshan
+et al.
+
+Every step converges, with $$160$$ steps and with $$320$$. The stresses of
+the two agree to within $$0.02\%$$ up to the peak and $$0.5\%$$ up to a
+normalised displacement of $$0.0046$$. With $$320$$ steps the stress falls
+between $$0.00462$$ and $$0.00464$$, so the displacement at which the crack
+runs is resolved to about one step. The stress left after the crack has run
+depends on the step: at $$0.00465$$ it is $$163$$ MPa with $$160$$ steps and
+$$118$$ MPa with $$320$$, and at the end, $$0.0048$$, $$75$$ and $$64$$ MPa.
 
 ![Figure 1: Normalised stress against normalised displacement](./images/flatNotchedBarPhaseField-stressDisplacement.png)
 
 Figure 1: Normalised stress against normalised displacement
+
+### Updated and total Lagrangian models
+
+The case uses the updated Lagrangian solid model, which solves the phase
+field equation on the deformed mesh of the start of the step. The total
+Lagrangian model, `nonLinearGeometryTotalLagrangianTotalDisplacement`, solves
+it on the initial mesh. Table 2 compares them on the same mesh with the same
+steps.
+
+Table 2 - Updated and total Lagrangian results
+
+| Quantity | Updated | Total |
+| --- | --- | --- |
+| Stress at $$0.0042$$ | $$348.7$$ MPa | $$350.1$$ MPa |
+| Maximum phase field at $$0.0042$$ | $$0.076$$ | $$0.056$$ |
+| Peak stress | $$348.7$$ MPa | $$350.2$$ MPa |
+| Displacement at the peak | $$0.0042$$ | $$0.00426$$ |
+| Displacement at which the stress has fallen | $$0.00465$$ | $$0.0048$$ |
+| No fracture: stress at $$0.0042$$ | $$361.9$$ MPa | $$362.7$$ MPa |
+| No fracture: maximum plastic strain at $$0.0042$$ | $$0.045$$ | $$0.041$$ |
+
+The last two rows are with $$G_c$$ so large that no phase field grows. The
+models differ at the notch there too, where the plastic strain is largest,
+so the differences above are not due to the configuration of the phase field
+equation alone.
 
 ---
 
 ## Running the Case
 
 The case can be run using the included `Allrun` script, i.e. `> ./Allrun`,
-which creates the mesh with `blockMesh` and runs `solids4Foam`, in about
-twenty minutes. Optionally, if `gnuplot` is installed, the normalised stress
-is plotted with the reference results in `stressDisplacement.png`. The
-field `phaseField` is written with the results.
+which creates the mesh with `blockMesh` and runs `solids4Foam`, in about half
+an hour. The step in which the crack runs takes about $$6000$$ momentum
+correctors, against several hundred for the steps up to the peak. Optionally,
+if `gnuplot` is installed, the normalised stress is plotted with the
+reference results in `stressDisplacement.png`. The field `phaseField` is
+written with the results.
 
 ---
 
