@@ -1366,8 +1366,10 @@ release. For complete commit-level details and contributor information, see the
   other field's update reaches it; a residual that grows by `divTol` over that
   stops the run. `solutionTolerance` and `alternativeTolerance` are no longer
   read by this model, and a case that still sets them stops with an error
-  naming the new entries. Its tutorials (`stripFooting`, `rodAndSeabed`) use
-  `rTol`.
+  naming the new entries. Its tutorials (`stripFooting`, `rodAndSeabed`,
+  `suctionCaission`) use `rTol`. `suctionCaission` does not reach it within
+  `nCorrectors` on any step, so it sets `stopOnError no` to warn and go on, as
+  before (#844).
 - `stripFooting`: every time step now converges, to the full load, and the case
   stops if one does not (`stopOnError yes`). It allowed 1000 correctors per
   time step, stopped at that limit in every step on OpenFOAM, and went on with
@@ -1375,7 +1377,7 @@ release. For complete commit-level details and contributor information, see the
   `linearElasticMohrCoulombPlastic` (#936) and from removing the
   under-relaxation of the `D` equation: `fvMatrix::relax` slows down the
   displacement components that a symmetry or `fixedDisplacementZeroShear`
-  patch leaves free. The run takes about as long as before. The largest
+  patch leaves free. The run takes about 80 s. The largest
   displacement at the end is 0.113 m instead of 0.046 m, and the three forks now
   agree to 1e-7, where they differed by 2.8% (#844, #925).
 - The cell condition-number field written by the high-order schemes with
@@ -1612,8 +1614,8 @@ release. For complete commit-level details and contributor information, see the
   the fork's volume-to-point interpolation. The thermal and poroelastic
   tutorials use `leastSquaresS4f` for `grad(D)` only, with `leastSquares` for
   the scalar fields, for which the solid models register no boundary-face
-  list; `hotSphere` keeps `leastSquares` for `D` too, as
-  `leastSquaresS4f` moves its peak stress outside the regression band
+  list; `hotSphere` and `suctionCaission` keep `leastSquares` for `D` too, as
+  `leastSquaresS4f` moves their peak stress outside the regression bands
   until the least-squares treatment of the symmetry and zero-shear patches is
   settled.
   The tutorials that run only on foam-extend keep `leastSquares`, which they
@@ -1668,8 +1670,8 @@ release. For complete commit-level details and contributor information, see the
   `symmetryPlane`, `solidSymmetry` and `slip` patches. The stabilisation is
   now the divergence of a face flux, which differs from the previous
   cell-based form where the stiffness varies in space. Results of cases with
-  these models change slightly; the `hotSphere` and `stripFooting`
-  regression references were updated (#578).
+  these models change slightly; the `hotSphere`, `stripFooting` and
+  `suctionCaission` regression references were updated (#578).
 - With the implicit coupled or PETSc SNES solution algorithms, a
   `solidTraction` patch with `secondOrder yes` or
   `nonOrthogonalCorrections no` is now a fatal error. These algorithms

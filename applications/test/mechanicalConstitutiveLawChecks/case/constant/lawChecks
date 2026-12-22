@@ -134,7 +134,7 @@ linearElasticMohrCoulombPlasticDilation
         type            linearElasticMohrCoulombPlastic;
         rho             rho [1 -3 0 0 0 0 0] 2000;
         E               E [1 -1 -2 0 0 0 0] 20e6;
-        nu              nu [0 0 0 0 0 0 0] 0.3;
+        nu              nu [0 0 0 0 0 0 0] 0.45;
         frictionAngle   frictionAngle [0 0 0 0 0 0 0] 20;
         dilationAngle   dilationAngle [0 0 0 0 0 0 0] 5;
         cohesion        cohesion [1 -1 -2 0 0 0 0] 1e5;
