@@ -88,8 +88,22 @@ Foam::neoHookeanElasticMisesPlasticMechanicalConstitutiveLaw::newtonLoop
     scalar f = yieldFunction(epsilonPEqOld, magSTrial, dLambda, muBar, J);
     scalar residual = 1.0;
 
+    // The largest dLambda known to leave the point outside the yield surface,
+    // and the smallest known to take it inside
+    scalar dLambdaMin = 0;
+    scalar dLambdaMax = GREAT;
+
     do
     {
+        if (f > 0)
+        {
+            dLambdaMin = max(dLambdaMin, dLambda);
+        }
+        else
+        {
+            dLambdaMax = min(dLambdaMax, dLambda);
+        }
+
         // First-order numerical derivative: two function evaluations per
         // iteration, following Hauser (2009)
         const scalar fStep =
@@ -101,6 +115,23 @@ Foam::neoHookeanElasticMisesPlasticMechanicalConstitutiveLaw::newtonLoop
         const scalar fDeriv = (fStep - f)/finiteDiff_;
 
         residual = f/fDeriv;
+
+        // With a two-point table the iterations can cycle between the constant
+        // yield stresses past its ends, if it is steep. An iterate that leaves
+        // the interval that holds the solution is replaced by its midpoint
+        if
+        (
+            !nonLinearPlasticity_
+         && dLambdaMax < GREAT
+         && (
+                dLambda - residual < dLambdaMin
+             || dLambda - residual > dLambdaMax
+            )
+        )
+        {
+            residual = dLambda - 0.5*(dLambdaMin + dLambdaMax);
+        }
+
         dLambda -= residual;
 
         // Normalise with respect to the largest strain increment, so the
@@ -108,14 +139,14 @@ Foam::neoHookeanElasticMisesPlasticMechanicalConstitutiveLaw::newtonLoop
         residual /= maxMagDEpsilon;
 
         f = yieldFunction(epsilonPEqOld, magSTrial, dLambda, muBar, J);
-
-        if (i == maxNewtonIter_)
-        {
-            WarningInFunction
-                << "Plasticity Newton loop is not converging" << endl;
-        }
     }
     while ((mag(residual) > loopTol_) && ++i < maxNewtonIter_);
+
+    if (i >= maxNewtonIter_)
+    {
+        WarningInFunction
+            << "Plasticity Newton loop is not converging" << endl;
+    }
 
     // Back to a Cauchy yield stress
     curSigmaY =
@@ -510,7 +541,11 @@ void Foam::neoHookeanElasticMisesPlasticMechanicalConstitutiveLaw::evaluate
                         epsilonPEq0[i] + sqrt(2.0/3.0)*dLambda, 1.0
                     );
 
-                if (mag(tableSigmaY - curSigmaY) > 1e-10*sigmaYOld)
+                if
+                (
+                    mag(tableSigmaY - curSigmaY)
+                  > 1e-10*max(sigmaYOld, curSigmaY)
+                )
                 {
                     newtonLoop
                     (

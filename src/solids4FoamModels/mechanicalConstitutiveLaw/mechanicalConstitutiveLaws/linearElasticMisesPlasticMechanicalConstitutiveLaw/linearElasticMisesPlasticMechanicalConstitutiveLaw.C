@@ -86,8 +86,22 @@ inline void Foam::linearElasticMisesPlasticMechanicalConstitutiveLaw::newtonLoop
     scalar f = yieldFunction(epsilonPEq0, qTrial, DLambda, muBar);
     scalar residual = 1.0;
 
+    // The largest DLambda known to leave the point outside the yield surface,
+    // and the smallest known to take it inside
+    scalar DLambdaMin = 0;
+    scalar DLambdaMax = GREAT;
+
     do
     {
+        if (f > 0)
+        {
+            DLambdaMin = max(DLambdaMin, DLambda);
+        }
+        else
+        {
+            DLambdaMax = min(DLambdaMax, DLambda);
+        }
+
         const scalar fStep =
             yieldFunction(epsilonPEq0, qTrial, DLambda + finiteDiff_, muBar);
 
@@ -100,7 +114,24 @@ inline void Foam::linearElasticMisesPlasticMechanicalConstitutiveLaw::newtonLoop
                 << exit(FatalError);
         }
 
-        const scalar dLambda = f/dfdLambda;
+        scalar dLambda = f/dfdLambda;
+
+        // With a two-point table the iterations can cycle between the constant
+        // yield stresses past its ends, if it is steep. An iterate that leaves
+        // the interval that holds the solution is replaced by its midpoint
+        if
+        (
+            !nonLinearPlasticity_
+         && DLambdaMax < GREAT
+         && (
+                DLambda - dLambda < DLambdaMin
+             || DLambda - dLambda > DLambdaMax
+            )
+        )
+        {
+            dLambda = DLambda - 0.5*(DLambdaMin + DLambdaMax);
+        }
+
         DLambda -= dLambda;
 
         residual = dLambda/(maxMagDEpsilon + SMALL);
@@ -235,7 +266,7 @@ Foam::linearElasticMisesPlasticMechanicalConstitutiveLaw::radialReturn
         if
         (
             mag(yieldStress(epsilonPEq0 + dLambda) - curSigmaY)
-          > 1e-10*sigmaYTrial
+          > 1e-10*max(sigmaYTrial, curSigmaY)
         )
         {
             newtonLoop

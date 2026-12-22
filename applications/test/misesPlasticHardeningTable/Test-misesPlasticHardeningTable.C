@@ -131,6 +131,10 @@ tensor unitStrain(const label i)
 }
 
 
+/*---------------------------------------------------------------------------*\
+                        Class plasticDriver Declaration
+\*---------------------------------------------------------------------------*/
+
 //- A plastic law at one point, driven directly so that its state can be read
 class plasticDriver
 {
@@ -537,6 +541,62 @@ int main(int argc, char *argv[])
                 err, 1e-10
             );
         }
+    }
+
+    // 8. Tables that make a plain Newton iteration cycle or jump: one steeper
+    // than the elastic response, clamped, and one repeated, whose yield
+    // stress drops at each end. Single steps from the virgin state
+    forAll(laws, lawI)
+    {
+        scalar errSteep = 0;
+        scalar errRepeat = 0;
+
+        for (label i = 1; i <= 100; ++i)
+        {
+            const scalar e = 0.0021 + 0.001*i;
+
+            plasticDriver steep(laws[lawI], "steepHardening", "clamp");
+            steep.step(e);
+            errSteep =
+                max
+                (
+                    errSteep,
+                    steep.error
+                    (
+                        400e6
+                      + 2000e9*(min(max(steep.r(), 0.002), 0.01) - 0.002)
+                    )
+                );
+
+            plasticDriver repeated(laws[lawI], "shortHardening", "repeat");
+            repeated.step(e);
+
+            const scalar r = repeated.r();
+            errRepeat =
+                max
+                (
+                    errRepeat,
+                    repeated.error(400e6 + H*(r - 0.01*::floor(r/0.01)))
+                );
+        }
+
+        check
+        (
+            errSteep <= 1e-8,
+            laws[lawI],
+            "with a table steeper than the elastic response, single steps "
+            "return to its yield stress",
+            errSteep, 1e-8
+        );
+
+        check
+        (
+            errRepeat <= 1e-8,
+            laws[lawI],
+            "with a repeated table, single steps across its ends return to "
+            "its yield stress",
+            errRepeat, 1e-8
+        );
     }
 
     // 5. The consistent tangent of the small-strain law. With n the direction

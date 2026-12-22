@@ -24,10 +24,14 @@ the law is that of the table:
    within the table, where the return is in closed form. The result is also
    compared with that of the Newton loop, for the same line written as three
    points.
+8. Single steps with a table steeper than the elastic response, clamped, and
+   with a repeated table, for a hundred strains. A plain Newton iteration can
+   cycle for the first.
 
 `constant/boundedHardening` starts past zero and ends early;
 `constant/shortHardening` starts at zero, as `error` needs, and
 `constant/shortHardeningThreePoints` is the same line written as three points.
+`constant/steepHardening` is the steep table.
 
 Run it with:
 

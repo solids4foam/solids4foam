@@ -1989,7 +1989,9 @@ release. For complete commit-level details and contributor information, see the
   stress. Results change slightly for cases with a sloping two-point table
   where `J` differs from 1: with a slope of 10 GPa, the stress in a check
   changes by 0.02% at `J = 1.003` and by 0.12% at `J = 1.02`. Tables of three
-  or more points, and of constant yield stress, are not affected.
+  or more points, and of constant yield stress, are not affected. The law
+  also warns when its plasticity Newton loop reaches `NewtonMaxIter`; the
+  warning was never printed.
 - The `solidSpringDashpot` finite-volume condition evaluates the normal
   and tangential traction per face. The previous field expression could
   give different tractions when the same patch was decomposed.
