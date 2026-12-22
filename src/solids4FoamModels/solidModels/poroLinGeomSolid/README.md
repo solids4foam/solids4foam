@@ -233,6 +233,26 @@ are updated once. `evolve()` always returns `true`.
 
 evaluated with the cell-centred stress and gradient.
 
+### Accuracy and speed
+
+On one-dimensional consolidation of a layer loaded on its drained surface
+(Terzaghi), the model agrees with the exact solution. With 40 cells through the
+layer, a linear elastic skeleton and the soil constants of `stripFooting`, the
+largest errors for `Tv` from 0.09 to 0.87 are 0.8% of the initial pore pressure
+and 0.5% in the displacement (L2 norms).
+
+The outer loop is slow close to failure. In `stripFooting` a time step takes
+about 175 correctors while the soil is elastic, 1800 at a load of 3.4 times the
+cohesion and 5900 at 3.8 times. Keep `stopOnError yes`, the default, so that a
+step that does not converge is not missed, and raise `nCorrectors` when needed.
+
+Under-relax the fields, not the equations. On OpenFOAM, an entry for `D` under
+`relaxationFactors/equations`, with any factor, also slows down the displacement
+components that a symmetry or `fixedDisplacementZeroShear` patch leaves free,
+and `stripFooting` then takes about twenty times as many correctors. The pore
+pressure needs a field factor of about 0.3; with 0.7 the loop diverges in
+`stripFooting`.
+
 ### Extension points
 
 - `evolve()` for a different coupling strategy between the two equations.
