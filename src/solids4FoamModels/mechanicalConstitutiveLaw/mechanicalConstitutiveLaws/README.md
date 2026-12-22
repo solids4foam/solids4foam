@@ -83,6 +83,7 @@ use it:
 | [`linearElasticMisesPlastic`](linearElasticMisesPlasticMechanicalConstitutiveLaw/README.md) | small | Hookean elasticity with von Mises plasticity and hardening |
 | [`linearElasticMisesPlasticLemaitreDamage`](linearElasticMisesPlasticLemaitreDamageMechanicalConstitutiveLaw/README.md) | small | Von Mises plasticity coupled to Lemaitre ductile damage, local or non-local |
 | [`linearElasticGTNPlastic`](linearElasticGTNPlasticMechanicalConstitutiveLaw/README.md) | small | Gurson-Tvergaard-Needleman porous plasticity, local or non-local |
+| [`linearElasticMisesPlasticPhaseFieldFracture`](linearElasticMisesPlasticPhaseFieldFractureMechanicalConstitutiveLaw/README.md) | small | Von Mises plasticity coupled to ductile phase field fracture |
 | [`linearElasticMohrCoulombPlastic`](linearElasticMohrCoulombPlasticMechanicalConstitutiveLaw/README.md) | small | Hookean elasticity with Mohr-Coulomb plasticity |
 | [`diffusionElastic`](diffusionElasticMechanicalConstitutiveLaw/README.md) | small | Hookean elasticity scaled by a mesh motion diffusivity, for mesh motion |
 | [`viscousHookeanElastic`](viscousHookeanElasticMechanicalConstitutiveLaw/README.md) | small | Linear viscoelasticity (Prony series) |
@@ -180,11 +181,15 @@ giving a wrong answer:
 <!-- markdownlint-enable MD013 -->
 
 With the high-order discretisation and more than one material, use
-`kExactLeastSquares` or `pointLeastSquares`. On a manufactured solution with a
-planar material interface, both keep their fourth-order displacement
-convergence at polynomial order 3, while `movingLeastSquares` drops to about
-order 2.5. The `layeredPipe` tutorial describes how a face between two
-materials is evaluated.
+`kExactLeastSquares` or `pointLeastSquares`. On a manufactured solution on a
+hex mesh with a planar material interface, both keep their fourth-order
+displacement convergence at polynomial order 3, while `movingLeastSquares`
+with 65 extra stencil cells drops to about order 2.5: its one-sided fit at an
+interface face is rank-deficient, as its stencil there has three cell layers
+and a cubic needs four. With 68 or more extra cells on that mesh it returns to
+order 4. These figures are for that mesh and polynomial order. The
+`layeredPipe` tutorial describes how a face between two materials is
+evaluated.
 
 The vertex-centred solid model supports more than one material: each dual
 mesh face takes the law of the primary cell it lies in.

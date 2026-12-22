@@ -2732,9 +2732,9 @@ Foam::tmp<Foam::vectorField> Foam::solidModel::faceZoneAcceleration
 
 void Foam::solidModel::rollOverQuadratureHistory()
 {
-    // The high-order discretisation, and hence gradDQuad(), does not exist on
-    // foam-extend
-#ifndef FOAMEXTEND
+    // The gradients at the face quadrature points become the previous-time
+    // ones, on the owner side and on the neighbour side of the faces between
+    // two materials
     if (gradDQuadPtr_.valid())
     {
         if (gradDQuad0Ptr_.empty())
@@ -2754,7 +2754,6 @@ void Foam::solidModel::rollOverQuadratureHistory()
 
         copyQuadGradient(gradDQuadNei(), gradDQuadNei0Ptr_());
     }
-#endif
 
     // tractionStiffnessDamping: roll the traction over
     if (tractionDampingLastPtr_.valid())
@@ -3196,11 +3195,28 @@ void Foam::solidModel::solveImplicitGradientFields()
             zeroGradientFvPatchScalarField::typeName
         );
 
+        volScalarField coefficient
+        (
+            IOobject
+            (
+                phi.name() + "Coefficient",
+                mesh().time().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE,
+                false
+            ),
+            mesh(),
+            dimensionedScalar("one", dimless, 1.0),
+            zeroGradientFvPatchScalarField::typeName
+        );
+
         mechanicalManager().implicitGradientSource
         (
             phi.name(),
             primitiveFieldRef(source),
-            primitiveFieldRef(lengthSqr)
+            primitiveFieldRef(lengthSqr),
+            primitiveFieldRef(coefficient)
         );
 
         // The processor and other coupled patches take the neighbours' values
@@ -3261,7 +3277,7 @@ void Foam::solidModel::solveImplicitGradientFields()
 
         fvScalarMatrix phiEqn
         (
-            fvm::Sp(dimensionedScalar("one", dimless, 1.0), phi)
+            fvm::Sp(coefficient, phi)
           - fvm::laplacian(lengthSqrf, phi, "laplacian(" + phi.name() + ")")
          == source
         );
@@ -3404,6 +3420,9 @@ Foam::CompactListList<Foam::tensor>& Foam::solidModel::gradDQuadNei() const
             }
         }
 
+        // Built from its row sizes, which sets the row count on every fork
+        // (OpenFOAM.org stores it apart from the offsets), so that sizes()
+        // of this list and of its copies holds one entry per face
         gradDQuadNeiPtr_.set(new CompactListList<tensor>(rowSizes));
         gradDQuadNeiPtr_().m() = tensor::zero;
     }
@@ -3465,10 +3484,6 @@ Foam::solidModel::interfaceNeighbourTopology() const
 
 namespace
 {
-    // The owner side's weight on a face between two materials, from the two
-    // sides' stiffness scales. Every weighting is symmetric in the two
-    // sides, so that the result does not depend on which is the owner, nor
-    // on the order of the materials
     // The interface traction weightings, in the order of their indices
     const char* const interfaceWeightingNames[] =
     {
@@ -3484,6 +3499,10 @@ namespace
         softerWeighting
     };
 
+    // The owner side's weight on a face between two materials, from the two
+    // sides' stiffness scales. Every weighting is symmetric in the two
+    // sides, so that the result does not depend on which is the owner, nor
+    // on the order of the materials
     Foam::scalar interfaceOwnWeight
     (
         const Foam::label weighting,
@@ -3913,6 +3932,8 @@ void Foam::solidModel::interfaceSeriesStiffness
     // Processor faces between two materials, from the exchanged pair of
     // stiffnesses and distances: the sums are symmetric in the two sides, so
     // both processors compute the same value
+    // cellZoneInterfaceCoupled sizes the row of every patch, so a processor
+    // patch's row has one entry per face
     const List<boolList> coupledInterface(cellZoneInterfaceCoupled(mesh()));
 
     scalarField ownK, ownDelta, otherK, otherDelta;
@@ -4005,7 +4026,9 @@ void Foam::solidModel::addInterfaceStabilisation
     const scalar interfaceScale = interfaceStabilisationScale();
     const scalar scale = momentumStabilisation().scaleFactor();
 
-    // faceVector holds scale times the jump term: add the difference
+    // faceVector holds scale times a term that does not depend on scale, for
+    // every stabilisation type but multiple, which is refused in
+    // interfaceStabilisationScale(): add the difference
     const scalar extra = interfaceScale/scale - 1.0;
 
     // Register the factor interfaceScale/scale on the interface faces, so

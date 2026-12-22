@@ -141,12 +141,18 @@ release. For complete commit-level details and contributor information, see the
   and the cell average are both weighted sums with constant weights, so any
   `d2dt2Schemes` and `ddtSchemes` scheme can be used. The results are
   unchanged for `kExactLeastSquares`, whose unknowns are cell averages, and
-  in steady cases. The approximate Jacobian (the preconditioner) still has
-  the diagonal mass matrix, so the Krylov iterations rise by 30-80 % at small
-  time steps (20-30 % longer runs in that case); a consistent preconditioner
-  is to follow. `Test-highOrderGrad` also checks that `cellAverageValues()`
-  reproduces the exact cell averages of polynomials up to the reconstruction
-  order.
+  in steady cases. With `highOrderJacobian true`, the approximate Jacobian
+  (the preconditioner) of the `linearGeometryTotalDisplacement` and
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` models holds the same
+  averaging weights (new `hofvm::cellAverageIntoPETScMatrix`), and the Krylov
+  iterations in serial runs are about the same as with the centre values.
+  With `highOrderJacobian false` it keeps the diagonal mass matrix, because
+  the weights extend over the reconstruction stencil and do not fit the
+  compact matrix; the `nonLinearGeometryUpdatedLagrangian` model also keeps
+  it. The Krylov iterations then rise by 30-80 % at small time steps (20-30 %
+  longer runs in that case). `Test-highOrderGrad` also checks that
+  `cellAverageValues()` reproduces the exact cell averages of polynomials up
+  to the reconstruction order.
 - The `dynamic` mode of the hyperelastic `manufacturedSolution` tutorial
   starts from the exact solution history, so that the time scheme runs at its
   full order from the first time step. The new
@@ -387,13 +393,34 @@ release. For complete commit-level details and contributor information, see the
   its own material region across processor faces as well, so a parallel
   stencil is the serial one even beside a thin region of another material.
   `kExactLeastSquares` or `pointLeastSquares` is recommended: at a material
-  interface `movingLeastSquares` converges at about order 2.5 instead of 4.
+  interface the one-sided `movingLeastSquares` fit can be rank-deficient,
+  when its stencil has fewer cell layers than the polynomial order needs. On
+  a hex mesh at polynomial order 3 it converges at about order 2.5 with 65
+  extra stencil cells, and at order 4 again with 68 or more.
   The `layeredPipe` tutorial's high-order variant uses `kExactLeastSquares`,
-  and gets regression arms that check all three schemes against the analytical
-  solution, with the materials in both orders and in parallel, a plate with a
-  thin inclusion that must give the serial answer in parallel, and a restart
-  with plastic history on both sides of the interface. Contributed in part by
-  Li Chen.
+  and gets regression arms that check all three schemes against the
+  analytical solution, with the materials in both orders and in parallel, a
+  plate with a thin inclusion that must give the serial answer in parallel,
+  and a restart with plastic history on both sides of the interface. The
+  arms run on foam-extend as well, except the two with an empty processor,
+  which foam-extend refuses in a 2-D case. Contributed in part by Li Chen.
+- `linearElasticMisesPlasticPhaseFieldFracture` mechanical constitutive
+  law: J2 plasticity coupled to the ductile phase field fracture model of
+  Borden et al., ported from the phase field laws of Andrew Whelan. The
+  crack is driven by the history of the tensile elastic energy and by the
+  plastic work past a threshold, and the stress is degraded except for its
+  volumetric part in compression; with a yield stress out of reach it is the
+  brittle model of Miehe et al. The phase field `phaseField` is an
+  implicit-gradient field, which may now carry a coefficient: a law names a
+  state variable `c` and the solid model solves
+  `c phi - div(l^2 grad(phi)) = source`. A solid model that assembles this
+  equation itself must pass a fourth argument, the coefficient at the cells,
+  to `mechanicalConstitutiveLawManager::implicitGradientSource()`, and use it
+  in place of 1 in the first term. Used at finite strain under
+  `logStrain`. `Test-phaseFieldFractureMechanicalConstitutiveLaw` checks it at
+  a material point, including the analytical homogeneous brittle response,
+  and the tutorial `fracture/flatNotchedBarPhaseField` compares it with
+  Borden et al. and Eldahshan et al.
 - `linearElasticGTNPlastic` mechanical constitutive law:
   Gurson-Tvergaard-Needleman porous plasticity, ported from the GTN laws of
   Andrew Whelan, with strain-controlled void nucleation, optional
@@ -1216,6 +1243,15 @@ release. For complete commit-level details and contributor information, see the
   `absoluteTemperatureTolerance` are no longer read by this model, and a case
   that still sets them stops with an error naming the new entries. The
   `thermalCavity` and `flowOverHeatedPlate` tutorials use `rTol`.
+- The high-order Jacobian (`highOrderJacobian true`) is assembled faster. The
+  gradient coefficients of the quadrature points of an internal face are
+  summed, multiplied by the quadrature weights, before the matrix blocks are
+  calculated, so that each block is calculated and inserted once per face
+  instead of once per quadrature point. The Jacobian changes only at the
+  round-off level. On a steady neo-Hookean manufactured solution on 30x30x30
+  hexahedra with `polynomialOrder 3` and `pointLeastSquares`, the insertion of
+  the internal-face contributions takes 29 s instead of 134 s, and the
+  nonlinear solution 151 s instead of 256 s.
 - The gradients at the face quadrature points of the high-order
   least-squares reconstructions (`kExactLeastSquares`, `pointLeastSquares`
   and `movingLeastSquares`) gather the stencil values once per internal face,
@@ -1225,6 +1261,17 @@ release. For complete commit-level details and contributor information, see the
   `polynomialOrder 3`, the nonlinear solution takes 84 s instead of 127 s
   with `pointLeastSquares` and 74 s instead of 110 s with
   `movingLeastSquares`.
+- `kExactLeastSquares` and `pointLeastSquares` evaluate the gradients at the
+  internal-face and processor-face quadrature points from the derivatives of
+  the owner and neighbour cell reconstructions at their cell centres, which
+  are computed once per cell. Before, they were evaluated from coefficients
+  stored over the merged owner and neighbour stencils of every internal face.
+  The gradients are the same up to round-off, so results change only at the
+  round-off level. The internal-face coefficients are now built only for the
+  implicit high-order operators (`highOrderJacobian`): on a steady neo-Hookean
+  manufactured solution on 30x30x30 hexahedra with `polynomialOrder 3` and
+  `pointLeastSquares`, the nonlinear solution takes 52 s instead of 83 s, and
+  the peak memory is 1.4 GB instead of 3.0 GB.
 - The matrix-free PETSc SNES options of the `wobblyNewton` and
   `LandEtAl2015/problem2` tutorials (`petscOptions.mf.hypre`,
   `petscOptions.hypre`) use GMRES with a restart of 100 and an inexact Newton
@@ -2003,6 +2050,11 @@ release. For complete commit-level details and contributor information, see the
   are reported (`sparseCells=`), and get the wide stencil, as rank-deficient
   cells already do, with `wideStencilForSparseSamples true` in the solid model
   coefficients (default off, as it changes their gradient).
+- On foam-extend, the previous-time displacement gradient at the face
+  quadrature points (`gradDQuad0`) is advanced at the end of each time step,
+  as on the other forks. It kept its first value, so from the second time
+  step a high-order run with a law that uses the old gradient got the wrong
+  increment.
 - The `solidSpringDashpot` finite-volume condition evaluates the normal
   and tangential traction per face. The previous field expression could
   give different tractions when the same patch was decomposed.
@@ -2078,8 +2130,20 @@ release. For complete commit-level details and contributor information, see the
   coarsest mesh of the verification study (16 x 16, time step 0.2 s) the drift
   halved the smallest fluid cell by t = 70 s, the fluid solves stopped
   converging, and runs could stop with an error in the solid solver (#891).
-  The midpoint peak, trough and mean of the tutorial change by at most 0.12%.
-  `regressionTest.sh` checks the drift. foam-extend keeps `velocityLaplacian`.
+  The mesh equation is discretised without a non-orthogonal correction, which
+  the motion solver would lag by one coupling iteration: on a 128 x 128 mesh
+  that correction did not settle, and the mesh motion diverged at t = 8.7 s
+  with fixed side walls and the coupling stalled with sliding walls. The mesh
+  is also fixed on the side walls instead of sliding along
+  them: when sliding, the wall point below each opening rose past the fixed
+  corner of the opening and inverted the wall face between them on the
+  96 x 96 and 128 x 128 meshes. With fixed walls the fluid mesh passes
+  `checkMesh` at every written time from 16 x 16 to 128 x 128. The midpoint
+  peak of the tutorial rises by 1.3% (to 0.292 m) and the mean by 0.7%, and
+  the OpenFOAM.com and OpenFOAM.org references of `regressionTest.sh` are
+  re-recorded.
+  `regressionTest.sh` also checks the drift. foam-extend keeps
+  `velocityLaplacian` with sliding side walls.
 - `linearGeometryTotalDisplacement` now refuses `solvePressure` with the
   high-order Jacobian, as the total-Lagrangian solver does: that Jacobian
   reconstructs the shear modulus from the implicit stiffness assuming

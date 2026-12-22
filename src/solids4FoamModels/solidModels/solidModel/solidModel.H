@@ -592,6 +592,10 @@ protected:
             //  mechanical law manager's flat-list updates
             const integrationPointTopology& interfaceNeighbourTopology() const;
 
+            //- The interfaceTractionWeighting, read and checked on first
+            //  use, as an index into the weightings
+            label interfaceTractionWeighting() const;
+
             //- Replace the traction on each face between two materials,
             //  which holds the owner side's, by the weighted mean of the two
             //  sides' tractions. The weights are set by
@@ -606,10 +610,6 @@ protected:
             //  - stiffer, softer: that side's traction alone
             //  All are symmetric in the two sides, so the result does not
             //  depend on the order of the materials
-            //- The interfaceTractionWeighting, read and checked on first
-            //  use, as an index into the weightings
-            label interfaceTractionWeighting() const;
-
             void combineInterfaceTraction
             (
                 surfaceVectorField& traction,

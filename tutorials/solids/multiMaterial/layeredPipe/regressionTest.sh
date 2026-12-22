@@ -556,6 +556,24 @@ copy_case_to() {
 # Dunavant. kExactLeastSquares stores cell averages, the other schemes cell
 # centre values, and on this mesh the two differ by about as much as the
 # high-order error itself
+# The cell centres written in a time directory, as "x<TAB>y" per cell: from C,
+# or from foam-extend's components ccx and ccy
+cell_centres_xy() {
+    local tdir="$1"
+    local x y
+
+    if [[ -f "${tdir}/C" ]]
+    then
+        solids4Foam::internalFieldValues "${tdir}/C" \
+            | awk '{ c[(NR - 1) % 3] = $1 }
+                NR % 3 == 0 { print c[0] "\t" c[1] }'
+    else
+        x=$(solids4Foam::internalFieldValues "${tdir}/ccx") || return 1
+        y=$(solids4Foam::internalFieldValues "${tdir}/ccy") || return 1
+        paste <(echo "${x}") <(echo "${y}")
+    fi
+}
+
 analytical_displacement() {
     local dir="$1"
     local mode="${2:-centre}"
@@ -564,9 +582,7 @@ analytical_displacement() {
     if [[ "${mode}" != average ]]
     then
         t="$(solids4Foam::latestTime "${dir}")"
-        solids4Foam::internalFieldValues "${dir}/${t}/C" \
-            | awk '{ c[(NR - 1) % 3] = $1 }
-                NR % 3 == 0 { print c[0] "\t" c[1] }' \
+        cell_centres_xy "${dir}/${t}" \
             | awk -v r1="${R1}" -v r2="${R2}" -v r3="${R3}" \
                 -v e1="${E1}" -v e2="${E2}" -v nu1="${NU1}" -v nu2="${NU2}" \
                 -v p="${PLOAD}" -v mode=centre "${ANALYTICAL_DISPLACEMENT_AWK}"
@@ -812,8 +828,16 @@ run_high_order_arm() {
             return
         fi
 
-        ( cd "${d}" && postProcess -func writeCellCentres -latestTime \
-            > log.writeCellCentres 2>&1 ) || true
+        # foam-extend has a writeCellCentres utility, which writes the
+        # components ccx, ccy and ccz rather than C
+        if [[ "$(solids4Foam::foamFlavour)" == foamextend ]]
+        then
+            ( cd "${d}" && writeCellCentres -latestTime \
+                > log.writeCellCentres 2>&1 ) || true
+        else
+            ( cd "${d}" && postProcess -func writeCellCentres -latestTime \
+                > log.writeCellCentres 2>&1 ) || true
+        fi
     done
 
     local nKsp
@@ -1025,6 +1049,11 @@ write_inclusion_plate_case() {
     local scheme="$2"
 
     copy_case_to "${dir}"
+
+    # No results of an earlier run of the tutorial, which the checks below
+    # could take for this run's
+    ( cd "${dir}" && ./Allclean > /dev/null 2>&1 ) || true
+
     sed -i.bak "s/type kExactLeastSquares;/type ${scheme};/" \
         "${dir}/constant/solidProperties"
     rm -f "${dir}/constant/solidProperties.bak"
@@ -1036,6 +1065,15 @@ write_inclusion_plate_case() {
     mv "${dir}/system/fvSolution.tmp" "${dir}/system/fvSolution"
 
     cat > "${dir}/system/blockMeshDict" << 'MESHEOF'
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
 FoamFile
 {
     version     2.0;
@@ -1043,13 +1081,20 @@ FoamFile
     class       dictionary;
     object      blockMeshDict;
 }
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 convertToMeters 0.001;
 
 vertices
 (
-    (0 0 0) (40 0 0) (40 36 0) (0 36 0)
-    (0 0 1) (40 0 1) (40 36 1) (0 36 1)
+    (0 0 0)
+    (40 0 0)
+    (40 36 0)
+    (0 36 0)
+    (0 0 1)
+    (40 0 1)
+    (40 36 1)
+    (0 36 1)
 );
 
 blocks
@@ -1059,14 +1104,55 @@ blocks
 
 boundary
 (
-    left { type patch; faces ((0 4 7 3)); }
-    right { type patch; faces ((1 2 6 5)); }
-    topAndBottom { type patch; faces ((3 7 6 2) (0 1 5 4)); }
-    frontAndBack { type empty; faces ((0 3 2 1) (4 5 6 7)); }
+    left
+    {
+        type patch;
+        faces
+        (
+            (0 4 7 3)
+        );
+    }
+    right
+    {
+        type patch;
+        faces
+        (
+            (1 2 6 5)
+        );
+    }
+    topAndBottom
+    {
+        type patch;
+        faces
+        (
+            (3 7 6 2)
+            (0 1 5 4)
+        );
+    }
+    frontAndBack
+    {
+        type empty;
+        faces
+        (
+            (0 3 2 1)
+            (4 5 6 7)
+        );
+    }
 );
+
+// ************************************************************************* //
 MESHEOF
 
     cat > "${dir}/0/D" << 'DEOF'
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
 FoamFile
 {
     version     2.0;
@@ -1074,6 +1160,7 @@ FoamFile
     class       volVectorField;
     object      D;
 }
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 dimensions      [0 1 0 0 0 0 0];
 
@@ -1105,6 +1192,8 @@ boundaryField
         type            empty;
     }
 }
+
+// ************************************************************************* //
 DEOF
 
     # The inclusion is the soft inner material, in cells 22-24 in x and 8-27
@@ -1394,11 +1483,8 @@ if [ "$CHECK_ONLY" = false ]; then
     run_parallel_arm simple
     run_one_cell_thick_arm
 
-    # The high-order face quadrature does not exist on foam-extend, and is
-    # solved with PETSc
-    if [[ "$(solids4Foam::foamFlavour)" == foamextend ]]; then
-        echo "SKIP: the high-order arms: no high order on foam-extend"
-    elif [[ -z "${PETSC_DIR:-}" ]]; then
+    # The high-order face quadrature is solved with PETSc
+    if [[ -z "${PETSC_DIR:-}" ]]; then
         echo "SKIP: the high-order arms: PETSc is not installed"
     else
         run_high_order_arm movingLeastSquares
@@ -1407,10 +1493,17 @@ if [ "$CHECK_ONLY" = false ]; then
         run_high_order_processor_interface_arm movingLeastSquares
         run_high_order_processor_interface_arm kExactLeastSquares
         run_high_order_processor_interface_arm pointLeastSquares
-        run_high_order_processor_interface_arm movingLeastSquares \
-            emptyProcessor
-        run_high_order_processor_interface_arm kExactLeastSquares \
-            emptyProcessor
+        # foam-extend's polyMesh refuses a processor without cells in a 2-D
+        # case, as it finds no empty direction there
+        if [[ "$(solids4Foam::foamFlavour)" == foamextend ]]; then
+            echo "SKIP: the empty-processor arms: foam-extend refuses a" \
+                "2-D processor without cells"
+        else
+            run_high_order_processor_interface_arm movingLeastSquares \
+                emptyProcessor
+            run_high_order_processor_interface_arm kExactLeastSquares \
+                emptyProcessor
+        fi
         run_inclusion_plate_arm movingLeastSquares
         run_inclusion_plate_arm kExactLeastSquares
         run_inclusion_plate_arm pointLeastSquares
