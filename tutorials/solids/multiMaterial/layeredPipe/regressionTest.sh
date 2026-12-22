@@ -70,11 +70,9 @@ HIGH_ORDER_PARALLEL_REL_MAX=1e-7
 # and pointLeastSquares, against about 20 with the compact Jacobian of the
 # matrix-free arms. With the interface decomposition every interface face is
 # a processor face, which each processor assembles from its own side only,
-# with its own material and weight: about 40 with movingLeastSquares and 50
-# with the other two; a Jacobian
-# without the interface scaling of the stabilisation there takes over 500
-# with movingLeastSquares. Its answer is the matrix-free arm's to the solver
-# tolerance
+# with its own material and weight: 40 with movingLeastSquares and 46 with
+# the other two, against 46 and 90 with the compact Jacobian. Its answer is
+# the matrix-free arm's to the solver tolerance
 HIGH_ORDER_JACOBIAN_KSP_MAX=10
 HIGH_ORDER_JACOBIAN_PARALLEL_KSP_MAX=200
 HIGH_ORDER_JACOBIAN_REL_MAX=1e-7
@@ -1043,7 +1041,8 @@ run_high_order_processor_interface_arm() {
 # The high-order Jacobian with two materials, in serial and with the
 # interface decomposition, where every interface face is a processor face.
 # Each arm is held to the analytical bound, to a bound on the Krylov
-# iterations, and to the matrix-free serial arm of the same scheme
+# iterations, and to the matrix-free serial arm of the same scheme. It is
+# skipped when that arm was skipped, and fails when that arm did not finish
 run_high_order_jacobian_arm() {
     local scheme="$1"
     local decomposition="${2:-}"
@@ -1055,6 +1054,12 @@ run_high_order_jacobian_arm() {
         arm="${arm}-parallel-${decomposition}"
     fi
     dir="${REGRESSION_ROOT}/${arm}"
+
+    if solids4Foam::regressionCaseSkipped "${serial}/${ALLRUN_LOGFILE}"
+    then
+        echo "SKIP: ${arm}: its matrix-free reference arm was skipped"
+        return
+    fi
 
     copy_case_to "${dir}"
     sed -i.bak \
@@ -1145,6 +1150,14 @@ run_high_order_jacobian_arm() {
         printf "FAIL: %s: max displacement error = %.4g, against %s\n" \
             "${arm}" "${err}" "${what}"
         failures=$((failures + 1))
+    fi
+
+    if ! grep -q "^End" "${serial}/${SOLVER_LOGFILE}" 2>/dev/null
+    then
+        echo "FAIL: ${arm}: its matrix-free reference arm did not run to" \
+            "completion"
+        failures=$((failures + 1))
+        return
     fi
 
     local t cmp rel max1 max2
