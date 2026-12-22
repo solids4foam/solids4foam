@@ -377,13 +377,17 @@ release. For complete commit-level details and contributor information, see the
   of its own material region across processor faces as well, so a parallel
   stencil is the serial one even beside a thin region of another material.
   `kExactLeastSquares` or `pointLeastSquares` is recommended: at a material
-  interface `movingLeastSquares` converges at about order 2.5 instead of 4.
+  interface the one-sided `movingLeastSquares` fit can be rank-deficient,
+  when its stencil has fewer cell layers than the polynomial order needs. On
+  a hex mesh at polynomial order 3 it converges at about order 2.5 with 65
+  extra stencil cells, and at order 4 again with 68 or more.
   The `layeredPipe` tutorial's high-order variant uses `kExactLeastSquares`,
   and gets regression arms that check all three schemes against the
   analytical solution, with the materials in both orders and in parallel, a
   plate with a thin inclusion that must give the serial answer in parallel,
-  and a restart with plastic history on both sides of the interface.
-  Contributed in part by Li Chen.
+  and a restart with plastic history on both sides of the interface. The
+  arms run on foam-extend as well, except the two with an empty processor,
+  which foam-extend refuses in a 2-D case. Contributed in part by Li Chen.
 - `linearElasticMisesPlasticPhaseFieldFracture` mechanical constitutive
   law: J2 plasticity coupled to the ductile phase field fracture model of
   Borden et al., ported from the phase field laws of Andrew Whelan. The
@@ -2023,6 +2027,11 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- On foam-extend, the previous-time displacement gradient at the face
+  quadrature points (`gradDQuad0`) is advanced at the end of each time step,
+  as on the other forks. It kept its first value, so from the second time
+  step a high-order run with a law that uses the old gradient got the wrong
+  increment.
 - The `solidSpringDashpot` finite-volume condition evaluates the normal
   and tangential traction per face. The previous field expression could
   give different tractions when the same patch was decomposed.

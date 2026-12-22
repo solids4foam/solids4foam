@@ -871,7 +871,7 @@ labelList leastSquaresStencil::buildFacesStencil
         }
     );
 
-    if ( localList.size() < N_ )
+    if (localList.size() < N_)
     {
         FatalErrorInFunction
             << "Local candidates for stencil have size of: "
@@ -1288,6 +1288,24 @@ void leastSquaresStencil::calcFacesStencil() const
             if (haloDepth > 0)
             {
                 haloScale = max(haloScale, 2*meshSpan/haloDepth);
+            }
+
+            // Once per run: every processor now exchanges the cells of the
+            // whole mesh, which costs memory and time in proportion to the
+            // whole mesh
+            static bool warned = false;
+
+            if (!warned)
+            {
+                WarningInFunction
+                    << nIncomplete << " face stencils still need cells "
+                    << "beyond the remote candidates after " << nDoublings
+                    << " doublings of the halo, so the remote candidates are "
+                    << "taken from the whole mesh. This costs memory and time "
+                    << "in proportion to the whole mesh on every processor"
+                    << endl;
+
+                warned = true;
             }
 
             wholeMesh = true;

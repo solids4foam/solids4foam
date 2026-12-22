@@ -173,12 +173,17 @@ cyclic patch is not supported, nor is the `multiple` momentum stabilisation.
 
 The high-order variant uses `kExactLeastSquares`, and `pointLeastSquares` works
 equally well with more than one material. `movingLeastSquares` also runs, but
-converges more slowly at a material interface: on a manufactured solution with
-a planar interface, at polynomial order 3, its displacement error falls at
-about order 2.5 where the other two keep order 4. The likely reason is that a
-`movingLeastSquares` face is reconstructed by one fit centred on the face,
-which at an interface becomes two one-sided extrapolations, while the jump
-between the two sides is penalised through a different reconstruction.
+can converge more slowly at a material interface: on a manufactured solution
+on a hex mesh with a planar interface, at polynomial order 3 with 65 extra
+stencil cells (`faceStencilExtraCells`), its displacement error falls at about
+order 2.5 where the other two keep order 4. The cause is that the one-sided
+fit at an interface face is rank-deficient: its stencil, which keeps to one
+material, has three cell layers there, and a cubic needs four. With 68 or more
+extra cells on that mesh the order returns to 4 (with 80, order 4.0 and an
+error within 7 % of the one-material error). These figures are for that mesh
+and polynomial order; with `movingLeastSquares` at an interface, check that
+the extra cells give the one-sided stencils enough layers for the polynomial
+order, or use `kExactLeastSquares` or `pointLeastSquares`.
 This tutorial cannot show the difference, as on its mesh every scheme's error
 is set by the second-order faceted representation of the circular interface.
 

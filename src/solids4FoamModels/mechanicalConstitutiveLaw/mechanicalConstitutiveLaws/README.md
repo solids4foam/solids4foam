@@ -181,11 +181,15 @@ giving a wrong answer:
 <!-- markdownlint-enable MD013 -->
 
 With the high-order discretisation and more than one material, use
-`kExactLeastSquares` or `pointLeastSquares`. On a manufactured solution with a
-planar material interface, both keep their fourth-order displacement
-convergence at polynomial order 3, while `movingLeastSquares` drops to about
-order 2.5. The `layeredPipe` tutorial describes how a face between two
-materials is evaluated.
+`kExactLeastSquares` or `pointLeastSquares`. On a manufactured solution on a
+hex mesh with a planar material interface, both keep their fourth-order
+displacement convergence at polynomial order 3, while `movingLeastSquares`
+with 65 extra stencil cells drops to about order 2.5: its one-sided fit at an
+interface face is rank-deficient, as its stencil there has three cell layers
+and a cubic needs four. With 68 or more extra cells on that mesh it returns to
+order 4. These figures are for that mesh and polynomial order. The
+`layeredPipe` tutorial describes how a face between two materials is
+evaluated.
 
 The vertex-centred solid model supports more than one material: each dual
 mesh face takes the law of the primary cell it lies in.
