@@ -1856,6 +1856,11 @@ release. For complete commit-level details and contributor information, see the
 
 ### Removed
 
+- **Breaking:** the `displacementOrTraction` boundary condition, which no
+  tutorial or test used, is removed. It ignored `tractionSeries`, could not be
+  restarted, and was not enforced with PETSc SNES. See the upgrade notes for
+  the conditions to use instead (#511).
+
 - OpenFOAM.com versions older than v2312 (v2306, v2212, v2206, v2112, v2106
   and v2012) are no longer supported and are removed from the versions
   `Allwmake` and `Allwclean` accept. The source no longer compiles against
@@ -2032,11 +2037,6 @@ release. For complete commit-level details and contributor information, see the
   leaves the solution unchanged, so the step norm was zero and passed as
   converged, and the run ended normally with wrong results (#469). The
   fluid-solid and thermal coupling residuals are checked too.
-- `displacementOrTraction` applies `tractionSeries`, which was ignored without
-  a warning, and can be restarted and decomposed: `specifyNormalDirection` was
-  written in a form that could not be read. The `nonOrthogonalCorrections`,
-  `secondOrder` and `limitCoeff` entries are now read. With PETSc SNES, which
-  does not enforce its traction, the condition stops with an error (#511).
 - `fixedDisplacementZeroShear` converges at finite strain with PETSc SNES in
   `nonLinearGeometryUpdatedLagrangian`: the residual updates the boundary
   conditions again after the stress, as the other models do (#386).
@@ -2670,6 +2670,15 @@ details, most of them marked **Breaking**.
     foam-extend's own `dynamicBodyFvMesh`, which reads the same entries, and
     rename `newDynamicBodyFvMeshCoeffs` to `dynamicBodyFvMeshCoeffs` in
     `constant/dynamicMeshDict`.
+- **Removed boundary condition.** `displacementOrTraction` is removed, and a
+  case selecting it stops with an unknown patch field type. Use
+  `solidTraction` for a traction, `fixedDisplacement` for a displacement, and
+  `fixedDisplacementZeroShear` or `normalDisplacementZeroShear` for a normal
+  displacement with zero shear traction. A patch that combined them by face
+  must be split. There is no replacement for the other mixed cases, such as a
+  tethered boundary, with one tangential displacement component fixed and
+  the traction given in the others, or a normal traction with a fixed
+  tangential displacement (#511).
 - **Convergence entries and output (#606).** No solid model reads
   `solutionTolerance` or `alternativeTolerance` any more.
   - `linearGeometryTotalDisplacement`,
