@@ -8,6 +8,10 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- Optional traction stiffness damping in `linGeomTotalDispSolid` and
+  `nonLinGeomTotalLagTotalDispSolid`: `tractionStiffnessDamping` (s) adds
+  `beta*(t - t0)/dt` to the face traction, and `tractionDampingInJacobian`
+  scales the stiffness of the Jacobian by `1 + beta/dt`. Off by default.
 - `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
   with the RBF mesh motion solver and its default boundary error blending. On
   the coarse mesh it runs to t = 1 s with a valid mesh, while without the

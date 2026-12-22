@@ -2754,6 +2754,95 @@ void Foam::solidModel::rollOverQuadratureHistory()
 
         copyQuadGradient(gradDQuadNei(), gradDQuadNei0Ptr_());
     }
+
+    // tractionStiffnessDamping: roll the traction over
+    if (tractionDampingLastPtr_.valid())
+    {
+        tractionDamping0() = tractionDampingLastPtr_();
+    }
+}
+
+
+Foam::scalar Foam::solidModel::tractionStiffnessDamping() const
+{
+    const scalar beta =
+        solidModelDict().lookupOrDefault<scalar>("tractionStiffnessDamping", 0);
+
+    if (beta < 0)
+    {
+        FatalErrorInFunction
+            << "tractionStiffnessDamping must be non-negative"
+            << abort(FatalError);
+    }
+
+    return beta;
+}
+
+
+Foam::surfaceVectorField& Foam::solidModel::tractionDamping0() const
+{
+    if (tractionDamping0Ptr_.empty())
+    {
+        tractionDamping0Ptr_.set
+        (
+            new surfaceVectorField
+            (
+                IOobject
+                (
+                    "tractionDamping0",
+                    mesh().time().timeName(),
+                    mesh(),
+                    IOobject::READ_IF_PRESENT,
+                    IOobject::AUTO_WRITE
+                ),
+                mesh(),
+                dimensionedVector("zero", dimPressure, vector::zero)
+            )
+        );
+    }
+
+    return autoPtrRef(tractionDamping0Ptr_);
+}
+
+
+void Foam::solidModel::addTractionStiffnessDamping
+(
+    surfaceVectorField& traction
+) const
+{
+    const scalar beta = tractionStiffnessDamping();
+
+    if (beta <= 0)
+    {
+        return;
+    }
+
+    if (tractionDampingLastPtr_.empty())
+    {
+        tractionDampingLastPtr_.set
+        (
+            new surfaceVectorField
+            (
+                IOobject
+                (
+                    "tractionDampingLast",
+                    mesh().time().timeName(),
+                    mesh(),
+                    IOobject::NO_READ,
+                    IOobject::NO_WRITE
+                ),
+                traction
+            )
+        );
+    }
+    else
+    {
+        tractionDampingLastPtr_() = traction;
+    }
+
+    const surfaceVectorField& traction0 = tractionDamping0();
+
+    traction += (beta/mesh().time().deltaTValue())*(traction - traction0);
 }
 
 
