@@ -654,7 +654,9 @@ processor_patch_order() {
 }
 
 # Swap two consecutive processor patches of a processor, the first and the
-# second in its boundary file, with their faces
+# second in its boundary file, with their faces. The processor's
+# faceProcAddressing and boundaryProcAddressing are left as decomposePar
+# wrote them, so the case is checked in parallel and never reconstructed
 swap_processor_patches() {
     local mesh="$1/processor$2/constant/polyMesh"
     local first="$3"
