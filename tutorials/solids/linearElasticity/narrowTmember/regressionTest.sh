@@ -15,10 +15,16 @@ fi
 # narrowTmember regression test
 # Uses the new PETSc-SNES default path and checks the final
 # solver extrema reported in the log.
+# Also checks the fixedDisplacementZeroShear condition at finite strain: with a
+# soft neo-Hookean material and one load step, the updated and the total
+# Lagrangian models with PETSc SNES must give the same stress.
 # ============================================================
 
 SIGMA_MIN=1.3e7
 SIGMA_MAX=1.7e7
+
+# Relative tolerance between the two finite strain models
+FINITE_STRAIN_REL_TOL=1e-4
 
 SOLVER_LOGFILE="log.solids4Foam"
 ALLRUN_LOGFILE="log.Allrun"
@@ -30,6 +36,7 @@ echo "============================================================"
 echo
 
 prepare_case() {
+    local CASE_DIR="$1"
     rm -rf "${CASE_DIR}"
     mkdir -p "${CASE_DIR}"
 
@@ -41,6 +48,34 @@ prepare_case() {
         cp -a "${item}" "${CASE_DIR}/"
     done
 }
+
+# Prepare and run a finite strain variant of the case
+# Arguments: case directory, solid model, field that is solved for
+run_finite_strain_case() {
+    local dir="$1" model="$2" field="$3"
+
+    prepare_case "${dir}"
+    (
+        cd "${dir}"
+        ./Allclean > /dev/null 2>&1 || true
+        if [[ "${field}" != "D" ]]; then
+            sed "s/^\( *object *\)D;/\1${field};/" 0/D > "0/${field}"
+            rm -f 0/D
+        fi
+        sed -i.bak "s/linearGeometryTotalDisplacement/${model}/" \
+            constant/solidProperties
+        sed -i.bak \
+            -e "s/linearElastic;/neoHookeanElastic;/" -e "s/210e+09/1e+08/" \
+            constant/mechanicalProperties
+        sed -i.bak "s/^    D$/    ${field}/" system/fvSolution
+        sed -i.bak "s/default  *none;/default leastSquaresS4f;/" \
+            system/fvSchemes
+        ./Allrun > "${ALLRUN_LOGFILE}" 2>&1
+    ) || true
+}
+
+TL_DIR="${REGRESSION_ROOT}/totalLagrangian"
+UL_DIR="${REGRESSION_ROOT}/updatedLagrangian"
 
 CHECK_ONLY=false
 
@@ -55,7 +90,7 @@ for arg in "$@"; do
 done
 
 if [ "$CHECK_ONLY" = false ]; then
-    prepare_case
+    prepare_case "${CASE_DIR}"
     ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
     ( cd "${CASE_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 )
 else
@@ -72,13 +107,13 @@ fi
 extract_max_sigma() {
     # A missing solver log or a log without the expected line is reported as an
     # empty result, so that the check below can fail with a clear message
-    { grep "Max sigmaEq (von Mises stress)" "${CASE_DIR}/${SOLVER_LOGFILE}" \
+    { grep "Max sigmaEq (von Mises stress)" "$1/${SOLVER_LOGFILE}" \
         2> /dev/null || true; } \
         | tail -n 1 \
         | awk '{print $NF}'
 }
 
-sigma=$(extract_max_sigma)
+sigma=$(extract_max_sigma "${CASE_DIR}")
 
 if [[ -z "${sigma}" ]]; then
     echo "FAIL: the case did not run or did not complete in this environment:"
@@ -94,6 +129,27 @@ if awk "BEGIN {exit !(${sigma} >= ${SIGMA_MIN} && ${sigma} <= ${SIGMA_MAX})}"; t
     printf "PASS: Max sigmaEq = %.6g\n" "${sigma}"
 else
     printf "FAIL: Max sigmaEq = %.6g\n" "${sigma}"
+    failures=$((failures + 1))
+fi
+
+if [ "$CHECK_ONLY" = false ]; then
+    run_finite_strain_case "${TL_DIR}" \
+        nonLinearGeometryTotalLagrangianTotalDisplacement D
+    run_finite_strain_case "${UL_DIR}" nonLinearGeometryUpdatedLagrangian DD
+fi
+
+sigmaTL=$(extract_max_sigma "${TL_DIR}")
+sigmaUL=$(extract_max_sigma "${UL_DIR}")
+
+if [[ -n "${sigmaTL}" && -n "${sigmaUL}" ]] \
+    && awk "BEGIN {e = ${sigmaUL}/${sigmaTL} - 1; \
+        exit !(e*e <= ${FINITE_STRAIN_REL_TOL}^2)}"
+then
+    echo "PASS: finite strain: Max sigmaEq = ${sigmaUL} (updated Lagrangian)," \
+        "${sigmaTL} (total Lagrangian)"
+else
+    echo "FAIL: finite strain: Max sigmaEq = '${sigmaUL}' (updated" \
+        "Lagrangian), '${sigmaTL}' (total Lagrangian)"
     failures=$((failures + 1))
 fi
 

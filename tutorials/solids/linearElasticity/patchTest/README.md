@@ -118,3 +118,21 @@ The constant xx-component of strain field (`epsilon[XX]`) is shown in Figure 2.
 
 Figure 2 - Constant xx-component of the strain field ($$\epsilon_{xx}$$,
 `epsilon[XX]`) in the patch test
+
+---
+
+## Regression Test
+
+`regressionTest.sh` checks the largest equivalent strain and stress of the case
+above. It also runs `caseOptions/displacementOrTraction`: a unit square in
+uniaxial strain, with the end displacement $$u(t)$$ and the traction $$T(t)$$
+given as time series through the `displacementOrTraction` boundary condition.
+The displacement of the loaded end is compared with the exact value
+
+$$
+d_x = u + \frac{T}{M}, \quad M = \frac{E(1 - \nu)}{(1 + \nu)(1 - 2\nu)}
+$$
+
+in a full run, after a restart and in parallel. Two more runs check that an
+error stops the run: `displacementOrTraction` with PETSc SNES, which does not
+enforce its traction, and a solution that is not finite.

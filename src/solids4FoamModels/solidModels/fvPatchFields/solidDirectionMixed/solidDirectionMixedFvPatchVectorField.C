@@ -29,6 +29,17 @@ License
 namespace Foam
 {
 
+// * * * * * * * * * * * * * Protected Member Functions * * * * * * * * * * * //
+
+void solidDirectionMixedFvPatchVectorField::readOptions(const dictionary& dict)
+{
+    nonOrthogonalCorrections_ =
+        dict.lookupOrDefault<Switch>("nonOrthogonalCorrections", true);
+    secondOrder_ = dict.lookupOrDefault<Switch>("secondOrder", false);
+    limitCoeff_ = dict.lookupOrDefault<scalar>("limitCoeff", 1.0);
+}
+
+
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
 solidDirectionMixedFvPatchVectorField::solidDirectionMixedFvPatchVectorField

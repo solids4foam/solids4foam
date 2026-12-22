@@ -52,13 +52,23 @@ class solidDirectionMixedFvPatchVectorField
     // Private data
 
         //- Enable non-orthogonal corrections
-        const Switch nonOrthogonalCorrections_;
+        Switch nonOrthogonalCorrections_;
 
         //- Second order accuracy correction
-        const Switch secondOrder_;
+        Switch secondOrder_;
 
         //- Limiter coefficient for snGrad correction
         scalar limitCoeff_;
+
+
+protected:
+
+    // Protected member functions
+
+        //- Read the optional nonOrthogonalCorrections, secondOrder and
+        //  limitCoeff entries, for derived classes that are not constructed
+        //  from the dictionary constructor of this class
+        void readOptions(const dictionary& dict);
 
 
 public:

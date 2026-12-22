@@ -45,7 +45,7 @@ displacementOrTractionFvPatchVectorField
     constantTraction_(p.size(), vector::zero),
     displacementSeries_(),
     tractionSeries_(),
-    specifyNormalDirection_(false)
+    specifyNormalDirection_(p.size(), 0)
 {}
 
 
@@ -68,8 +68,25 @@ displacementOrTractionFvPatchVectorField
 #endif
     displacementSeries_(ptf.displacementSeries_),
     tractionSeries_(ptf.tractionSeries_),
-    specifyNormalDirection_(ptf.specifyNormalDirection_)
+#ifdef OPENFOAM_ORG
+    specifyNormalDirection_(p.size(), 0)
+{
+    // The mapper is not defined for labels, so map as scalars
+    scalarField t(ptf.specifyNormalDirection_.size(), 0.0);
+    forAll(t, i)
+    {
+        t[i] = ptf.specifyNormalDirection_[i];
+    }
+    const scalarField mappedT(mapper(t));
+    forAll(mappedT, i)
+    {
+        specifyNormalDirection_[i] = label(mappedT[i]);
+    }
+}
+#else
+    specifyNormalDirection_(ptf.specifyNormalDirection_, mapper)
 {}
+#endif
 
 
 displacementOrTractionFvPatchVectorField::
@@ -87,6 +104,9 @@ displacementOrTractionFvPatchVectorField
     tractionSeries_(),
     specifyNormalDirection_(p.size(), 0)
 {
+    // Read the options of the base class
+    readOptions(dict);
+
     // Check if displacement is time-varying
     if (dict.found("displacementSeries") && dict.found("constantDisplacement"))
     {
@@ -124,6 +144,8 @@ displacementOrTractionFvPatchVectorField
     {
         Info<< type() << ": " << patch().name()
             << " traction is time-varying" << endl;
+        tractionSeries_ =
+            interpolationTable<vector>(dict.subDict("tractionSeries"));
     }
     else
     {
@@ -269,6 +291,7 @@ void displacementOrTractionFvPatchVectorField::autoMap
         t[i] = specifyNormalDirection_[i];
     }
     m(t, t);
+    specifyNormalDirection_.setSize(t.size());
     forAll(t, i)
     {
         specifyNormalDirection_[i] = t[i];
@@ -319,6 +342,24 @@ void displacementOrTractionFvPatchVectorField::updateCoeffs()
     // Lookup the solidModel object
     const solidModel& solMod =
         lookupSolidModel(patch().boundaryMesh().mesh());
+
+    if (solMod.solutionAlg() == solidModel::PETSC_SNES)
+    {
+        forAll(valueFraction(), faceI)
+        {
+            if (mag(I - valueFraction()[faceI]) > SMALL)
+            {
+                FatalErrorInFunction
+                    << "Patch " << patch().name() << ": the traction of the "
+                    << type() << " condition is not enforced by the PETSc SNES "
+                    << "solution algorithm." << nl
+                    << "Use the implicitSegregated solution algorithm, or "
+                    << "another boundary condition such as solidTraction or "
+                    << "fixedDisplacementZeroShear."
+                    << abort(FatalError);
+            }
+        }
+    }
 
     if (solMod.incremental())
     {
@@ -390,8 +431,11 @@ void displacementOrTractionFvPatchVectorField::write(Ostream& os) const
 #endif
     }
 
-    os.writeKeyword("specifyNormalDirection")
-        << specifyNormalDirection_ << token::END_STATEMENT << nl;
+#ifdef OPENFOAM_ORG
+    writeEntry(os, "specifyNormalDirection", specifyNormalDirection_);
+#else
+    specifyNormalDirection_.writeEntry("specifyNormalDirection", os);
+#endif
 
     solidDirectionMixedFvPatchVectorField::write(os);
 }

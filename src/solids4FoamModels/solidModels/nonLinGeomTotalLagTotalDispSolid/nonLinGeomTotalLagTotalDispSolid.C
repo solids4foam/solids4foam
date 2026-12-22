@@ -496,7 +496,7 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
         solidModel::setCellDisps(DEqn);
 
         // Solve the linear system and store the residual
-        currentResidualNorm = mag(DEqn.solve().initialResidual());
+        currentResidualNorm = solveResidualNorm(DEqn);
 
         // Norm of the solution correction
         deltaXNorm =

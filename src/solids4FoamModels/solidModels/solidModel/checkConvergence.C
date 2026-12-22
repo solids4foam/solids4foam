@@ -19,6 +19,8 @@ License
 
 #include "checkConvergence.H"
 #include "IOmanip.H"
+#include <cstdint>
+#include <cstring>
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -44,6 +46,50 @@ convergenceParameters readConvergenceParameters(const dictionary& dict)
         dict.lookupOrDefault<Switch>("stopOnError", true);
 
     return p;
+}
+
+
+bool isFiniteNorm(const scalar& norm)
+{
+    const double value = norm;
+    std::uint64_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+
+    // The exponent bits of infinity and of NaN are all set
+    return ((bits >> 52) & 0x7ff) != 0x7ff;
+}
+
+
+void checkFiniteNorm(const word& name, const scalar& norm)
+{
+    if (!isFiniteNorm(norm))
+    {
+        FatalErrorInFunction
+            << "The " << name << " is not finite: " << norm << nl
+            << "The solution has diverged and cannot be recovered."
+            << abort(FatalError);
+    }
+}
+
+
+scalar solveResidualNorm(fvVectorMatrix& eqn)
+{
+#ifndef OPENFOAM_NOT_EXTEND
+    // The off-diagonal coefficients are not summed, as the Laplacian adds them
+    // to the diagonal
+    scalar coeffsNorm = sum(mag(eqn.diag())) + sum(mag(eqn.source()));
+    forAll(eqn.internalCoeffs(), patchI)
+    {
+        coeffsNorm +=
+            sum(mag(eqn.internalCoeffs()[patchI]))
+          + sum(mag(eqn.boundaryCoeffs()[patchI]));
+    }
+    reduce(coeffsNorm, sumOp<scalar>());
+
+    checkFiniteNorm("norm of the equation coefficients", coeffsNorm);
+#endif
+
+    return mag(eqn.solve().initialResidual());
 }
 
 
@@ -116,6 +162,14 @@ bool checkConvergence
                 << setw(20) << deltaXNorm << endl;
         }
     }
+
+    // Stop on a NaN or infinite norm, even if stopOnError is off, as the
+    // solution cannot be recovered. The tolerance checks below cannot detect
+    // it: the linear solver returns the solution unchanged when its residual
+    // is NaN, so the step norm is zero and would count as converged
+    checkFiniteNorm("residual norm", currentResidualNorm);
+    checkFiniteNorm("step norm", deltaXNorm);
+    checkFiniteNorm("solution norm", xNorm);
 
     // 1. Check Residual Norm against absolute tolerance
     if (currentResidualNorm <= atol)

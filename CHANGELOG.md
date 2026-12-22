@@ -2027,6 +2027,19 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- The segregated solid models stop with an error if the residual, the step or
+  the solution is NaN or infinite, whatever `stopOnError` is. A NaN residual
+  leaves the solution unchanged, so the step norm was zero and passed as
+  converged, and the run ended normally with wrong results (#469). The
+  fluid-solid and thermal coupling residuals are checked too.
+- `displacementOrTraction` applies `tractionSeries`, which was ignored without
+  a warning, and can be restarted and decomposed: `specifyNormalDirection` was
+  written in a form that could not be read. The `nonOrthogonalCorrections`,
+  `secondOrder` and `limitCoeff` entries are now read. With PETSc SNES, which
+  does not enforce its traction, the condition stops with an error (#511).
+- `fixedDisplacementZeroShear` converges at finite strain with PETSc SNES in
+  `nonLinearGeometryUpdatedLagrangian`: the residual updates the boundary
+  conditions again after the stress, as the other models do (#386).
 - On foam-extend, the previous-time displacement gradient at the face
   quadrature points (`gradDQuad0`) is advanced at the end of each time step,
   as on the other forks. It kept its first value, so from the second time

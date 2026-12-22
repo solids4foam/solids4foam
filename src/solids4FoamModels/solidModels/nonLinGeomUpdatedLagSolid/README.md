@@ -96,7 +96,7 @@ displacement solid models:
 | `sTol` | `1e-10` | Change in `DD` relative to `DD`, as L2 norms |
 | `divTol` | `1e6` | Stop if the residual grows by this factor |
 | `nCorrectors` | `10000` | Maximum number of outer correctors |
-| `stopOnError` | `yes` | Stop on divergence or at `nCorrectors` |
+| `stopOnError` | `yes` | Stop on divergence or at `nCorrectors` (NaN always) |
 | `infoFrequency` | `100` | Frequency for solver progress output |
 
 The residual is the initial residual of the `DD` linear solver, and the loop

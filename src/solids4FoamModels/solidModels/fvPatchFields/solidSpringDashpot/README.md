@@ -112,10 +112,10 @@ stiffness, including `2μ` when `solvePressure` is used.
   evaluating the residual twice at the same unknowns, before and after an
   evaluation at other unknowns, gives bitwise identical results. It does not
   hold with other `grad(D)` schemes, which the total Lagrangian model refuses
-  under PETSc SNES, or with `normalDisplacementZeroShear`,
-  `displacementOrTraction` and `tractionPressureDisplacement`, whose boundary
-  values `leastSquaresS4f` uses; for those the dependence on the previous
-  evaluation is reduced, not removed.
+  under PETSc SNES, or with `normalDisplacementZeroShear` and
+  `tractionPressureDisplacement`, whose boundary values `leastSquaresS4f`
+  uses; for those the dependence on the previous evaluation is reduced, not
+  removed.
 - **Area ratio:** in the total Lagrangian model, `dA/da` is taken from `J` and
   `Finv`, because `tractionBoundarySnGrad` expects a traction per unit current
   area there.

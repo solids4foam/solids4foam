@@ -395,7 +395,7 @@ bool nonLinGeomUpdatedLagSolid::evolveImplicitSegregated()
         solidModel::setCellDisps(DDEqn);
 
         // Solve the linear system and store the residual
-        currentResidualNorm = mag(DDEqn.solve().initialResidual());
+        currentResidualNorm = solveResidualNorm(DDEqn);
 
         // Norm of the solution correction
         deltaXNorm =
@@ -1339,6 +1339,13 @@ label nonLinGeomUpdatedLagSolid::formResidual
             pressureResidual, f, blockSize_ - 1
         );
     }
+
+    // Enforce the boundary conditions again, now that gradDD, relFinv and sigma
+    // have been updated from x, so that conditions that build their boundary
+    // value from the stress (tractionBoundarySnGrad), such as
+    // fixedDisplacementZeroShear, do not use the stress of the previous
+    // residual evaluation
+    DD.correctBoundaryConditions();
 
     // Unit normal vectors at the faces
     const surfaceVectorField n(mesh().Sf()/mesh().magSf());

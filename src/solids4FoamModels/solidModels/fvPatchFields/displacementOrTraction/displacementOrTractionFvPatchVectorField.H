@@ -38,7 +38,13 @@ Description
 
     Patch contains non-orthogonal correction.
 
-    Optionally time-varying by specifying a time series.
+    The displacement and the traction are given by constantDisplacement and
+    constantTraction or, if time-varying, by the time series displacementSeries
+    and tractionSeries.
+
+    The traction is not enforced by the PETSc SNES solution algorithm, so this
+    combination stops with an error unless all components of the displacement
+    are specified.
 
 SourceFiles
     displacementOrTractionFvPatchVectorField.C

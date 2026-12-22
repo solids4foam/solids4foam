@@ -161,9 +161,8 @@ longitudinally tethered wall. A tethered outer surface needs a condition that
 fixes the axial displacement and leaves the radial traction free. The only
 such solids4foam condition, `displacementOrTraction` (with
 `specifyNormalDirection -1`), is not enforced by the residual of the PETSc
-SNES solid solver, which only enforces `solidTraction` boundaries directly: in
-a test its SNES iterations diverged from the first time-step. The segregated
-solid solver diverged with it too; see
+SNES solid solver, and is refused with an error there. The segregated solid
+solver diverged with it in a test; see
 [#511](https://github.com/solids4foam/solids4foam/issues/511). The wall is
 therefore free, and the free
 wall of the same parameters is solved exactly instead; the tethered exact and

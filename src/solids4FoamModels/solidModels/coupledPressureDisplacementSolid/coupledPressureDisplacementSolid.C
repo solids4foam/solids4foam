@@ -1321,6 +1321,13 @@ bool coupledPressureDisplacementSolid::evolve()
             initialResidual = mag(solverPerfDp.initialResidual());
         }
 
+        // Stop if the solution is not finite. The residual itself is not
+        // checked: it is 0/0 if DD is exactly zero, and gMax can drop NaN
+        checkFiniteNorm
+        (
+            "solution norm", sqrt(gSum(magSqr(DD().internalField())))
+        );
+
         // Calculate relative momentum residual
         res = residual(DD());
 
