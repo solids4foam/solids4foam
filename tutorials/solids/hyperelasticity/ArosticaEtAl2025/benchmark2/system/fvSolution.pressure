@@ -44,6 +44,7 @@ solvers
             snes_mf_operator;
             mat_mffd_err "1e-6";
             snes_lag_preconditioner "-2";
+            snes_lag_jacobian "-2";
 
             ksp_type fgmres;
             ksp_gmres_restart "300";
