@@ -70,7 +70,10 @@ run_finite_strain_case() {
         sed -i.bak "s/^    D$/    ${field}/" system/fvSolution
         sed -i.bak "s/default  *none;/default leastSquaresS4f;/" \
             system/fvSchemes
-        ./Allrun > "${ALLRUN_LOGFILE}" 2>&1
+        # Do not run, and so fail, if the material was not changed
+        grep -q "neoHookeanElastic;" constant/mechanicalProperties \
+            && grep -q "1e+08" constant/mechanicalProperties \
+            && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1
     ) || true
 }
 
