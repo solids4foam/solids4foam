@@ -213,6 +213,7 @@ quadratic field must agree to rounding error for:
 - one material;
 - two materials, with the interface on the processor boundary;
 - two materials, with the interface crossing the processor boundary;
+- the same, with the points moved after the stencil has been built;
 - two materials, with all the cells on one of the processors.
 
 ## Verification and convergence study

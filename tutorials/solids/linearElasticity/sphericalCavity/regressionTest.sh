@@ -368,24 +368,26 @@ prepare_gradient_case() {
 }
 
 # Write the gradients of the analytical fields and keep that of phi_quadratic
-# under the given name
+# under the given name. Further arguments are passed to the application
 run_gradient_serial() {
     local name="$1"
+    shift
 
     rm -f 0/*phi_*
     solids4Foam::runApplication -s "${name}" \
-        Test-leastSquaresS4fGrad -writeFields
+        Test-leastSquaresS4fGrad -writeFields "$@"
     mv 0/grad_phi_quadratic "gradient.${name}"
     rm -f 0/*phi_*
 }
 
 run_gradient_parallel() {
     local name="$1" method="$2"
+    shift 2
 
     solids4Foam::setDictEntry system/decomposeParDict method "${method}"
     solids4Foam::runApplication -s "${name}" decomposePar -force
     solids4Foam::runParallel -s "${name}" -n "${PARALLEL_N_PROCS}" \
-        Test-leastSquaresS4fGrad -writeFields
+        Test-leastSquaresS4fGrad -writeFields "$@"
     solids4Foam::runApplication -s "${name}" reconstructPar -withZero \
         -fields '(grad_phi_quadratic)'
     mv 0/grad_phi_quadratic "gradient.${name}"
@@ -419,7 +421,12 @@ run_gradient_cases() (
     run_gradient_serial crossing
     run_gradient_parallel crossing.split simple
 
-    # As above, with every cell on the first processor: the other one has no
+    # As above, with the points moved after the stencil has been built, which
+    # is then kept
+    run_gradient_serial moved -moveMesh
+    run_gradient_parallel moved.split simple -moveMesh
+
+    # The unmoved mesh, with every cell on the first processor: the other one has no
     # widened cells, and must still take part in the exchange
     local n_cells
     n_cells=$(sed -n 's/.*nCells: *\([0-9]*\).*/\1/p' \
@@ -454,8 +461,16 @@ check_gradient_cases() {
         fi
     done
 
+    # Nor does the moved mesh test anything if the gradient did not change
+    if solids4Foam::compareFieldFiles moved "${dir}/gradient.crossing" \
+        "${dir}/gradient.moved" "${GRADIENT_TOL}" > /dev/null
+    then
+        echo "FAIL: gradient: moving the points does not change the gradient"
+        failures=$((failures + 1))
+    fi
+
     for name in oneMaterial.split onBoundary.split crossing.split \
-        crossing.emptyProcessor
+        moved.split crossing.emptyProcessor
     do
         solids4Foam::compareFieldFiles "gradient: ${name} against serial" \
             "${dir}/gradient.${name%.*}" "${dir}/gradient.${name}" \

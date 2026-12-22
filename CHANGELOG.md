@@ -1982,7 +1982,7 @@ release. For complete commit-level details and contributor information, see the
   When the points move, only the neighbour cell centres are exchanged again:
   the stencil is rebuilt when the topology changes. The `sphericalCavity`
   regression test compares the serial and the two-processor gradients, with one
-  material and with two.
+  material, with two, and on a moved mesh.
 - The `solidSpringDashpot` finite-volume condition evaluates the normal
   and tangential traction per face. The previous field expression could
   give different tractions when the same patch was decomposed.
