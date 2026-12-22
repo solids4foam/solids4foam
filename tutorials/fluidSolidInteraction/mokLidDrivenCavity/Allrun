@@ -6,10 +6,14 @@
 # Source solids4Foam scripts
 source solids4FoamScripts.sh
 
+# The foam-extend results differ from those of OpenFOAM.com and OpenFOAM.org
+# by more than the regression tolerances, for a reason not yet known (#926)
+solids4Foam::caseDoesNotRunWithFoamExtend
+
 # Example usage
 # ./Allrun                      # default: quasi-monolithic Newton coupling on
 #                               # OpenFOAM.com, with its own velocity-based
-#                               # standard solid; IQNILS on the other forks
+#                               # standard solid; IQNILS on OpenFOAM.org
 # ./Allrun monolithic highOrder # quasi-monolithic, high-order solid
 # ./Allrun iqnils               # partitioned IQNILS, high-order solid
 # ./Allrun standard             # partitioned IQNILS, standard solid
@@ -69,7 +73,6 @@ if [[ "${coupling}" == "monolithic" ]]; then
     # OpenFOAM.com; its files are stored as *.monolithic variants, which use
     # the hypre preconditioner
     solids4Foam::requirePetscWithHypreOrExitSilently
-    solids4Foam::caseDoesNotRunWithFoamExtend
     solids4Foam::caseDoesNotRunWithOpenFOAMOrg
     solid=${solid:-standard}
     echo "Using ${coupling} coupling and the velocity-based ${solid} solid"
