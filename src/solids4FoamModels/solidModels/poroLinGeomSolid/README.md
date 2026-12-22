@@ -233,13 +233,7 @@ are updated once. `evolve()` always returns `true`.
 
 evaluated with the cell-centred stress and gradient.
 
-### Accuracy and speed
-
-On one-dimensional consolidation of a layer loaded on its drained surface
-(Terzaghi), the model agrees with the exact solution. With 40 cells through the
-layer, a linear elastic skeleton and the soil constants of `stripFooting`, the
-largest errors for `Tv` from 0.09 to 0.87 are 0.8% of the initial pore pressure
-and 0.5% in the displacement (L2 norms).
+### Convergence of the outer loop
 
 The outer loop is slow close to failure. In `stripFooting` a time step takes
 about 175 correctors while the soil is elastic, 1800 at a load of 3.4 times the

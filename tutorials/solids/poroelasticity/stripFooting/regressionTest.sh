@@ -26,7 +26,7 @@ solids4Foam::requireGnuSed
 # ============================================================
 
 END_TIME=0.38
-RESTART_TIME=0.37
+RESTART_TIME=0.36
 
 # The fraction of the cells that yield in the last step, so that the test is
 # known to exercise the return mapping
@@ -168,10 +168,16 @@ run_restart_test() {
             "${RESTART_TIME}" || return 1
     fi
 
-    solids4Foam::compareFieldFiles \
-        "restart: D at t = ${END_TIME} against the uninterrupted run" \
-        "${CASE_DIR}/${END_TIME}/D" "${RESTART_DIR}/${END_TIME}/D" \
-        "${RESTART_REL_TOL}" || return 1
+    # Both fields, and the child's history, after two resumed steps
+    local name failed=0
+    for name in D porePressure deltaSigma; do
+        solids4Foam::compareFieldFiles \
+            "restart: ${name} at t = ${END_TIME} against the uninterrupted run" \
+            "${CASE_DIR}/${END_TIME}/${name}" \
+            "${RESTART_DIR}/${END_TIME}/${name}" \
+            "${RESTART_REL_TOL}" || failed=1
+    done
+    (( failed == 0 )) || return 1
 
     # Negative control, on the child specifically
     if [ "$CHECK_ONLY" = false ]; then

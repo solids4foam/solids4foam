@@ -651,8 +651,16 @@ int main(int argc, char *argv[])
 
             // The largest principal stress: tensile, with sigma3 = -h/2, then
             // compressive
-            const scalar sigma1[2] = {0.5*h/k, -c};
-            const char* sign[2] = {"mixed-sign", "compressive"};
+            const scalar sigma1[2] =
+            {
+                0.5*h/k,
+                -c
+            };
+            const char* sign[2] =
+            {
+                "mixed-sign",
+                "compressive"
+            };
 
             for (label i = 0; i < 2; ++i)
             {
@@ -702,6 +710,28 @@ int main(int argc, char *argv[])
                     errEdge23, 1e-8
                 );
 
+                // No flow on the second plane: the trial stress is on the
+                // boundary between the regions of the plane and the edge
+                const scalar errBoundary = max
+                (
+                    mohrCoulombReturnError
+                    (
+                        probe, edge12 + l*flow13, edge12, E, nu, c
+                    ),
+                    mohrCoulombReturnError
+                    (
+                        probe, edge23 + l*flow13, edge23, E, nu, c
+                    )
+                );
+                check
+                (
+                    errBoundary <= 1e-8,
+                    name,
+                    "return from between the plane and an edge, " + signName
+                  + ", |error|/c",
+                    errBoundary, 1e-8
+                );
+
                 // Equal multipliers give equal principal trial stresses
                 const scalar errEqual12 = mohrCoulombReturnError
                 (
@@ -729,6 +759,29 @@ int main(int argc, char *argv[])
                     errEqual23, 1e-8
                 );
             }
+
+            // On the boundaries between the edges and the apex
+            const scalar errEdgeApex = max
+            (
+                mohrCoulombReturnError
+                (
+                    probe,
+                    apex*ones + l*flow13 + 0.4*l*flow23,
+                    apex*ones, E, nu, c
+                ),
+                mohrCoulombReturnError
+                (
+                    probe,
+                    apex*ones + l*flow13 + 0.4*l*flow12,
+                    apex*ones, E, nu, c
+                )
+            );
+            check
+            (
+                errEdgeApex <= 1e-8,
+                name, "return from between an edge and the apex, |error|/c",
+                errEdgeApex, 1e-8
+            );
 
             // Beyond the apex, where neither the plane nor an edge has a
             // return: with unequal and with equal principal stresses

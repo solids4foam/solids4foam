@@ -120,9 +120,9 @@ calculateStress
             (r_lg2_ & (invC_ & (sigmaB - sigma_a_)))
             /(r_lg2_ & (invC_ & r_lf2_));
 
-        const scalar p_12 = (rp_^r_lf1_) & (sigmaB - sigma_a_);
+        const scalar p_12 = (rp_ ^ r_lf1_) & (sigmaB - sigma_a_);
 
-        const scalar p_13 = (rp_^r_lf2_) & (sigmaB - sigma_a_);
+        const scalar p_13 = (rp_ ^ r_lf2_) & (sigmaB - sigma_a_);
 
         // Compute the stress field based on the correct return type
 
