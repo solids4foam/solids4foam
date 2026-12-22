@@ -745,6 +745,13 @@ run_cyclic_patch_arm() {
         "${dir}/system/decomposeParDict"
     rm -f "${dir}/system/decomposeParDict.bak"
 
+    # The mesh files are edited as text below
+    sed -E -i.bak \
+        -e "s/^[[:space:]]*writeFormat[[:space:]]+[a-z]+;/writeFormat ascii;/" \
+        -e "s/^[[:space:]]*writeCompression[[:space:]]+[a-z]+;/writeCompression off;/" \
+        "${dir}/system/controlDict"
+    rm -f "${dir}/system/controlDict.bak"
+
     # The serial Allrun sets up the case and makes the mesh; the solver is
     # left out, as its log exists
     touch "${dir}/${SOLVER_LOGFILE}"

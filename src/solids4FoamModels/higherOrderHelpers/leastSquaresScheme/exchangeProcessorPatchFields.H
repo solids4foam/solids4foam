@@ -157,6 +157,19 @@ void exchangeProcessorPatchFields
             }
         }
     }
+
+    // Each neighbour must have sent as many values as were sent to it
+    forAll(recvBufs, procI)
+    {
+        if (pos[procI] != recvBufs[procI].size())
+        {
+            FatalErrorInFunction
+                << "Processor " << procI << " sent "
+                << recvBufs[procI].size() << " values and "
+                << pos[procI] << " were sent to it"
+                << abort(FatalError);
+        }
+    }
 #else
     PstreamBuffers pBufs(Pstream::commsTypes::nonBlocking);
 
