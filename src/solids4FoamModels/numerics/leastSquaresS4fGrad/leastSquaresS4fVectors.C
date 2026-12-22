@@ -919,6 +919,24 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
             }
         }
         reduce(distributed, andOp<bool>());
+
+        // At least one processor has widened cells here, and every processor
+        // takes the same branch. One warning per run is enough, whatever the
+        // number of fields and mesh motions
+        static bool warnedNotDistributed = false;
+
+        if (!distributed && !warnedNotDistributed)
+        {
+            warnedNotDistributed = true;
+
+            WarningInFunction
+                << "The mesh has a coupled patch, such as a cyclic patch, that"
+                << " is not a standard processor patch." << nl
+                << "    The wide stencil is therefore built from the cells of"
+                << " each processor only, so the gradient in cells that use"
+                << " it depends on the decomposition." << nl
+                << "    This warning is printed once per run." << endl;
+        }
     }
 
     if (distributed)

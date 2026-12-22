@@ -216,6 +216,12 @@ quadratic field must agree to rounding error for:
 - the same, with the points moved after the stencil has been built;
 - two materials, with all the cells on one of the processors.
 
+The stencil is not extended to other processors when the mesh has a coupled
+patch that is not a standard processor patch, such as a cyclic patch. The
+gradient in the cells that use the wide stencil then depends on the
+decomposition, and a parallel run prints a warning, once. The same limitation
+applies to OpenFOAM.org and foam-extend, where no warning is printed.
+
 ## Verification and convergence study
 
 The opt-in [`verification/`](verification/) directory contains tetrahedral and

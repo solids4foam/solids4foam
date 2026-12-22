@@ -1979,6 +1979,8 @@ release. For complete commit-level details and contributor information, see the
   `leastSquaresS4f` now includes point-connected neighbours across processor
   boundaries when it widens the cell gradient stencil. This makes the wide
   stencil reproduce the serial gradient on decomposed tetrahedral meshes.
+  On meshes with other coupled patches, such as cyclic patches, a parallel run
+  warns once that the gradient of these cells depends on the decomposition.
   When the points move, only the neighbour cell centres are exchanged again:
   the stencil is rebuilt when the topology changes. The `sphericalCavity`
   regression test compares the serial and the two-processor gradients, with one
