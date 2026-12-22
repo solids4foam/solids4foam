@@ -12,8 +12,8 @@ the law is that of the table:
    and from past its upper end, and for single steps from the virgin state.
 2. With `warn`, for the same steps.
 3. With `repeat`, for steps past the end of the table.
-4. With `error`, a step within the table is accepted and one past its end is
-   refused.
+4. With `error`, a step within the table is accepted, even if it ends just
+   short of the end of the table, and one past the end is refused.
 5. The scalar tangent past the end of the table is that of the returned
    stress. For `linearElasticMisesPlastic`, the fourth-order tangent, which
    the law takes by finite differences, is the analytical consistent tangent,

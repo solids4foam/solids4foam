@@ -259,6 +259,12 @@ public:
                 FView, F0View, FinvView, Finv0View, JView, J0View
             );
 
+            // As the manager supplies it
+            inputs.setConvergenceScale
+            (
+                lawPtr_->localConvergenceScale(kin, state_)
+            );
+
             lawPtr_->evaluate(kin, inputs, state_, responsePtr());
         }
         else
@@ -541,6 +547,25 @@ int main(int argc, char *argv[])
                 err, 1e-10
             );
         }
+    }
+
+    // 4. A step that ends just short of the end of the table is not refused
+    {
+        const scalar r = 0.01 - 1e-8;
+
+        plasticDriver driver(laws[0], "shortHardening", "error");
+        driver.step(r + (400e6 + H*r)/(3*mu));
+
+        const scalar err = driver.error(400e6 + H*r);
+
+        check
+        (
+            err <= 1e-10,
+            laws[0],
+            "outOfBounds error: a step that ends just short of the end of "
+            "the table is not refused",
+            err, 1e-10
+        );
     }
 
     // 5b. The consistent tangent of the small-strain law. With n the direction
