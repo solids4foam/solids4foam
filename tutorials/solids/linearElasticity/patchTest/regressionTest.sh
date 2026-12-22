@@ -89,6 +89,7 @@ run_dot_cases() {
     ) > "${DOT_DIR}.parallel/${ALLRUN_LOGFILE}" 2>&1 || true
 
     # PETSc SNES, which does not enforce the traction
+    rm -rf "${DOT_DIR}.snes"
     if [[ -n "${PETSC_DIR:-}" ]]; then
         prepare_dot_case snes
         solids4Foam::setDictEntry \
@@ -243,7 +244,8 @@ check_stops() {
     fi
 }
 
-if [[ -n "${PETSC_DIR:-}" ]]; then
+# The case exists only if it was run with PETSc
+if [[ -d "${DOT_DIR}.snes" ]]; then
     check_stops "displacementOrTraction with PETSc SNES" snes \
         "not enforced by the PETSc SNES"
 fi

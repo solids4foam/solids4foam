@@ -142,6 +142,8 @@ sigmaTL=$(extract_max_sigma "${TL_DIR}")
 sigmaUL=$(extract_max_sigma "${UL_DIR}")
 
 if [[ -n "${sigmaTL}" && -n "${sigmaUL}" ]] \
+    && grep -q "^End" "${TL_DIR}/${SOLVER_LOGFILE}" \
+    && grep -q "^End" "${UL_DIR}/${SOLVER_LOGFILE}" \
     && awk "BEGIN {e = ${sigmaUL}/${sigmaTL} - 1; \
         exit !(e*e <= ${FINITE_STRAIN_REL_TOL}^2)}"
 then
