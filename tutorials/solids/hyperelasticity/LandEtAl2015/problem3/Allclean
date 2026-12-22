@@ -5,8 +5,16 @@
 
 cleanCase0
 
-# Remove the formulation symlinks created by Allrun (displacement/pressure)
-rm -f system/fvSolution constant/solidProperties
+# Link the files back to the default (displacement) settings
+for file in $(find ./system ./constant -name '*.displacement')
+do
+    ln -nsf "${file##*/}" "${file%.*}"
+done
+rm -f midLine.png
+rm -f constant/*.withDefaultValues
+
+# Remove the build of the local utility
+wclean src
 
 # Remove the regression test cases too with ./Allclean all
 if [ "${1:-}" = "all" ]

@@ -82,6 +82,8 @@ use it:
 | [`linearElastic`](linearElasticMechanicalConstitutiveLaw/README.md) | small | Hookean elasticity, with an optional residual stress |
 | [`linearElasticMisesPlastic`](linearElasticMisesPlasticMechanicalConstitutiveLaw/README.md) | small | Hookean elasticity with von Mises plasticity and hardening |
 | [`linearElasticMisesPlasticLemaitreDamage`](linearElasticMisesPlasticLemaitreDamageMechanicalConstitutiveLaw/README.md) | small | Von Mises plasticity coupled to Lemaitre ductile damage, local or non-local |
+| [`linearElasticGTNPlastic`](linearElasticGTNPlasticMechanicalConstitutiveLaw/README.md) | small | Gurson-Tvergaard-Needleman porous plasticity, local or non-local |
+| [`linearElasticMisesPlasticPhaseFieldFracture`](linearElasticMisesPlasticPhaseFieldFractureMechanicalConstitutiveLaw/README.md) | small | Von Mises plasticity coupled to ductile phase field fracture |
 | [`linearElasticMohrCoulombPlastic`](linearElasticMohrCoulombPlasticMechanicalConstitutiveLaw/README.md) | small | Hookean elasticity with Mohr-Coulomb plasticity |
 | [`diffusionElastic`](diffusionElasticMechanicalConstitutiveLaw/README.md) | small | Hookean elasticity scaled by a mesh motion diffusivity, for mesh motion |
 | [`viscousHookeanElastic`](viscousHookeanElasticMechanicalConstitutiveLaw/README.md) | small | Linear viscoelasticity (Prony series) |

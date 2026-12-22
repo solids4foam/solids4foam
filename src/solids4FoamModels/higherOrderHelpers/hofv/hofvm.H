@@ -75,8 +75,29 @@ namespace hofvm
     );
 
     //- Inertia term of the approximate Jacobian: fvm::d2dt2, without the
-    //  stencil coupling of the cell averaging in hofvc::d2dt2
+    //  stencil coupling of the cell averaging in hofvc::d2dt2. The coupling
+    //  is added by cellAverageIntoPETScMatrix
     tmp<fvVectorMatrix> d2dt2(const volVectorField& D);
+
+    //- Add the cell averaging of the inertia and damping terms to the PETSc
+    //  matrix. The residual holds the cell averages of these terms
+    //  (hofvc::d2dt2 and hofvc::ddt), which couple each cell to the cells in
+    //  its stencil. diagCoeffs are the diagonal coefficients of the terms
+    //  as inserted for the cell values, for example the diagonal of
+    //  -rho*hofvm::d2dt2(D). This function adds the difference between the
+    //  averaged and the diagonal form: diagCoeffs[i]*(w_ij - delta_ij), where
+    //  w_ij are the cell-average coefficients of cell i. The matrix must have
+    //  the stencil sparsity set by hofvm::initialiseJacobian. Nothing is
+    //  added for cell-average unknowns or when the coefficients are zero
+    void cellAverageIntoPETScMatrix
+    (
+        Mat jac,
+        const foamPetscSnesHelper& petscSnesHelper,
+        const leastSquaresScheme& reconstruction,
+        const scalarField& diagCoeffs,
+        const label rowOffset = 0,
+        const label colOffset = 0
+    );
 
     //- Initialise the Jacobian matrix
     //  This procedure should set the size and non-zero structure of
