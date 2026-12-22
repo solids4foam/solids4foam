@@ -201,6 +201,20 @@ representation using the OpenFOAM `polyDualMesh` utility:
     solids4Foam::runApplication changeDictionary
 ```
 
+## Gradient check in parallel
+
+On OpenFOAM.com, `regressionTest.sh` also checks that the `leastSquaresS4f`
+gradient does not depend on the domain decomposition. The scheme widens the
+stencil of a tetrahedral cell to the cells of the same material that share a
+point with it, including those on other processors. `Test-leastSquaresS4fGrad`
+is run on a coarse mesh in serial and on two processors, and the gradients of a
+quadratic field must agree to rounding error for:
+
+- one material;
+- two materials, with the interface on the processor boundary;
+- two materials, with the interface crossing the processor boundary;
+- two materials, with all the cells on one of the processors.
+
 ## Verification and convergence study
 
 The opt-in [`verification/`](verification/) directory contains tetrahedral and
