@@ -395,6 +395,7 @@ static label hofvmLaplacianPETSc
         const vector& faceNormal
     ),
     const List<mat66>* materialTangentPtr,
+    const surfaceScalarField* ownWeightPtr,
     const label rowOffset,
     const label colOffset
 )
@@ -500,7 +501,7 @@ static label hofvmLaplacianPETSc
     // Assemble the same combination here: the owner-side coefficients with
     // the owner cell's coefficient, the neighbour-side coefficients
     // (interfaceNeighbourFacesStencil) with the neighbour cell's, weighted by
-    // the registered materialInterfaceOwnerWeight. Scalar-coefficient path
+    // the owner weight that the residual supplies. Scalar-coefficient path
     // only. A processor interface face assembles this side only, with this
     // side's cell coefficient and weight, as the other side's stencil is on
     // the other processor.
@@ -527,13 +528,17 @@ static label hofvmLaplacianPETSc
       ? reconstruction.interfaceNeighbourFaceGradCoeffsPtr()
       : nullptr;
 #endif
-    const surfaceScalarField* ownWeightPtr =
-        mesh.foundObject<surfaceScalarField>("materialInterfaceOwnerWeight")
-      ? &mesh.lookupObject<surfaceScalarField>
-        (
-            "materialInterfaceOwnerWeight"
-        )
-      : nullptr;
+
+    // With more than one material the weights are required: they come from
+    // the residual, which is evaluated before the Jacobian
+    if (neiGradCoeffsPtr && !ownWeightPtr)
+    {
+        FatalErrorInFunction
+            << "With more than one material the high-order Jacobian needs "
+            << "the interface owner weights of the residual, which were not "
+            << "supplied or not yet computed"
+            << abort(FatalError);
+    }
 
     // Loop over internal faces
     forAll(owner, faceI)
@@ -553,10 +558,7 @@ static label hofvmLaplacianPETSc
 
         if (neiGradCoeffsPtr && interfaceFaceFlags[faceI])
         {
-            const scalar wOwn =
-                ownWeightPtr
-              ? Foam::primitiveField(*ownWeightPtr)[faceI]
-              : 0.5;
+            const scalar wOwn = Foam::primitiveField(*ownWeightPtr)[faceI];
             const scalarField& gammaCells = *diffusivityPtr;
             auto& neiStencils = compactListListCRef(*neiStencilsPtr);
             const labelUList neiStencil = neiStencils[faceI];
@@ -722,9 +724,7 @@ static label hofvmLaplacianPETSc
                 if (neiGradCoeffsPtr && interfaceFaceFlags[faceID])
                 {
                     const scalar wOwn =
-                        ownWeightPtr
-                      ? ownWeightPtr->boundaryField()[patchI][faceI]
-                      : 0.5;
+                        ownWeightPtr->boundaryField()[patchI][faceI];
                     gammaFace = wOwn*(*diffusivityPtr)[ownCellID];
                 }
                 const labelUList stencil = stencils[faceID];
@@ -1394,6 +1394,7 @@ void Foam::hofvm::laplacianIntoPETScMatrix
     const leastSquaresScheme& reconstruction,
     const volVectorField& D,
     const volScalarField& diffusivity,
+    const surfaceScalarField* interfaceOwnerWeight,
     const label rowOffset,
     const label colOffset
 )
@@ -1407,6 +1408,7 @@ void Foam::hofvm::laplacianIntoPETScMatrix
         &diffusivity,
         hofvm::laplacianCoeff,
         nullptr,          // no material tangent on this path
+        interfaceOwnerWeight,
         rowOffset,
         colOffset
     );
@@ -1420,6 +1422,7 @@ void Foam::hofvm::laplacianTransposeIntoPETScMatrix
     const leastSquaresScheme& reconstruction,
     const volVectorField& D,
     const volScalarField& diffusivity,
+    const surfaceScalarField* interfaceOwnerWeight,
     const label rowOffset,
     const label colOffset
 )
@@ -1433,6 +1436,7 @@ void Foam::hofvm::laplacianTransposeIntoPETScMatrix
         &diffusivity,
         hofvm::laplacianTransposeCoeff,
         nullptr,          // no material tangent on this path
+        interfaceOwnerWeight,
         rowOffset,
         colOffset
     );
@@ -1446,6 +1450,7 @@ void Foam::hofvm::laplacianTraceIntoPETScMatrix
     const leastSquaresScheme& reconstruction,
     const volVectorField& D,
     const volScalarField& diffusivity,
+    const surfaceScalarField* interfaceOwnerWeight,
     const label rowOffset,
     const label colOffset
 )
@@ -1459,6 +1464,7 @@ void Foam::hofvm::laplacianTraceIntoPETScMatrix
         &diffusivity,
         hofvm::laplacianTraceCoeff,
         nullptr,          // no material tangent on this path
+        interfaceOwnerWeight,
         rowOffset,
         colOffset
     );
@@ -1494,6 +1500,7 @@ void Foam::hofvm::divSigmaIntoPETScMatrix
         nullptr,          // no scalar diffusivity on this path
         nullptr,          // and so no scalar coefficient kernel
         &materialTangent,
+        nullptr,          // more than one material is refused on this path
         rowOffset,
         colOffset
     );
@@ -1508,6 +1515,7 @@ void Foam::hofvm::insertAlphaStabIntoPETScMatrix
     const volVectorField& D,
     const surfaceScalarField& diffusivity,
     const scalar scaleFactor,
+    const surfaceScalarField* interfaceMultPtr,
     const label rowOffset,
     const label colOffset
 )
@@ -1606,15 +1614,25 @@ void Foam::hofvm::insertAlphaStabIntoPETScMatrix
     // On faces between two materials, internal and processor faces, the
     // residual scales the stabilisation by
     // interfaceStabilisationScaleFactor/scaleFactor
-    // (solidModel::addInterfaceStabilisation); apply the same factor here
-    // (registered as materialInterfaceStabMultiplier)
-    const surfaceScalarField* interfaceMultPtr =
-        mesh.foundObject<surfaceScalarField>("materialInterfaceStabMultiplier")
-      ? &mesh.lookupObject<surfaceScalarField>
+    // (solidModel::addInterfaceStabilisation); apply the same factor here,
+    // which the residual supplies. It is required with more than one
+    // material, whose interface face list is non-empty on some rank
+    if
+    (
+        !interfaceMultPtr
+     && returnReduce
         (
-            "materialInterfaceStabMultiplier"
+            !reconstruction.stencil().materialInterfaceFace().empty(),
+            orOp<bool>()
         )
-      : nullptr;
+    )
+    {
+        FatalErrorInFunction
+            << "With more than one material the high-order Jacobian needs "
+            << "the interface stabilisation multiplier of the residual, which "
+            << "was not supplied or not yet computed"
+            << abort(FatalError);
+    }
 
     // Internal-face stabilisation is added to the owner cell and subtracted
     // from the neighbour cell.

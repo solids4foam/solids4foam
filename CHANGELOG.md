@@ -20,9 +20,11 @@ release. For complete commit-level details and contributor information, see the
   stencil and coefficients. On `layeredPipe` the high-order Jacobian takes the
   linear iterations of the solve from about 20 to 1 (`movingLeastSquares`)
   and 4 (`kExactLeastSquares`, `pointLeastSquares`), with the same answer;
-  with every interface face on a processor boundary it takes about 40 and 50.
-  A reconstruction scheme without the neighbour-side coefficients stops with
-  `highOrderJacobian true` and more than one material.
+  with every interface face on a processor boundary it takes 40 and 46,
+  against 46 and 90 with the compact Jacobian. With more than one material,
+  `highOrderJacobian true` needs `highOrderResidual true` and a
+  reconstruction scheme with the neighbour-side coefficients, and stops
+  otherwise.
 - `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
   with the RBF mesh motion solver and its default boundary error blending. On
   the coarse mesh it runs to t = 1 s with a valid mesh, while without the

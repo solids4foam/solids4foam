@@ -239,6 +239,15 @@ private:
         mutable autoPtr<CompactListList<tensor>> gradDQuadNei0Ptr_;
         mutable autoPtr<CompactListList<symmTensor>> sigmaQuadNeiPtr_;
 
+        //- With more than one material, the owner side's weight of each face
+        //  between two materials as the interface traction combines the two
+        //  sides (on a processor face, this processor's side), and the factor
+        //  by which the interface stabilisation scales the momentum
+        //  stabilisation of those faces. Filled by the residual and passed to
+        //  the high-order Jacobian; 0.5 and 1 on the other faces
+        mutable autoPtr<surfaceScalarField> materialInterfaceOwnerWeightPtr_;
+        mutable autoPtr<surfaceScalarField> materialInterfaceStabMultiplierPtr_;
+
         //- The interfaceTractionWeighting of highOrderCoeffs, as an index
         //  into the weightings, read on first use (-1 until then)
         mutable label interfaceTractionWeighting_;
@@ -641,6 +650,16 @@ protected:
                 surfaceVectorField& traction,
                 const surfaceScalarField& impKf
             ) const;
+
+            //- The interface owner weights of the last residual evaluation,
+            //  for the high-order Jacobian; null with one material and
+            //  before the first residual evaluation
+            const surfaceScalarField* materialInterfaceOwnerWeight() const;
+
+            //- The interface stabilisation multipliers of the last residual
+            //  evaluation, for the high-order Jacobian; null with one
+            //  material and before the first residual evaluation
+            const surfaceScalarField* materialInterfaceStabMultiplier() const;
 
         //- Refuse a multi-material run whose gradient scheme is not
         //  material-aware.

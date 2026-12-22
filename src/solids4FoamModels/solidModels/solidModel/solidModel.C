@@ -1521,6 +1521,8 @@ Foam::solidModel::solidModel
     gradDQuadNeiPtr_(),
     gradDQuadNei0Ptr_(),
     sigmaQuadNeiPtr_(),
+    materialInterfaceOwnerWeightPtr_(),
+    materialInterfaceStabMultiplierPtr_(),
     interfaceTractionWeighting_(-1),
     interfaceStabilisationScale_(-1),
     curTimeIndex_(-1),
@@ -3274,7 +3276,16 @@ void Foam::solidModel::checkHighOrderMaterials() const
     // With more than one material, hofvm assembles both sides of an internal
     // interface face into the high-order Jacobian, each with its own stencil
     // and material stiffness, weighted as the interface traction is;
-    // processor interface faces are assembled from this processor's side
+    // processor interface faces are assembled from this processor's side.
+    // The weights and the interface stabilisation come from the high-order
+    // residual
+    if (highOrderJacobian() && !highOrderResidual())
+    {
+        FatalErrorInFunction
+            << "highOrderJacobian with more than one material needs "
+            << "highOrderResidual true" << exit(FatalError);
+    }
+
     if
     (
         highOrderJacobian()
@@ -3669,32 +3680,30 @@ void Foam::solidModel::combineInterfaceTraction
     vectorField& tractionI = primitiveFieldRef(traction);
     const vectorField& neiTractionI = neighbourTraction;
 
-    // Register the owner weight of each interface face, so that the
-    // high-order Jacobian (hofvm) combines the two sides alike
-    const word weightName("materialInterfaceOwnerWeight");
-    if (!mesh().foundObject<surfaceScalarField>(weightName))
+    // The owner weight of each interface face, which the high-order Jacobian
+    // (hofvm) is given so that it combines the two sides alike
+    if (materialInterfaceOwnerWeightPtr_.empty())
     {
-        surfaceScalarField* wPtr = new surfaceScalarField
+        materialInterfaceOwnerWeightPtr_.set
         (
-            IOobject
+            new surfaceScalarField
             (
-                weightName,
-                mesh().time().timeName(),
+                IOobject
+                (
+                    "materialInterfaceOwnerWeight",
+                    mesh().time().timeName(),
+                    mesh(),
+                    IOobject::NO_READ,
+                    IOobject::NO_WRITE,
+                    false
+                ),
                 mesh(),
-                IOobject::NO_READ,
-                IOobject::NO_WRITE,
-                true
-            ),
-            mesh(),
-            dimensionedScalar("half", dimless, 0.5)
+                dimensionedScalar("half", dimless, 0.5)
+            )
         );
-        wPtr->store();
     }
-    surfaceScalarField& ownWeightField =
-        const_cast<surfaceScalarField&>
-        (
-            mesh().lookupObject<surfaceScalarField>(weightName)
-        );
+    surfaceScalarField& ownWeightField = materialInterfaceOwnerWeightPtr_();
+    ownWeightField = dimensionedScalar("half", dimless, 0.5);
     scalarField& ownWeightI = primitiveFieldRef(ownWeightField);
 
     for (label faceI = 0; faceI < mesh().nInternalFaces(); ++faceI)
@@ -3939,34 +3948,32 @@ void Foam::solidModel::addInterfaceStabilisation
     // interfaceStabilisationScale(): add the difference
     const scalar extra = interfaceScale/scale - 1.0;
 
-    // Register the factor interfaceScale/scale on the interface faces, so
-    // that the high-order Jacobian (hofvm::insertAlphaStabIntoPETScMatrix)
-    // scales those faces alike
+    // The factor interfaceScale/scale on the interface faces, which the
+    // high-order Jacobian (hofvm::insertAlphaStabIntoPETScMatrix) is given so
+    // that it scales those faces alike
     {
-        const word name("materialInterfaceStabMultiplier");
-        if (!mesh().foundObject<surfaceScalarField>(name))
+        if (materialInterfaceStabMultiplierPtr_.empty())
         {
-            surfaceScalarField* mPtr = new surfaceScalarField
+            materialInterfaceStabMultiplierPtr_.set
             (
-                IOobject
+                new surfaceScalarField
                 (
-                    name,
-                    mesh().time().timeName(),
+                    IOobject
+                    (
+                        "materialInterfaceStabMultiplier",
+                        mesh().time().timeName(),
+                        mesh(),
+                        IOobject::NO_READ,
+                        IOobject::NO_WRITE,
+                        false
+                    ),
                     mesh(),
-                    IOobject::NO_READ,
-                    IOobject::NO_WRITE,
-                    true
-                ),
-                mesh(),
-                dimensionedScalar("one", dimless, 1.0)
+                    dimensionedScalar("one", dimless, 1.0)
+                )
             );
-            mPtr->store();
         }
-        surfaceScalarField& mult =
-            const_cast<surfaceScalarField&>
-            (
-                mesh().lookupObject<surfaceScalarField>(name)
-            );
+        surfaceScalarField& mult = materialInterfaceStabMultiplierPtr_();
+        mult = dimensionedScalar("one", dimless, 1.0);
         const boolList& interfaceFaces =
             displacementLeastSquares().stencil().materialInterfaceFace();
         scalarField& mI = primitiveFieldRef(mult);
@@ -4058,6 +4065,26 @@ void Foam::solidModel::addInterfaceStabilisation
             }
         }
     }
+}
+
+
+const Foam::surfaceScalarField*
+Foam::solidModel::materialInterfaceOwnerWeight() const
+{
+    return
+        materialInterfaceOwnerWeightPtr_.empty()
+      ? nullptr
+      : &materialInterfaceOwnerWeightPtr_();
+}
+
+
+const Foam::surfaceScalarField*
+Foam::solidModel::materialInterfaceStabMultiplier() const
+{
+    return
+        materialInterfaceStabMultiplierPtr_.empty()
+      ? nullptr
+      : &materialInterfaceStabMultiplierPtr_();
 }
 
 
@@ -4642,6 +4669,8 @@ void Foam::solidModel::clearLeastSquaresData()
     gradDQuadNeiPtr_.clear();
     gradDQuadNei0Ptr_.clear();
     sigmaQuadNeiPtr_.clear();
+    materialInterfaceOwnerWeightPtr_.clear();
+    materialInterfaceStabMultiplierPtr_.clear();
     leastSquaresReconstruction::New(mesh()).clear();
 }
 
