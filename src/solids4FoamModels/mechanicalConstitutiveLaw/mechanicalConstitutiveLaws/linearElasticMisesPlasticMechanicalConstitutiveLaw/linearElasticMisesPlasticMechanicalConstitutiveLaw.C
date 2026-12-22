@@ -228,6 +228,26 @@ Foam::linearElasticMisesPlasticMechanicalConstitutiveLaw::radialReturn
         const scalar denom = 3.0*mu + Hp_;
         dLambda = fTrial/max(denom, SMALL);
         curSigmaY = sigmaYTrial + Hp_*dLambda;
+
+        // The closed form does not hold outside the range of the table, where
+        // the yield stress is as outOfBounds sets it. The table then gives
+        // another yield stress, and the Newton loop is used
+        if
+        (
+            mag(yieldStress(epsilonPEq0 + dLambda) - curSigmaY)
+          > 1e-10*sigmaYTrial
+        )
+        {
+            newtonLoop
+            (
+                dLambda,
+                curSigmaY,
+                epsilonPEq0,
+                qTrial,
+                mu,
+                maxMagDEpsilon
+            );
+        }
     }
 
     // Plastic flow, with dLambda the equivalent plastic strain increment:

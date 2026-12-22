@@ -496,6 +496,31 @@ void Foam::neoHookeanElasticMisesPlasticMechanicalConstitutiveLaw::evaluate
                     dLambda /= 1.0 + Hp_/(3.0*muBar);
                     curSigmaY = sigmaYOld + sqrt(2.0/3.0)*dLambda*Hp_;
                 }
+
+                // The closed form does not hold outside the range of the
+                // table, where the yield stress is as outOfBounds sets it.
+                // The table then gives another yield stress, and the Newton
+                // loop is used, normalised by the trial elastic strain of
+                // this point
+                const scalar tableSigmaY =
+                    yieldStress
+                    (
+                        epsilonPEq0[i] + sqrt(2.0/3.0)*dLambda, 1.0
+                    );
+
+                if (mag(tableSigmaY - curSigmaY) > 1e-10*sigmaYOld)
+                {
+                    newtonLoop
+                    (
+                        dLambda,
+                        curSigmaY,
+                        epsilonPEq0[i],
+                        magSTrial,
+                        muBar,
+                        Ji,
+                        mag(bEbarTrial)
+                    );
+                }
             }
         }
 

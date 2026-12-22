@@ -1975,6 +1975,15 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `linearElasticMisesPlastic` and `neoHookeanElasticMisesPlastic` return to
+  the right yield stress outside the range of a two-point hardening table
+  (#920). They used the slope of the table past its ends, so with
+  `outOfBounds clamp` or `warn` the stress was too high: by 20% in a check
+  with a slope of 10 GPa and a table that ends at a plastic strain of 0.01,
+  and by 30% in one large step. `outOfBounds error` did not stop the run in
+  the step that passed the end. Cases whose plastic strain stays within the
+  table are unchanged. The new test application
+  `Test-misesPlasticHardeningTable` checks both laws.
 - The `solidSpringDashpot` finite-volume condition evaluates the normal
   and tangential traction per face. The previous field expression could
   give different tractions when the same patch was decomposed.

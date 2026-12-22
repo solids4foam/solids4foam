@@ -80,6 +80,12 @@ forward-difference derivative and stops when the correction, relative to the
 largest `mag(bEbarTrial)` over this law's points on all processors, falls
 below `NewtonLoopTol`; a warning is printed if `NewtonMaxIter` is reached.
 
+Outside the range of the table the yield stress is as `outOfBounds` sets it:
+constant with `clamp` or `warn`. The closed form for two rows does not hold
+there, so a step whose end it does not describe is returned by the Newton
+iteration, with the correction taken relative to `mag(bEbarTrial)` at the
+point.
+
 ### Model options
 
 | Entry | Required | Default | Description |

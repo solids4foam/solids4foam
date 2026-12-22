@@ -198,6 +198,7 @@ REGRESSION_TESTS=(
     "../applications/test/LemaitreDamageMechanicalConstitutiveLaw/case"
     "../applications/test/GTNPlasticMechanicalConstitutiveLaw/case"
     "../applications/test/phaseFieldFractureMechanicalConstitutiveLaw/case"
+    "../applications/test/misesPlasticHardeningTable/case"
     "../applications/test/immersedSurfaceTraction/case"
     "../applications/test/circulationNetworkChecks/case"
     "../applications/test/bdfDdtMovingMesh/case"
