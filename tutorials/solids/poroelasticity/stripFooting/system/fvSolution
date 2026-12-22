@@ -42,10 +42,11 @@ solvers
 
 relaxationFactors
 {
-    // The D equation is not under-relaxed. On OpenFOAM, fvMatrix::relax, with
-    // any factor, also slows down the displacement components that a symmetry
-    // or fixedDisplacementZeroShear patch leaves free, and the outer loop then
-    // needs about twenty times as many correctors
+    // The equations are not under-relaxed. The pore pressure does not need it.
+    // For D on OpenFOAM, fvMatrix::relax, with any factor, also slows down the
+    // displacement components that a symmetry or fixedDisplacementZeroShear
+    // patch leaves free, and the outer loop then needs about twenty times as
+    // many correctors
 
     // Under-relaxating the D field by 0.1-0.9 can improve convergence in some
     // cases
