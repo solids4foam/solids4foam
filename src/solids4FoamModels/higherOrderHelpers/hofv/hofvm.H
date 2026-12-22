@@ -176,8 +176,8 @@ namespace hofvm
         const label colOffset = 0
     );
 
-    //- Add the high-order alpha-stabilisation derivative to the PETSc matrix
-    //  Serial implementation; for now no contribution is inserted in parallel.
+    //- Add the high-order alpha-stabilisation derivative to the PETSc matrix,
+    //  on internal and processor faces.
     //  interfaceStabMultiplier, required with more than one material, is the
     //  factor by which the residual scales the stabilisation of each face
     //  between two materials, internal and processor
