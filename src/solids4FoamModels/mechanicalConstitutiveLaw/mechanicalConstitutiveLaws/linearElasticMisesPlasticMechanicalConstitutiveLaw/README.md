@@ -71,7 +71,9 @@ constant with `clamp` or `warn`. The closed form for two rows does not hold
 there, so a step whose end it does not describe is returned by the Newton
 iteration. For two rows, an iterate that leaves the interval known to hold
 the solution is replaced by the midpoint of the interval, so that a steep
-table does not make the iteration cycle.
+table does not make the iteration cycle. With `repeat` and a softening
+table the yield stress jumps upwards at the end of the table, so a step can
+have no solution; the stress returned there lies off the yield surface.
 
 ### Model options
 
