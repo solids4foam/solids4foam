@@ -22,6 +22,7 @@ License
 #include "Switch.H"
 #include "dimensionedSymmTensor.H"
 #include "diagTensor.H"
+#include "eig3.H"
 #ifdef OPENFOAM_NOT_EXTEND
     #include "mathematicalConstants.H"
 #else
@@ -48,282 +49,20 @@ namespace Foam
 // * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
 
 void Foam::linearElasticMohrCoulombPlasticMechanicalConstitutiveLaw::
-calculateEigens
-(
-    vector& sigma_prin,
-    tensor& ev,
-    const symmTensor sigma
-) const
-{
-    // Check for a zero stress tensor
-    if (mag(sigma) < SMALL)
-    {
-        ev = I;
-
-        return;
-    }
-
-    scalar i = 0;
-    scalar ii = 0;
-    scalar iii = 0;
-
-    if
-    (
-        (
-            mag(sigma.xy()) + mag(sigma.xz()) + mag(sigma.xy())
-          + mag(sigma.yz()) + mag(sigma.xz()) + mag(sigma.yz())
-        ) < 1e-6*(mag(sigma.xx()) + mag(sigma.yy()) + mag(sigma.zz()))
-        )
-    {
-        // Diagonal matrix
-        i = sigma.xx();
-        ii = sigma.yy();
-        iii = sigma.zz();
-    }
-    else
-    {
-        const scalar a = -sigma.xx() - sigma.yy() - sigma.zz();
-
-        const scalar b =
-            sigma.xx()*sigma.yy()
-          + sigma.xx()*sigma.zz()
-          + sigma.yy()*sigma.zz()
-          - sigma.xy()*sigma.xy()
-          - sigma.xz()*sigma.xz()
-          - sigma.yz()*sigma.yz();
-
-        const scalar c =
-          - sigma.xx()*sigma.yy()*sigma.zz()
-          - sigma.xy()*sigma.yz()*sigma.xz()
-          - sigma.xz()*sigma.xy()*sigma.yz()
-          + sigma.xz()*sigma.yy()*sigma.xz()
-          + sigma.xy()*sigma.xy()*sigma.zz()
-          + sigma.xx()*sigma.yz()*sigma.yz();
-
-        // If there is a zero root
-        if (mag(c) < SMALL)
-        {
-            const scalar disc = Foam::max(sqr(a) - 4*b, 0.0);
-
-            WarningIn("linearElasticMohrCoulombPlastic::calculateEigens(...)")
-                << "Stress tensor has a zero root!" << endl;
-
-            const scalar q = -0.5*Foam::sqrt(max(scalar(0), disc));
-
-            i = 0;
-            ii = -0.5*a + q;
-            iii = -0.5*a - q;
-        }
-        else
-        {
-            const scalar Q = (a*a - 3.0*b)/9.0;
-            const scalar R = (2.0*a*a*a - 9.0*a*b + 27.0*c)/54.0;
-
-            const scalar R2 = sqr(R);
-            const scalar Q3 = pow3(Q);
-
-            // Three different real roots
-            if (R2 < Q3)
-            {
-                const scalar sqrtQ = Foam::sqrt(Q);
-                const scalar theta = Foam::acos(R/(Q*sqrtQ));
-
-                const scalar m2SqrtQ = -2*sqrtQ;
-                const scalar aBy3 = a/3;
-
-                i = m2SqrtQ*Foam::cos(theta/3) - aBy3;
-#ifdef OPENFOAM_NOT_EXTEND
-                ii =
-                    m2SqrtQ
-                   *Foam::cos((theta + constant::mathematical::twoPi)/3.0)
-                  - aBy3;
-                iii =
-                    m2SqrtQ
-                   *Foam::cos((theta - constant::mathematical::twoPi)/3.0)
-                  - aBy3;
-#else
-                ii =
-                    m2SqrtQ*Foam::cos((theta + mathematicalConstant::twoPi)/3.0)
-                  - aBy3;
-                iii =
-                    m2SqrtQ*Foam::cos((theta - mathematicalConstant::twoPi)/3.0)
-                  - aBy3;
-#endif
-            }
-            else
-            {
-                const scalar A = Foam::cbrt(R + Foam::sqrt(R2 - Q3));
-
-                // Three equal real roots
-                if (A < SMALL)
-                {
-                    const scalar root = -a/3;
-                    i = root;
-                    ii = root;
-                    iii = root;
-                }
-                else
-                {
-                    // Complex roots
-                    WarningIn
-                    (
-                        "linearElasticMohrCoulombPlastic::calculateEigens(...)"
-                    )   << "Complex eigenvalues detected for symmTensor: "
-                        << sigma << nl << "Setting roots to zero!" << endl;
-
-                    i = 0;
-                    ii = 0;
-                    iii = 0;
-                }
-            }
-        }
-    }
-
-    // Sort the eigenvalues into ascending order
-
-    if (mag(i) > mag(ii))
-    {
-        Swap(i, ii);
-    }
-
-    if (mag(ii) > mag(iii))
-    {
-        Swap(ii, iii);
-    }
-
-    if (mag(i) > mag(ii))
-    {
-        Swap(i, ii);
-    }
-
-    sigma_prin[0] = i;
-    sigma_prin[1] = ii;
-    sigma_prin[2] = iii;
-
-    for (int j = 0; j < 3; j++)
-    {
-        if (mag(sigma_prin[j]) < SMALL)
-        {
-            if (j == 0)
-            {
-                ev[j*3 + 0] = 1;
-                ev[j*3 + 1] = 0;
-                ev[j*3 + 2] = 0;
-            }
-            else if (j == 1)
-            {
-                ev[j*3 + 0] = 0;
-                ev[j*3 + 1] = 1;
-                ev[j*3 + 2] = 0;
-            }
-            else
-            {
-                ev[j*3 + 0] = 0;
-                ev[j*3 + 1] = 0;
-                ev[j*3 + 2] = 1;
-            }
-        }
-        else
-        {
-            const symmTensor A = symmTensor(sigma - sigma_prin[j]*I);
-
-            // Calculate the sub-determinants of the 3 components
-            const scalar sd0 = A.yy()*A.zz() - A.yz()*A.yz();
-            const scalar sd1 = A.xx()*A.zz() - A.xz()*A.xz();
-            const scalar sd2 = A.xx()*A.yy() - A.xy()*A.xy();
-
-            const scalar magSd0 = mag(sd0);
-            const scalar magSd1 = mag(sd1);
-            const scalar magSd2 = mag(sd2);
-
-            // Evaluate the eigenvector using the largest sub-determinant
-            if ((magSd0 > magSd1) && (magSd0 > magSd2) && (magSd0 > SMALL))
-            {
-                vector newEv =
-                    vector
-                    (
-                        1,
-                        (A.yz()*A.xz() - A.zz()*A.xy())/sd0,
-                        (A.yz()*A.xy() - A.yy()*A.xz())/sd0
-                    );
-                newEv /= mag(newEv);
-
-                ev[j*3] = newEv[0];
-                ev[j*3+1] = newEv[1];
-                ev[j*3+2] = newEv[2];
-            }
-            else if ((magSd1 > magSd2) && (magSd1 > SMALL))
-            {
-                vector newEv =
-                    vector
-                    (
-                        (A.xz()*A.yz() - A.zz()*A.xy())/sd1,
-                        1,
-                        (A.xz()*A.xy() - A.xx()*A.yz())/sd1
-                    );
-                newEv /= mag(newEv);
-
-                ev[j*3] = newEv[0];
-                ev[j*3 + 1] = newEv[1];
-                ev[j*3 + 2] = newEv[2];
-            }
-            else if (magSd2 > SMALL)
-            {
-                vector newEv =
-                    vector
-                    (
-                        (A.xy()*A.yz() - A.yy()*A.xz())/sd2,
-                        (A.xy()*A.xz() - A.xx()*A.yz())/sd2,
-                        1
-                    );
-                newEv /= mag(newEv);
-
-                ev[j*3] = newEv[0];
-                ev[j*3 + 1] = newEv[1];
-                ev[j*3 + 2] = newEv[2];
-            }
-            else
-            {
-                WarningIn
-                (
-                    "linearElasticMohrCoulombPlastic::calculateEigens(...)"
-                )   << "Strange things detected for stress tensor: "
-                    << sigma << nl
-                    << "Setting eigenvectors to (0, 0, 0)" << endl;
-
-                ev[j*3] = 0;
-                ev[j*3 + 1] = 0;
-                ev[j*3 + 2] = 0;
-            }
-        }
-    }
-}
-
-
-void Foam::linearElasticMohrCoulombPlasticMechanicalConstitutiveLaw::
 calculateStress
 (
     symmTensor& sigma,
     scalar& activeYield
 ) const
 {
-    // Principal stresses
+    // Principal stresses, and principal directions as the rows of ev. eig3
+    // gives orthonormal directions for equal principal stresses as well
     vector sigma_prin = vector::zero;
-
-    // Principal directions
     tensor ev = tensor::zero;
 
     activeYield = 0;
 
-    for (int i = 0; i < 6; i++)
-    {
-        if (sigma[i] > SMALL)
-        {
-            sigma[i] += (i + 1)*(1e-6)*sigma[i];
-        }
-    }
-
-    calculateEigens(sigma_prin, ev, sigma);
+    eig3::eigen_decomposition(sigma, ev, sigma_prin);
 
     // Re-order the principal stresses
     scalar sigma1 = sigma_prin[0];
@@ -371,22 +110,30 @@ calculateStress
     {
         // Determine the return type
 
-        // Calculate the boundary planes
+        // Calculate the boundary planes, from the principal stresses in
+        // descending order, for which the edges are defined
         const scalar t1 =
-            (r_lg1_ & (invC_ & (sigma_prin - sigma_a_)))
+            (r_lg1_ & (invC_ & (sigmaB - sigma_a_)))
             /(r_lg1_ & (invC_ & r_lf1_));
 
         const scalar t2 =
-            (r_lg2_ & (invC_ & (sigma_prin - sigma_a_)))
+            (r_lg2_ & (invC_ & (sigmaB - sigma_a_)))
             /(r_lg2_ & (invC_ & r_lf2_));
 
-        const scalar p_12 = (rp_^r_lf1_) & (sigma_prin - sigma_a_);
+        const scalar p_12 = (rp_^r_lf1_) & (sigmaB - sigma_a_);
 
-        const scalar p_13 = (rp_^r_lf2_) & (sigma_prin - sigma_a_);
+        const scalar p_13 = (rp_^r_lf2_) & (sigmaB - sigma_a_);
 
         // Compute the stress field based on the correct return type
 
-        if ((p_12 >= 0) && (p_13 <= 0))
+        if ((t1 > 0) && (t2 > 0))
+        {
+            // Beyond the apex along both edges: neither the plane nor an
+            // edge has an admissible return. If one has, t1 or t2 is not
+            // positive for any dilation angle up to the friction angle
+            sigmaB = sigma_a_;
+        }
+        else if ((p_12 >= 0) && (p_13 <= 0))
         {
             sigmaB -= f*rp_;
         }
@@ -398,8 +145,9 @@ calculateStress
         {
             sigmaB = t2*r_lf2_ + sigma_a_;
         }
-        else if ((t1 > 0) && (t2 > 0))
+        else
         {
+            // At the apex to within round-off
             sigmaB = sigma_a_;
         }
 

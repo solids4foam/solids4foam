@@ -33,7 +33,9 @@ FoamFile
 // ArosticaEtAl2025 tutorials' set-up) over viscousHolzapfelOgden, so that the
 // objectivity check sees a nonzero tabulated tension on that law too. The two
 // plasticity laws give yieldBounds, the initial yield stress and the last of
-// the hardening table
+// the hardening table. linearElasticMohrCoulombPlastic appears with no
+// dilation, with associated flow and in between, as the regions of its return
+// mapping depend on the dilation angle
 
 linearElastic
 {
@@ -90,6 +92,7 @@ linearElasticMohrCoulombPlastic
     finiteStrain    no;
     isotropic       yes;
     linear          no;
+    mohrCoulomb     yes;
     law
     {
         type            linearElasticMohrCoulombPlastic;
@@ -98,6 +101,42 @@ linearElasticMohrCoulombPlastic
         nu              nu [0 0 0 0 0 0 0] 0.3;
         frictionAngle   frictionAngle [0 0 0 0 0 0 0] 30;
         dilationAngle   dilationAngle [0 0 0 0 0 0 0] 0;
+        cohesion        cohesion [1 -1 -2 0 0 0 0] 1e5;
+    }
+}
+
+linearElasticMohrCoulombPlasticAssociated
+{
+    finiteStrain    no;
+    isotropic       yes;
+    linear          no;
+    mohrCoulomb     yes;
+    law
+    {
+        type            linearElasticMohrCoulombPlastic;
+        rho             rho [1 -3 0 0 0 0 0] 2000;
+        E               E [1 -1 -2 0 0 0 0] 20e6;
+        nu              nu [0 0 0 0 0 0 0] 0.3;
+        frictionAngle   frictionAngle [0 0 0 0 0 0 0] 30;
+        dilationAngle   dilationAngle [0 0 0 0 0 0 0] 30;
+        cohesion        cohesion [1 -1 -2 0 0 0 0] 1e5;
+    }
+}
+
+linearElasticMohrCoulombPlasticDilation
+{
+    finiteStrain    no;
+    isotropic       yes;
+    linear          no;
+    mohrCoulomb     yes;
+    law
+    {
+        type            linearElasticMohrCoulombPlastic;
+        rho             rho [1 -3 0 0 0 0 0] 2000;
+        E               E [1 -1 -2 0 0 0 0] 20e6;
+        nu              nu [0 0 0 0 0 0 0] 0.3;
+        frictionAngle   frictionAngle [0 0 0 0 0 0 0] 20;
+        dilationAngle   dilationAngle [0 0 0 0 0 0 0] 5;
         cohesion        cohesion [1 -1 -2 0 0 0 0] 1e5;
     }
 }
