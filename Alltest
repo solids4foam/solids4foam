@@ -82,18 +82,14 @@ die()
 
 # List of regression test directories (relative to tutorials/)
 #
-# Every tutorial with a regressionTest.sh is listed, except three whose scripts
-# are run by hand:
+# Every tutorial with a regressionTest.sh is listed, except two whose scripts are
+# run by hand:
 #   fluidSolidInteraction/cerebralAneurysm, which meshes with cfMesh's
 #     cartesianMesh and fails, rather than skipping, where that cannot run
 #   fluidSolidInteraction/pulmonaryArteries, which also meshes with
 #     cartesianMesh, and runs three prestress passes and five FSI time steps
 #     on four processes, taking about nine minutes
-#   solids/poroelasticity/suctionCaission, which takes about eleven minutes,
-#     and whose stress band holds on OpenFOAM.com and OpenFOAM.org but not on
-#     foam-extend, where the case reads 7.2e5 against [1.5e6, 2.2e6], as the
-#     removed legacy model also did
-# These three get the smoke test instead.
+# These two get the smoke test instead.
 REGRESSION_TESTS=(
     "solids/elastoplasticity/perforatedPlate"
     "solids/elastoplasticity/cooksMembrane"
@@ -151,6 +147,7 @@ REGRESSION_TESTS=(
     "solids/multiMaterial/multiMaterialPlate"
     "solids/poroelasticity/rodAndSeabed"
     "solids/poroelasticity/stripFooting"
+    "solids/poroelasticity/suctionCaission"
     "solids/poroelasticity/terzaghiConsolidation"
     "solids/thermoelasticity/hotSphere"
     "solids/thermoelasticity/slabCooling"
