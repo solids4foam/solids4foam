@@ -170,7 +170,6 @@ Foam::fv::leastSquaresS4fGrad<Type>::calcGrad
     const tmp<Field<Type>> tWideValues(lsv.wideStencilValues(internalValues));
     const Field<Type>& wideValues = tWideValues();
 
-
     forAll(wideCells, wcI)
     {
         const label cellI = wideCells[wcI];

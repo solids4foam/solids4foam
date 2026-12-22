@@ -75,7 +75,9 @@ class leastSquaresS4fVectors
         mutable List<vectorList> wideVectors_;
 
 #ifdef OPENFOAM_COM
-        //- Distribution map for point neighbours on other processors
+        //- Distribution map for point neighbours on other processors. It and
+        //  wideStencil_ depend only on the mesh topology and the materials, so
+        //  they are kept when the points move, unless wideCells_ changes
         mutable autoPtr<mapDistribute> wideMap_;
 
 #endif
@@ -93,13 +95,9 @@ class leastSquaresS4fVectors
         void calcLeastSquaresVectors() const;
 
 #ifdef OPENFOAM_COM
-        //- Build the wide stencil across processor interfaces and collect
-        //  the neighbour cell centres
-        void makeDistributedWideStencil
-        (
-            const labelList& materialID,
-            vectorField& centres
-        ) const;
+        //- Build the wide stencil across processor interfaces, and its
+        //  distribution map
+        void makeDistributedWideStencil(const labelList& materialID) const;
 #endif
 
         //- Replace the face stencil by the wider point-cell stencil in cells

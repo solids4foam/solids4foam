@@ -714,8 +714,7 @@ void Foam::leastSquaresS4fVectors::calcLeastSquaresVectors() const
 #ifdef OPENFOAM_COM
 void Foam::leastSquaresS4fVectors::makeDistributedWideStencil
 (
-    const labelList& materialID,
-    vectorField& centres
+    const labelList& materialID
 ) const
 {
     const fvMesh& mesh = this->mesh();
@@ -772,8 +771,6 @@ void Foam::leastSquaresS4fVectors::makeDistributedWideStencil
 
         compact.setSize(n);
     }
-
-    centres = wideStencilValues(mesh.C().primitiveField());
 }
 #endif
 
@@ -851,10 +848,32 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
             << returnReduce(maxCond, maxOp<scalar>()) << endl;
     }
 
+    labelList wideCells(nWide);
+    forAll(cellToWide, cellI)
+    {
+        if (cellToWide[cellI] != -1)
+        {
+            wideCells[cellToWide[cellI]] = cellI;
+        }
+    }
+
 #ifdef OPENFOAM_COM
-    wideMap_.clear();
+    // This object is deleted when the topology changes, so a map from an
+    // earlier call is valid as long as every processor widens the same cells
+    const bool keepStencil =
+        returnReduce
+        (
+            wideMap_.valid() && wideCells == wideCells_,
+            andOp<bool>()
+        );
+
+    if (!keepStencil)
+    {
+        wideMap_.clear();
+    }
 #endif
-    wideCells_.setSize(nWide);
+
+    wideCells_.transfer(wideCells);
     wideStencil_.setSize(nWide);
     wideVectors_.setSize(nWide);
 
@@ -864,14 +883,6 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
     if (returnReduce(nWide, sumOp<label>()) == 0)
     {
         return;
-    }
-
-    forAll(cellToWide, cellI)
-    {
-        if (cellToWide[cellI] != -1)
-        {
-            wideCells_[cellToWide[cellI]] = cellI;
-        }
     }
 
     // Collect the cells sharing at least one point with each flagged cell.
@@ -912,7 +923,12 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
 
     if (distributed)
     {
-        makeDistributedWideStencil(materialID, remoteCentres);
+        if (!keepStencil)
+        {
+            makeDistributedWideStencil(materialID);
+        }
+
+        remoteCentres = wideStencilValues(mesh.C().primitiveField());
     }
 #endif
 
