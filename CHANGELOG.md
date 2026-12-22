@@ -8,6 +8,12 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- `solids/poroelasticity/terzaghiConsolidation` tutorial: one-dimensional
+  consolidation of a soil layer with `poroLinearGeometry`. Its regression test
+  compares the pore pressure and the displacement with Terzaghi's exact
+  solution on two meshes, and checks that the errors fall by a factor of about
+  four. It is the first test of the poroelastic solid model against a known
+  solution.
 - `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
   with the RBF mesh motion solver and its default boundary error blending. On
   the coarse mesh it runs to t = 1 s with a valid mesh, while without the

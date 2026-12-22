@@ -233,6 +233,14 @@ are updated once. `evolve()` always returns `true`.
 
 evaluated with the cell-centred stress and gradient.
 
+### Accuracy
+
+The `terzaghiConsolidation` tutorial compares the model with Terzaghi's exact
+solution for one-dimensional consolidation. With 40 cells through the layer, the
+errors in the pore pressure and the displacement are about 0.1%. They fall by a
+factor of four when the cell size is halved and the time step is divided by
+four.
+
 ### Convergence of the outer loop
 
 The outer loop is slow close to failure. In `stripFooting` a time step takes
@@ -262,3 +270,4 @@ Cases that select `poroLinearGeometry`:
 - `solids/poroelasticity/stripFooting`
 - `solids/poroelasticity/rodAndSeabed`
 - `solids/poroelasticity/suctionCaission`
+- `solids/poroelasticity/terzaghiConsolidation`

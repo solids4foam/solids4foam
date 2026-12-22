@@ -151,6 +151,7 @@ REGRESSION_TESTS=(
     "solids/multiMaterial/multiMaterialPlate"
     "solids/poroelasticity/rodAndSeabed"
     "solids/poroelasticity/stripFooting"
+    "solids/poroelasticity/terzaghiConsolidation"
     "solids/thermoelasticity/hotSphere"
     "solids/thermoelasticity/slabCooling"
     "solids/thermoelasticity/heatedPlatePlaneStress"
