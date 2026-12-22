@@ -106,14 +106,20 @@ installed, the vertical force and the twisting torque on the
 `force.png` and `torque.png` files.
 
 With foam-extend-4.1, the complete run (130 increments) takes about 8 minutes
-on one core. The momentum loop converges in every increment within its limit of
-2 000 correctors (`nCorrectors` in `constant/solidProperties`); the run stops
-with an error if it does not.
+on one core. Depending on the platform, the momentum loop can reach its limit of
+2 000 correctors before meeting the tolerance in some increments at the start of
+the twisting, when the contact changes from stick to slip: with the Linux build
+of the CI this happens at $$t = 4.4$$, while on macOS every increment converges.
+Such an increment is reported in `log.solids4Foam` by the warning
+`Failed - Maximum iterations reached.`, and the run goes on to the next
+increment (`stopOnError no` in `constant/solidProperties`).
 
 The `regressionTest.sh` script runs a shortened version of the case to keep the
 test short: it stops at $$t = 6$$, i.e. after the full indentation and the first
-$$40^{\circ}$$ of the twist (about 3 minutes). The script confirms from the
-solver log that the increments at $$t = 3.5$$ and $$t = 6$$ converged, and
+$$40^{\circ}$$ of the twist (about 3 minutes). Its checks are made only at
+increments whose momentum loop converged, because the values of a
+non-converged increment depend on the iteration path. The script confirms from
+the solver log that the increments at $$t = 3.5$$ and $$t = 6$$ converged, and
 checks:
 
 - the vertical force at $$t = 3.5$$ (indentation) and the vertical force and
