@@ -1589,6 +1589,12 @@ label nonLinGeomUpdatedLagSolid::formJacobian
             );
         }
 
+        // The residual holds the cell averages of the inertia and damping
+        // terms. Their coupling to the stencil cells
+        // (hofvm::cellAverageIntoPETScMatrix) is not added to this matrix,
+        // as it is in the total Lagrangian and linear geometry models: it
+        // has not been verified for the updated Lagrangian model. This
+        // affects only the convergence rate of the linear solver
         fvVectorMatrix transientJ
         (
           - rho()*hofvm::d2dt2(DD)
