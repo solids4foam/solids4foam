@@ -1141,8 +1141,10 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
                 << "    Worst on this processor: cell " << worstCell
                 << ", smallest eigenvalue ratio " << worstRatio << nl
                 << "    Either the body is one cell thick in some direction"
-                << " or, in parallel, the point-cell stencil is truncated at"
-                << " a processor boundary." << nl
+                << " or the point-cell stencil is truncated at a processor"
+                << " boundary, as in parallel on OpenFOAM.org and foam-extend,"
+                << " and on meshes with cyclic or other non-processor coupled"
+                << " patches." << nl
                 << "    This warning is repeated only if the number of such"
                 << " cells grows when the vectors are recomputed on mesh"
                 << " changes." << endl;
@@ -1174,7 +1176,9 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
             << "    Either the cell's own material does not surround it in"
             << " every direction, in which case refine so that at least two"
             << " cells span the material everywhere; or the stencil is"
-            << " truncated at a processor boundary, in which case decompose"
+            << " truncated at a processor boundary, as in parallel on"
+            << " OpenFOAM.org and foam-extend, and on meshes with cyclic or"
+            << " other non-processor coupled patches, in which case decompose"
             << " so that it is not."
             << exit(FatalError);
     }
