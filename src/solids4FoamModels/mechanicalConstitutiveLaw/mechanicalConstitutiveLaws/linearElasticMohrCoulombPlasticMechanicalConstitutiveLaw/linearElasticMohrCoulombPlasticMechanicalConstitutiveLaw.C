@@ -130,7 +130,7 @@ calculateStress
         {
             // Beyond the apex along both edges: neither the plane nor an
             // edge has an admissible return. If one has, t1 or t2 is not
-            // positive for any dilation angle up to the friction angle
+            // positive
             sigmaB = sigma_a_;
         }
         else if ((p_12 >= 0) && (p_13 <= 0))

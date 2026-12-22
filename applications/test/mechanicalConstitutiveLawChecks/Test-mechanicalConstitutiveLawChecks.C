@@ -267,6 +267,7 @@ public:
     }
 };
 
+
 //- The largest error in the stress returned by a Mohr-Coulomb law, relative to
 //  the cohesion, for a principal trial stress whose return is known. The trial
 //  is applied as an elastic strain, along the axes and rotated
@@ -648,8 +649,9 @@ int main(int argc, char *argv[])
             // cohesion
             const scalar l = 0.3*c/mu;
 
-            // The largest principal stress: tensile, then compressive
-            const scalar sigma1[2] = {0.6*apex, -c};
+            // The largest principal stress: tensile, with sigma3 = -h/2, then
+            // compressive
+            const scalar sigma1[2] = {0.5*h/k, -c};
             const char* sign[2] = {"mixed-sign", "compressive"};
 
             for (label i = 0; i < 2; ++i)
