@@ -42,6 +42,8 @@ Description
          small-strain law's at the logarithmic strain.
       6. Inconsistent entries are refused.
       7. The law declares the phase field, with its coefficient.
+      8. With a two-point hardening table, steps that cross its ends, or
+         start past them, return to the yield stress outOfBounds gives.
 
 Author
     Philip Cardiff, UCD.
@@ -841,6 +843,150 @@ int main(int argc, char *argv[])
             "over the length 2 l, and reads it",
             fields.size(), 1
         );
+    }
+
+    // 8. A linear hardening table, past its ends. Under monotonic isochoric
+    // uniaxial strain e the plastic strain r and the equivalent stress q
+    // satisfy q = 3 mu (e - r) = sigmaY(r), whatever the steps
+    {
+        Info<< nl << "8. Past the ends of the hardening table" << endl;
+
+        const string bounded
+        (
+            fracture + elastic
+          + "file \"$FOAM_CASE/constant/boundedLinearHardening\"; "
+            "outOfBounds "
+        );
+
+        auto uniaxial = [](const scalar e)
+        {
+            return diagStrain(e, -0.5*e, -0.5*e);
+        };
+
+        auto equivalentStress = [](const symmTensor& sigma)
+        {
+            return Foam::sqrt(3.0/2.0)*mag(dev(sigma));
+        };
+
+        // The analytical stress: 400 MPa up to r = 0.002, 480 MPa from
+        // r = 0.01, and H = 10 GPa between
+        auto analytical = [&](const scalar e)
+        {
+            const scalar H = 10e9;
+            const scalar r = (3*mu*e - 400e6 + H*0.002)/(3*mu + H);
+
+            return 400e6 + H*(min(max(r, 0.002), 0.01) - 0.002);
+        };
+
+        // The strains lie in the lower flat part, within the table, and in
+        // the upper flat part, twice
+        const scalar strains[4] = {0.003, 0.008, 0.015, 0.025};
+
+        // Steps that cross each end, and one that starts past the upper end
+        directDriver stepped(lawDict(bounded + "clamp;"));
+
+        scalar maxErr = 0;
+        scalar maxErrSingle = 0;
+        scalar Wp = 0;
+        scalar maxErrWp = 0;
+
+        for (label i = 0; i < 4; ++i)
+        {
+            const scalar q = analytical(strains[i]);
+            const scalar r0 = stepped.value("epsilonPEq");
+            const tensor gradD(uniaxial(strains[i]));
+
+            maxErr =
+                max(maxErr, mag(equivalentStress(stepped.step(gradD)) - q)/q);
+
+            Wp += q*(strains[i] - q/(3*mu) - r0);
+            maxErrWp = max(maxErrWp, mag(stepped.value("plasticWork") - Wp)/Wp);
+
+            // In one step from the virgin state
+            directDriver single(lawDict(bounded + "clamp;"));
+
+            maxErrSingle =
+                max
+                (
+                    maxErrSingle,
+                    mag(equivalentStress(single.step(gradD)) - q)/q
+                );
+        }
+
+        check
+        (
+            maxErr <= 1e-10,
+            "with the table clamped, steps across its ends and past its "
+            "upper end return to the clamped yield stress",
+            maxErr, 1e-10
+        );
+
+        check
+        (
+            maxErrSingle <= 1e-10,
+            "with the table clamped, single steps from the virgin state "
+            "return to the clamped yield stress",
+            maxErrSingle, 1e-10
+        );
+
+        check
+        (
+            maxErrWp <= 1e-10,
+            "with the table clamped, the plastic work is that of the clamped "
+            "yield stress",
+            maxErrWp, 1e-10
+        );
+
+        // Repeated past a plastic strain of 1, where sigmaY = 400 MPa + 1 GPa
+        // (r - 1)
+        const string unbounded
+        (
+            fracture + elastic
+          + "file \"$FOAM_CASE/constant/linearHardening\"; outOfBounds "
+        );
+
+        {
+            directDriver law(lawDict(unbounded + "repeat;"));
+
+            const scalar q = equivalentStress(law.step(uniaxial(1.2)));
+            const scalar r = 1.2 - q/(3*mu);
+            const scalar err = mag(q - 400e6 - 1e9*(r - 1))/q;
+
+            check
+            (
+                err <= 1e-10 && r > 1,
+                "with the table repeated, a step past its end returns to the "
+                "repeated yield stress",
+                err, 1e-10
+            );
+        }
+
+        // Refused past the end, and not within the table. FatalError throws,
+        // as set above
+        {
+            directDriver law(lawDict(unbounded + "error;"));
+
+            law.step(uniaxial(0.9));
+
+            bool threw = false;
+
+            try
+            {
+                law.step(uniaxial(1.2));
+            }
+            catch (const Foam::error&)
+            {
+                threw = true;
+            }
+
+            check
+            (
+                threw,
+                "with outOfBounds error, a step past the end of the table is "
+                "refused, and one within it is not",
+                0, 0
+            );
+        }
     }
 
     Info<< nl << "Phase field checks: " << nPass << " passed, " << nFail

@@ -22,10 +22,15 @@ that:
    at the logarithmic strain.
 6. Inconsistent entries are refused.
 7. The law declares the phase field, with its coefficient.
+8. With a two-point hardening table, steps that cross its lower and upper
+   ends, or start past the upper one, return to the clamped yield stress,
+   and so does the plastic work; with `repeat` to the repeated one; and with
+   `error` a step past the end is refused.
 
-The laws read `constant/linearHardening`, `constant/nonlinearHardening` and
-`constant/elastic`, whose yield stress is out of reach, for the brittle
-checks.
+The laws read `constant/linearHardening`, `constant/nonlinearHardening`,
+`constant/boundedLinearHardening`, whose range is short, for the checks past
+its ends, and `constant/elastic`, whose yield stress is out of reach, for the
+brittle checks.
 
 Run it with:
 

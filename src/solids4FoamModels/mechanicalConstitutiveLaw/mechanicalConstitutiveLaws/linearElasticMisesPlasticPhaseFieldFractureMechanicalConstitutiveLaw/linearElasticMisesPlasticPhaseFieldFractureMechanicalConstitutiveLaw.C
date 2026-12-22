@@ -69,21 +69,33 @@ plasticMultiplier
 ) const
 {
     const scalar mu = mu_.value();
-    const scalar fTrial = qTrial - yieldStress(epsilonPEq0);
+    const scalar sigmaY0 = yieldStress(epsilonPEq0);
+    const scalar fTrial = qTrial - sigmaY0;
 
     if (fTrial <= SMALL)
     {
         return 0;
     }
 
-    if (!nonLinearPlasticity_)
-    {
-        return fTrial/(3.0*mu + Hp_);
-    }
-
     //     qTrial - 3 mu DLambda - sigmaY(r0 + DLambda) = 0
     scalar DLambda = 0;
     scalar f = fTrial;
+
+    if (!nonLinearPlasticity_)
+    {
+        DLambda = fTrial/(3.0*mu + Hp_);
+
+        f = qTrial - 3.0*mu*DLambda - yieldStress(epsilonPEq0 + DLambda);
+
+        // The closed form for linear hardening does not hold outside the
+        // range of the table, where the yield stress is as outOfBounds sets
+        // it. The residual is then not zero, and the Newton loop is used
+        if (mag(f) <= 1e-10*sigmaY0)
+        {
+            return DLambda;
+        }
+    }
+
     label iter = 0;
 
     do
@@ -103,7 +115,8 @@ plasticMultiplier
         {
             break;
         }
-    } while (++iter < maxNewtonIter_);
+    }
+    while (++iter < maxNewtonIter_);
 
     if (iter >= maxNewtonIter_)
     {

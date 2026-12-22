@@ -358,7 +358,10 @@ release. For complete commit-level details and contributor information, see the
   brittle model of Miehe et al. The phase field `phaseField` is an
   implicit-gradient field, which may now carry a coefficient: a law names a
   state variable `c` and the solid model solves
-  `c phi - div(l^2 grad(phi)) = source`. Used at finite strain under
+  `c phi - div(l^2 grad(phi)) = source`. A solid model that assembles this
+  equation itself must pass a fourth argument, the coefficient at the cells,
+  to `mechanicalConstitutiveLawManager::implicitGradientSource()`, and use it
+  in place of 1 in the first term. Used at finite strain under
   `logStrain`. `Test-phaseFieldFractureMechanicalConstitutiveLaw` checks it at
   a material point, including the analytical homogeneous brittle response,
   and the tutorial `fracture/flatNotchedBarPhaseField` compares it with

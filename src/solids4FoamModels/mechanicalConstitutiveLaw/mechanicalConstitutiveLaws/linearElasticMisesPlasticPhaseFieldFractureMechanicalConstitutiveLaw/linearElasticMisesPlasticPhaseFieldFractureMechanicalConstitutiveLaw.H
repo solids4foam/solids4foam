@@ -165,18 +165,6 @@ class linearElasticMisesPlasticPhaseFieldFractureMechanicalConstitutiveLaw
             const scalar maxMagDEpsilon
         ) const;
 
-        //- No copy construct
-        linearElasticMisesPlasticPhaseFieldFractureMechanicalConstitutiveLaw
-        (
-            const linearElasticMisesPlasticPhaseFieldFractureMechanicalConstitutiveLaw&
-        ) = delete;
-
-        //- No copy assignment
-        void operator=
-        (
-            const linearElasticMisesPlasticPhaseFieldFractureMechanicalConstitutiveLaw&
-        ) = delete;
-
 
 public:
 

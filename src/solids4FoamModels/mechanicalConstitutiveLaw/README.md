@@ -335,10 +335,13 @@ equation belongs to the solid model:
    crosses into a material that does not read the field.
 
 The law reads the solution as a scalar input at its next evaluation, lagged
-by one outer iteration, which the converged step balances. The field is
-written and read on a restart. It is solved by the updated Lagrangian, total
-Lagrangian and linear geometry total displacement solid models with the
-`implicitSegregated` algorithm; `solidModel::New()` refuses the others.
+by one outer iteration, which the converged step balances. The gradient and
+`l` are those of the mesh: the initial one for the total Lagrangian model,
+and the one at the start of the step for the updated Lagrangian model, whose
+mesh moves with the material. The field is written and read on a restart. It
+is solved by the updated Lagrangian, total Lagrangian and linear geometry
+total displacement solid models with the `implicitSegregated` algorithm;
+`solidModel::New()` refuses the others.
 
 ---
 

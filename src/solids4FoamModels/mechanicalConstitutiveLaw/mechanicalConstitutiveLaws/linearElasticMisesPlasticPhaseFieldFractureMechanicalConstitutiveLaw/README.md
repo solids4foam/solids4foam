@@ -95,6 +95,17 @@ and the `implicitSegregated` algorithm; others refuse the law. The
 irreversibility of the crack is that of its driving force: `H` and `Wp`
 never decrease.
 
+At finite strain, the gradient and the length `l` are those of the mesh the
+solid model solves on. The total Lagrangian model keeps the initial mesh, so
+`l` is a length of the undeformed material. The updated Lagrangian model
+moves the mesh at the end of each step, so `l` is a length in the deformed
+configuration at the start of the step. No transformation is applied between
+the two, so the two models solve different equations where the material
+stretches, and a value of `l` calibrated with one need not suit the other. In
+both, `A` is written with the energies per unit undeformed volume that
+`logStrain` gives, and `Gc` is not transformed. The README of the tutorial
+below compares the two models.
+
 ### Model options
 
 | Entry | Required | Default | Description |
@@ -112,7 +123,11 @@ never decrease.
 stress. A table of two points gives linear hardening, returned in closed
 form; more points give nonlinear hardening, returned by a Newton loop whose
 tolerance and iteration limit are `NewtonLoopTol` (`1e-8`) and
-`NewtonMaxIter` (`200`). Plane stress is not supported.
+`NewtonMaxIter` (`200`). The closed form does not hold outside the range of a
+two-point table, where the yield stress is as `outOfBounds` sets it, so a
+step that ends there is returned by the Newton loop. With `clamp` or `warn`
+the yield stress is constant past either end of the table. Plane stress is
+not supported.
 
 ### State variables
 
@@ -188,7 +203,9 @@ checks that:
   uniaxial strain response is the analytical one, peaking at `A = 1/3` at
   9/16 of the intact stress;
 - under `logStrain`, on a path whose principal directions stay fixed, the
-  Kirchhoff stress equals the small-strain law's at the logarithmic strain.
+  Kirchhoff stress equals the small-strain law's at the logarithmic strain;
+- with a two-point hardening table, steps that cross its ends, or start past
+  them, return to the yield stress that `outOfBounds` gives.
 
 ### References
 
