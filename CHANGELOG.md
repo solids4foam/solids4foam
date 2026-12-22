@@ -2027,6 +2027,10 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `newtonIcoFluid`: the `physics` preconditioner (`pc_type physics`) leaves the
+  convection term out with `convection no`, as the residual does. In a Stokes
+  run at a Courant number of about 3, this halves the number of Krylov
+  iterations. The converged solution does not change (#855).
 - On foam-extend, the previous-time displacement gradient at the face
   quadrature points (`gradDQuad0`) is advanced at the end of each time step,
   as on the other forks. It kept its first value, so from the second time

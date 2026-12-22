@@ -11,6 +11,9 @@ if [[ -f "${SOLIDS4FOAM_SCRIPTS}" ]]; then
     source "${SOLIDS4FOAM_SCRIPTS}"
 fi
 
+# GNU sed, for the in-place edits below
+solids4Foam::requireGnuSed
+
 # ============================================================
 # decayingTaylorGreenVortex regression test
 # Checks the final velocity error norms written by the case.
@@ -32,15 +35,18 @@ echo "============================================================"
 echo
 
 prepare_case() {
-    rm -rf "${CASE_DIR}"
-    mkdir -p "${CASE_DIR}"
+    local case_dir="$1"
+    local item base_item
+
+    rm -rf "${case_dir}"
+    mkdir -p "${case_dir}"
 
     for item in "${SCRIPT_DIR}"/*; do
         base_item=$(basename "${item}")
         if [[ "${base_item}" == "regressionTests" ]]; then
             continue
         fi
-        cp -a "${item}" "${CASE_DIR}/"
+        cp -a "${item}" "${case_dir}/"
     done
 }
 
@@ -57,7 +63,7 @@ for arg in "$@"; do
 done
 
 if [ "$CHECK_ONLY" = false ]; then
-    prepare_case
+    prepare_case "${CASE_DIR}"
     ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
     ( cd "${CASE_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 )
 else
@@ -206,6 +212,63 @@ check_high_order "Stokes" stokes log.highOrderStokes \
 check_high_order "Navier-Stokes" navierStokes log.highOrderNavierStokes \
     "3 4.02878e-05 6.26473e-05" \
     "4 1.78743e-06 3.55526e-06"
+
+# Check that the physics preconditioner of newtonIcoFluid (pc_type physics)
+# leaves the convection term out with 'convection no': 10 time steps of the
+# Stokes equations on the static mesh, at a Courant number of about 3,
+# take 124 Krylov iterations with OpenFOAM-v2512. They take over 250 if the
+# preconditioner includes the convection term, which the residual does not
+PHYSICS_KRYLOV_MAX=180
+physics_dir="${REGRESSION_ROOT}/stokesPhysics"
+physics_log="${physics_dir}/log.solids4Foam"
+
+if [ "$CHECK_ONLY" = false ]; then
+    prepare_case "${physics_dir}"
+    (
+        cd "${physics_dir}"
+        ./Allclean > /dev/null 2>&1 || true
+        ln -nsf dynamicMeshDict.static constant/dynamicMeshDict
+        "${SOLIDS4FOAM_SED}" -i \
+            "s/^\([[:space:]]*\)predictor no;/&\n\1convection no;/" \
+            constant/fluidProperties
+        "${SOLIDS4FOAM_SED}" -i "s/ 0\.1;/ 0.01;/" constant/transportProperties
+        "${SOLIDS4FOAM_SED}" -i -e "s/^deltaT .*/deltaT 0.1;/" \
+            -e "s/^endTime .*/endTime 1;/" system/controlDict
+        "${SOLIDS4FOAM_SED}" -i \
+            -e "/^ddtSchemes/,/^}/ s/^{/{\n    ddt(dU) backward;/" \
+            -e "/^gradSchemes/,/^}/ s/^{/{\n    grad(dU) leastSquares;\n    grad(dp) leastSquares;/" \
+            system/fvSchemes
+        "${SOLIDS4FOAM_SED}" -i \
+            -e "s/ksp_type lgmres;/ksp_type fgmres;/" \
+            -e "s/ksp_rtol .*/ksp_rtol \"1e-6\";/" \
+            -e "s/ pc_type fieldsplit;/ pc_type physics; pc_physics_type model;/" \
+            -e "/^solvers/,/^{/ s/^{/{\n    dU { solver PBiCGStab; preconditioner DILU; tolerance 0; relTol 1e-3; }\n    dp { solver PCG; preconditioner DIC; tolerance 0; relTol 1e-3; }/" \
+            system/fvSolution
+        ./Allrun > "${ALLRUN_LOGFILE}" 2>&1
+    ) || true
+fi
+
+if ! grep -q "^End" "${physics_log}" 2> /dev/null \
+    || ! grep -q "convection *no;" "${physics_dir}/constant/fluidProperties" \
+    || ! grep -q "pc_type physics;" "${physics_dir}/system/fvSolution"
+then
+    echo "FAIL: physics preconditioner: the Stokes case did not run;" \
+        "see ${physics_dir}/${ALLRUN_LOGFILE}"
+    failures=$((failures + 1))
+else
+    krylov=$(awk '/Linear solve converged/ {n += $NF; s++}
+        END {print (s >= 10 ? n : "")}' "${physics_log}")
+    if [[ -n "${krylov}" ]] && (( krylov <= PHYSICS_KRYLOV_MAX )); then
+        echo "PASS: physics preconditioner: ${krylov} Krylov iterations"
+    else
+        echo "FAIL: physics preconditioner: '${krylov}' Krylov iterations," \
+            "more than ${PHYSICS_KRYLOV_MAX}"
+        failures=$((failures + 1))
+    fi
+    if [ "$CHECK_ONLY" = false ]; then
+        ( cd "${physics_dir}" && ./Allclean > /dev/null 2>&1 ) || true
+    fi
+fi
 
 if [ "$CHECK_ONLY" = false ]; then
     ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
