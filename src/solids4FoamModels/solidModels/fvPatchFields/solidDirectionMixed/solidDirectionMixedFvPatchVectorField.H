@@ -68,6 +68,8 @@ protected:
         //- Read the optional nonOrthogonalCorrections, secondOrder and
         //  limitCoeff entries, for derived classes that are not constructed
         //  from the dictionary constructor of this class
+        //  Unlike that constructor, this does not apply snGradLimitCoeff of
+        //  the solid model, as the model may not exist yet
         void readOptions(const dictionary& dict);
 
 

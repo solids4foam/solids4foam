@@ -54,14 +54,15 @@ namespace Foam
     convergenceParameters readConvergenceParameters(const dictionary& dict);
 
     //- Is the norm finite, i.e. neither NaN nor infinite?
-    //  The bits are examined, rather than calling std::isfinite, which
-    //  compilers may replace with "true" under -ffast-math
-    bool isFiniteNorm(const scalar& norm);
+    //  The bits are examined, rather than calling std::isfinite, which GCC
+    //  replaces with "true" under -ffast-math. Clang-based compilers may
+    //  remove this test too with that flag, which solids4foam does not set
+    bool isFiniteNorm(const scalar norm);
 
     //- Stop with a FatalError if the norm is NaN or infinite
     //  For the convergence checks: a comparison with NaN is always false, so
     //  NaN can pass as converged, or be dropped by max and min
-    void checkFiniteNorm(const word& name, const scalar& norm);
+    void checkFiniteNorm(const word& name, const scalar norm);
 
     //- Solve the equation and return the initial residual norm
     //  In foam-extend, solve() returns the largest residual of the components,

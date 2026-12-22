@@ -80,7 +80,7 @@ displacementOrTractionFvPatchVectorField
     const scalarField mappedT(mapper(t));
     forAll(mappedT, i)
     {
-        specifyNormalDirection_[i] = label(mappedT[i]);
+        specifyNormalDirection_[i] = label(round(mappedT[i]));
     }
 }
 #else
@@ -294,7 +294,7 @@ void displacementOrTractionFvPatchVectorField::autoMap
     specifyNormalDirection_.setSize(t.size());
     forAll(t, i)
     {
-        specifyNormalDirection_[i] = t[i];
+        specifyNormalDirection_[i] = label(round(t[i]));
     }
 #else
     constantDisplacement_.autoMap(m);

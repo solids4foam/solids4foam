@@ -49,7 +49,7 @@ convergenceParameters readConvergenceParameters(const dictionary& dict)
 }
 
 
-bool isFiniteNorm(const scalar& norm)
+bool isFiniteNorm(const scalar norm)
 {
     const double value = norm;
     std::uint64_t bits = 0;
@@ -60,7 +60,7 @@ bool isFiniteNorm(const scalar& norm)
 }
 
 
-void checkFiniteNorm(const word& name, const scalar& norm)
+void checkFiniteNorm(const word& name, const scalar norm)
 {
     if (!isFiniteNorm(norm))
     {
