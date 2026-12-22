@@ -162,7 +162,10 @@ public:
             return wideCells_;
         }
 
-        //- Return the point-cell stencil of each cell in wideCells()
+        //- Return the point-cell stencil of each cell in wideCells(). The
+        //  entries are indices into the list returned by wideStencilValues():
+        //  they can refer to cells on other processors, so they must not be
+        //  used to index a local cell field
         const labelListList& wideStencil() const
         {
             return wideStencil_;
