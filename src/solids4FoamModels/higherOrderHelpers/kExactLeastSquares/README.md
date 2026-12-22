@@ -38,6 +38,10 @@ and their roles in the reconstruction procedure.
 - `calcCellCoeffs()`
   - Solves the weighted k-exact least-squares systems and stores the
     cell-centred first-, second- and third-derivative coefficient rows.
+- `cellDerivatives()` and `gradAtPoint()`
+  - Evaluate the derivatives of every cell reconstruction at its cell centre,
+    and the gradient of one cell reconstruction at a point from them. Used by
+    `fGrad()` at internal and processor faces.
 
 ### General
 
@@ -1391,12 +1395,18 @@ operators.
 
 ## `calcFaceGradCoeffs`
 
-`calcFaceGradCoeffs()` constructs the geometry-dependent operators used by
-`fGrad()` to evaluate gradients at face quadrature points.
+`calcFaceGradCoeffs()` constructs the geometry-dependent operators that
+evaluate gradients at face quadrature points.
 
 ```cpp
-void kExactLeastSquares::calcFaceGradCoeffs() const;
+void kExactLeastSquares::calcFaceGradCoeffs(const bool internalFaces) const;
 ```
+
+`fGrad()` uses the coefficients of the boundary faces only, and builds them
+with `internalFaces` set to `false`. The internal-face coefficients are built
+only for `faceGradCoeffs()`, which the implicit high-order operators in
+`hofvm` use (see
+[Face gradients from cell derivatives](#face-gradients-from-cell-derivatives)).
 
 The function does not use values of the reconstructed field. It constructs and
 caches:
@@ -1543,8 +1553,8 @@ For each internal face:
 - the shared `stencilI` index associates each global cell with its coefficient.
 
 The owner-side and neighbour-side labels are needed only while constructing
-the operator. After the contributions have been merged, `fGrad()` only needs
-the global cell ID and its final coefficient.
+the operator. After the contributions have been merged, only the global cell
+ID and its final coefficient are needed.
 
 #### Why fixed-value boundary faces are different
 
@@ -1917,3 +1927,136 @@ Boundary patches not selected by `includePatchInStencils_` are not processed
 by this boundary augmentation. Processor-face gradients are handled
 separately in `fGrad()` by exchanging the two one-sided reconstructed
 gradients and averaging them.
+
+## Face gradients from cell derivatives
+
+`fGrad()` evaluates the gradient at internal-face and processor-face
+quadrature points without the merged internal-face coefficients
+$$\boldsymbol{C}_N^{f,q}$$ of `calcFaceGradCoeffs()`. It first evaluates the
+derivatives of every cell reconstruction at its cell centre, and then
+evaluates the owner-side and neighbour-side gradients at each quadrature point
+from these derivatives.
+
+This gives the same face gradient as the merged coefficients, up to
+round-off, because both evaluate the same two one-sided reconstructions, in a
+different order. The internal-face coefficients are not stored for `fGrad()`,
+and the work per quadrature point does not depend on the size of the merged
+face stencil.
+
+### `cellDerivatives`
+
+```cpp
+template<class Type>
+void cellLeastSquares::cellDerivatives
+(
+    const UList<Type>& vfI,
+    const List<Field<Type>>& remoteField,
+    Field<typename outerProduct<vector, Type>::type>& cellGrad,
+    List<symmTensor>& cellSecondGrad,
+    List<symmTensor3rdOrder>& cellThirdGrad
+) const;
+```
+
+For every local cell $$P$$, the function applies the stored derivative
+coefficients of `calcCellCoeffs()` to the field values:
+
+$$
+(\nabla u)_P
+=
+\sum_{N\in\mathcal{S}_P}
+\boldsymbol{C}_{x,N}^P
+\left(\overline{u}_N-\overline{u}_P\right),
+$$
+
+$$
+(\nabla\nabla u)_P
+=
+\sum_{N\in\mathcal{S}_P}
+\boldsymbol{C}_{xx,N}^P
+\left(\overline{u}_N-\overline{u}_P\right),
+$$
+
+$$
+(\nabla\nabla\nabla u)_P
+=
+\sum_{N\in\mathcal{S}_P}
+\boldsymbol{C}_{xxx,N}^P
+\left(\overline{u}_N-\overline{u}_P\right).
+$$
+
+Values of stencil cells on other processors are taken from `remoteField`,
+which `fGrad()` exchanges once before the call.
+
+In the implementation:
+
+- `cellGrad[cellI]` is $$(\nabla u)_P$$; for a vector field it is the
+  gradient tensor;
+- `cellSecondGrad[nCmpt*cellI + cmpt]` is $$(\nabla\nabla u)_P$$ of field
+  component `cmpt`, where `nCmpt` is the number of field components;
+- `cellThirdGrad[nCmpt*cellI + cmpt]` is $$(\nabla\nabla\nabla u)_P$$ of field
+  component `cmpt`.
+
+`cellSecondGrad` is empty for $$p=1$$, and `cellThirdGrad` is empty for $$p<3$$.
+
+### `gradAtPoint`
+
+```cpp
+template<class Type>
+inline typename outerProduct<vector, Type>::type
+cellLeastSquares::gradAtPoint
+(
+    const label cellI,
+    const point& x,
+    const Field<typename outerProduct<vector, Type>::type>& cellGrad,
+    const List<symmTensor>& cellSecondGrad,
+    const List<symmTensor3rdOrder>& cellThirdGrad
+) const;
+```
+
+With $$\boldsymbol{r}=\boldsymbol{x}-\boldsymbol{x}_P$$, the function returns
+the gradient of the reconstruction of cell $$P$$ at $$\boldsymbol{x}$$:
+
+$$
+\nabla u_P^R(\boldsymbol{x})
+=
+(\nabla u)_P
++(\nabla\nabla u)_P\mathbin{\boldsymbol{\cdot}}\boldsymbol{r}
++\frac{1}{2}
+(\nabla\nabla\nabla u)_P:
+\left(\boldsymbol{r}\otimes\boldsymbol{r}\right).
+$$
+
+This is the equation of `cellGradCoeffsAtPoint()` with the field values
+already applied. Inserting the sums of `cellDerivatives` gives
+
+$$
+\nabla u_P^R(\boldsymbol{x})
+=
+\sum_{N\in\mathcal{S}_P}
+\boldsymbol{C}_N^P(\boldsymbol{x})
+\left(\overline{u}_N-\overline{u}_P\right),
+$$
+
+which is the owner-side reconstruction used for the internal-face
+coefficients.
+
+### Use in `fGrad`
+
+- Internal face $$f$$ with owner $$P$$ and neighbour $$R$$: the gradient at
+  $$\boldsymbol{x}_{f,q}$$ is
+  $$\frac{1}{2}\nabla u_P^R(\boldsymbol{x}_{f,q})
+  +\frac{1}{2}\nabla u_R^R(\boldsymbol{x}_{f,q})$$,
+  with both terms from `gradAtPoint()`.
+- Processor face: the owner-side gradient
+  $$\nabla u_P^R(\boldsymbol{x}_{f,q})$$ from `gradAtPoint()` is exchanged and
+  averaged with the gradient from the other processor. No additional
+  communication is needed.
+- Boundary faces use their stored coefficients. On fixed-value and symmetry
+  faces these coefficients also contain prescribed boundary values or
+  mirrored cells.
+
+For `fGrad()`, `makeFaceGradStencil()` and `calcFaceGradCoeffs()` are called
+with `internalFaces` set to `false` and leave the internal-face entries empty.
+`faceGradStencil()` and `faceGradCoeffs()`, which the implicit high-order
+operators in `hofvm` use, return the entries of all faces: if only the
+boundary faces were built, they are rebuilt with the internal faces.

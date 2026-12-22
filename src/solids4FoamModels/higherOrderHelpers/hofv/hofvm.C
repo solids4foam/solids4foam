@@ -297,10 +297,83 @@ Foam::tmp<Foam::fvVectorMatrix> Foam::hofvm::d2dt2(const volVectorField& D)
 {
     // The inertia block of the approximate Jacobian: the acceleration of the
     // cell values. The coupling to the stencil cells that the cell averaging
-    // in the residual (hofvc::d2dt2) adds is neglected, which affects only
-    // the convergence rate when this matrix preconditions a Jacobian-free
-    // Newton-Krylov solution
+    // in the residual (hofvc::d2dt2) adds is not included here. Where the
+    // matrix has the stencil sparsity, cellAverageIntoPETScMatrix adds it;
+    // otherwise it is neglected, which affects only the convergence rate
+    // when this matrix preconditions a Jacobian-free Newton-Krylov solution
     return fvm::d2dt2(D);
+}
+
+
+void Foam::hofvm::cellAverageIntoPETScMatrix
+(
+    Mat jac,
+    const foamPetscSnesHelper& petscSnesHelper,
+    const leastSquaresScheme& reconstruction,
+    const scalarField& diagCoeffs,
+    const label rowOffset,
+    const label colOffset
+)
+{
+    // The residual does not average cell-average unknowns, and a zero term
+    // (steady state) has no coefficients to spread
+    if
+    (
+        reconstruction.cellAverageUnknowns()
+     || gMax(mag(diagCoeffs)) < VSMALL
+    )
+    {
+        return;
+    }
+
+    const fvMesh& mesh = reconstruction.mesh();
+    const label nScalarEqns = nDisplacementEqns(mesh);
+
+    auto& cellStencils = compactListListCRef
+    (
+        reconstruction.stencil().cellsStencil()
+    );
+    auto& averageCoeffs = compactListListCRef
+    (
+        reconstruction.cellAverageValueCoeffs()
+    );
+
+    label blockSize = -1;
+    AssertPETSc(MatGetBlockSize(jac, &blockSize));
+    List<PetscScalar> values(blockSize*blockSize, 0.0);
+
+    forAll(diagCoeffs, cellI)
+    {
+        const labelUList cellStencil = cellStencils[cellI];
+        const UList<scalar> coeffs = averageCoeffs[cellI];
+        const PetscInt globalRow =
+            petscSnesHelper.globalCells().toGlobal(cellI);
+
+        // Coefficients are ordered as the cell stencil followed by the cell
+        // itself. The diagonal already holds diagCoeffs, so one is
+        // subtracted from the coefficient of the cell itself
+        forAll(coeffs, coeffI)
+        {
+            const bool ownCell = coeffI >= cellStencil.size();
+            const PetscInt globalCol =
+                ownCell ? globalRow : PetscInt(cellStencil[coeffI]);
+            const scalar weight =
+                ownCell ? coeffs[coeffI] - 1.0 : coeffs[coeffI];
+
+            addTensorCoeff
+            (
+                jac,
+                values,
+                diagCoeffs[cellI]*weight*I,
+                globalRow,
+                globalCol,
+                blockSize,
+                nScalarEqns,
+                rowOffset,
+                colOffset
+            );
+        }
+    }
 }
 
 
@@ -436,49 +509,60 @@ static label hofvmLaplacianPETSc
             petscSnesHelper.globalCells().toGlobal(neiCellID);
         const labelUList stencil = stencils[faceI];
 
-        forAll(faceQuadWeights[faceI], qpI)
+        // All quadrature points of the face contribute to the same matrix
+        // blocks: the owner and neighbour rows and the stencil cells. The
+        // coefficient is linear in the product of the quadrature weight and
+        // the gradient interpolation coefficient, and the normal and the
+        // stiffness are those of the face. The weighted gradient
+        // interpolation coefficients are therefore summed over the
+        // quadrature points first, so that every block is calculated and
+        // inserted once per face
+        forAll(stencil, cI)
         {
-            const scalar quadPointW = faceQuadWeights[faceI][qpI];
+            vector weightedGradCoeff = vector::zero;
 
-            forAll(stencil, cI)
+            forAll(faceQuadWeights[faceI], qpI)
             {
-                const PetscInt globalCellID = stencil[cI];
-                const tensor coeff =
-                    coeffAt
-                    (
-                        faceI,
-                        gammaFace,
-                        quadPointW,
-                        gradCoeffs[faceI][qpI][cI],
-                        faceNormal
-                    );
-
-                addTensorCoeff
-                (
-                    matrix,
-                    values,
-                    coeff,
-                    globalOwnRow,
-                    globalCellID,
-                    blockSize,
-                    nScalarEqns,
-                    rowOffset,
-                    colOffset
-                );
-
-                addTensorCoeff
-                (
-                    matrix,
-                    values,
-                    -coeff,
-                    globalNeiRow,
-                    globalCellID,
-                    blockSize,
-                    nScalarEqns,
-                    rowOffset,
-                    colOffset
-                );
+                weightedGradCoeff +=
+                    faceQuadWeights[faceI][qpI]*gradCoeffs[faceI][qpI][cI];
             }
+
+            const PetscInt globalCellID = stencil[cI];
+            const tensor coeff =
+                coeffAt
+                (
+                    faceI,
+                    gammaFace,
+                    1.0,
+                    weightedGradCoeff,
+                    faceNormal
+                );
+
+            addTensorCoeff
+            (
+                matrix,
+                values,
+                coeff,
+                globalOwnRow,
+                globalCellID,
+                blockSize,
+                nScalarEqns,
+                rowOffset,
+                colOffset
+            );
+
+            addTensorCoeff
+            (
+                matrix,
+                values,
+                -coeff,
+                globalNeiRow,
+                globalCellID,
+                blockSize,
+                nScalarEqns,
+                rowOffset,
+                colOffset
+            );
         }
     }
 
