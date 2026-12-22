@@ -1375,7 +1375,7 @@ release. For complete commit-level details and contributor information, see the
   time step, stopped at that limit in every step on OpenFOAM, and went on with
   a warning. The convergence comes from the corrected
   `linearElasticMohrCoulombPlastic` (#936) and from removing the
-  under-relaxation of the `D` equation: `fvMatrix::relax` slows down the
+  under-relaxation of the equations. For `D`, `fvMatrix::relax` slows down the
   displacement components that a symmetry or `fixedDisplacementZeroShear`
   patch leaves free. The run takes about 80 s. The largest
   displacement at the end is 0.113 m instead of 0.046 m, and the three forks now
@@ -2714,8 +2714,9 @@ details, most of them marked **Breaking**.
   relaxation factors.
 - **Mohr-Coulomb plasticity.** Results of `linearElasticMohrCoulombPlastic`
   with plastic flow differ from v2.4, which could return the stress to the
-  wrong part of the yield surface (#936). In `stripFooting` near failure, the
-  largest displacement is about 20% larger. Rerun and recheck such cases.
+  wrong part of the yield surface (#936). In `stripFooting` at 3.4 times the
+  cohesion, the corrected law alone makes the largest displacement 20% larger.
+  Rerun and recheck such cases.
 - **Restarts.** Continuing a run from a later time now stops with an error if
   the fields that a consistent restart needs were not written and the solid
   model's coefficients do not set `restart`. v2.4 continued with part of the

@@ -35,13 +35,13 @@ YIELD_MIN=0.25
 # D and porePressure at the end, as the max and mean component magnitude of
 # each field, written to fourteen figures. The values are OpenFOAM.com v2512's;
 # OpenFOAM.org 9 and foam-extend 4.1 agree to 1e-7, as every step meets rTol.
-# The tolerances allow for the solver tolerance close to failure
+# The restarted run agrees with the uninterrupted one to about the same
 REF_D_MAX=0.1131038135376
 REF_D_MEAN=0.0160197116726743
 REF_P_MAX=89132.762063597
 REF_P_MEAN=28271.5611192841
-REF_REL_TOL=1e-5
-RESTART_REL_TOL=1e-5
+REF_REL_TOL=1e-6
+RESTART_REL_TOL=1e-6
 
 SOLVER_LOGFILE="log.solids4Foam"
 ALLRUN_LOGFILE="log.Allrun"
