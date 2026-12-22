@@ -14,15 +14,15 @@ release. For complete commit-level details and contributor information, see the
   like the interface traction in the residual, with the stabilisation of the
   interface faces, internal and processor, scaled by
   `interfaceStabilisationScaleFactor` as in the residual. A processor
-  interface face is assembled from each processor's own side.
-  `kExactLeastSquares` and `pointLeastSquares` (through `cellLeastSquares`)
-  now support the per-side material interface reconstruction and processor
-  interfaces, as `movingLeastSquares` does. On `layeredPipe` the high-order
-  Jacobian takes the linear iterations of the solve from about 20 to 1
-  (`movingLeastSquares`) and 4 (`kExactLeastSquares`, `pointLeastSquares`),
-  with the same answer; with every interface face on a processor boundary it
-  takes about 100 and 50. A reconstruction scheme without the neighbour-side
-  coefficients stops with `highOrderJacobian true` and more than one material.
+  interface face is assembled from each processor's own side, with its own
+  material and weight. `movingLeastSquares` and `cellLeastSquares` (so
+  `kExactLeastSquares` and `pointLeastSquares`) provide the neighbour-side
+  stencil and coefficients. On `layeredPipe` the high-order Jacobian takes the
+  linear iterations of the solve from about 20 to 1 (`movingLeastSquares`)
+  and 4 (`kExactLeastSquares`, `pointLeastSquares`), with the same answer;
+  with every interface face on a processor boundary it takes about 40 and 50.
+  A reconstruction scheme without the neighbour-side coefficients stops with
+  `highOrderJacobian true` and more than one material.
 - `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
   with the RBF mesh motion solver and its default boundary error blending. On
   the coarse mesh it runs to t = 1 s with a valid mesh, while without the

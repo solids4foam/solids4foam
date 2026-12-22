@@ -3274,7 +3274,7 @@ void Foam::solidModel::checkHighOrderMaterials() const
     // With more than one material, hofvm assembles both sides of an internal
     // interface face into the high-order Jacobian, each with its own stencil
     // and material stiffness, weighted as the interface traction is;
-    // processor interface faces are assembled from the owner side only
+    // processor interface faces are assembled from this processor's side
     if
     (
         highOrderJacobian()
@@ -3690,14 +3690,12 @@ void Foam::solidModel::combineInterfaceTraction
         );
         wPtr->store();
     }
-    scalarField& ownWeightI =
-        primitiveFieldRef
+    surfaceScalarField& ownWeightField =
+        const_cast<surfaceScalarField&>
         (
-            const_cast<surfaceScalarField&>
-            (
-                mesh().lookupObject<surfaceScalarField>(weightName)
-            )
+            mesh().lookupObject<surfaceScalarField>(weightName)
         );
+    scalarField& ownWeightI = primitiveFieldRef(ownWeightField);
 
     for (label faceI = 0; faceI < mesh().nInternalFaces(); ++faceI)
     {
@@ -3771,6 +3769,7 @@ void Foam::solidModel::combineInterfaceTraction
           < refCast<const processorFvPatch>(patch).neighbProcNo();
         const label start = patch.patch().start();
         vectorField& patchTraction = boundaryFieldRef(traction)[patchI];
+        scalarField& patchOwnWeight = boundaryFieldRef(ownWeightField)[patchI];
 
         forAll(patch, i)
         {
@@ -3789,18 +3788,15 @@ void Foam::solidModel::combineInterfaceTraction
               ? interfaceOwnWeight(weighting, aOwn, aOther)
               : interfaceOwnWeight(weighting, aOther, aOwn);
 
-            if (lowerProc)
-            {
-                patchTraction[i] =
-                    lowerWeight*patchTraction[i]
-                  - (1.0 - lowerWeight)*otherTraction[bI];
-            }
-            else
-            {
-                patchTraction[i] =
-                    (1.0 - lowerWeight)*patchTraction[i]
-                  - lowerWeight*otherTraction[bI];
-            }
+            // This processor's side weight, which the high-order Jacobian
+            // applies to this side's coefficients
+            const scalar sideWeight =
+                lowerProc ? lowerWeight : 1.0 - lowerWeight;
+            patchOwnWeight[i] = sideWeight;
+
+            patchTraction[i] =
+                sideWeight*patchTraction[i]
+              - (1.0 - sideWeight)*otherTraction[bI];
         }
     }
 }

@@ -175,8 +175,9 @@ With `highOrderJacobian true` the Krylov solver is preconditioned with the
 high-order Jacobian, which assembles each side of an interface face with its
 own stencil and stiffness, weighted as the two sides' tractions are, and scales
 the stabilisation of the interface faces as the residual does. On a processor
-face each processor assembles its own side only, so in parallel the Jacobian is
-approximate there; it is a preconditioner, so the answer does not change.
+face each processor assembles its own side only, with its own material and
+weight, so in parallel the Jacobian is approximate there; it is a
+preconditioner, so the answer does not change.
 `regressionTest.sh` runs it with the three schemes, in serial and with the
 `interface` decomposition.
 

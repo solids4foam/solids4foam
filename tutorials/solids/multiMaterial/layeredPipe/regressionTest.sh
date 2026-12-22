@@ -69,8 +69,9 @@ HIGH_ORDER_PARALLEL_REL_MAX=1e-7
 # solve in serial: 1 with movingLeastSquares and 4 with kExactLeastSquares
 # and pointLeastSquares, against about 20 with the compact Jacobian of the
 # matrix-free arms. With the interface decomposition every interface face is
-# a processor face, which each processor assembles from its own side only:
-# about 100 with movingLeastSquares and 50 with the other two; a Jacobian
+# a processor face, which each processor assembles from its own side only,
+# with its own material and weight: about 40 with movingLeastSquares and 50
+# with the other two; a Jacobian
 # without the interface scaling of the stabilisation there takes over 500
 # with movingLeastSquares. Its answer is the matrix-free arm's to the solver
 # tolerance

@@ -501,7 +501,9 @@ static label hofvmLaplacianPETSc
     // the owner cell's coefficient, the neighbour-side coefficients
     // (interfaceNeighbourFacesStencil) with the neighbour cell's, weighted by
     // the registered materialInterfaceOwnerWeight. Scalar-coefficient path
-    // and internal faces only; processor interface faces keep the owner side.
+    // only. A processor interface face assembles this side only, with this
+    // side's cell coefficient and weight, as the other side's stencil is on
+    // the other processor.
     // The neighbour-side accessors may be collective, so every rank calls
     // them, including a rank with no faces, whose interface face list is
     // empty
@@ -715,8 +717,16 @@ static label hofvmLaplacianPETSc
                     petscSnesHelper.globalCells().toGlobal(ownCellID);
                 const vector& faceNormal = patchNormal[faceI];
                 // The scalar coefficient is unused on the material-tangent path
-                const scalar gammaFace =
+                scalar gammaFace =
                     pGammaPtr ? (*pGammaPtr)[faceI] : 0.0;
+                if (neiGradCoeffsPtr && interfaceFaceFlags[faceID])
+                {
+                    const scalar wOwn =
+                        ownWeightPtr
+                      ? ownWeightPtr->boundaryField()[patchI][faceI]
+                      : 0.5;
+                    gammaFace = wOwn*(*diffusivityPtr)[ownCellID];
+                }
                 const labelUList stencil = stencils[faceID];
 
                 forAll(faceQuadWeights[faceID], qpI)
