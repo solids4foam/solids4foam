@@ -1299,7 +1299,7 @@ release. For complete commit-level details and contributor information, see the
   `rigidRotation` set `rTol` and `sTol` to 1e-12. A time step that reaches
   `nCorrectors` now stops the run unless `stopOnError no` is set; before,
   the run went on with a warning. `cylinderCrush` (both), `neckingBar`,
-  `pipeCrush`, `shallowIroning` and `upsetBillet` set
+  `pipeCrush`, `shallowIroning`, `twistingHemisphere` and `upsetBillet` set
   `stopOnError no`, because some of their steps reach `nCorrectors`. With
   this model, `residualFile` no longer writes anything to `residual.dat`.
 - `coupledPressureDisplacementSolid` reads its convergence tolerance from
@@ -1856,6 +1856,8 @@ release. For complete commit-level details and contributor information, see the
 
 ### Removed
 
+- `solids4Foam::runSolidModel` in `solids4FoamScripts.sh`: no script used it,
+  and the template dictionaries it needs are not in the repository.
 - OpenFOAM.com versions older than v2312 (v2306, v2212, v2206, v2112, v2106
   and v2012) are no longer supported and are removed from the versions
   `Allwmake` and `Allwclean` accept. The source no longer compiles against
@@ -2038,8 +2040,7 @@ release. For complete commit-level details and contributor information, see the
   through the outlet (#733).
 - `narrowTmember`: `./Allrun segregated` has its own `system/fvSolution`. It
   stopped with "Unknown symmetric matrix solver type petsc" (#882).
-- `twistingHemisphere`: `stopOnError no` is removed, as every time step
-  converges, and the README gives the results of the current solver.
+- `twistingHemisphere`: the README gives the results of the current solver.
 - On foam-extend, the previous-time displacement gradient at the face
   quadrature points (`gradDQuad0`) is advanced at the end of each time step,
   as on the other forks. It kept its first value, so from the second time

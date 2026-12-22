@@ -809,9 +809,8 @@ In case that `$FOAM_MPI` is set to `msmpi`, `mpirun` is replaced with `msmpi`.
 
 ## `solids4foam::requireGnuSed()`
 
-The case-format conversion functions, and the `D`/`DD` renaming in
-`solids4Foam::runSolidModel()`, rely on GNU `sed`, in particular on in-place
-editing with `-i` and no backup suffix.
+The case-format conversion functions rely on GNU `sed`, in particular on
+in-place editing with `-i` and no backup suffix.
 
 - **Function purpose**
   Resolves the GNU `sed` command once and stores it in the `SOLIDS4FOAM_SED`
