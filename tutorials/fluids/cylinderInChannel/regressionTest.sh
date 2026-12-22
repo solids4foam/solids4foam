@@ -73,7 +73,8 @@ NEWTON_BACKFLOW_MIN=0.0080
 NEWTON_BACKFLOW_MAX=0.0089
 NEWTON_MAX_ITERATIONS=6
 
-# foam-extend-4.1 gives slightly more backflow and drag than OpenFOAM:
+# foam-extend-4.1 gives slightly more backflow and drag than OpenFOAM, on the
+# same mesh and with both fluid models. The cause is not known (issue #733):
 # - pimpleFluid: peak kinetic energy influx 2.46e-05, against 4.18e-05 with
 #   zero gradient; final drag 0.625366, lift 0.0248291 (in the bands above)
 # - newtonIcoFluid: peak backflow flux 0.890%, against 1.03% with zero

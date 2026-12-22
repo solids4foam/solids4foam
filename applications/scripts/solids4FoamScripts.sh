@@ -63,7 +63,7 @@ function solids4Foam::exportSourceRoot()
         return 0
     fi
 
-    local ROOT="@SOLIDS4FOAM_ROOT@"
+    local ROOT='@SOLIDS4FOAM_ROOT@'
     local DIR="${PWD}"
 
     while [[ -n "${DIR}" ]]

@@ -69,7 +69,7 @@ check "inside a source tree" "unset" \
 check "SOLIDS4FOAM_ROOT is kept" "/some/root" \
     "$(export SOLIDS4FOAM_ROOT=/some/root; \
        root_from "${INSTALLED}" "${WORK_DIR}/case")"
-sed "s|\"${REPO}\"|\"/no/such/tree\"|" "${INSTALLED}" > "${WORK_DIR}/bin/moved"
+sed "s|'${REPO}'|'/no/such/tree'|" "${INSTALLED}" > "${WORK_DIR}/bin/moved"
 check "recorded source tree missing" "unset" \
     "$(root_from "${WORK_DIR}/bin/moved" "${WORK_DIR}/case")"
 
