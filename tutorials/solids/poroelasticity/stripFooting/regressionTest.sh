@@ -67,6 +67,9 @@ prepare_case() {
         cp -a "${item}" "${dir}/"
     done
 
+    # Results of an earlier run of the tutorial are copied with it
+    ( cd "${dir}" && ./Allclean > /dev/null 2>&1 ) || true
+
     # Enough digits that a comparison is about the solution rather than about
     # the last figure written, and the fields a restart needs
     solids4Foam::setDictEntry "${dir}/system/controlDict" \
