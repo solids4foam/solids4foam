@@ -2596,6 +2596,20 @@ release. For complete commit-level details and contributor information, see the
   change for such cases; symmetry planes through the origin and scalar
   gradients are unaffected. A cell whose centre lies in the plane of its
   symmetry face is now a fatal error instead of a division by zero.
+- The high-order least-squares schemes no longer deadlock in parallel when the
+  processor patches of the ranks are in a cyclic order, e.g. three ranks that
+  border each other with the orders 0: (1 2), 1: (2 0) and 2: (0 1). Their
+  exchange of reconstructions across processor patches sent and received one
+  patch at a time; every rank now sends on all of its processor patches before
+  receiving on any. On foam-extend, the least-squares interpolation from cells
+  to points (`newLeastSquaresVolPointInterpolation`), which the solid models
+  use there for the point displacement, exchanged its processor-boundary
+  addressing in the same way and deadlocked with the same order; it now also
+  sends before it receives. The results are unchanged. OpenFOAM.com's
+  `decomposePar` writes the patches in ascending order, which never
+  deadlocked; foam-extend's need not be ascending. The `plateHole` regression
+  test runs `kExactLeastSquares` and `movingLeastSquares` on three ranks with
+  the processor patches in a cyclic order, within a time limit.
 
 ### Upgrade notes
 

@@ -20,6 +20,7 @@ License
 #include "leastSquaresScheme.H"
 #include "compatibilityFunctions.H"
 #include "wedgePolyPatch.H"
+#include "exchangeProcessorPatchFields.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -300,27 +301,6 @@ Type leastSquaresScheme::evaluateCellValueCoeffs
 
 
 template<class Type>
-void leastSquaresScheme::exchangeProcessorPatchField
-(
-    const processorFvPatch& procPatch,
-    const Field<Type>& sendField,
-    Field<Type>& receiveField
-) const
-{
-    if (Pstream::myProcNo() < procPatch.neighbProcNo())
-    {
-        procPatch.send(Pstream::commsTypes::blocking, sendField);
-        procPatch.receive(Pstream::commsTypes::blocking, receiveField);
-    }
-    else
-    {
-        procPatch.receive(Pstream::commsTypes::blocking, receiveField);
-        procPatch.send(Pstream::commsTypes::blocking, sendField);
-    }
-}
-
-
-template<class Type>
 void leastSquaresScheme::evaluateFaceCentreValues
 (
     const GeometricField<Type, fvPatchField, volMesh>& vf,
@@ -384,6 +364,10 @@ void leastSquaresScheme::evaluateFaceCentreValues
     auto& ownerBoundary = Foam::boundaryFieldRef(ownerValues);
     auto& neighbourBoundary = Foam::boundaryFieldRef(neighbourValues);
 
+    // The owner-side values of the processor faces, sent to the neighbouring
+    // processors once all are evaluated
+    List<Field<Type>> sendValues(mesh_.boundary().size());
+
     forAll(mesh_.boundary(), patchI)
     {
         const fvPatch& patch = mesh_.boundary()[patchI];
@@ -408,15 +392,7 @@ void leastSquaresScheme::evaluateFaceCentreValues
 
         if (isA<processorFvPatch>(patch))
         {
-            const processorFvPatch& procPatch =
-                refCast<const processorFvPatch>(patch);
-
-            exchangeProcessorPatchField
-            (
-                procPatch,
-                patchOwnerValues,
-                patchNeighbourValues
-            );
+            sendValues[patchI] = patchOwnerValues;
         }
         else
         {
@@ -424,6 +400,19 @@ void leastSquaresScheme::evaluateFaceCentreValues
             // Use a neutral value; boundary-condition policy belongs to the
             // caller, for example alphaStab.
             patchNeighbourValues = patchOwnerValues;
+        }
+    }
+
+    // The neighbour side of a processor face is the other processor's
+    // owner-side value
+    List<Field<Type>> receiveValues;
+    exchangeProcessorPatchFields(mesh_, sendValues, receiveValues);
+
+    forAll(mesh_.boundary(), patchI)
+    {
+        if (isA<processorFvPatch>(mesh_.boundary()[patchI]))
+        {
+            neighbourBoundary[patchI] = receiveValues[patchI];
         }
     }
 }

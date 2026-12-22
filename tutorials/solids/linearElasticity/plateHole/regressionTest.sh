@@ -590,6 +590,288 @@ do
     fi
 done
 
+# ------------------------------------------------------------
+# Processor patches in a cyclic order
+# ------------------------------------------------------------
+# The high-order schemes exchange their reconstructions across every
+# processor patch. OpenFOAM does not require the processor patches of a rank
+# to be in ascending order of the neighbouring rank, although decomposePar
+# writes them so on OpenFOAM.com. Here three ranks each border the other
+# two, and the two processor patches of a rank are swapped where needed to
+# give the order 0: (1 2), 1: (2 0), 2: (0 1). An exchange that sends and
+# receives one patch at a time deadlocks with this order, so the run is
+# bounded in time: it fails instead of blocking the suite. Without a timeout
+# command the arms are skipped
+CYCLIC_PATCH_ARMS=(
+    movingLeastSquares
+    kExactLeastSquares
+)
+CYCLIC_PATCH_TIMEOUT=600
+
+# Print the value of a keyword of the patch entry of a boundary file
+patch_entry_value() {
+    local boundary="$1"
+    local patch="$2"
+    local key="$3"
+
+    awk -v patch="${patch}" -v key="${key}" '
+        $1 == patch && NF == 1 { inPatch = 1; next }
+        inPatch && $1 == "}" { exit }
+        inPatch && $1 == key { sub(/;$/, "", $2); print $2; exit }
+    ' "${boundary}"
+}
+
+# Move the lines from data line start (0-based) on: the next nFirst lines
+# and the nSecond lines after them change places. The file is an ASCII list
+# with one entry per line, between a line "(" and a line ")"
+swap_list_lines() {
+    local file="$1"
+    local start="$2"
+    local nFirst="$3"
+    local nSecond="$4"
+
+    awk -v s="${start}" -v a="${nFirst}" -v b="${nSecond}" '
+        { line[NR] = $0 }
+        !first && $0 == "(" { first = NR }
+        first && !last && NR > first && $0 == ")" { last = NR }
+        END {
+            if (!first || !last || last - first - 1 < s + a + b) exit 1
+            for (i = 1; i <= NR; i++) {
+                k = i - first - 1
+                if (k >= s && k < s + b) print line[first + 1 + k + a]
+                else if (k >= s + b && k < s + a + b) print line[first + 1 + k - b]
+                else print line[i]
+            }
+        }
+    ' "${file}" > "${file}.swapped" && mv "${file}.swapped" "${file}"
+}
+
+# The processor patches of a processor, in the order of its boundary file
+processor_patch_order() {
+    grep -o '^    procBoundary[0-9]*to[0-9]*$' \
+        "$1/processor$2/constant/polyMesh/boundary" | tr -d ' ' \
+        | tr '\n' ' ' || true
+}
+
+# Swap two consecutive processor patches of a processor, the first and the
+# second in its boundary file, with their faces
+swap_processor_patches() {
+    local mesh="$1/processor$2/constant/polyMesh"
+    local first="$3"
+    local second="$4"
+    local nFirst startFirst nSecond startSecond nInternal
+
+    nFirst=$(patch_entry_value "${mesh}/boundary" "${first}" nFaces)
+    startFirst=$(patch_entry_value "${mesh}/boundary" "${first}" startFace)
+    nSecond=$(patch_entry_value "${mesh}/boundary" "${second}" nFaces)
+    startSecond=$(patch_entry_value "${mesh}/boundary" "${second}" startFace)
+
+    if [[ -z "${nFirst}" || -z "${nSecond}" ]] \
+        || (( startSecond != startFirst + nFirst ))
+    then
+        return 1
+    fi
+
+    # The patch entries change places in the boundary file, and the faces
+    # move with them
+    awk -v first="${first}" -v second="${second}" \
+        -v sFirst="$((startFirst + nSecond))" -v sSecond="${startFirst}" '
+        function flush(name,    j) {
+            for (j = 1; j <= n[name]; j++) print block[name, j]
+        }
+        $1 == first && NF == 1 { cur = first }
+        $1 == second && NF == 1 { cur = second }
+        cur != "" {
+            if ($1 == "startFace") {
+                $0 = "        startFace       " \
+                    (cur == first ? sFirst : sSecond) ";"
+            }
+            block[cur, ++n[cur]] = $0
+            if ($1 == "}") {
+                if (cur == second) { flush(second); flush(first) }
+                cur = ""
+            }
+            next
+        }
+        { print }
+    ' "${mesh}/boundary" > "${mesh}/boundary.swapped" \
+        && mv "${mesh}/boundary.swapped" "${mesh}/boundary" \
+        || return 1
+
+    nInternal=$(grep -o 'nInternalFaces:[ ]*[0-9]*' "${mesh}/owner" \
+        | grep -o '[0-9]*$') || return 1
+
+    swap_list_lines "${mesh}/faces" "${startFirst}" "${nFirst}" "${nSecond}" \
+        && swap_list_lines "${mesh}/owner" "${startFirst}" "${nFirst}" \
+            "${nSecond}" \
+        || return 1
+
+    # The face count in the owner header is unchanged; the processor faces
+    # are boundary faces
+    (( startFirst >= nInternal ))
+}
+
+run_cyclic_patch_arm() {
+    local scheme="$1"
+    local arm="highOrder-${scheme}-parallel-cyclicPatches"
+    local dir="${REGRESSION_ROOT}/${arm}"
+    local props="${dir}/constant/solidProperties.highOrder"
+    local nCells order timeout_cmd=""
+
+    if command -v timeout > /dev/null 2>&1; then
+        timeout_cmd=timeout
+    elif command -v gtimeout > /dev/null 2>&1; then
+        timeout_cmd=gtimeout
+    fi
+
+    prepare_case "${dir}"
+    ( cd "${dir}" && ./Allclean > /dev/null 2>&1 ) || true
+
+    if [[ -z "${timeout_cmd}" ]]; then
+        echo "SKIP: ${arm}: no timeout command to bound the run" \
+            > "${dir}/${ALLRUN_LOGFILE}"
+        return 0
+    fi
+
+    sed -E -i.bak \
+        -e "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type ${scheme};/" \
+        -e "s/^([[:space:]]*)highOrderJacobian[[:space:]]+(true|false);/\\1highOrderJacobian false;/" \
+        "${props}"
+    rm -f "${props}.bak"
+
+    sed -E -i.bak \
+        -e "s/^[[:space:]]*numberOfSubdomains[[:space:]]+[0-9]+;/numberOfSubdomains 3;/" \
+        -e "s/^[[:space:]]*method[[:space:]]+[a-zA-Z]+;/method manual;\nmanualCoeffs { dataFile \"cellDecomposition\"; }/" \
+        "${dir}/system/decomposeParDict"
+    rm -f "${dir}/system/decomposeParDict.bak"
+
+    # The serial Allrun sets up the case and makes the mesh; the solver is
+    # left out, as its log exists
+    touch "${dir}/${SOLVER_LOGFILE}"
+    ( cd "${dir}" && ./Allrun highOrder > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+    rm -f "${dir}/${SOLVER_LOGFILE}"
+
+    if solids4Foam::regressionCaseSkipped "${dir}/${ALLRUN_LOGFILE}"; then
+        return 0
+    fi
+
+    # blockMesh numbers the cells block by block: the two blocks around the
+    # hole (200 cells), the lower-right block (200) and the two upper blocks
+    # (600). All five meet at one vertex, so each of the three processors
+    # borders the other two
+    nCells=$(grep -o 'nCells:[ ]*[0-9]*' "${dir}/constant/polyMesh/owner" \
+        2>/dev/null | grep -o '[0-9]*$') || nCells=""
+    if [[ "${nCells}" != 1000 ]]; then
+        echo "FAIL: ${arm}: expected 1000 cells, found '${nCells}'"
+        failures=$((failures + 1))
+        return 0
+    fi
+
+    awk -v n="${nCells}" 'BEGIN {
+        print "FoamFile"
+        print "{"
+        print "    version     2.0;"
+        print "    format      ascii;"
+        print "    class       labelList;"
+        print "    object      cellDecomposition;"
+        print "}"
+        print n
+        print "("
+        for (i = 0; i < n; i++) print (i < 200 ? 0 : (i < 400 ? 1 : 2))
+        print ")"
+    }' > "${dir}/constant/cellDecomposition"
+
+    ( cd "${dir}" && solids4Foam::runApplication decomposePar > /dev/null ) \
+        || true
+
+    # Each processor p takes processor p + 1 (modulo 3) first. The order
+    # decomposePar writes depends on the fork: OpenFOAM.com writes ascending
+    # order, foam-extend 4.1 writes processor 0's patches as (2 1)
+    local proc next prev cyclic=""
+    for proc in 0 1 2; do
+        next="procBoundary${proc}to$(((proc + 1) % 3))"
+        prev="procBoundary${proc}to$(((proc + 2) % 3))"
+        order=$(processor_patch_order "${dir}" "${proc}")
+        if [[ "${order}" == "${prev} ${next} " ]]; then
+            if ! swap_processor_patches "${dir}" "${proc}" "${prev}" \
+                "${next}"
+            then
+                echo "FAIL: ${arm}: could not swap the processor patches" \
+                    "of processor ${proc}"
+                failures=$((failures + 1))
+                return 0
+            fi
+        fi
+        order=$(processor_patch_order "${dir}" "${proc}")
+        cyclic="${cyclic}${proc}: (${order% }) "
+        if [[ "${order}" != "${next} ${prev} " ]]; then
+            echo "FAIL: ${arm}: the processor patches are not in a cyclic" \
+                "order (${cyclic% })"
+            failures=$((failures + 1))
+            return 0
+        fi
+    done
+
+    (
+        cd "${dir}" || exit 1
+        # Open MPI refuses to start more processes than cores, and a GitHub
+        # runner has two. Open MPI 4 reads OMPI_MCA_rmaps_base_oversubscribe;
+        # Open MPI 5 launches through PRRTE, which reads
+        # PRTE_MCA_rmaps_default_mapping_policy
+        : "${OMPI_MCA_rmaps_base_oversubscribe:=1}"
+        : "${PRTE_MCA_rmaps_default_mapping_policy:=:oversubscribe}"
+        export OMPI_MCA_rmaps_base_oversubscribe
+        export PRTE_MCA_rmaps_default_mapping_policy
+        # A run that ignores the TERM signal is killed a minute later
+        "${timeout_cmd}" --kill-after=60 "${CYCLIC_PATCH_TIMEOUT}" \
+            bash -c "source '${SOLIDS4FOAM_SCRIPTS}' \
+                && solids4Foam::runParallel solids4Foam" \
+            >> "${ALLRUN_LOGFILE}" 2>&1
+    ) || true
+}
+
+for scheme in "${CYCLIC_PATCH_ARMS[@]}"; do
+    arm="highOrder-${scheme}-parallel-cyclicPatches"
+    case_dir="${REGRESSION_ROOT}/${arm}"
+
+    if [ "$CHECK_ONLY" = false ]; then
+        nfailed_before=${failures}
+        run_cyclic_patch_arm "${scheme}"
+        if (( failures > nfailed_before )); then
+            continue
+        fi
+    fi
+
+    if grep -q "^SKIP: ${arm}" "${case_dir}/${ALLRUN_LOGFILE}" 2>/dev/null \
+        || solids4Foam::regressionCaseSkipped "${case_dir}/${ALLRUN_LOGFILE}"
+    then
+        echo "SKIP: ${arm}"
+        continue
+    fi
+
+    if ! grep -q "^End" "${case_dir}/${SOLVER_LOGFILE}" 2>/dev/null; then
+        echo "FAIL: ${arm}: did not run to completion within" \
+            "${CYCLIC_PATCH_TIMEOUT} s (see ${case_dir}/${SOLVER_LOGFILE})"
+        failures=$((failures + 1))
+        continue
+    fi
+
+    echo "PASS: ${arm}: ran to completion"
+    check_used_framework "${arm}" "${case_dir}"
+    check_less_than \
+        "${arm}" "DDifference LInf" \
+        "$(extract_disp_linf "${case_dir}" "DDifference")" \
+        "${DISP_TOL}"
+    check_less_than \
+        "${arm}" "pointDDifference LInf" \
+        "$(extract_disp_linf "${case_dir}" "pointDDifference")" \
+        "${POINT_DISP_TOL}"
+    check_less_than \
+        "${arm}" "stress component-0 LInf" \
+        "$(extract_stress_linf_comp0 "${case_dir}")" \
+        "${STRESS_TOL}"
+done
+
 if [ "$CHECK_ONLY" = false ]; then
     for case_dir in "${REGRESSION_ROOT}"/*; do
         if [[ -d "${case_dir}" ]]; then
