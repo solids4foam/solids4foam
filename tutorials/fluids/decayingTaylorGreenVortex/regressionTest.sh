@@ -231,7 +231,8 @@ if [ "$CHECK_ONLY" = false ]; then
         "${SOLIDS4FOAM_SED}" -i \
             "s/^\([[:space:]]*\)predictor no;/&\n\1convection no;/" \
             constant/fluidProperties
-        "${SOLIDS4FOAM_SED}" -i "s/ 0\.1;/ 0.01;/" constant/transportProperties
+        "${SOLIDS4FOAM_SED}" -i "/^nu /s/ 0\.1;/ 0.01;/" \
+            constant/transportProperties
         "${SOLIDS4FOAM_SED}" -i -e "s/^deltaT .*/deltaT 0.1;/" \
             -e "s/^endTime .*/endTime 1;/" system/controlDict
         "${SOLIDS4FOAM_SED}" -i \
@@ -250,6 +251,7 @@ fi
 
 if ! grep -q "^End" "${physics_log}" 2> /dev/null \
     || ! grep -q "convection *no;" "${physics_dir}/constant/fluidProperties" \
+    || ! grep -q "^nu .* 0\.01;" "${physics_dir}/constant/transportProperties" \
     || ! grep -q "pc_type physics;" "${physics_dir}/system/fvSolution"
 then
     echo "FAIL: physics preconditioner: the Stokes case did not run;" \
