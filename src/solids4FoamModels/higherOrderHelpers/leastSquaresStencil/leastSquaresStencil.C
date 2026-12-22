@@ -742,7 +742,7 @@ labelList leastSquaresStencil::buildFacesStencil
 {
     // When this number of cell is reached, layer approach stops
     const label nbOfCandidates =
-        label(std::ceil(overSampleFactor * scalar(N_)));
+        label(std::ceil(overSampleFactor*scalar(N_)));
 
     // When building stencils, stencil is larger than N if there are cells with
     // equall distance. We use relTol to detect such cases. This results in
@@ -884,7 +884,7 @@ labelList leastSquaresStencil::buildFacesStencil
     // When building stencils, stencil is larger than N if there are cells
     // with equall distance. We use relTol to detect such cases.
     // This results in symmetric stencils on regular meshes.
-    const scalar cut = localDist[N_-1].second();
+    const scalar cut = localDist[N_ - 1].second();
     const scalar cutTol = cut*(1.0 + relTol);
 
     label nPick = N_;
@@ -1087,7 +1087,7 @@ labelList leastSquaresStencil::buildParallelFacesStencil
             << exit(FatalError);
     }
 
-    const scalar cut = dist[N_-1].second();
+    const scalar cut = dist[N_ - 1].second();
     const scalar cutTol = cut*(1.0 + relTol);
 
     label nPick = N_;
@@ -1331,7 +1331,7 @@ void leastSquaresStencil::buildFacesStencils
 ) const
 {
     // We will take max halo depth and scale it to get multi halo depth
-    const scalar scaledHaloDepth = max(neighbourHaloDepth) * haloScale;
+    const scalar scaledHaloDepth = max(neighbourHaloDepth)*haloScale;
 
     // Absolute halo distance, independent of the partition box diagonal.
     // This replaces the former fractional inflate() call on OpenFOAM.org.
@@ -1481,7 +1481,7 @@ void leastSquaresStencil::calcCellsStencil(const scalar relTol) const
     List<labelList> cellStencils(mesh_.nCells());
 
     DynamicList<Tuple2<label, scalar>> dist;
-    dist.reserve(label(std::ceil(1.5 * scalar(N_))));
+    dist.reserve(label(std::ceil(1.5*scalar(N_))));
 
     labelHashSet candidates;
     for (label cellI = 0; cellI < mesh_.nCells(); ++cellI)

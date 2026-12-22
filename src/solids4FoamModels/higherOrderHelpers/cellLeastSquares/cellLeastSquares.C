@@ -2500,6 +2500,11 @@ void cellLeastSquares::calcInterfaceNeighbourFaceGradCoeffs() const
     List<CompactListList<vector>>& faceCoeffs =
         autoPtrRef(interfaceNeighbourFaceGradCoeffsPtr_);
 
+    // Build the cell coefficients here, on all processors: their
+    // construction exchanges data between processors, and the loop below
+    // requests them only on processors with faces between two materials
+    cellGradCoeffs();
+
     for (label faceI = 0; faceI < mesh.nInternalFaces(); ++faceI)
     {
         if (interfaceNeighbourStencils[faceI].size() == 0)

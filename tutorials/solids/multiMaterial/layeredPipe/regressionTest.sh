@@ -1042,6 +1042,11 @@ write_inclusion_plate_case() {
     local scheme="$2"
 
     copy_case_to "${dir}"
+
+    # No results of an earlier run of the tutorial, which the checks below
+    # could take for this run's
+    ( cd "${dir}" && ./Allclean > /dev/null 2>&1 ) || true
+
     sed -i.bak "s/type kExactLeastSquares;/type ${scheme};/" \
         "${dir}/constant/solidProperties"
     rm -f "${dir}/constant/solidProperties.bak"
