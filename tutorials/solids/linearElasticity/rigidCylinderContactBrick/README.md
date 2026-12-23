@@ -67,7 +67,8 @@ up
 ```
 
 ![Figure 1: Computational mesh and analytically defined rigid
-cylinder](images/rigidCylinderContactBrick-mesh.png)**Figure 1: Computational mesh and analytically defined rigid cylinder**
+cylinder](images/rigidCylinderContactBrick-mesh.png)
+**Figure 1: Computational mesh and analytically defined rigid cylinder**
 
 ---
 

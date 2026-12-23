@@ -112,7 +112,6 @@ u_r = -\frac{A}{r^2} - \frac{3B}{r^4}
 $$
 
 $$
-\\
 u_{\theta} = - \left[ \frac{2C}{r^2} + 6\frac{B}{r^4}  \right]\sin(2\theta),
 $$
 
