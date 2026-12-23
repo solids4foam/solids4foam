@@ -2030,6 +2030,10 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `newtonIcoFluid`: the `physics` preconditioner (`pc_type physics`) leaves the
+  convection term out with `convection no`, as the residual does. In a Stokes
+  run at a Courant number of about 3, this halves the number of Krylov
+  iterations. The converged solution does not change (#855).
 - `linearElasticMohrCoulombPlastic`: two faults in the return mapping, both
   also in v2.4 (#936).
   - The part of the yield surface to return to (the plane, one of its two
