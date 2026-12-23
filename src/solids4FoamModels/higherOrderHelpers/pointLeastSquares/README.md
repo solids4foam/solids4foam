@@ -68,7 +68,10 @@ displacement
 ```
 
 `haloDepthScale` (default `2.5*polynomialOrder`) controls the parallel halo
-depth of the stencil, as for the other schemes.
+depth of the stencil, as for the other schemes. It sets only how far out the
+first candidates are exchanged: the stencil itself is the serial one, walked
+through cell neighbours across processor faces, and the candidates are
+exchanged further out when a walk needs them.
 
 ## Representation query
 

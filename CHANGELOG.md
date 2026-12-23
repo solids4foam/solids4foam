@@ -355,6 +355,39 @@ release. For complete commit-level details and contributor information, see the
   `Test-highOrderGrad` use it instead of checking the scheme type. The
   high-order regression suites and the manufactured-solution tutorials run
   the new scheme as `highOrder-pointLeastSquares`.
+- More than one material with the high-order face-quadrature discretisation,
+  in `linearGeometryTotalDisplacement` and
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` (other solid models,
+  and `highOrderJacobian`, still refuse it). The least-squares stencils
+  (`movingLeastSquares`, `kExactLeastSquares` and `pointLeastSquares`) keep
+  to one connected region of one material. Each material interface face is
+  evaluated from both sides: each side has its own reconstruction, its own
+  law and history and, at finite strain, its own F and J. The face traction
+  is the weighted mean of the two sides' tractions, chosen by
+  `interfaceTractionWeighting` in `highOrderCoeffs`: `average` (default),
+  `harmonic`, `stiffnessWeighted`, `stiffer` or `softer`. The momentum
+  stabilisation holds the two sides together, with the series stiffness of
+  the two materials and its own scale factor,
+  `interfaceStabilisationScaleFactor` in `highOrderCoeffs` (default 1); a
+  weaker penalty can stall the Krylov solver; the `multiple` momentum
+  stabilisation is refused. The result does not depend on the order of the
+  materials, and an interface on a processor boundary gives the serial
+  result; interfaces on cyclic and processorCyclic patches are still refused.
+  In parallel, a stencil's cells are collected by walking through neighbours
+  of its own material region across processor faces as well, so a parallel
+  stencil is the serial one even beside a thin region of another material.
+  `kExactLeastSquares` or `pointLeastSquares` is recommended: at a material
+  interface the one-sided `movingLeastSquares` fit can be rank-deficient,
+  when its stencil has fewer cell layers than the polynomial order needs. On
+  a hex mesh at polynomial order 3 it converges at about order 2.5 with 65
+  extra stencil cells, and at order 4 again with 68 or more.
+  The `layeredPipe` tutorial's high-order variant uses `kExactLeastSquares`,
+  and gets regression arms that check all three schemes against the
+  analytical solution, with the materials in both orders and in parallel, a
+  plate with a thin inclusion that must give the serial answer in parallel,
+  and a restart with plastic history on both sides of the interface. The
+  arms run on foam-extend as well, except the two with an empty processor,
+  which foam-extend refuses in a 2-D case. Contributed in part by Li Chen.
 - `linearElasticMisesPlasticPhaseFieldFracture` mechanical constitutive
   law: J2 plasticity coupled to the ductile phase field fracture model of
   Borden et al., ported from the phase field laws of Andrew Whelan. The
@@ -1666,6 +1699,25 @@ release. For complete commit-level details and contributor information, see the
   point already did, and a processor face forms it from the neighbour values
   the rank holds. A point-centred point takes the average of the law's cells
   around it. Both took the value of whichever cell was visited last.
+- A prescribed material state, such as a fibre direction, reaches a point on
+  a face between two materials from the law's own cell, not as the
+  interpolated face value, which blends the two materials. This applies to
+  every face topology, with the second-order discretisation too, so it
+  changes the results of a multi-material case that prescribes a state on a
+  face-based topology. Coupling inputs that are continuous across materials,
+  such as a temperature, still take the interpolated face value.
+- In parallel, the high-order least-squares stencils (`movingLeastSquares`,
+  `kExactLeastSquares` and `pointLeastSquares`) are those of the serial run,
+  with one material too. A stencil's cells are collected by the serial walk
+  through cell neighbours, continued across processor faces, instead of
+  being taken by distance beyond the processor boundary. The distance rule
+  chose other cells than serial on tetrahedral meshes, on 3-D hexahedral
+  meshes and beside a narrow slot, where it reached across the slot, so the
+  parallel results differed from serial: by about 1e-2 in D, and more in
+  sigma, beside a one-cell slot (#683). A small partition, which could stop
+  with too few stencil candidates (#696), now gets the serial stencils too.
+  The `layeredPipe` regression test checks a slotted plate of one material
+  in parallel against serial.
 - A law dictionary that still sets an entry only the removed legacy laws read,
   such as `pressureDisplacement`, `impKcoeff`, `tangentEps`, `regionName` or
   `pressureFieldRegion`, gives a warning naming it; the entries were ignored
@@ -1992,6 +2044,11 @@ release. For complete commit-level details and contributor information, see the
   or more points, and of constant yield stress, are not affected. The law
   also warns when its plasticity Newton loop reaches `NewtonMaxIter`; the
   warning was never printed.
+- On foam-extend, the previous-time displacement gradient at the face
+  quadrature points (`gradDQuad0`) is advanced at the end of each time step,
+  as on the other forks. It kept its first value, so from the second time
+  step a high-order run with a law that uses the old gradient got the wrong
+  increment.
 - The `solidSpringDashpot` finite-volume condition evaluates the normal
   and tangential traction per face. The previous field expression could
   give different tractions when the same patch was decomposed.
