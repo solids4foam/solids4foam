@@ -1,4 +1,0 @@
-_Ns48_Nf32 combined ld mp=1 nsub=8 h=3.125e-04: wall 63.9s, mean Newton it 6.42 max 11
-_Ns64_Nf32 combined ld mp=1 nsub=8 h=3.125e-04: wall 98.3s, mean Newton it 6.10 max 9
-_Ns48_Nf32 combined ld mp=1 nsub=16 h=1.563e-04: wall 131.7s, mean Newton it 6.42 max 10
-_Ns64_Nf32 combined ld mp=1 nsub=16 h=1.563e-04: wall 206.9s, mean Newton it 6.69 max 13

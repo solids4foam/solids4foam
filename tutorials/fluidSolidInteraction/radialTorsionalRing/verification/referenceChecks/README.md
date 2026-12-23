@@ -1,116 +1,86 @@
-# radialTorsionalRing: checks of the semi-analytical reference
+# Checks of the reference solution
 
-These checks test how accurately `../scripts/rt_reference.py` evaluates the
-reduced model (the reference of this tutorial). They do not test the model
-itself.
+These scripts check how accurately `../scripts/rt_reference.py` solves its
+reduced equations. They run no CFD, and they do not test the reduction to
+rotationally invariant motion itself.
 
-- **Integrator error against round-off** (`c1/`). The stored reference is
-  limited by its spatial resolution (20 solid modes): in the combined drive
-  it differs from 64 modes by 3.15e-8 of the peak (the torsion drive was not
-  compared at 64 modes). Its time-integration error is at most
-  2.2e-11, and round-off is at most 1.2e-12 (6e-12 at 48-64 modes).
-- **Rigid-ring Stokes-layer limit** (`c2/`). A closed form and an
-  independently coded eigenmode time-domain solution agree to 1.4e-10. The
-  reference differs from them by 3.3e-4 (shear, torque) and 1.9e-4 (fluid
-  angular momentum) at E = 2e8 Pa, ten times more at 2e7 Pa. Driving the
-  time-domain solution with the reference's own wall rotation reduces this to
-  1.5e-8, so the difference is the compliance of the ring, not an error of
-  the reference.
+## How to Run
 
-`FINDINGS_17DEC.md` has every table. These numbers support the "provisional
-category A" classification of the reference in the tutorial README.
-
-## Provenance
-
-- These checks were made on 17 Dec 2026 with `rt_reference.py` of solids4foam
-  commit `c54acb87c` (git blob `b2ce9789`, unchanged in this tutorial). See
-  `SOURCES.txt` and `ENVIRONMENT.txt`.
-- They replace a statement made on 4 Nov 2026, quoted in
-  `ORIGINAL_4NOV_CLAIMS.md`. The scripts and outputs behind that statement
-  were not preserved and have not been recovered. The checks here were made
-  anew, and the corrected values are listed below.
-- All of this comes from the same author and AI-assisted tooling as the
-  reference, starting from the same reduced equations. It is not an
-  independent implementation by another group, and the model-form limit of
-  the rotationally invariant (n = 0) reduction is not examined.
-- No CFD or FEM was run.
-
-## Contents
-
-- `c1/`: integrator and round-off.
-  - `rtgen.py`: dtype-generic right-hand side. `test_rtgen.py` shows that it
-    reproduces `rt_reference` to 4e-18.
-  - `radau_fixed.py`: fixed-step 3-stage Radau IIA, order 5.
-  - `run_fixed.py`, `run_radau.py`: drivers.
-  - `compare*.py`: tables.
-  - The logs of every run.
-- `c2/`: Stokes layer.
-  - `closed_form.py`, `refine_cf.py`: closed form and quadrature refinement.
-  - `timedomain.py`, `compare_td.py`, `cf_vs_td_M.py`: the eigenmode
-    time-domain solution.
-  - `run_ref.py`: the reference at E = 2e7 and 2e8 Pa.
-  - `residuals.py`: the reference against both.
-  - `td_with_omegaB.py`: the attribution check.
-  - The logs of every run.
-- `SHA256SUMS`: every file here.
-
-The raw histories (`*.npz`, about 60 MB) are not in this repository. They are
-kept in the author's evidence archive, `ring-reference-recheck-2026-12-17.tar.gz`
-(sha256 `105b92e3e2e7a41ea0648a4792cf2cf9f48e851143aeb2710e3f2ffc3c45b847`),
-which also holds the 1 Nov 2026 originals. That archive is not public.
-
-## Mixed-precision Newton
-
-The extended-precision (x87 `np.longdouble`) runs work as follows:
-
-- The collocation residual is evaluated in x87, with matrices built from
-  40-digit mpmath values.
-- The Newton corrections use a float64 LU and a float64 finite-difference
-  Jacobian.
-- The iteration runs to 4 eps.
-
-It converges to the x87 solution of the collocation equations, but the linear
-solves are not carried out in x87.
-
-## Running
-
-Python 3 with numpy, scipy and mpmath:
+From the `verification` directory, with Python 3, numpy, scipy and mpmath:
 
 ```bash
-bash REPRODUCE.sh full    # everything, about 2 h on one core
-bash REPRODUCE.sh quick   # analysis only; needs the .npz files of the archive
+./Allverify reference        # about 4 minutes on one core
+./Allverify reference full   # about 35 minutes on one core
 ```
 
-From this repository only `full` can be run: it computes the histories first.
-Both modes write the regenerated tables to `*.rerun.log`, next to the stored
-logs, which they do not overwrite. mpmath is needed for the 40-digit
-collocation nodes, weights and Radau tableau of the extended-precision runs;
-float64 cannot represent them to x87 accuracy. The extended-precision runs
-need an x86_64 platform, where `np.longdouble` is x87 80-bit; `run_fixed.py`
-stops elsewhere.
+mpmath provides the 40-digit coefficients of the time integrator and of the
+extended-precision matrices, which double precision cannot represent.
 
-`SHA256SUMS` lists every file here, including this README. Regenerate it
-after any edit: `sha256sum $(awk '{print $2}' SHA256SUMS) > SHA256SUMS.new`,
-then replace the old file.
+The full mode adds the rows marked "full" below. Its round-off check needs an
+x86_64 platform, where `np.longdouble` is the x87 80-bit type, and is skipped
+elsewhere.
 
-`REPRODUCE.sh` first copies `../scripts/rt_reference.py` here. The
-adaptive-Radau numbers depend slightly on the scipy version (1.8.0 here).
+## What is Checked
 
-## Corrections to the 4 Nov 2026 values
+- **Time integration** (`checkTimeIntegration.py`): the reference, which uses an
+  adaptive Radau integrator, is compared with a separate implementation of the
+  same equations (`rtgen.py`). That one uses a fixed-step fifth-order Radau IIA
+  method (`radau_fixed.py`) with an eighth of the tutorial time step.
+- **Round-off**: the same fixed-step calculation is repeated in x87 extended
+  precision, with spectral matrices computed with 40 digits. The equations are
+  evaluated in extended precision; the Newton corrections use a double-precision
+  factorisation.
+- **Spatial resolution**: the 20 solid modes of the reference are compared with
+  64, and its 32 fluid nodes with 48.
+- **Rigid-ring limit** (`checkStokesLayer.py`): for a stiff ring and a small
+  rotation, the fluid swirl is a Stokes layer. It is solved in closed form
+  (`closed_form.py`) and, separately, with eigenmodes in the time domain
+  (`timedomain.py`). The reference is compared with both the rigid ring and the
+  eigenmode solution driven by the wall rotation of the reference itself.
+
+## Results
+
+The differences are the maximum over time, relative to the peak value. The first
+table gives the worst of 12 quantities: rotation, displacement, flow rate,
+pressure, tractions, torques and angular momenta.
 
 <!-- markdownlint-disable MD013 -->
 
-| 4 Nov value | Measured here |
-| :-- | :-- |
-| stored reference within 1.7e-11 | 2.2e-11 for a regenerated reference |
-| T_A "about 4e-10" | about 1.4e-11 |
-| shear residual 3.1e-4 at E = 2e8 | 3.32e-4 |
-| round-off at most 1e-12 | at most 1.15e-12 at 20 modes; 6e-12 at 48-64 modes |
+| Check | Mode | Torsion | Radial | Combined |
+| :-- | :-- | :-: | :-: | :-: |
+| Fixed step: a quarter against an eighth of the time step | quick | 1.7e-12 | 5.1e-13 | 1.3e-12 |
+| Time integration: reference against fixed step | quick | 1.3e-11 | 6.7e-12 | 2.5e-11 |
+| Round-off: double against extended precision | full | 4.6e-13 | 9.9e-13 | 5.2e-13 |
+| Spatial resolution: 48 against 64 solid modes | full | 9.4e-12 | 4.6e-12 | 7.2e-12 |
+| Spatial resolution: 20 against 64 solid modes | full | 2.1e-8 | 3.4e-12 | 3.1e-8 |
+| Spatial resolution: 32 against 48 fluid nodes | full | 9.2e-13 | 1.4e-12 | 8.3e-13 |
+
+| Rigid-ring limit | Mode | Wall shear traction | Fluid angular momentum |
+| :-- | :-- | :-: | :-: |
+| Closed form against eigenmode solution | quick | 4.3e-11 | 8.4e-12 |
+| $$E$$ = 2e7 Pa: reference against rigid ring | quick | 3.4e-3 | 2.0e-3 |
+| $$E$$ = 2e7 Pa: reference against its own wall rotation | quick | 2.2e-9 | 2.9e-8 |
+| $$E$$ = 2e8 Pa: reference against rigid ring | full | 3.3e-4 | 1.9e-4 |
+| $$E$$ = 2e8 Pa: reference against its own wall rotation | full | 4.6e-8 | 5.9e-7 |
 
 <!-- markdownlint-enable MD013 -->
 
-## Licence
+Values near 1e-11 and below change somewhat with the platform and the versions
+of numpy and scipy.
 
-`c1/rtgen.py` and `c2/closed_form.py` re-implement code of this tutorial and
-carry GPL-3.0-or-later SPDX headers. The other files are distributed under
-the solids4foam licence (GPL-3.0-or-later), like the rest of the tutorial.
+## Conclusions
+
+- The number of solid modes sets the accuracy with which the reference solves
+  the reduced equations: about 3e-8 of the peak. The effects of the time
+  integration (below 3e-11), the fluid nodes and round-off (about 1e-12) are
+  much smaller.
+- This is more than four orders of magnitude below the smallest solids4foam
+  error in the tutorial `README.md` (8.2e-4).
+- The difference between the reference and the rigid ring falls by a factor of
+  ten when the ring is ten times stiffer, and almost disappears when the wall
+  rotation of the reference is used. It is therefore caused mainly by the
+  deformation of the ring. This check covers small rotations without fluid
+  convection only.
+- The checks were made by the author of the reference with the same AI-assisted
+  tooling and start from the same reduced equations. They are not an independent
+  implementation by another group.

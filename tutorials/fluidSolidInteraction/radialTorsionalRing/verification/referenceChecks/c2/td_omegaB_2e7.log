@@ -1,6 +1,0 @@
-c2/timedomain.py:55: IntegrationWarning: The occurrence of roundoff error is detected, which prevents
-  the requested tolerance from being achieved.  The error may be
-  underestimated.
-  J[k] = quad(lambda s: np.exp(lk * (tt - s)) * od(s), 0, tt, points=pts or None, limit=500, epsabs=1e-15, epsrel=1e-13)[0]
-E=2e+07 TD driven by omega_A (prescribed)    max|ref-TD|/peak: sig_rt 3.395e-03  T_B 3.395e-03  H_f 1.951e-03
-E=2e+07 TD driven by reference omega_B       max|ref-TD|/peak: sig_rt 1.208e-09  T_B 1.197e-09  H_f 1.494e-08

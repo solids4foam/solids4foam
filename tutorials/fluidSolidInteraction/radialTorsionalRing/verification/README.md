@@ -10,6 +10,7 @@ semi-analytical reference. Nothing here is run by `tutorials/Alltest` or
 ./Allverify torsion M1 M2 M3        # torsion mesh study
 ./Allverify combined M3 np=8        # M3 runs in parallel (default 4 ranks)
 ./Allverify analyse                 # analyse the existing cases in work/
+./Allverify reference               # check the reference solution (no CFD)
 ./Allclean                          # remove work/
 ```
 
@@ -67,12 +68,6 @@ when the errors decrease monotonically.
 
 ## Checks of the reference
 
-`referenceChecks/` holds the scripts, logs and findings of the checks of
-`rt_reference.py` itself: integrator error against round-off (including
-extended-precision runs) and the rigid-ring Stokes-layer limit. They were
-made by the same author and AI-assisted tooling as the reference; see its
-README.
-
-The full analysis of the mesh study of December 2026 (time-step and coupling
-checks, order sensitivity) is on the branch of the closed draft
-philipcardiff/paper-fsi-verification#25, which is kept.
+`./Allverify reference` runs the scripts in `referenceChecks/`, which check how
+accurately `rt_reference.py` solves its own equations. See
+[referenceChecks/README.md](referenceChecks/README.md) for the results.

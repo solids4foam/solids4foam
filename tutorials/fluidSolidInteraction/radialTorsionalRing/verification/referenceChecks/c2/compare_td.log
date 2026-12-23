@@ -1,6 +1,0 @@
-closed form (96u x8, M32, exact r) 11.9s
-TD N=24 (  0.6s, lam in [-1.897e+04, -2.920e-01]): max|TD-CF|/peak: sig 1.463e-10  H_f 4.363e-12
-TD N=32 (  0.9s, lam in [-5.980e+04, -2.920e-01]): max|TD-CF|/peak: sig 1.406e-10  H_f 5.208e-12
-TD N=48 (  1.2s, lam in [-3.022e+05, -2.920e-01]): max|TD-CF|/peak: sig 1.376e-10  H_f 7.403e-12
-TD N=64 (  1.5s, lam in [-9.544e+05, -2.920e-01]): max|TD-CF|/peak: sig 1.397e-10  H_f 3.447e-12
-orig closed form vs TD64: sig 6.464e-04  H_f 3.416e-03

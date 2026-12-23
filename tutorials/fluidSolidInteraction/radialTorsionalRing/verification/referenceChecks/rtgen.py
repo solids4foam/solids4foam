@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Derived from rt_reference.py / stokes_rigid_ring_check.py of the solids4foam tutorial radialTorsionalRing (GPL-3.0-or-later).
+# Derived from ../scripts/rt_reference.py
 """dtype-generic re-implementation of rt_reference.Model.rhs / diagnostics for the benchmark members
 (neoHookean, fluid, convection on, ramped_sine torsion, Cinf ramp, ramp_hold pressure, no defects).
 Every constant and every spectral matrix is built in the working dtype F; with mp=True the GLL / Chebyshev
@@ -10,11 +10,13 @@ import mpmath as mpm
 
 OBS = ("alpha_B", "omega_B", "T_B", "sig_rt_b", "T_A", "H_f", "H_s", "u_B", "Q", "p_b", "sig_rr_b", "sig_nv_b")
 
+
 def _toF(v, F):
     if F is np.float64:
         return np.float64(float(v))
     hi = float(v); lo = float(v - mpm.mpf(hi))
     return F(hi) + F(lo)
+
 
 def gll_mp(N, F):
     mpm.mp.dps = 40
@@ -46,6 +48,7 @@ def gll_mp(N, F):
     D[0][0] = -mpm.mpf(N * (N + 1)) / 4; D[N][N] = mpm.mpf(N * (N + 1)) / 4
     return xs, w, D
 
+
 def cheb_mp(N, F):
     mpm.mp.dps = 40
     x = [-mpm.cos(mpm.pi * k / N) for k in range(N + 1)]
@@ -67,6 +70,7 @@ def cheb_mp(N, F):
     for i in range(1, N):
         w[i] = 2 * v[i - 1] / N
     return x, D, w
+
 
 class GModel:
     def __init__(self, theta0, P0, Ns=20, Nf=32, F=np.float64, mp=True, E="2e4", nu_s="0.3"):
@@ -92,7 +96,7 @@ class GModel:
             self.Ms = arr([1000 * wi * hR * (A + hR * (xi + 1)) for xi, wi in zip(x, w)])
             self.xi = arr([(v + 1) / 2 for v in xc]); self.Dxi = mat([[2 * d for d in row] for row in Dc]); self.wxi = arr([v / 2 for v in wc])
         else:   # identical construction to rt_reference (float64 numpy)
-            import rt_reference as rt
+            import rt_reference as rt  # the caller puts ../scripts on sys.path
             x, w, D = rt.gll(Ns); hR = 0.5 * (1.0 - 0.5)
             self.R = 0.5 + hR * (x + 1.0); self.wq = w * hR; self.Ds = D / hR; self.Ms = 1000.0 * self.wq * self.R
             xi, Dc, wc = rt.cheb(Nf); self.xi = 0.5 * (xi + 1.0); self.Dxi = 2.0 * Dc; self.wxi = 0.5 * wc

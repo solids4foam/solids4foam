@@ -1,3 +1,0 @@
-torsion rtol 1e-11 atol orig: wall 5.6s nfev 28844 njev 183 nlu 420
-radial rtol 1e-11 atol orig: wall 1.7s nfev 13983 njev 3 nlu 70
-combined rtol 1e-11 atol orig: wall 3.0s nfev 19263 njev 45 nlu 148
