@@ -108,14 +108,14 @@ stiffness, including `2μ` when `solvePressure` is used.
   stiff spring the linear solve diverged or Newton stalled. The residual is
   then a function of the unknowns alone, as long as no boundary value built
   from the stress enters the cell gradient. This holds with `leastSquaresS4f`
-  for this condition, `solidTraction` and `fixedDisplacementZeroShear`:
-  evaluating the residual twice at the same unknowns, before and after an
-  evaluation at other unknowns, gives bitwise identical results. It does not
-  hold with other `grad(D)` schemes, which the total Lagrangian model refuses
-  under PETSc SNES, or with `normalDisplacementZeroShear`,
-  `displacementOrTraction` and `tractionPressureDisplacement`, whose boundary
-  values `leastSquaresS4f` uses; for those the dependence on the previous
-  evaluation is reduced, not removed.
+  for this condition, `solidTraction`, `fixedDisplacementZeroShear` and
+  `normalDisplacementZeroShear`: evaluating the residual twice at the same
+  unknowns, before and after an evaluation at other unknowns, gives the same
+  result. It does not hold with other `grad(D)` schemes, which the total
+  Lagrangian model refuses under PETSc SNES, or with
+  `tractionPressureDisplacement`, whose boundary values `leastSquaresS4f`
+  uses; for that condition the dependence on the previous evaluation is
+  reduced, not removed.
 - **Area ratio:** in the total Lagrangian model, `dA/da` is taken from `J` and
   `Finv`, because `tractionBoundarySnGrad` expects a traction per unit current
   area there.

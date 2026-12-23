@@ -1976,6 +1976,10 @@ release. For complete commit-level details and contributor information, see the
   the solid interface acceleration only to discard it, and the log no longer
   prints "Setting acceleration at fluid side of the interface". The
   `elasticWallPressure` acceleration update is unaffected.
+- **Breaking:** the `displacementOrTraction` boundary condition, which no
+  tutorial or test used, is removed. It ignored `tractionSeries`, could not be
+  restarted, and was not enforced with PETSc SNES. See the upgrade notes for
+  the conditions to use instead (#511).
 - **Breaking:** the `vertexCentredNonLinTotalLagGeometry` solid model is
   removed, on every fork. No tutorial selected it, and it did not run: an
   attempt to give it a tutorial failed inside the PETSc solve.
@@ -2410,6 +2414,20 @@ release. For complete commit-level details and contributor information, see the
   `|N|^2` of a unit fibre direction is not exactly 1 in floating point, and
   `HolzapfelGasserOgdenElastic` now normalises its fibre directions.
 
+- The segregated solid models stop with an error if the residual, the step or
+  the solution is NaN or infinite, whatever `stopOnError` is. A NaN residual
+  leaves the solution unchanged, so the step norm was zero and passed as
+  converged, and the run ended normally with wrong results (#469). The
+  fluid-solid and thermal coupling residuals are checked too.
+- `fixedDisplacementZeroShear` converges at finite strain with PETSc SNES in
+  `nonLinearGeometryUpdatedLagrangian`: the residual updates the boundary
+  conditions again after the stress, as the other models do (#386).
+- `normalDisplacementZeroShear` is treated as `fixedDisplacementZeroShear` in
+  every solid model. The finite-strain models and `meshMotionTotalDisplacement`
+  left a shear force on the patch, which gave wrong results without a warning,
+  and the `leastSquaresS4f` gradient used its boundary value, so PETSc SNES
+  diverged. Results of cases that use this condition change, also with small
+  strains.
 - `IQNILS`: the `preciceStyleCouplingQR` least-squares solve, per interface
   and with `combinedCouplingSystem`, had the wrong sign and moved the interface
   away from the fixed point. With `residualSumPreconditioning`, the residual
@@ -2729,6 +2747,15 @@ details, most of them marked **Breaking**.
     foam-extend's own `dynamicBodyFvMesh`, which reads the same entries, and
     rename `newDynamicBodyFvMeshCoeffs` to `dynamicBodyFvMeshCoeffs` in
     `constant/dynamicMeshDict`.
+- **Removed boundary condition.** `displacementOrTraction` is removed, and a
+  case selecting it stops with an unknown patch field type. Use
+  `solidTraction` for a traction, `fixedDisplacement` for a displacement, and
+  `fixedDisplacementZeroShear` or `normalDisplacementZeroShear` for a normal
+  displacement with zero shear traction. A patch that combined them by face
+  must be split. There is no replacement for the other mixed cases, such as a
+  tethered boundary, with one tangential displacement component fixed and
+  the traction given in the others, or a normal traction with a fixed
+  tangential displacement (#511).
 - **Convergence entries and output (#606).** No solid model reads
   `solutionTolerance` or `alternativeTolerance` any more.
   - `linearGeometryTotalDisplacement`,

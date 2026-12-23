@@ -105,7 +105,6 @@ $(mechanicalConstitutiveLaw)/neoHookeanElasticMisesPlasticMechanicalConstitutive
 $(mechanicalConstitutiveLaw)/viscousHookeanElasticMechanicalConstitutiveLaw/viscousHookeanElasticMechanicalConstitutiveLaw.C
 
 solidFvPatchFields = solidModels/fvPatchFields
-$(solidFvPatchFields)/displacementOrTraction/displacementOrTractionFvPatchVectorField.C
 $(solidFvPatchFields)/fixedDisplacement/fixedDisplacementFvPatchVectorField.C
 $(solidFvPatchFields)/fixedDisplacementZeroShear/fixedDisplacementZeroShearFvPatchVectorField.C
 $(solidFvPatchFields)/fixedRotation/fixedRotationFvPatchVectorField.C

@@ -26,6 +26,7 @@ License
 #include "solidTractionFvPatchVectorField.H"
 #include "solidSpringDashpotFvPatchVectorField.H"
 #include "fixedDisplacementZeroShearFvPatchVectorField.H"
+#include "normalDisplacementZeroShearFvPatchVectorField.H"
 #include "symmetryFvPatchFields.H"
 #include "slipFvPatchFields.H"
 #include "compatibilityFunctions.H"
@@ -350,6 +351,10 @@ void nonLinGeomTotalLagTotalDispSolid::enforceTractionBoundaries
             (
                 D.boundaryField()[patchI]
             )
+         || isA<normalDisplacementZeroShearFvPatchVectorField>
+            (
+                D.boundaryField()[patchI]
+            )
          || isA<symmetryFvPatchVectorField>
             (
                 D.boundaryField()[patchI]
@@ -496,7 +501,7 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
         solidModel::setCellDisps(DEqn);
 
         // Solve the linear system and store the residual
-        currentResidualNorm = mag(DEqn.solve().initialResidual());
+        currentResidualNorm = solveResidualNorm(DEqn);
 
         // Norm of the solution correction
         deltaXNorm =
