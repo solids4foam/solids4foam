@@ -176,14 +176,7 @@ check_stops() {
     fi
 }
 
-# The large boundary value reaches the step norm first, except in foam-extend,
-# where the residual is checked before the equation is solved
-solution_norm="step norm"
-if [[ "$(solids4Foam::foamFlavour)" == "foamextend" ]]; then
-    solution_norm="residual norm"
-fi
-check_stops "a solution that is not finite" "${SOLUTION_DIR}" \
-    "${solution_norm}"
+check_stops "a solution that is not finite" "${SOLUTION_DIR}" "step norm"
 check_stops "a residual that is not finite" "${RESIDUAL_DIR}" "residual norm"
 
 # Each norm on its own, including a NaN residual with an unchanged solution,

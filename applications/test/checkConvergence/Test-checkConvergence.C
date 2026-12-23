@@ -66,8 +66,8 @@ scalar equationResidualNorm
         Time::controlDictName,
         cwd().path(),
         cwd().name(),
-        "system",
-        "constant",
+        word("system"),
+        word("constant"),
         false
     );
 

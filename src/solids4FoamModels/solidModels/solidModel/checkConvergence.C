@@ -77,7 +77,9 @@ scalar solveResidualNorm(fvVectorMatrix& eqn)
 #ifndef OPENFOAM_NOT_EXTEND
     // The residual before the solve, from which the initial residual norm is
     // formed. The components are kept separate, as mag() squares them and can
-    // overflow when they are finite
+    // overflow when they are finite. residual() counts the neighbour values
+    // of coupled patches twice, which does not matter here, as only whether
+    // the sums are finite is used
     const vector residualSum(gSumCmptMag(eqn.residual()));
 
     const Vector<label>& solutionD = eqn.psi().mesh().solutionD();
