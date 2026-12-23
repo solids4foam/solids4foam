@@ -19,6 +19,7 @@ License
 
 #include "leastSquaresStencil.H"
 #include "fvMesh.H"
+#include "dictionary.H"
 #ifdef FOAMEXTEND
     #include "Pstream.H"
 #else
@@ -735,18 +736,16 @@ void leastSquaresStencil::calcFaceRegion() const
 labelList leastSquaresStencil::buildFacesStencil
 (
     const label faceI,
-    const scalar relTol,
-    const scalar overSampleFactor,
     const label stencilRegionIn
 ) const
 {
     // When this number of cell is reached, layer approach stops
     const label nbOfCandidates =
-        label(std::ceil(overSampleFactor*scalar(N_)));
+        label(std::ceil(stencilOverSampleFactor_*scalar(N_)));
 
     // When building stencils, stencil is larger than N if there are cells with
-    // equall distance. We use relTol to detect such cases. This results in
-    // symmetric stencils on regular meshes.
+    // equall distance. We use stencilDistanceTolerance_ to detect such cases.
+    // This results in symmetric stencils on regular meshes.
 
     // Get potential candidates using complete layers looping.
     // Cell ID is in local indexing format.
@@ -775,7 +774,7 @@ labelList leastSquaresStencil::buildFacesStencil
         return
             buildParallelFacesStencil
             (
-                faceI, stencilRegion, nbOfCandidates, relTol
+                faceI, stencilRegion, nbOfCandidates
             );
     }
 
@@ -882,10 +881,10 @@ labelList leastSquaresStencil::buildFacesStencil
     }
 
     // When building stencils, stencil is larger than N if there are cells
-    // with equall distance. We use relTol to detect such cases.
-    // This results in symmetric stencils on regular meshes.
+    // with equall distance. We use stencilDistanceTolerance_ to detect such
+    // cases. This results in symmetric stencils on regular meshes.
     const scalar cut = localDist[N_ - 1].second();
-    const scalar cutTol = cut*(1.0 + relTol);
+    const scalar cutTol = cut*(1.0 + stencilDistanceTolerance_);
 
     label nPick = N_;
     while (nPick < localDist.size() && localDist[nPick].second() <= cutTol)
@@ -908,8 +907,7 @@ labelList leastSquaresStencil::buildParallelFacesStencil
 (
     const label faceI,
     const label stencilRegion,
-    const label nbOfCandidates,
-    const scalar relTol
+    const label nbOfCandidates
 ) const
 {
     const labelList& region = cellRegion();
@@ -1040,7 +1038,7 @@ labelList leastSquaresStencil::buildParallelFacesStencil
     }
 
     // The serial selection: the N nearest candidates, and any as near as the
-    // Nth within relTol
+    // Nth within stencilDistanceTolerance_
     const vector& faceCentre = mesh_.faceCentres()[faceI];
     const vectorField& C = primitiveField(mesh_.C());
 
@@ -1088,7 +1086,7 @@ labelList leastSquaresStencil::buildParallelFacesStencil
     }
 
     const scalar cut = dist[N_ - 1].second();
-    const scalar cutTol = cut*(1.0 + relTol);
+    const scalar cutTol = cut*(1.0 + stencilDistanceTolerance_);
 
     label nPick = N_;
     while (nPick < dist.size() && dist[nPick].second() <= cutTol)
@@ -1194,41 +1192,6 @@ void leastSquaresStencil::filterUnusedCandidates
         storedRemoteCentres[procI].transfer(filteredCellCentres.shrink());
     }
 }
-
-
-namespace
-{
-
-// Pack a list of lists into compact storage
-autoPtr<CompactListList<label>> toCompactListList(const List<labelList>& lists)
-{
-    labelList sizes(lists.size());
-    forAll(lists, i)
-    {
-        sizes[i] = lists[i].size();
-    }
-
-    autoPtr<CompactListList<label>> resultPtr
-    (
-        new CompactListList<label>(sizes)
-    );
-    CompactListList<label>& result = autoPtrRef(resultPtr);
-
-    forAll(lists, i)
-    {
-        const labelList& src = lists[i];
-        labelUList dst = result[i];
-
-        forAll(src, j)
-        {
-            dst[j] = src[j];
-        }
-    }
-
-    return resultPtr;
-}
-
-} // End anonymous namespace
 
 
 void leastSquaresStencil::calcFacesStencil() const
@@ -1422,7 +1385,7 @@ void leastSquaresStencil::buildFacesStencils
             if (neiRegion != region[own[faceI]])
             {
                 interfaceNeighbourStencil[faceI] =
-                    buildFacesStencil(faceI, 1e-8, 1.5, neiRegion);
+                    buildFacesStencil(faceI, neiRegion);
             }
         }
     }
@@ -1438,7 +1401,7 @@ void leastSquaresStencil::buildFacesStencils
 }
 
 
-void leastSquaresStencil::calcCellsStencil(const scalar relTol) const
+void leastSquaresStencil::calcCellsStencil() const
 {
     // Prerequisites
     auto& faceStencils =
@@ -1481,7 +1444,7 @@ void leastSquaresStencil::calcCellsStencil(const scalar relTol) const
     List<labelList> cellStencils(mesh_.nCells());
 
     DynamicList<Tuple2<label, scalar>> dist;
-    dist.reserve(label(std::ceil(1.5*scalar(N_))));
+    dist.reserve(label(std::ceil(stencilOverSampleFactor_*scalar(N_))));
 
     labelHashSet candidates;
     for (label cellI = 0; cellI < mesh_.nCells(); ++cellI)
@@ -1589,7 +1552,7 @@ void leastSquaresStencil::calcCellsStencil(const scalar relTol) const
 
         // Enlarge stencil to include cells with the same distance
         const scalar cut = dist[nReq-1].second();
-        const scalar cutTol = cut*(1.0 + relTol);
+        const scalar cutTol = cut*(1.0 + stencilDistanceTolerance_);
 
         label nPick = nReq;
         while (nPick < dist.size() && dist[nPick].second() <= cutTol)
@@ -1606,27 +1569,7 @@ void leastSquaresStencil::calcCellsStencil(const scalar relTol) const
         cellStencils[cellI].transfer(st);
     }
 
-    // Allocate compact storage  and store into it
-    labelList sizes(cellStencils.size());
-    forAll(cellStencils, i)
-    {
-        sizes[i] = cellStencils[i].size();
-    }
-
-    cellsStencilPtr_.reset(new CompactListList<label>(sizes));
-
-    CompactListList<label>& cellsStencilRef = autoPtrRef(cellsStencilPtr_);
-
-    forAll(cellStencils, c)
-    {
-        const labelList& src = cellStencils[c];
-        labelUList dst = cellsStencilRef[c];
-
-        forAll(src, j)
-        {
-            dst[j] = src[j];
-        }
-    }
+    cellsStencilPtr_.reset(toCompactListList(cellStencils).ptr());
 }
 
 
@@ -1636,6 +1579,7 @@ void leastSquaresStencil::calcCellsStencil(const scalar relTol) const
 leastSquaresStencil::leastSquaresStencil
 (
     const fvMesh& mesh,
+    const dictionary& dict,
     const scalar haloDepthScale,
     const label N,
     const label Nc
@@ -1644,6 +1588,14 @@ leastSquaresStencil::leastSquaresStencil
     mesh_(mesh),
     globalCells_(mesh.nCells()),
     haloDepthScale_(haloDepthScale),
+    stencilDistanceTolerance_
+    (
+        dict.lookupOrDefault<scalar>("stencilDistanceTolerance", 1e-8)
+    ),
+    stencilOverSampleFactor_
+    (
+        dict.lookupOrDefault<scalar>("stencilOverSampleFactor", 1.5)
+    ),
     N_(N),
     Nc_(Nc),
     facesStencilPtr_(),
@@ -1668,6 +1620,29 @@ leastSquaresStencil::leastSquaresStencil
         FatalErrorInFunction
             << "haloDepthScale must be finite and greater than zero, found "
             << haloDepthScale_ << abort(FatalError);
+    }
+
+    if
+    (
+        !(stencilDistanceTolerance_ > 0)
+     || !std::isfinite(stencilDistanceTolerance_)
+    )
+    {
+        FatalErrorInFunction
+            << "stencilDistanceTolerance must be finite and greater than "
+            << "zero, found " << stencilDistanceTolerance_
+            << abort(FatalError);
+    }
+
+    if
+    (
+        !(stencilOverSampleFactor_ >= 1)
+     || !std::isfinite(stencilOverSampleFactor_)
+    )
+    {
+        FatalErrorInFunction
+            << "stencilOverSampleFactor must be finite and at least one, "
+            << "found " << stencilOverSampleFactor_ << abort(FatalError);
     }
 }
 

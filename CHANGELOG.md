@@ -343,6 +343,10 @@ release. For complete commit-level details and contributor information, see the
   agree with their recorded references. The per-block test needs about the
   same number of Newton iterations per step in the first three, and 2.3 to
   3 instead of 2 in the last four, whose solid residual it now converges.
+- `stencilOverSampleFactor` (default 1.5) and `stencilDistanceTolerance`
+  (default 1e-8), optional entries of the high-order reconstruction schemes in
+  `highOrderCoeffs`, set how many candidate cells a least-squares stencil is
+  chosen from and when two cells count as equally distant.
 - Added the `pointLeastSquares` high-order reconstruction scheme: the stored
   cell values are point values at the cell centres, one polynomial per cell
   is fitted to them and evaluated at the face quadrature points. It is
