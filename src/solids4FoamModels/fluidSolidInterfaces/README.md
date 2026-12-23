@@ -101,8 +101,9 @@ Common `IQNILS` controls in `constant/fsiProperties` include:
 - `separatePressureTransfer`: optionally transfer the fluid viscous traction
   and pressure separately and apply the pressure along the solid face normals
   (see [Pressure transfer](#pressure-transfer)).
-- `qrSolveTolerance`: relative cutoff used to ignore nearly singular
-  directions during the triangular back-substitution.
+- `qrSolveTolerance`: cutoff used to ignore nearly singular directions during
+  the triangular back-substitution, relative to the norm of each secant
+  column, so that the small secants of the last iterations are not dropped.
 - `reorthogonalizeCouplingColumns`: optionally apply a second
   Gram-Schmidt-style correction while assembling the QR system.
 - `predictSolid`: optionally solve the solid once before the outer FSI loop.
@@ -247,6 +248,20 @@ equation is discretised on the current mesh, so the mesh still depends weakly
 on the previous one. A displacement-based solver is recommended for periodic
 or long-running FSI cases; add a `0/fluid/pointDisplacement` file, with
 `fixedValue` on the FSI patches, in place of `pointMotionU`.
+
+With OpenFOAM.com, do not use the `inverseDistance` diffusivity, alone or in
+`quadratic`, with the Laplacian motion solvers in coupled cases: it is about
+1/SMALL on the faces of its patches, and these faces dominate the normalisation
+of the linear solver residual, so the solver stops too early, usually after one
+iteration even with a tight tolerance. The interior mesh then lags the
+interface, which slows the coupling or stops it from converging; a warning is
+given. (OpenFOAM.org and foam-extend use the distance of the adjacent cell
+there.) `inverseFaceDistance` takes the distance of the adjacent cell on these
+faces. In a manufactured FSI solution with 64 cells along the interface it
+reduces the mean number of coupling iterations per time step from 115 to 41
+with Aitken and from 47 to 6 with Robin-Neumann coupling, with the same errors
+to within 1%. `solids4foamSolidModel` is not affected: it limits the
+diffusivity before using it.
 
 The solver solves once per coupling iteration, so the non-orthogonal correction
 of `laplacian(diffusivity,cellDisplacement)` comes from the previous iteration.
