@@ -218,6 +218,20 @@ reference_torque=$(reference_at "${SCRIPT_DIR}/${REFERENCE_TORQUE_FILE}" "${REGR
 indentation_force=$(awk "BEGIN {print -(${indentation_force})}")
 force=$(awk "BEGIN {print -(${force})}")
 
+# Convergence of all time steps, for information: which steps stop at the
+# maximum number of correctors depends on the platform
+awk '
+    /^Time = / {t = $3; n++}
+    /: Converged - / {c = $1 + 0; if (c > max) {max = c; tMax = t}}
+    /Failed - Maximum iterations reached/ {capped = capped " " t; m++}
+    END {
+        printf "INFO: the momentum loop converged in %d of %d time steps,", \
+            n - m, n
+        printf " in at most %d correctors (t = %s)\n", max, tMax
+        if (m) printf "INFO: maximum number of correctors reached at t =%s\n",\
+            capped
+    }' "${CASE_DIR}/${SOLVER_LOGFILE}"
+
 check_converged "${INDENTATION_CHECK_TIME}"
 check_converged "${REGRESSION_END_TIME}"
 

@@ -31,7 +31,9 @@ $$R_o = L/2 = 1$$. Both bodies are described by the `neoHookeanElastic` law with
 Poisson's ratio $$\nu = 0.3$$; the hemisphere has Young's modulus $$E = 5$$ and
 the block $$E = 1$$ (see `constant/mechanicalProperties`). Coulomb friction with
 a high coefficient of friction, $$\mu = 0.5$$, acts between the bodies, and the
-`standardPenalty` normal and friction contact models are used. Gravitational and
+`standardPenalty` normal and friction contact models are used. The normal gap
+is integrated over the overlapping faces (segment-to-segment contact,
+`integralNormalGap true` in `0/DD`, which is the default). Gravitational and
 inertial forces are neglected, and the updated Lagrangian formulation
 (`nonLinearGeometryUpdatedLagrangian`) is used.
 
