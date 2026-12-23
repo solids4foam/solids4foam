@@ -705,8 +705,8 @@ release. For complete commit-level details and contributor information, see the
   are integrated over the face quadrature points, for any of the least-squares
   reconstructions. The high-order Jacobian, and the high-order residual with
   linear geometry, are still refused. The `springSupportedBar` tutorial gains
-  a `totalLagrangianHighOrder` case, checked against the exact solution in
-  serial and on 2 processors.
+  `totalLagrangianHighOrder` and `totalLagrangianHighOrderNonuniform` cases,
+  checked against exact solutions in serial and on 2 processors.
 - `solidSpringDashpot`, a spring-dashpot (Robin) displacement boundary
   condition for elastic supports such as the pericardium or perivascular
   tissue: the traction is proportional to the displacement and the velocity,

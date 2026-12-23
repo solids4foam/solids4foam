@@ -399,7 +399,13 @@ solidSpringDashpotFvPatchVectorField::springDashpotTractionQuadrature() const
         scheme.extrapolatedPatchFaceQuadValues(D, patchID)
     );
 
-    if (DoldQuadTimeIndex_ != db().time().timeIndex())
+    // The pointer is also checked, as copying an autoPtr takes the values from
+    // the original: a cloned patch field would leave this one without them
+    if
+    (
+        !DoldQuadPtr_.valid()
+     || DoldQuadTimeIndex_ != db().time().timeIndex()
+    )
     {
         DoldQuadPtr_ =
             scheme.extrapolatedPatchFaceQuadValues(D.oldTime(), patchID);
@@ -569,7 +575,43 @@ void solidSpringDashpotFvPatchVectorField::updateCoeffs()
     // Old-time patch displacement
     const volVectorField& Dold =
         db().lookupObject<volVectorField>(internalFieldName(*this)).oldTime();
-    const vectorField& DoldP = Dold.boundaryField()[patch().index()];
+    vectorField DoldP(Dold.boundaryField()[patch().index()]);
+
+    // With the high-order residual, use the face averages of the old-time
+    // values that the residual uses, so that this boundary value agrees with
+    // the imposed traction. The old-time patch value differs from them if it
+    // was set under a load that the cells had not yet responded to, such as a
+    // traction applied at the start
+    if
+    (
+        solMod.highOrderResidual()
+     && DoldQuadPtr_.valid()
+     && DoldQuadTimeIndex_ == db().time().timeIndex()
+    )
+    {
+        auto& DoldQuad = compactListListCRef(DoldQuadPtr_());
+        auto& weights = compactListListCRef
+        (
+            solMod.displacementLeastSquares().quadrature().faceQuadWeights()
+        );
+        const label start = patch().patch().start();
+
+        forAll(DoldP, faceI)
+        {
+            vector sum = vector::zero;
+            scalar sumWeights = 0;
+
+            forAll(DoldQuad[faceI], pointI)
+            {
+                const scalar weight = weights[start + faceI][pointI];
+
+                sum += weight*DoldQuad[faceI][pointI];
+                sumWeights += weight;
+            }
+
+            DoldP[faceI] = sum/sumWeights;
+        }
+    }
 
     // Explicit part of the dashpot traction, with dD/dt = (D - Dold)/dt
     const vectorField tractionExp

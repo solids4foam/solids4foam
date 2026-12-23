@@ -4,8 +4,10 @@ IFS=$'\n\t'
 
 # -------------------------------------------------------------------------
 # Usage:
-#   ./Allrun [linearGeometry|totalLagrangian|dashpot|totalLagrangianHighOrder]
-#   (default: linearGeometry)
+#   ./Allrun [option]
+# where option is a directory of caseOptions: linearGeometry (default),
+# totalLagrangian, dashpot, totalLagrangianHighOrder or
+# totalLagrangianHighOrderNonuniform
 # -------------------------------------------------------------------------
 
 export DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH:-}"
@@ -18,13 +20,13 @@ OPTION="${1:-linearGeometry}"
 
 if [[ ! -d "caseOptions/${OPTION}" ]]; then
     echo "Error: unknown option '${OPTION}'"
-    echo "Usage: ./Allrun" \
-        "[linearGeometry|totalLagrangian|dashpot|totalLagrangianHighOrder]"
+    echo "Usage: ./Allrun [option], where option is one of:"
+    ls caseOptions
     exit 1
 fi
 
 # The high-order residual uses PETSc SNES
-if [[ "${OPTION}" == totalLagrangianHighOrder ]]; then
+if [[ "${OPTION}" == totalLagrangianHighOrder* ]]; then
     solids4Foam::requirePetscOrExitSilently
     solids4Foam::caseDoesNotRunWithFoamExtend
 fi
