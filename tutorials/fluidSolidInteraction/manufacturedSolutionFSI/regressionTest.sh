@@ -11,7 +11,7 @@ REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
 # ============================================================
 
 # The coarse case (16 cells along the interface, deltaT = 0.02) is run with the
-# Aitken and Robin-Neumann couplings, and the L2 errors against the
+# Aitken, Robin-Neumann and IQN-ILS couplings, and the L2 errors against the
 # manufactured solution at t = 0.4 are compared with the development
 # reference errors of
 # verification/reference/manufacturedSolutionFSI_verification_references.json.
@@ -20,15 +20,18 @@ REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
 # The Robin references are those of the CI (OpenFOAM v2512) after PR #777,
 # whose elasticWallPressure includes the viscous and source terms of the
 # wall-normal momentum equation; the stored verification references of the
-# Robin coupling predate it
+# Robin coupling predate it.
+# IQN-ILS converges to the solution of Aitken, so it has the same references. It
+# also checks qrSolveTolerance: if the newest secants were dropped, the first
+# time step would reach nOuterCorr and the case would stop
 REL_TOL=0.02
 
-COUPLINGS=(aitken robin)
+COUPLINGS=(aitken robin iqnils)
 
 # L2 errors at t = 0.4: U p D intTrac
 ref_errors() {
     case "$1" in
-        aitken) echo "0.038365 0.06739 0.0037206 0.088893" ;;
+        aitken|iqnils) echo "0.038365 0.06739 0.0037206 0.088893" ;;
         robin) echo "0.03956 0.066618 0.0037759 0.1034" ;;
     esac
 }

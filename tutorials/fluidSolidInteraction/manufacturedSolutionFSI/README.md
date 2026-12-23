@@ -96,6 +96,7 @@ the case otherwise.
 ```bash
 ./Allrun          # Dirichlet-Neumann coupling with Aitken relaxation
 ./Allrun robin    # Robin-Neumann coupling
+./Allrun iqnils   # Dirichlet-Neumann coupling with IQN-ILS
 ```
 
 The default mesh has 16 cells along the interface: 16 x 8 square cells in
@@ -109,9 +110,14 @@ runs `solids4Foam`.
 - `aitken`: `newMovingWallVelocity` and `fixedFluxPressure` on the fluid
   interface, Aitken relaxation (initial factor 0.05);
 - `robin`: `elasticWallVelocity` and `elasticWallPressure` on the fluid
-  interface (`fixedRelaxation` with factor 1).
+  interface (`fixedRelaxation` with factor 1);
+- `iqnils`: the interface conditions of `aitken`, with the IQN-ILS quasi-Newton
+  update and the stricter convergence test `requireAllResidualMeasures yes`. It
+  completes on the meshes with 16, 32 and 64 cells along the interface, with
+  14, 30 and 53 coupling iterations per time step on average; it is not part
+  of the verification study below.
 
-Both use an outer coupling tolerance of 1e-6. The inlet velocity, the outlet
+All three use an outer coupling tolerance of 1e-6. The inlet velocity, the outlet
 velocity gradient and the outlet pressure are exact; the inlet and wall
 pressures are `fixedFluxPressure`.
 
@@ -228,8 +234,7 @@ The verification paper also runs this case with the quasi-monolithic
 coupling of `newtonIcoFluid` and the velocity-form total Lagrangian solid,
 and with the `flat` variant. The quasi-monolithic runs need solver changes
 that are not on the `development` branch, so they are not part of this
-tutorial. IQN-ILS with
-the default settings of this case does not converge on the 32-cell mesh.
+tutorial.
 
 ---
 

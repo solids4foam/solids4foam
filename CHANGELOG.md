@@ -2061,7 +2061,9 @@ release. For complete commit-level details and contributor information, see the
   change (by 0.1% of the peak displacement in `collapsibleChannel`). The default
   stays `1e-10`, for which the ring and Turek-Hron FSI1 cases need about as
   many iterations as before. The least-squares solution is also stable for
-  nearly dependent secants, whose update could invert cells.
+  nearly dependent secants, whose update could invert cells. The
+  `manufacturedSolutionFSI` tutorial gains an `./Allrun iqnils` option, which
+  its regression test runs to check this.
 - With OpenFOAM.com, the coupled mesh motion warns about a mesh motion
   diffusivity such as `inverseDistance`, which is so large on the interface
   that the mesh motion solver stops too early, usually after one iteration, so
