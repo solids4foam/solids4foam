@@ -47,6 +47,47 @@ export SOLIDS4FOAM_SED
 export SCOTCH_PTHREAD_NUMBER="${SCOTCH_PTHREAD_NUMBER:-1}"
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# exportSourceRoot
+#     Exports SOLIDS4FOAM_ROOT, the root of the solids4foam source tree, for a
+#     case outside of a source tree: the Make/options of the libraries inside
+#     tutorial cases need it to build. Nothing is changed if SOLIDS4FOAM_ROOT is
+#     already set, or if the current directory is inside a source tree, where
+#     the Make/options find the root of that tree. applications/scripts/Allwmake
+#     writes the root in the installed copy of this script. It runs when this
+#     script is sourced, e.g. by an Allrun. An interactive shell is left as it
+#     is, so that the variable does not affect later builds in that shell.
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::exportSourceRoot()
+{
+    if [[ -n "${SOLIDS4FOAM_ROOT:-}" || $- == *i* ]]
+    then
+        return 0
+    fi
+
+    local ROOT=@SOLIDS4FOAM_ROOT@
+    local DIR="${PWD}"
+
+    while [[ -n "${DIR}" ]]
+    do
+        if [[ -f "${DIR}/etc/wmake-options" \
+           && -d "${DIR}/src/solids4FoamModels" ]]
+        then
+            return 0
+        fi
+        DIR="${DIR%/*}"
+    done
+
+    if [[ -f "${ROOT}/etc/wmake-options" ]]
+    then
+        export SOLIDS4FOAM_ROOT="${ROOT}"
+    fi
+
+    return 0
+}
+
+solids4Foam::exportSourceRoot
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # Case format
 #
 #     Tutorial cases are stored in the OpenFOAM.com (ESI) format. At run time,
@@ -1942,6 +1983,35 @@ function solids4Foam::runApplication()
 
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# subsetMesh
+#     Replaces the mesh of the case in the current directory with the cells of a
+#     cell set. "subsetMesh -overwrite" does this on OpenFOAM; on foam-extend
+#     it writes the new mesh to constant/setSubset and leaves
+#     constant/polyMesh as it is, so the new mesh is then moved into place.
+#     Returns a non-zero status on failure.
+# Arguments:
+#     1: Name of the cell set to keep
+#     2: Name of the patch for the exposed faces
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::subsetMesh()
+{
+    solids4Foam::runApplication subsetMesh -overwrite "$1" -patch "$2" \
+        || return 1
+
+    if [[ "$(solids4Foam::foamFlavour)" == "foamextend" ]]
+    then
+        if [[ ! -f constant/setSubset/polyMesh/points ]]
+        then
+            echo "subsetMesh did not write constant/setSubset/polyMesh"
+            return 1
+        fi
+        \rm -rf constant/polyMesh || return 1
+        \mv constant/setSubset/polyMesh constant/polyMesh || return 1
+        \rm -rf constant/setSubset system/setSubset 0/setSubset
+    fi
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # getNumberOfProcessors
 #      Extract 'numberOfSubdomains' from system/decomposeParDict
 #      (or alternative location). Copied from OpenFOAM-v2012 and adapted to
@@ -2041,110 +2111,4 @@ function solids4Foam::runParallel()
         )
         fi
     fi
-}
-
-
-#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
-# runSolidModel
-#     Run the case using the specified solid model. This script modifies the
-#     case to work with the specified solid model and then runs the case.
-#     Modification are made to the solidProperties, fvSchemes, fvSolution,
-#     boundary conditions, etc., as needed.
-# Arguments:
-#     1: Address of the case directory
-#     2: Name of the solid model to use
-#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
-function solids4Foam::runSolidModel()
-{
-    echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
-    echo "| solids4Foam::runSolidModel start                                   |"
-    echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
-    echo
-
-    # Check number of input parameters is correct
-    if [[ $# -ne 2 ]]
-    then
-        solids4Foam::err "runSolidModel: incorrect number of parameters"
-    fi
-
-    # Give sensible names to the argument
-    CASE_DIR=$1
-    SOLID_MODEL=$2
-
-    # Directory containing the template solid model dicts
-    # Note: the Allwmake script replaces /Users/philipc/OpenFOAM/philipc-v2012/solids4foam/applications/scripts with $(pwd)
-    DICTS_PARENT_DIR=/Users/philipc/OpenFOAM/philipc-v2012/solids4foam/applications/scripts
-    DICTS_DIR=${DICTS_PARENT_DIR}/solidModelDicts/${SOLID_MODEL}
-
-    # Check default dictionaries exist for the specified solid model
-    if [ ! -d "${DICTS_DIR}" ]; then
-        solids4Foam::err "Cannot find ${DICTS_DIR}. Do default dicts exist for this solid model?"
-    fi
-
-    # Copy default dictionaries for the specified solid model
-
-    echo "Replacing solidProperties"
-    \cp ${DICTS_DIR}/solidProperties ${CASE_DIR}/constant/
-
-    echo "Replacing fvSolution"
-    \cp ${DICTS_DIR}/fvSolution ${CASE_DIR}/system/
-
-    echo "Replacing fvSchemes"
-    \cp ${DICTS_DIR}/fvSchemes ${CASE_DIR}/system/
-
-    # Add files to case, if the addFilesToCase directory is present
-    if [ -d "${DICTS_DIR}/addFilesToCase" ]; then
-        for f in "${DICTS_DIR}/addFilesToCase/"*; do
-            if [ -f "$f" ]; then  # Ensure it's a file
-                echo "Copying ${f} to ${CASE_DIR}"
-                \cp "${f}" "${CASE_DIR}"
-            fi
-        done
-    fi
-
-    # Check the displacement file is correct
-    if [ ! -f "${DICTS_DIR}/displacementName" ]; then
-        solids4Foam::err "Cannot find ${DICTS_DIR}/displacementName. This file should contain the name of displacement field primary unknown"
-    fi
-    DISP_NAME_FILE="${DICTS_DIR}"/displacementName
-    DISP=$(cat "${DISP_NAME_FILE}")
-
-    if [ ! -f "${DICTS_DIR}/0/${DISP}" ]; then
-        # The DISP field is not present. Check if we can copy a field that is
-        # present; renaming the field requires GNU sed
-        solids4Foam::requireGnuSed
-
-        if [ "${DISP}" = "D" ] && [ -f "${CASE_DIR}/0/DD" ]; then
-            echo "Renaming ${CASE_DIR}/0/DD to ${CASE_DIR}/0/D"
-            \mv "${CASE_DIR}/0/DD" "${CASE_DIR}/0/D"
-            "${SOLIDS4FOAM_SED}" -i "s/object.*DD;/object D;/g" "${CASE_DIR}/0/D"
-        fi
-
-        if [ "${DISP}" = "DD" ] && [ -f "${CASE_DIR}/0/D" ]; then
-            echo "Renaming ${CASE_DIR}/0/D to ${CASE_DIR}/0/DD"
-            \mv "${CASE_DIR}/0/D" "${CASE_DIR}/0/DD"
-            "${SOLIDS4FOAM_SED}" -i "s/object.*D;/object DD;/g" "${CASE_DIR}/0/DD"
-        fi
-
-        if [ "${DISP}" != "D" ] && [ "${DISP}" != "DD" ]; then
-            solids4Foam::err "Cannot find ${DICTS_DIR}/0/${DISP} and it cannot be copied from D or DD"
-        fi
-    fi
-
-    # Other checks - to-do
-    # 1. solidModel may use D, DD, pointD or other
-    # 2. Specify forms of boundary condition, e.g. solidTraction
-
-    # Run the case
-    if [ ! -f "${CASE_DIR}/Allrun" ]; then
-        solids4Foam::err "Cannot find ${CASE_DIR}/Allrun"
-    fi
-    echo "Running ./Allrun on ${CASE_DIR}"
-    ./Allrun &> log.Allrun
-
-    echo
-    echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
-    echo "| solids4Foam::runSolidModel end                                     |"
-    echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
-    echo
 }

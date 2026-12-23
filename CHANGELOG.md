@@ -1970,6 +1970,8 @@ release. For complete commit-level details and contributor information, see the
 - **Breaking:** the `weakThermalLinearGeometry` solid model is removed, on
   every fork. No tutorial selected it, so nothing exercised it.
   `thermalLinearGeometry` may cover the problems it was written for (#459).
+- `solids4Foam::runSolidModel` in `solids4FoamScripts.sh`: no script used it,
+  and the template dictionaries it needs are not in the repository.
 - **Breaking:** the public virtual `solidModel::newDeltaT()`, which forwarded to
   `mechanicalModel::newDeltaT()`, is removed. Its purpose was to let a
   constitutive law ask for a smaller time step, but nothing in solids4foam
@@ -2175,6 +2177,23 @@ release. For complete commit-level details and contributor information, see the
 - `collapsibleChannel`: the `Allrun` stops with an error if `setPoiseuilleFlow`
   does not build or does not run. It carried on, and the solver started from
   a fluid at rest instead of the Poiseuille flow.
+- Tutorials that build a library in their `src` directory can be run from a
+  copy outside the solids4foam tree on every variant: the installed
+  `solids4FoamScripts.sh` sets `SOLIDS4FOAM_ROOT` to the source tree it was
+  built from. If the source tree is not found, the build stops and says to set
+  `SOLIDS4FOAM_ROOT`, where it failed before with errors such as "undeclared
+  identifier 'mathematicalConstant'" (#693). The `Allrun` scripts of
+  `decayingTaylorGreenVortex`, `contactPatchTest`, `curvedCantilever`,
+  `hotCylinder`, `squarePlate`, `manufacturedSolution` (hyperelasticity) and
+  `LandEtAl2015/problem3` now stop when their library or utility does not
+  build.
+- `cylinderInChannel`: `./Allrun shortOutlet` runs on the short channel with
+  foam-extend too. It ran on the full channel there, so no flow came back
+  through the outlet (#733). The new `solids4Foam::subsetMesh` in
+  `solids4FoamScripts.sh` puts the reduced mesh in place on every variant.
+- `narrowTmember`: `./Allrun segregated` has its own `system/fvSolution`. It
+  stopped with "Unknown symmetric matrix solver type petsc" (#882).
+- `twistingHemisphere`: the README gives the results of the current solver.
 - The high-order face quadrature keeps the split of each face into triangles
   when the mesh moves. `fvMeshQuadrature` chose the split again from the moved
   points each time the least-squares data were rebuilt. On OpenFOAM.com and

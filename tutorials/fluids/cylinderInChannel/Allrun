@@ -112,9 +112,7 @@ then
         || exit 1
     \mv 0 0.subsetMesh
     rc=0
-    solids4Foam::runApplication subsetMesh -overwrite keepCells \
-        -patch outlet || rc=$?
-    # foam-extend also writes a 0/setSubset file
+    solids4Foam::subsetMesh keepCells outlet || rc=$?
     \rm -rf 0
     \mv 0.subsetMesh 0
     [[ ${rc} -eq 0 ]] || exit 1
