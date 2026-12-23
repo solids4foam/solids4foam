@@ -605,14 +605,9 @@ check: `./Allverify --study monolithicMesh,monolithicTimestep --cores 6`. The
   recorded with `velocityLaplacian` and sliding side walls, which on the
   96 x 96 and 128 x 128 meshes invert wall faces below the openings, and have
   not been rerun with the tutorial's mesh motion.
-- The study was run on OpenFOAM.com only. The tutorial also runs on OpenFOAM.org
-  and foam-extend, but their results differ (see the tutorial README): on
-  foam-extend, which runs with four unrelaxed PIMPLE outer correctors until #795
-  is fixed, and with `velocityLaplacian` and the mesh sliding along the side
-  walls (untested with fixed walls), the midpoint displacement at t = 5 s is 4%
-  smaller and the vertical force on the membrane about 0.08 of that on the
-  other forks. The difference includes the side-wall condition as well as a
-  lower pressure next to the membrane.
+- The study was run on OpenFOAM.com only. The tutorial also runs on OpenFOAM.org,
+  with slightly different results, but not on foam-extend (see the tutorial
+  README).
 - With fixed side walls, the strict coupling settings stall near the midpoint peaks
   on the 96 x 96 and 128 x 128 meshes (see "Coupling with fixed side
   walls").

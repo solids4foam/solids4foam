@@ -153,6 +153,40 @@ processors whose boundary is the material interface
 from the `inner` cellSet), or with `./Allrun parallel simple` on two
 processors whose boundary cuts across it (`system/decomposeParDict.simple`).
 
+The case can also be run with the high-order face-quadrature discretisation,
+by copying `constant/solidProperties.highOrder`,
+`system/fvSchemes.highOrder` and `system/fvSolution.highOrder` over
+`constant/solidProperties`, `system/fvSchemes` and `system/fvSolution`. A face
+between the two materials is then evaluated from each side, each side
+reconstructed only from cells of its own material and evaluated by its own
+law, and the face traction is a weighted mean of the two sides' tractions
+(`interfaceTractionWeighting`: `average`, the default, `harmonic`,
+`stiffnessWeighted`, `stiffer` or `softer`). The two sides are held together by
+the momentum stabilisation, which on these faces uses
+`interfaceStabilisationScaleFactor` (default 1) in place of its own
+`scaleFactor`: with a weaker penalty the Krylov solver can stall. The result
+does not depend on the order in which the materials are listed. A material
+interface may lie on a processor boundary, as with the `interface`
+decomposition: each processor then evaluates its own side, and the two sides'
+tractions are exchanged, giving the serial answer. A material interface on a
+cyclic patch is not supported, nor is the `multiple` momentum stabilisation.
+
+The high-order variant uses `kExactLeastSquares`, and `pointLeastSquares` works
+equally well with more than one material. `movingLeastSquares` also runs, but
+can converge more slowly at a material interface: on a manufactured solution
+on a hex mesh with a planar interface, at polynomial order 3 with 65 extra
+stencil cells (`faceStencilExtraCells`), its displacement error falls at about
+order 2.5 where the other two keep order 4. The cause is that the one-sided
+fit at an interface face is rank-deficient: its stencil, which keeps to one
+material, has three cell layers there, and a cubic needs four. With 68 or more
+extra cells on that mesh the order returns to 4 (with 80, order 4.0 and an
+error within 7 % of the one-material error). These figures are for that mesh
+and polynomial order; with `movingLeastSquares` at an interface, check that
+the extra cells give the one-sided stencils enough layers for the polynomial
+order, or use `kExactLeastSquares` or `pointLeastSquares`.
+This tutorial cannot show the difference, as on its mesh every scheme's error
+is set by the second-order faceted representation of the circular interface.
+
 ```note
 For multi-material cases, solids4foam expects to find a cellZone for each
 material defined in constant/mechanicalProperties, where the cellZone name is

@@ -128,6 +128,17 @@ be run using the included `Allrun` script, i.e. `> ./Allrun`.
 The `Allrun` script first creates the mesh using `blockMesh`
 and runs the `solids4Foam` solver.
 
+The load rises to $$P/c = 3.8$$ at $$t = 0.38$$ s, and the run takes about one
+and a half minutes in serial. Every time step converges, and the case stops with
+an error if one does not. The first cells yield at $$P/c = 2.7$$, and 37% of the
+cells yield at the end.
+
+The pore pressure and the displacement are solved in turn. A time step takes
+about 175 correctors while the soil is elastic. The number grows quickly as the
+soil approaches failure: 800 at $$P/c = 3.2$$, 1800 at $$P/c = 3.4$$ and 5900 at
+$$P/c = 3.8$$. To load the soil further, raise `nCorrectors` in
+`constant/solidProperties` with `endTime`.
+
 ---
 
 ## References
