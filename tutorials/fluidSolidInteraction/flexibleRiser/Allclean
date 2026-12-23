@@ -17,7 +17,6 @@ fi
 
 rm -rf case.foam postProcessing constant/fluid/polyMesh/sets 0/fluid/polyMesh
 rm -f riserSpectrumRms.png riserEnvelope.png riserSpaceTime.png
-rm -f riserVortexSections.png riserQCriterion.png
 rm -rf system/fluid/fluid
 
 # Restore the stored case format

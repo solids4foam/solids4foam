@@ -106,8 +106,6 @@ the square of the time-step.
 - `python3`, standard library only, for `projectRingPoints.py`.
 - gnuplot with its `pngcairo` terminal, for the optional
   `plotRiserResponse.gnuplot`. Checked with gnuplot 6.0.
-- ParaView, for the optional `plotRiserVortices.py`, which runs with its
-  `pvbatch`. Checked with ParaView 5.13.
 
 ---
 
@@ -162,21 +160,6 @@ last sample), and the last `span` (30) time units of them in
 of a later `postProcessing/<startTime>` replace those of an earlier one from
 its first time on.
 
-From the fields at one written time,
-
-```bash
-pvbatch plotRiserVortices.py --time 300
-```
-
-writes two figures, after Fig. 7.27 of Jaiman and Joshi (2021): the
-Z-vorticity on six cross-sections of the wake, where its size is above 0.5,
-with the deformed riser coloured by the size of its displacement
-(`riserVortexSections.png`), and the iso-surfaces of the Q-criterion at
-Q = 0.1, coloured by the Z-vorticity (`riserQCriterion.png`). It reads the
-reconstructed fields, or the decomposed ones if there are none, and without
-`--time` it uses the last written time. `--sections`, `--omega` and `--q`
-change the cross-sections and the two thresholds.
-
 To continue a stopped run from the last written time, set
 `startFrom latestTime;` in `system/controlDict` and start the solver again.
 `restart yes;` in `constant/solid/solidProperties` makes the solid write the
@@ -222,6 +205,13 @@ cross-flow response, and the fields at `t = 165`.
 ![Response envelope of the riser](images/riserEnvelope.png)
 
 ![Displacement of the riser against time and position along it](images/riserSpaceTime.png)
+
+The two images of the wake were made in ParaView from the fields at
+`t = 165`, after Fig. 7.27 of the book, with the vorticity and the
+Q-criterion of `U` from its Gradient filter: the Z-vorticity where its size
+is above 0.5 on six cross-sections from `z/L = 0.11` to `0.88`, next to the
+riser warped by `pointD` and coloured by the size of its displacement, and
+the iso-surfaces `Q = 0.1` coloured by the Z-vorticity.
 
 ![Z-vorticity on cross-sections of the wake](images/riserVortexSections.png)
 
