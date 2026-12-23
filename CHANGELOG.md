@@ -1367,14 +1367,19 @@ release. For complete commit-level details and contributor information, see the
   stops the run. `solutionTolerance` and `alternativeTolerance` are no longer
   read by this model, and a case that still sets them stops with an error
   naming the new entries. Its tutorials (`stripFooting`, `rodAndSeabed`,
-  `suctionCaission`) use `rTol`. `suctionCaission`, and `stripFooting` on
-  OpenFOAM, do not reach it within `nCorrectors` on any step, so they set
-  `stopOnError no` to warn and go on, as before (#844). On foam-extend,
-  `stripFooting` now meets `rTol` in its first 28 steps and stops there, which
-  moves its final D by 4e-4 relative; its foam-extend regression reference was
-  re-recorded. The OpenFOAM.com `suctionCaission` regression reference was
-  re-recorded: it no longer matched `development` before this change, which
-  leaves the results unchanged (#844).
+  `suctionCaission`) use `rTol`. `suctionCaission` does not reach it within
+  `nCorrectors` on any step, so it sets `stopOnError no` to warn and go on, as
+  before (#844).
+- `stripFooting`: every time step now converges, to the full load, and the case
+  stops if one does not (`stopOnError yes`). It allowed 1000 correctors per
+  time step, stopped at that limit in every step on OpenFOAM, and went on with
+  a warning. The convergence comes from the corrected
+  `linearElasticMohrCoulombPlastic` (#936) and from removing the
+  under-relaxation of the equations. For `D`, `fvMatrix::relax` slows down the
+  displacement components that a symmetry or `fixedDisplacementZeroShear`
+  patch leaves free. The run takes about 80 s. The largest
+  displacement at the end is 0.113 m instead of 0.046 m, and the three forks now
+  agree to 1e-7, where they differed by 2.8% (#844, #925).
 - The cell condition-number field written by the high-order schemes with
   `calcConditionNumber true` is now named after the scheme,
   `kExactLeastSquaresCellConditionNumber` or
@@ -2044,6 +2049,24 @@ release. For complete commit-level details and contributor information, see the
   or more points, and of constant yield stress, are not affected. The law
   also warns when its plasticity Newton loop reaches `NewtonMaxIter`; the
   warning was never printed.
+- `linearElasticMohrCoulombPlastic`: two faults in the return mapping, both
+  also in v2.4 (#936).
+  - The part of the yield surface to return to (the plane, one of its two
+    edges or the apex) was chosen from the principal stresses sorted by
+    magnitude, not in descending order. The two orders differ when the
+    largest principal stress is not the smallest in magnitude, as with
+    tension in one direction. The stress could then be returned to the wrong
+    part of the surface, and the choice could change from one corrector to
+    the next, so that time steps with plastic flow did not converge.
+  - A trial stress with two equal principal stresses lost the corresponding
+    part of the stress, with the warning "Strange things detected for stress
+    tensor".
+
+  The principal stresses and directions now come from `eig3`, and the small
+  perturbation of the tensile stress components, of up to 6e-6 relative, is
+  gone. Results with plastic flow change; elastic results change by up to
+  about 6e-6. `Test-mechanicalConstitutiveLawChecks` now checks the return to
+  each part of the surface against known solutions.
 - On foam-extend, the previous-time displacement gradient at the face
   quadrature points (`gradDQuad0`) is advanced at the end of each time step,
   as on the other forks. It kept its first value, so from the second time
@@ -2706,6 +2729,11 @@ details, most of them marked **Breaking**.
   `porePressure`: in `fvSchemes`, for example `ddt(p)` and `laplacian(p)`, which
   a case with `default none` needs; and in `fvSolution`, the `p` solver and
   relaxation factors.
+- **Mohr-Coulomb plasticity.** Results of `linearElasticMohrCoulombPlastic`
+  with plastic flow differ from v2.4, which could return the stress to the
+  wrong part of the yield surface (#936). In `stripFooting` at 3.4 times the
+  cohesion, the corrected law alone makes the largest displacement 20% larger.
+  Rerun and recheck such cases.
 - **Restarts.** Continuing a run from a later time now stops with an error if
   the fields that a consistent restart needs were not written and the solid
   model's coefficients do not set `restart`. v2.4 continued with part of the
