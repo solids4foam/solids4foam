@@ -66,8 +66,9 @@ namespace Foam
 
     //- Solve the equation and return the initial residual norm
     //  In foam-extend, solve() returns the largest residual of the components,
-    //  and a NaN component can be lost in this maximum: the equation is then
-    //  checked before it is solved, with a FatalError if it is not finite.
+    //  and a NaN component can be lost in this maximum: each component of the
+    //  residual is therefore checked before the solve, with a FatalError if it
+    //  is not finite.
     //  In the other variants, NaN in any component gives a NaN norm, which
     //  checkConvergence detects
     scalar solveResidualNorm(fvVectorMatrix& eqn);

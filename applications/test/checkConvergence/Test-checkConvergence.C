@@ -28,20 +28,80 @@ Description
     - solution: infinite solution norm;
     - finite: finite norms, with a zero step norm.
 
-    The first three must stop with an error that names the norm. The caller
-    checks the message, as FatalError cannot be caught when it aborts.
+    Two further cases take the residual norm from solveResidualNorm, for an
+    equation on the mesh of the case it is run in:
+    - overflow: the coefficients of the equation are finite, but its residual
+      overflows in one component. The step norm is zero;
+    - large: the equation is in balance, and its source is finite but too large
+      to be squared.
+
+    The first three cases and overflow must stop with an error that names the
+    norm, and the others must not. The caller checks the message, as FatalError
+    cannot be caught when it aborts.
 
 Usage
-    Test-checkConvergence residual|step|solution|finite
+    Test-checkConvergence residual|step|solution|finite|overflow|large
 
 \*---------------------------------------------------------------------------*/
 
 #include "checkConvergence.H"
+#include "fvm.H"
+#include "OSspecific.H"
 #include <limits>
 
 using namespace Foam;
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Residual norm of the equation coeff*D = source, with D and the source along x
+scalar equationResidualNorm
+(
+    const scalar coeff,
+    const scalar Dx,
+    const scalar sourceX
+)
+{
+    Time runTime
+    (
+        Time::controlDictName,
+        cwd().path(),
+        cwd().name(),
+        "system",
+        "constant",
+        false
+    );
+
+    fvMesh mesh
+    (
+        IOobject
+        (
+            fvMesh::defaultRegion,
+            runTime.timeName(),
+            runTime,
+            IOobject::MUST_READ
+        )
+    );
+
+    volVectorField D
+    (
+        IOobject("D", runTime.timeName(), mesh),
+        mesh,
+        dimensionedVector("D", dimLength, vector(Dx, 0, 0)),
+        "calculated"
+    );
+
+    fvVectorMatrix eqn
+    (
+        fvm::Sp(dimensionedScalar("coeff", dimless, coeff), D)
+    );
+    eqn.source() = vector(sourceX, 0, 0)*mesh.V();
+
+    // Zero off-diagonal coefficients, so that the linear solver of D is used
+    eqn.upper() = 0.0;
+
+    return solveResidualNorm(eqn);
+}
+
 
 int main(int argc, char *argv[])
 {
@@ -64,10 +124,18 @@ int main(int argc, char *argv[])
     {
         xNorm = std::numeric_limits<scalar>::infinity();
     }
+    else if (caseName == "overflow")
+    {
+        residualNorm = equationResidualNorm(1e200, 1e200, 0);
+    }
+    else if (caseName == "large")
+    {
+        residualNorm = equationResidualNorm(1, 1e160, 1e160);
+    }
     else if (caseName != "finite")
     {
-        Info<< "Usage: Test-checkConvergence residual|step|solution|finite"
-            << endl;
+        Info<< "Usage: Test-checkConvergence "
+            << "residual|step|solution|finite|overflow|large" << endl;
         return 1;
     }
 

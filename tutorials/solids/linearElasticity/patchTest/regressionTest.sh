@@ -176,18 +176,15 @@ check_stops() {
     fi
 }
 
-# foam-extend checks the coefficients of the equation before it is solved, as
-# its largest residual of the components can miss NaN
+# The large boundary value reaches the step norm first, except in foam-extend,
+# where the residual is checked before the equation is solved
+solution_norm="step norm"
 if [[ "$(solids4Foam::foamFlavour)" == "foamextend" ]]; then
-    check_stops "a solution that is not finite" "${SOLUTION_DIR}" \
-        "norm of the equation coefficients"
-    check_stops "a residual that is not finite" "${RESIDUAL_DIR}" \
-        "norm of the equation coefficients"
-else
-    check_stops "a solution that is not finite" "${SOLUTION_DIR}" "step norm"
-    check_stops "a residual that is not finite" "${RESIDUAL_DIR}" \
-        "residual norm"
+    solution_norm="residual norm"
 fi
+check_stops "a solution that is not finite" "${SOLUTION_DIR}" \
+    "${solution_norm}"
+check_stops "a residual that is not finite" "${RESIDUAL_DIR}" "residual norm"
 
 # Each norm on its own, including a NaN residual with an unchanged solution,
 # which meets the step tolerance
@@ -195,7 +192,14 @@ check_norm() {
     local norm="$1" message="$2"
     local log="${REGRESSION_ROOT}/log.checkConvergence.${norm}"
 
-    ( Test-checkConvergence "${norm}" > "${log}" 2>&1 ) || true
+    # The mesh of the residual case is used, and trapping is off as above
+    (
+        unset FOAM_SIGFPE
+        if [[ "$(solids4Foam::foamFlavour)" == "com" ]]; then
+            export FOAM_SIGFPE=false
+        fi
+        cd "${RESIDUAL_DIR}" && Test-checkConvergence "${norm}" > "${log}" 2>&1
+    ) || true
 
     if grep -q "${message}" "${log}"; then
         echo "PASS: checkConvergence, ${norm}: '${message}'"
@@ -212,6 +216,10 @@ if [[ "${status}" -eq 0 ]]; then
     check_norm step "The step norm is not finite"
     check_norm solution "The solution norm is not finite"
     check_norm finite "Step norm relative tolerance met"
+    # The residual of an equation: overflow in one component, and a large
+    # source in balance, which must not stop the run
+    check_norm overflow "The residual norm is not finite"
+    check_norm large "Absolute residual tolerance met"
 elif [[ "${status}" -ne 1 ]]; then
     failures=$((failures + 1))
 fi

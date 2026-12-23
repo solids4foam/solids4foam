@@ -75,18 +75,21 @@ void checkFiniteNorm(const word& name, const scalar norm)
 scalar solveResidualNorm(fvVectorMatrix& eqn)
 {
 #ifndef OPENFOAM_NOT_EXTEND
-    // The off-diagonal coefficients are not summed, as the Laplacian adds them
-    // to the diagonal
-    scalar coeffsNorm = sum(mag(eqn.diag())) + sum(mag(eqn.source()));
-    forAll(eqn.internalCoeffs(), patchI)
-    {
-        coeffsNorm +=
-            sum(mag(eqn.internalCoeffs()[patchI]))
-          + sum(mag(eqn.boundaryCoeffs()[patchI]));
-    }
-    reduce(coeffsNorm, sumOp<scalar>());
+    // The residual before the solve, from which the initial residual norm is
+    // formed. The components are kept separate, as mag() squares them and can
+    // overflow when they are finite
+    const vector residualSum(gSumCmptMag(eqn.residual()));
 
-    checkFiniteNorm("norm of the equation coefficients", coeffsNorm);
+    const Vector<label>& solutionD = eqn.psi().mesh().solutionD();
+
+    for (direction cmpt = 0; cmpt < vector::nComponents; ++cmpt)
+    {
+        // Components in empty directions are not solved
+        if (solutionD[cmpt] != -1)
+        {
+            checkFiniteNorm("residual norm", residualSum[cmpt]);
+        }
+    }
 #endif
 
     return mag(eqn.solve().initialResidual());
