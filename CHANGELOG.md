@@ -197,7 +197,7 @@ release. For complete commit-level details and contributor information, see the
 - Quasi-monolithic (`NewtonQuasiMonolithic`) coupling for the
   `mokLidDrivenCavity` tutorial, now its default on OpenFOAM.com; the
   partitioned case is run with `./Allrun iqnils` and remains the default on
-  OpenFOAM.org and foam-extend. The membrane is the velocity-based
+  OpenFOAM.org. The membrane is the velocity-based
   total-Lagrangian solid, standard second-order by default and high-order with
   `./Allrun monolithic highOrder`, and the fluid mesh is moved by a hyperelastic
   solid solved for the total displacement. `displacementLaplacian`, which the
@@ -1388,9 +1388,7 @@ release. For complete commit-level details and contributor information, see the
 - `mokLidDrivenCavity`: the non-final PIMPLE outer correctors are now
   under-relaxed (p 0.3, U 0.7) and repeated, up to 30 times, until the
   residualControl tolerances are met (p 1e-4, U 1e-6); the final corrector is
-  not relaxed. foam-extend keeps the four unrelaxed outer correctors
-  (`fvSolution.unrelaxed`) until its `pimpleFluid` selects the `pFinal` and
-  `UFinal` factors (#795). Before, four unrelaxed outer correctors were used,
+  not relaxed. Before, four unrelaxed outer correctors were used,
   with which IQN-ILS stagnated above its tolerance in some time steps on
   several meshes of the verification study when `requireAllResidualMeasures`
   was set. The midpoint peak, trough and mean of the tutorial change by at
@@ -1861,11 +1859,6 @@ release. For complete commit-level details and contributor information, see the
 
 ### Removed
 
-- **Breaking:** the `displacementOrTraction` boundary condition, which no
-  tutorial or test used, is removed. It ignored `tractionSeries`, could not be
-  restarted, and was not enforced with PETSc SNES. See the upgrade notes for
-  the conditions to use instead (#511).
-
 - OpenFOAM.com versions older than v2312 (v2306, v2212, v2206, v2112, v2106
   and v2012) are no longer supported and are removed from the versions
   `Allwmake` and `Allwclean` accept. The source no longer compiles against
@@ -1979,6 +1972,10 @@ release. For complete commit-level details and contributor information, see the
   the solid interface acceleration only to discard it, and the log no longer
   prints "Setting acceleration at fluid side of the interface". The
   `elasticWallPressure` acceleration update is unaffected.
+- **Breaking:** the `displacementOrTraction` boundary condition, which no
+  tutorial or test used, is removed. It ignored `tractionSeries`, could not be
+  restarted, and was not enforced with PETSc SNES. See the upgrade notes for
+  the conditions to use instead (#511).
 - **Breaking:** the `vertexCentredNonLinTotalLagGeometry` solid model is
   removed, on every fork. No tutorial selected it, and it did not run: an
   attempt to give it a tutorial failed inside the PETSc solve.
@@ -2037,20 +2034,10 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
-- The segregated solid models stop with an error if the residual, the step or
-  the solution is NaN or infinite, whatever `stopOnError` is. A NaN residual
-  leaves the solution unchanged, so the step norm was zero and passed as
-  converged, and the run ended normally with wrong results (#469). The
-  fluid-solid and thermal coupling residuals are checked too.
-- `fixedDisplacementZeroShear` converges at finite strain with PETSc SNES in
-  `nonLinearGeometryUpdatedLagrangian`: the residual updates the boundary
-  conditions again after the stress, as the other models do (#386).
-- `normalDisplacementZeroShear` is treated as `fixedDisplacementZeroShear` in
-  every solid model. The finite-strain models and `meshMotionTotalDisplacement`
-  left a shear force on the patch, which gave wrong results without a warning,
-  and the `leastSquaresS4f` gradient used its boundary value, so PETSc SNES
-  diverged. Results of cases that use this condition change, also with small
-  strains.
+- `newtonIcoFluid`: the `physics` preconditioner (`pc_type physics`) leaves the
+  convection term out with `convection no`, as the residual does. In a Stokes
+  run at a Courant number of about 3, this halves the number of Krylov
+  iterations. The converged solution does not change (#855).
 - `linearElasticMohrCoulombPlastic`: two faults in the return mapping, both
   also in v2.4 (#936).
   - The part of the yield surface to return to (the plane, one of its two
@@ -2161,8 +2148,10 @@ release. For complete commit-level details and contributor information, see the
   peak of the tutorial rises by 1.3% (to 0.292 m) and the mean by 0.7%, and
   the OpenFOAM.com and OpenFOAM.org references of `regressionTest.sh` are
   re-recorded.
-  `regressionTest.sh` also checks the drift. foam-extend keeps
-  `velocityLaplacian` with sliding side walls.
+  `regressionTest.sh` also checks the drift.
+- `mokLidDrivenCavity` no longer runs on foam-extend, whose results differ from
+  those of OpenFOAM.com and OpenFOAM.org by more than the regression tolerances
+  (#926); its foam-extend regression references are removed.
 - `linearGeometryTotalDisplacement` now refuses `solvePressure` with the
   high-order Jacobian, as the total-Lagrangian solver does: that Jacobian
   reconstructs the shear modulus from the implicit stiffness assuming
@@ -2404,6 +2393,20 @@ release. For complete commit-level details and contributor information, see the
   `|N|^2` of a unit fibre direction is not exactly 1 in floating point, and
   `HolzapfelGasserOgdenElastic` now normalises its fibre directions.
 
+- The segregated solid models stop with an error if the residual, the step or
+  the solution is NaN or infinite, whatever `stopOnError` is. A NaN residual
+  leaves the solution unchanged, so the step norm was zero and passed as
+  converged, and the run ended normally with wrong results (#469). The
+  fluid-solid and thermal coupling residuals are checked too.
+- `fixedDisplacementZeroShear` converges at finite strain with PETSc SNES in
+  `nonLinearGeometryUpdatedLagrangian`: the residual updates the boundary
+  conditions again after the stress, as the other models do (#386).
+- `normalDisplacementZeroShear` is treated as `fixedDisplacementZeroShear` in
+  every solid model. The finite-strain models and `meshMotionTotalDisplacement`
+  left a shear force on the patch, which gave wrong results without a warning,
+  and the `leastSquaresS4f` gradient used its boundary value, so PETSc SNES
+  diverged. Results of cases that use this condition change, also with small
+  strains.
 - `IQNILS`: the `preciceStyleCouplingQR` least-squares solve, per interface
   and with `combinedCouplingSystem`, had the wrong sign and moved the interface
   away from the fixed point. With `residualSumPreconditioning`, the residual
