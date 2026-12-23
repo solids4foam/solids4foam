@@ -54,11 +54,12 @@ OUTER_TOLERANCE=1e-8
 # t = 0.01 s; ./Allrun medium reaches 7e-7 mL over three cycles
 VOLUME_TOL=1e-6
 
-# Patch pressures at t = END_TIME (Pa) and their tolerance. The scatter
-# between platforms and decompositions is about 1e-3 Pa (OpenFOAM-v2412 on
-# macOS/clang with 8 ranks against Linux/GCC with 32 ranks, on mesh M3);
-# solids4Foam and pimpleFoam agree to 2e-7 Pa. The implicit and explicit
-# couplings differ by about 0.01 Pa, and the two convection set-ups by about
+# Patch pressures at t = END_TIME (Pa) and their tolerance. The runs on
+# macOS/clang (OpenFOAM-v2412 and v2512) and Linux/GCC (OpenFOAM-v2612) are
+# within 4e-5 Pa of the references, and solids4Foam and pimpleFoam agree to
+# 2e-7 Pa. The tolerance must stay below the difference between the implicit
+# and explicit couplings, 0.011 Pa (mitral) and 0.004 Pa (aortic), so that the
+# arms tell the two schemes apart. The two convection set-ups differ by about
 # 0.7 Pa
 REF_IMPLICIT_PMV=4978.45057006
 REF_IMPLICIT_PAV=5011.22840198
@@ -66,7 +67,7 @@ REF_EXPLICIT_PMV=4978.43979722
 REF_EXPLICIT_PAV=5011.22419989
 REF_UPWIND_PMV=4977.71815909
 REF_UPWIND_PAV=5011.96608489
-PRESSURE_TOL=0.02
+PRESSURE_TOL=1e-3
 
 # Log files
 ALLRUN_LOGFILE="log.Allrun"
@@ -75,17 +76,10 @@ ALLRUN_LOGFILE="log.Allrun"
 COUPLING_FILE="postProcessing/circulationCoupling/0/coupling.dat"
 VOLUME_FILE="volumeConservation.dat"
 
-# As its Allrun, the case needs OpenFOAM.com with cfMesh; skip before the case
-# set-up, which uses foamDictionary
+# As its Allrun, the case needs OpenFOAM.com; skip before the case set-up, which
+# uses foamDictionary
 solids4Foam::caseDoesNotRunWithFoamExtend
 solids4Foam::caseDoesNotRunWithOpenFOAMOrg
-if ! command -v cartesianMesh &> /dev/null
-then
-    echo
-    echo "cartesianMesh command not found, which is required for this case"
-    echo
-    exit 0
-fi
 
 echo "============================================================"
 echo "leftVentricle regression test (M1, t <= ${END_TIME} s, ${PARALLEL_N_PROCS} ranks)"
@@ -178,10 +172,13 @@ else
     echo "Running in check-only mode: skipping Allclean and Allrun"
 fi
 
+# The case also needs cfMesh: without cartesianMesh, Allrun writes a declared
+# skip message, which is the only valid reason to skip the checks
 if solids4Foam::regressionCaseSkipped \
     "${REGRESSION_ROOT}/implicit/${ALLRUN_LOGFILE}"
 then
-    echo "Skipping regression checks because the tutorial skipped in this environment"
+    echo "SKIP: no checks were made, because the tutorial skipped in this environment:"
+    grep "command not found" "${REGRESSION_ROOT}/implicit/${ALLRUN_LOGFILE}" || true
     exit 0
 fi
 

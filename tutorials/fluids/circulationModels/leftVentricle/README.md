@@ -31,7 +31,11 @@ mesh are meant for a workstation or a cluster.
 | --- | --- | --- | --- | --- | --- | --- |
 | `./Allrun` | coarse | 10,431 | 2e-4 | 1 | 4 | 12 min, 4 cores |
 | `./Allrun medium` | M3 | 86,048 | 1e-4 | 3 | 8 | 10 h, 32 cores |
-| `./Allrun fine` | M5 | 192,223 | 1e-4 | 3 | 8 | not timed |
+| `./Allrun fine` | M5 | 192,223 | 1e-4 | 3 | 8 | not run |
+
+`./Allrun fine` is provided as a set-up only: mesh M5 has been run with
+first-order upwind convection, in the mesh study below, but not with the default
+second-order convection, so its run time and stability there are unknown.
 
 Run `./Allclean` before changing from one to another. See
 [Running the Case](#running-the-case) for the other options.
@@ -211,8 +215,9 @@ velocity residual levelling off at 2-7e-8, just above the 1e-8 tolerance. This
 is a convergence floor, not an instability: the waveforms stay smooth, and no
 fluid enters through either valve plane there.
 
-**Fine:** also 30,000 time steps, on 2.2 times as many cells as `medium`. The
-mesh study ran M5 with `upwind`.
+**Fine:** also 30,000 time steps, on 2.2 times as many cells as `medium`. It
+has been run with `upwind` only, in the mesh study, and not with the default
+second-order convection.
 
 Every step is logged in
 `postProcessing/circulationCoupling/0/coupling.dat`: the flow and imposed
@@ -307,9 +312,10 @@ coupling as the time step is reduced.
 
 ### Fine mesh (`./Allrun fine`)
 
-The fine mesh is M5, the finest of the mesh study. Its results are part of the
-spatial convergence below, which was run with `upwind`; waveforms with the
-second-order convection of the default are not shown here.
+The fine mesh is M5, the finest of the mesh study. It has not been run with the
+default second-order convection, so there are no results to show for
+`./Allrun fine`. The M5 results in the spatial convergence below were run with
+`upwind`.
 
 ---
 
