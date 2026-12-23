@@ -50,6 +50,8 @@ Foam::displacementFluidMeshMotionCoupler::displacementFluidMeshMotionCoupler
     fluidMeshMotionCoupler(mesh, patchIDs, dict),
     motionSolver_(refCast<displacementMotionSolver>(*lookupMotionSolver(mesh)))
 {
+    checkDiffusivity(mesh);
+
     forAll(patchIDs, i)
     {
         if
