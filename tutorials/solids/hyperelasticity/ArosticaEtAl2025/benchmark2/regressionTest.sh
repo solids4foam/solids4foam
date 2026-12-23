@@ -56,6 +56,10 @@ for item in "${SCRIPT_DIR}"/*; do
     cp -a "${item}" "${CASE_DIR}/"
 done
 
+# If this case has been run in place, leave its logs and results out: with
+# them, Allrun would not run the solver again
+rm -rf "${CASE_DIR}"/log.* "${CASE_DIR}"/postProcessing "${CASE_DIR}"/processor*
+
 "${SOLIDS4FOAM_SED}" -i "s/^endTime .*/endTime         ${END_TIME};/" \
     "${CASE_DIR}/system/controlDict"
 "${SOLIDS4FOAM_SED}" -i "s/^writeInterval .*/writeInterval   ${END_TIME};/" \
