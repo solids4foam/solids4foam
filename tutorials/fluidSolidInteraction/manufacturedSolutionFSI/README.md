@@ -153,9 +153,10 @@ The case is set up for second-order accuracy in space and time:
 
 ## Expected Results
 
-`./regressionTest.sh` runs the coarse case with both couplings and checks the
-L2 errors of `U`, `p`, `D` and `intTrac` at $$t = 0.4$$ against the reference
-errors of the `development` branch, with a relative tolerance of 2%. It is
+`./regressionTest.sh` runs the coarse case with the three couplings and checks
+the L2 errors of `U`, `p`, `D` and `intTrac` at $$t = 0.4$$ against the
+reference errors of the `development` branch, with a relative tolerance of 2%;
+`iqnils` uses the references of `aitken`. It is
 part of `tutorials/Alltest-regression`. Its references change when #756 is
 merged, as the solid then uses `tractionPatchSurfaceGradient`.
 
