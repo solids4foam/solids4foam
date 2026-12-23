@@ -102,8 +102,9 @@ the square of the time-step.
   with no tension.
 - PETSc, for the solid solver. `Allrun` exits without a message if PETSc is
   not found.
-- `python3`, standard library only, for `projectRingPoints.py`, and with
-  `numpy` and `matplotlib` for the optional `plotRiserResponse.py`.
+- `python3`, standard library only, for `projectRingPoints.py`.
+- gnuplot with its `pngcairo` terminal, for the optional
+  `plotRiserResponse.gnuplot`. Checked with gnuplot 6.0.
 - ParaView, for the optional `plotRiserVortices.py`, which runs with its
   `pvbatch`. Checked with ParaView 5.13.
 
@@ -146,15 +147,19 @@ points on the axis of the riser every 8 time-steps (0.125 time units) to
 about 8 MB in a run to `endTime`. From this file
 
 ```bash
-python3 plotRiserResponse.py
+gnuplot -c plotRiserResponse.gnuplot [start [end [span]]]
 ```
 
 writes three figures, after Figs. 7.24 to 7.26 of Jaiman and Joshi (2021):
 the power spectrum and the root mean square of the in-line and cross-flow
 displacement along the riser (`riserSpectrumRms.png`), the response envelope
 (`riserEnvelope.png`), and the displacement against time and position along
-the riser (`riserSpaceTime.png`). It uses the samples from `t = 130` on;
-`--start` and `--end` change this.
+the riser (`riserSpaceTime.png`). `Allrun` runs it at the end if gnuplot is
+installed. It uses the samples from `start` (130) to `end` (`-` or none: the
+last sample), and the last `span` (30) time units of them in
+`riserSpaceTime.png`. It reads the files of a continued run too: the samples
+of a later `postProcessing/<startTime>` replace those of an earlier one from
+its first time on.
 
 From the fields at one written time,
 

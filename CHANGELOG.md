@@ -13,8 +13,8 @@ release. For complete commit-level details and contributor information, see the
   Re = 4000, after Section 7.4.3 of Jaiman and Joshi (2021). The tension is
   applied as a prestress, the fluid and solid meshes conform at the riser,
   and the coupling starts once the flow has developed (`couplingStartTime`).
-  `plotRiserResponse.py` plots the response of the riser axis, written by
-  `solidPointDisplacementAlongLine`, and `plotRiserVortices.py` (ParaView
+  `plotRiserResponse.gnuplot` plots the response of the riser axis, written
+  by `solidPointDisplacementAlongLine`, and `plotRiserVortices.py` (ParaView
   `pvbatch`) the vortices in its wake, after Figs. 7.24 to 7.27 of the book.
 - `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
   with the RBF mesh motion solver and its default boundary error blending. On

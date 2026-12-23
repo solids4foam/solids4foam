@@ -54,3 +54,13 @@ else
     # Run serial
     solids4Foam::runApplication solids4Foam
 fi
+
+# Plot the response of the riser from t = 130 on
+if command -v gnuplot &> /dev/null
+then
+    echo "Generating riserSpectrumRms.png, riserEnvelope.png and"\
+        "riserSpaceTime.png using gnuplot"
+    gnuplot -c plotRiserResponse.gnuplot &> log.gnuplot
+else
+    echo "Please install gnuplot if you would like to generate the plots"
+fi
