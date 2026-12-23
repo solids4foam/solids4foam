@@ -1737,6 +1737,14 @@ release. For complete commit-level details and contributor information, see the
   with too few stencil candidates (#696), now gets the serial stencils too.
   The `layeredPipe` regression test checks a slotted plate of one material
   in parallel against serial.
+- `layeredPipe`: in parallel, `Allrun` preconditions the high-order variant
+  with hypre BoomerAMG (`system/fvSolution.highOrderParallel`) in place of
+  block Jacobi with LU, which weakens as processors are added; serial runs
+  keep LU. On 96 000 cells and four processors a run takes 7.6 s with 67
+  Krylov iterations, against 80.8 s with 1543. Without hypre, or with
+  `./Allrun parallel blockJacobi`, block Jacobi is kept. The README gives the
+  timings and when to use which, and the regression test checks the
+  BoomerAMG run against serial.
 - A law dictionary that still sets an entry only the removed legacy laws read,
   such as `pressureDisplacement`, `impKcoeff`, `tangentEps`, `regionName` or
   `pressureFieldRegion`, gives a warning naming it; the entries were ignored
