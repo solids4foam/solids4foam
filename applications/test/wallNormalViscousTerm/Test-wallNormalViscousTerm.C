@@ -442,18 +442,15 @@ int main(int argc, char *argv[])
     {
         volVectorField roughU("roughU", 0.0*U);
         vectorField& roughUI = roughU;
-        const vectorField& C = mesh.C();
 
         forAll(roughUI, cellI)
         {
-            const vector x(C[cellI]/h);
-
             roughUI[cellI] =
                 vector
                 (
-                    Foam::sin(997.0*x.x() + 1499.0*x.y() + 2003.0*x.z()),
-                    Foam::sin(1601.0*x.x() + 701.0*x.y() + 1103.0*x.z()),
-                    Foam::sin(409.0*x.x() + 1901.0*x.y() + 1301.0*x.z())
+                    Foam::sin(997.0*cellI),
+                    Foam::sin(1601.0*cellI + 1),
+                    Foam::sin(409.0*cellI + 2)
                 );
         }
 

@@ -37,13 +37,14 @@ flag), rotated and graded, with the 2-D field. The point values at the corner
 are not fitted across the two sides; mixing them would give an error on the
 faces next to the corner that grows like `1/h`.
 
-A fourth mesh is a 3-D domain round a ridge of the wall with a bevel that is
-two cells wide on every mesh, between two sides whose normals are 50 degrees
-from that of the bevel. The wall faces of the bevel have only one other column
-of faces on their side of the sharp edges, which does not determine the
-quadratic term of their fits across the bevel. The edges of the bevel are
-slightly curved, so that the two columns are not quite straight, as on a mesh
-that moves with a deforming wall.
+A fourth mesh is a domain round a ridge of the wall with a bevel that is one to
+three cells wide, between two sides whose normals are 50 degrees from that of
+the bevel. The wall faces of the bevel have only the other columns of the bevel
+on their side of the sharp edges. A bevel two cells wide does not determine the
+quadratic fits across it, and one cell wide not even the linear ones. In 3-D
+the lines between the columns are slightly curved, so that the columns are not
+quite straight, as on a mesh that moves with a deforming wall, and the faces
+can be skewed.
 
 ## Checks
 
@@ -59,24 +60,32 @@ cells per side, and checks, on the two finest meshes of each series:
    `sum(g g_exact)/sum(g_exact^2)`, is within 2 % of 1;
 3. on the corner meshes, that the largest error on the faces next to the
    corner (`cornerLinf`) converges at least at order 0.8;
-4. on the bevel meshes, that the `gain` is less than 10: the largest magnitude
-   of the term, times `h^2`, for a unit velocity that varies from cell to
-   cell. A quadratic term that the faces do not determine would give
-   coefficients of opposite signs that are larger by orders of magnitude,
-   which stalls the Newton iterations of a coupled solution.
+4. on 3-D meshes with a bevel two cells wide, that the `gain` is less than 10:
+   the largest magnitude of the term, times `h^2`, for a unit velocity that
+   varies from cell to cell. Unfiltered quadratic fits would have coefficients
+   of opposite signs that are larger by orders of magnitude, which stalls the
+   Newton iterations of a coupled solution;
+5. on meshes with skewed faces, also with fits that are filtered fully or in
+   part, that the results do not change (relative `1e-8`) when the points of
+   each face are listed from another starting point;
+6. on 2-D meshes with a bevel of three cells of widths 1, `T` and `T`, for `T`
+   from 1 to 0.02, that the results change by less than `1e-4` when `T`
+   changes by `1e-6`, also at the two limits of the filter (`T` = 1/5 and
+   3/31), and that the gain times `T` is less than 10.
 
 The errors of the finite volume operators in the wall cells (the `old`
 columns) are printed for comparison: their normal component
 does not converge (`oldRatio` is the fraction of the exact term they give),
 so the wall pressure they give is only first-order accurate.
 
-With `mpirun`, the 2-D case of 20 cells, the 3-D case of 16 cells and the
-corner case of 20 cells are also run on two processors, with the processor
-boundary across the wall. In 2-D it is away from the edges of the wall
-patch; in 3-D it also crosses the edges of the patch; on the corner mesh it
-passes through the corner and cuts the faces of one side next to it. The
-fits at the edges and corners use the faces of the whole patch, so in each
-case the errors must equal the serial ones to a relative `1e-8`.
+With `mpirun`, the 2-D case of 20 cells, the 3-D case of 16 cells, the corner
+case of 20 cells and the 3-D case of 16 cells with a bevel two cells wide are
+also run on two processors, with the processor boundary across the wall. In
+2-D it is away from the edges of the wall patch; in 3-D it also crosses the
+edges of the patch; on the corner mesh it passes through the corner and cuts
+the faces of one side next to it; and it separates the two columns of the
+bevel. The fits at the edges and corners use the faces of the whole patch, so
+in each case the errors must equal the serial ones to a relative `1e-8`.
 
 The result lines, and the observed orders, are in
 `regressionTests/log.checks`.

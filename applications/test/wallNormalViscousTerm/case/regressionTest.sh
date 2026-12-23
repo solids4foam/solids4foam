@@ -10,7 +10,9 @@ IFS=$'\n\t'
 # 2-D and 3-D and with a variable viscosity, on the wall of an
 # axisymmetric wedge and round a convex corner of the wall, on a sequence of
 # meshes, and in parallel against serial, and checks that its gain is bounded
-# on a bevel two cells wide between sharp edges. See README.md
+# on a narrow bevel between sharp edges, that it does not depend on the order
+# of the points of the faces, and that it varies continuously through the
+# range of the filter of the fits. See README.md
 # ============================================================
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -179,61 +181,118 @@ function writeCornerMesh()
     }' > "${BLOCK_MESH_DICT}"
 }
 
-# Write the blockMeshDict of a 3-D domain round a ridge of the wall with a
-# bevel that is two cells wide: the normals of the two sides are 50 degrees
-# from that of the bevel (x direction), so both edges of the bevel are sharp.
-# The edges of the bevel are arcs in the planes of the two sides: its width is
-# 2/N at the ends and 15 % larger at mid-depth, so that its two columns of
-# faces are not quite straight. Argument: N (cells along each side)
+# Write the blockMeshDict of a domain round a ridge of the wall with a narrow
+# bevel: the normals of the two sides are 50 degrees from that of the bevel (x
+# direction), so both edges of the bevel are sharp. Arguments: N (cells along
+# each side), DIM (2 or 3), WIDTHS (the width of each column of cells of the
+# bevel, times N, separated by colons), AMP and SHEAR. In 3-D, the lines
+# between the columns are arcs, so that the bevel is wider by the fraction AMP
+# at mid-depth than at its ends, with the edges of the bevel in the planes of
+# the sides (straight lines with AMP 0), and the faces are skewed by moving
+# the points by SHEAR times y along z
 function writeBevelMesh()
 {
     local N=$1
+    local DIM=$2
+    local WIDTHS=$3
+    local AMP=$4
+    local SHEAR=$5
 
-    awk -v N="${N}" 'BEGIN {
-        r = 3.14159265358979/180; z1 = 0.5
+    awk -v N="${N}" -v DIM="${DIM}" -v WIDTHS="${WIDTHS}" -v AMP="${AMP}" \
+        -v SHEAR="${SHEAR}" '
+    # Wall point i of the section, for a bevel wider by the fraction a
+    function setPoint(i, a)
+    {
+        if (i == 0 || i == nc + 2)
+        {
+            px = -1.2*cos(40*r); py = (i == 0 ? -1 : 1)*1.2*sin(40*r)
+        }
+        else
+        {
+            px = -0.5*W*(1 + a)/tan40; py = (Y[i] - 0.5*W)*(1 + a)
+        }
+    }
+    BEGIN {
+        r = 3.14159265358979/180; tan40 = sin(40*r)/cos(40*r)
+        nc = split(WIDTHS, width, ":"); W = 0; Y[1] = 0
+        for (i = 1; i <= nc; i++) { W += width[i]/N; Y[i + 1] = W }
+        np = nc + 3; nb = nc + 2
+        if (DIM == 2) { z1 = 0.1; nz = 1 } else { z1 = 0.5; nz = N/2 }
         print "FoamFile\n{\n    version     2.0;\n    format      ascii;"
         print "    class       dictionary;\n    object      blockMeshDict;\n}\n"
         print "vertices\n("
         for (k = 0; k < 2; k++)
-        {
-            w = 1/N
-            # Wall: end of side 1, edges of the bevel, end of side 2
-            x[1] = -w/sin(40*r)*cos(40*r); y[1] = -w
-            x[0] = -1.2*cos(40*r); y[0] = -1.2*sin(40*r)
-            x[2] = x[1]; y[2] = w
-            x[3] = x[0]; y[3] = -y[0]
-            a[0] = -50; a[1] = -25; a[2] = 25; a[3] = 50
             for (j = 0; j < 2; j++)
-                for (i = 0; i < 4; i++)
-                    printf "    (%.15g %.15g %.15g)\n",
-                        x[i] + 0.5*j*cos(a[i]*r), y[i] + 0.5*j*sin(a[i]*r),
-                        k*z1
-        }
+                for (i = 0; i < np; i++)
+                {
+                    setPoint(i, 0)
+                    if (i == 0) { a = -50 }
+                    else if (i == np - 1) { a = 50 }
+                    else { a = -25 + 50*Y[i]/W }
+                    qx = px + 0.5*j*cos(a*r); qy = py + 0.5*j*sin(a*r)
+                    printf "    (%.15g %.15g %.15g)\n", qx, qy,
+                        k*z1 + SHEAR*qy
+                }
         print ");\n\nblocks\n("
-        for (i = 0; i < 3; i++)
+        for (i = 0; i < nb; i++)
             printf "    hex (%d %d %d %d %d %d %d %d) (%d %d %d) %s\n",
-                i + 1, i, i + 4, i + 5, i + 9, i + 8, i + 12, i + 13,
-                (i == 1 ? 2 : N), N/2, N/2, "simpleGrading (1 1 1)"
+                i + 1, i, i + np, i + np + 1, i + 2*np + 1, i + 2*np,
+                i + 3*np, i + 3*np + 1, (i == 0 || i == nb - 1 ? N : 1), N/2,
+                nz, "simpleGrading (1 1 1)"
         print ");\n\nedges\n("
-        w = 1.15/N
-        for (i = 1; i < 3; i++)
-            printf "    arc %d %d (%.15g %.15g %.15g)\n", i, i + 8,
-                -w/sin(40*r)*cos(40*r), (i == 1 ? -w : w), 0.5*z1
+        if (DIM == 3 && AMP > 0)
+            for (i = 1; i <= nc + 1; i++)
+            {
+                setPoint(i, AMP)
+                printf "    arc %d %d (%.15g %.15g %.15g)\n", i, i + 2*np,
+                    px, py, 0.5*z1 + SHEAR*py
+            }
         print ");\n\nboundary\n("
         print "    wall\n    {\n        type wall;\n        faces\n        ("
-        for (i = 0; i < 3; i++)
-            printf "            (%d %d %d %d)\n", i, i + 1, i + 9, i + 8
+        for (i = 0; i < nb; i++)
+            printf "            (%d %d %d %d)\n", i, i + 1, i + 2*np + 1,
+                i + 2*np
         print "        );\n    }"
         print "    outer\n    {\n        type patch;\n        faces\n        ("
-        for (i = 0; i < 3; i++)
+        for (i = 0; i < nb; i++)
+            printf "            (%d %d %d %d)\n", i + np, i + 3*np,
+                i + 3*np + 1, i + np + 1
+        printf "            (0 %d %d %d)\n", 2*np, 3*np, np
+        printf "            (%d %d %d %d)\n", np - 1, 2*np - 1, 4*np - 1,
+            3*np - 1
+        print "        );\n    }"
+        print "    ends\n    {"
+        print "        type " (DIM == 2 ? "empty" : "patch") ";"
+        print "        faces\n        ("
+        for (i = 0; i < nb; i++)
         {
-            printf "            (%d %d %d %d)\n", i + 4, i + 12, i + 13, i + 5
-            printf "            (%d %d %d %d)\n", i, i + 4, i + 5, i + 1
-            printf "            (%d %d %d %d)\n", i + 8, i + 9, i + 13, i + 12
+            printf "            (%d %d %d %d)\n", i, i + np, i + np + 1, i + 1
+            printf "            (%d %d %d %d)\n", i + 2*np, i + 2*np + 1,
+                i + 3*np + 1, i + 3*np
         }
-        print "            (0 8 12 4)\n            (3 7 15 11)"
         print "        );\n    }\n);"
     }' > "${BLOCK_MESH_DICT}"
+}
+
+# Start the points of each face of the mesh from another one, chosen from the
+# index of the face. The mesh is otherwise the same
+function rotateFaces()
+{
+    local FACES="constant/polyMesh/faces"
+
+    awk '/^[0-9]+\(/ {
+        n = $0; sub(/\(.*/, "", n)
+        list = $0; sub(/^[0-9]+\(/, "", list); sub(/\).*/, "", list)
+        split(list, p, " ")
+        k = 1 + nFace++ % (n - 1)
+        line = n "("
+        for (i = 0; i < n; i++)
+            line = line (i ? " " : "") p[(i + k) % n + 1]
+        print line ")"
+        next
+    } { print } END { exit !(nFace > 0) }' "${FACES}" > "${FACES}.rotated" \
+        || failed "no faces rotated in ${FACES}"
+    mv "${FACES}.rotated" "${FACES}"
 }
 
 # Run one mesh; prints the result line of the application
@@ -250,19 +309,36 @@ function runCase()
     (
         cd "${CASE_DIR}"
         mkdir -p "$(dirname "${BLOCK_MESH_DICT}")"
+        if [[ "${NAME}" == order-* ]]
+        then
+            # The points and faces as text, exact to round-off
+            awk '{
+                if ($1 == "writeFormat") { print "writeFormat     ascii;" }
+                else if ($1 == "writePrecision")
+                    { print "writePrecision  17;" }
+                else { print }
+            }' system/controlDict > controlDict.ascii
+            mv controlDict.ascii system/controlDict
+        fi
         if [[ "${DIM}" == "wedge" ]]
         then
             writeWedgeMesh "${N}"
         elif [[ "${DIM}" == "corner" ]]
         then
             writeCornerMesh "${N}"
-        elif [[ "${DIM}" == "bevel" ]]
+        elif [[ "${DIM}" == bevel* ]]
         then
-            writeBevelMesh "${N}"
+            # bevel,DIM,WIDTHS,AMP,SHEAR
+            IFS=',' read -r -a BEVEL <<< "${DIM}"
+            writeBevelMesh "${N}" "${BEVEL[@]:1}"
         else
             writeBlockMesh "${N}" "${DIM}"
         fi
         blockMesh > log.blockMesh 2>&1 || failed "blockMesh ${NAME}"
+        if [[ "${NAME}" == *-rotated ]]
+        then
+            rotateFaces
+        fi
         # shellcheck disable=SC2086
         "${APP}" ${OPTS} > "log.${APP}" 2>&1 || failed "${APP} ${NAME}"
     )
@@ -399,18 +475,77 @@ LINESCORNER=("${LINES[@]}")
 # only one other column of faces on their side of the sharp edges, which does
 # not determine the quadratic term across the bevel: its coefficient depends
 # on the distortion of the two columns only, and is unbounded as they become
-# straight. The term is left out of their fits, so that the gain of the
+# straight. The filter of the fits removes it, so that the gain of the
 # evaluation is of order one on every mesh
 echo "3-D bevel two cells wide"
 echo "3-D bevel two cells wide" >> "${CHECKS}"
 for N in 8 16 32 64
 do
-    LINE="$(runCase "bevel-n${N}" "${N}" bevel "")"
+    LINE="$(runCase "bevel-n${N}" "${N}" "bevel,3,1:1,0.15,0" "")"
+    if [[ "${N}" == 16 ]]
+    then
+        LINEBEVEL="${LINE}"
+    fi
     echo "${LINE}" >> "${CHECKS}"
     echo "  N ${N}: gain $(value gain "${LINE}")" \
         "cornerLinf $(value cornerLinf "${LINE}")" | tee -a "${CHECKS}"
     awk -v g="$(value gain "${LINE}")" 'BEGIN { exit !(g > 0 && g < 10) }' \
         || failed "3-D bevel, N ${N}: gain of the evaluation"
+done
+
+# Check that two result lines agree to a relative tolerance
+function compareLines()
+{
+    local LABEL=$1
+    local A=$2
+    local B=$3
+    local TOL=$4
+
+    printf "%s\n" "${LABEL}" "${A}" "${B}" >> "${CHECKS}"
+    for key in newL1 newL2 newLinf cornerLinf gain
+    do
+        awk -v a="$(value "${key}" "${A}")" -v b="$(value "${key}" "${B}")" \
+            -v tol="${TOL}" \
+            'BEGIN { d = a - b; if (d < 0) d = -d; exit !(d <= tol*a) }' \
+            || failed "${LABEL}: ${key} differs"
+    done
+    echo "  ${LABEL}: equal to ${TOL}" | tee -a "${CHECKS}"
+}
+
+# The term does not depend on the point from which the points of a face are
+# listed, which sets the tangential axes of the fits. On skewed faces: the
+# fits of the edges of a regular wall; a bevel one and two cells wide, whose
+# faces do not determine the linear or the quadratic fits; and a bevel three
+# cells wide with fits that are partly filtered
+echo "Order of the points of the faces"
+for MESH in 3 bevel,3,1,0.15,0.4 bevel,3,1:1,0.15,0.4 \
+    bevel,3,1:0.14:0.14,0.15,0.4 bevel,3,1:0.07:0.07,0.15,0.4
+do
+    NAME="order-${MESH//[,:]/_}"
+    compareLines "${MESH} with rotated faces" \
+        "$(runCase "${NAME}" 16 "${MESH}" "")" \
+        "$(runCase "${NAME}-rotated" 16 "${MESH}" "")" 1e-8
+done
+
+# 2-D bevel with columns of widths 1, T and T (times the cell size of the
+# sides). The coefficient sum of the quadratic fit of the first is 1 + 3/T:
+# its filter factor is one for T >= 1/5 and zero for T <= 3/31. The term is
+# continuous through this range, and its gain, which is proportional to 1/T
+# for a bounded coefficient sum, stays bounded
+echo "Range of the filter"
+for T in 1 0.5 0.3 0.2 0.18 0.16 0.14 0.12 0.1 0.09677419354838710 0.08 0.05 \
+    0.02
+do
+    TB=$(awk -v t="${T}" 'BEGIN { printf "%.15g", t*(1 - 1e-6) }')
+    LINE="$(runCase "range-${T}" 16 "bevel,2,1:${T}:${T},0,0" "")"
+    LINEB="$(runCase "range-${T}b" 16 "bevel,2,1:${TB}:${TB},0,0" "")"
+    compareLines "T ${T} and T (1 - 1e-6)" "${LINE}" "${LINEB}" 1e-4
+    echo "    gain*T $(awk -v g="$(value gain "${LINE}")" -v t="${T}" \
+        'BEGIN { print g*t }') cornerLinf $(value cornerLinf "${LINE}")" \
+        | tee -a "${CHECKS}"
+    awk -v g="$(value gain "${LINE}")" -v t="${T}" \
+        'BEGIN { exit !(g > 0 && g*t < 10) }' \
+        || failed "T ${T}: gain of the evaluation"
 done
 
 # Parallel against serial: the processor boundary crosses the wall. In 2-D
@@ -493,6 +628,11 @@ then
     writeCornerDecomposition "${ROOT}/corner-n20" 20
     compareParallel "2-D convex corner parallel" "${LINESCORNER[1]}" \
         "$(runParallel "${ROOT}/corner-n20")" 1e-8
+    # Split between the two columns of the bevel
+    sed 's/(2 1 1)/(1 2 1)/' "${SCRIPT_DIR}/system/decomposeParDict" \
+        > "${ROOT}/bevel-n16/system/decomposeParDict"
+    compareParallel "3-D bevel parallel" "${LINEBEVEL}" \
+        "$(runParallel "${ROOT}/bevel-n16")" 1e-8
 else
     echo "SKIP: parallel check (no mpirun)" | tee -a "${CHECKS}"
 fi
