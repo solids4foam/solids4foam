@@ -26,6 +26,7 @@ License
 #include "solidTractionFvPatchVectorField.H"
 #include "solidSpringDashpotFvPatchVectorField.H"
 #include "fixedDisplacementZeroShearFvPatchVectorField.H"
+#include "normalDisplacementZeroShearFvPatchVectorField.H"
 #include "symmetryFvPatchFields.H"
 #include "slipFvPatchFields.H"
 #include "compatibilityFunctions.H"
@@ -347,6 +348,10 @@ void nonLinGeomTotalLagTotalDispSolid::enforceTractionBoundaries
         else if
         (
             isA<fixedDisplacementZeroShearFvPatchVectorField>
+            (
+                D.boundaryField()[patchI]
+            )
+         || isA<normalDisplacementZeroShearFvPatchVectorField>
             (
                 D.boundaryField()[patchI]
             )

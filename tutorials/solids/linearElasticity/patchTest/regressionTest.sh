@@ -5,14 +5,13 @@ IFS=$'\n\t'
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
 CASE_DIR="${REGRESSION_ROOT}/main"
-NOT_FINITE_DIR="${REGRESSION_ROOT}/notFinite"
 
 source "${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
 
 # ============================================================
 # patchTest regression test
-# Checks that the patch-test error remains small, and that a solution that is
-# not finite stops the run
+# Checks that the patch-test error remains small, and that a solution or a
+# residual that is not finite stops the run
 # ============================================================
 
 # ------------------------------------------------------------
@@ -49,22 +48,45 @@ prepare_case() {
     done
 }
 
-# Overflow, with stopOnError off and without floating point exception trapping,
-# which would stop the run before the check
-run_not_finite_case() {
-    prepare_case "${NOT_FINITE_DIR}"
-    sed -i.bak 's/(1e-6 4e-6 0)/(1e200 4e-6 0)/' "${NOT_FINITE_DIR}/0/D"
-    solids4Foam::setDictEntry "${NOT_FINITE_DIR}/constant/solidProperties" \
-        nCorrectors 3
-    solids4Foam::setDictEntry "${NOT_FINITE_DIR}/constant/solidProperties" \
+# Prepare a case that overflows, with stopOnError off, for
+# run_not_finite_case
+prepare_not_finite_case() {
+    local dir="$1"
+    prepare_case "${dir}"
+    solids4Foam::setDictEntry "${dir}/constant/solidProperties" nCorrectors 3
+    solids4Foam::setDictEntry "${dir}/constant/solidProperties" \
         stopOnError no nCorrectors
+}
+
+# Run without floating point exception trapping, which would stop the run
+# before the check
+run_not_finite_case() {
     (
         unset FOAM_SIGFPE
         if [[ "$(solids4Foam::foamFlavour)" == "com" ]]; then
             export FOAM_SIGFPE=false
         fi
-        cd "${NOT_FINITE_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1
+        cd "$1" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1
     ) || true
+}
+
+# The solution overflows, as a boundary value is too large
+SOLUTION_DIR="${REGRESSION_ROOT}/notFiniteSolution"
+
+# The source of the equation is not finite, as rho*g overflows, so the
+# residual is not a number
+RESIDUAL_DIR="${REGRESSION_ROOT}/notFiniteResidual"
+
+run_not_finite_cases() {
+    prepare_not_finite_case "${SOLUTION_DIR}"
+    sed -i.bak 's/(1e-6 4e-6 0)/(1e200 4e-6 0)/' "${SOLUTION_DIR}/0/D"
+    run_not_finite_case "${SOLUTION_DIR}"
+
+    prepare_not_finite_case "${RESIDUAL_DIR}"
+    sed -i.bak 's/( 0 0 0 )/( 1e200 0 0 )/' "${RESIDUAL_DIR}/constant/g"
+    sed -i.bak 's/ 7854;/ 1e200;/' \
+        "${RESIDUAL_DIR}/constant/mechanicalProperties"
+    run_not_finite_case "${RESIDUAL_DIR}"
 }
 
 # ------------------------------------------------------------
@@ -86,7 +108,7 @@ done
 if [ "$CHECK_ONLY" = false ]; then
     prepare_case "${CASE_DIR}"
     ( cd "${CASE_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 )
-    run_not_finite_case
+    run_not_finite_cases
 else
     echo "Running in check-only mode: skipping Allclean and Allrun"
 fi
@@ -139,12 +161,58 @@ else
     failures=$((failures + 1))
 fi
 
-if grep -q "is not finite" "${NOT_FINITE_DIR}/${SOLVER_LOGFILE}" 2> /dev/null \
-    && ! grep -q "^End" "${NOT_FINITE_DIR}/${SOLVER_LOGFILE}"
-then
-    echo "PASS: a solution that is not finite stops the run"
+# The run must stop with the expected message
+check_stops() {
+    local label="$1" log="$2/${SOLVER_LOGFILE}" message="$3"
+
+    if grep -q "The ${message} is not finite" "${log}" 2> /dev/null \
+        && ! grep -q "^End" "${log}"
+    then
+        echo "PASS: ${label} stops the run"
+    else
+        echo "FAIL: ${label} does not stop the run with 'The ${message} is" \
+            "not finite'"
+        failures=$((failures + 1))
+    fi
+}
+
+# foam-extend checks the coefficients of the equation before it is solved, as
+# its largest residual of the components can miss NaN
+if [[ "$(solids4Foam::foamFlavour)" == "foamextend" ]]; then
+    check_stops "a solution that is not finite" "${SOLUTION_DIR}" \
+        "norm of the equation coefficients"
+    check_stops "a residual that is not finite" "${RESIDUAL_DIR}" \
+        "norm of the equation coefficients"
 else
-    echo "FAIL: a solution that is not finite does not stop the run"
+    check_stops "a solution that is not finite" "${SOLUTION_DIR}" "step norm"
+    check_stops "a residual that is not finite" "${RESIDUAL_DIR}" \
+        "residual norm"
+fi
+
+# Each norm on its own, including a NaN residual with an unchanged solution,
+# which meets the step tolerance
+check_norm() {
+    local norm="$1" message="$2"
+    local log="${REGRESSION_ROOT}/log.checkConvergence.${norm}"
+
+    ( Test-checkConvergence "${norm}" > "${log}" 2>&1 ) || true
+
+    if grep -q "${message}" "${log}"; then
+        echo "PASS: checkConvergence, ${norm}: '${message}'"
+    else
+        echo "FAIL: checkConvergence, ${norm}: no '${message}'"
+        failures=$((failures + 1))
+    fi
+}
+
+status=0
+solids4Foam::requireTestApp Test-checkConvergence || status=$?
+if [[ "${status}" -eq 0 ]]; then
+    check_norm residual "The residual norm is not finite"
+    check_norm step "The step norm is not finite"
+    check_norm solution "The solution norm is not finite"
+    check_norm finite "Step norm relative tolerance met"
+elif [[ "${status}" -ne 1 ]]; then
     failures=$((failures + 1))
 fi
 

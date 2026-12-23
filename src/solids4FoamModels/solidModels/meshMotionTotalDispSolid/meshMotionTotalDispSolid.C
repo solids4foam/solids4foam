@@ -26,6 +26,7 @@ License
 #include "addToRunTimeSelectionTable.H"
 #include "solidTractionFvPatchVectorField.H"
 #include "fixedDisplacementZeroShearFvPatchVectorField.H"
+#include "normalDisplacementZeroShearFvPatchVectorField.H"
 #include "symmetryFvPatchFields.H"
 #include "slipFvPatchFields.H"
 #include "compatibilityFunctions.H"
@@ -178,6 +179,7 @@ void meshMotionTotalDispSolid::enforceTractionBoundaries
         else if
         (
             isA<fixedDisplacementZeroShearFvPatchVectorField>(DPatch)
+         || isA<normalDisplacementZeroShearFvPatchVectorField>(DPatch)
          || isA<symmetryFvPatchVectorField>(DPatch)
          || isA<slipFvPatchVectorField>(DPatch)
         )

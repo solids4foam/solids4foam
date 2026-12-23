@@ -17,7 +17,9 @@ fi
 # solver extrema reported in the log.
 # Also checks the fixedDisplacementZeroShear condition at finite strain: with a
 # soft neo-Hookean material and one load step, the updated and the total
-# Lagrangian models with PETSc SNES must give the same stress.
+# Lagrangian models with PETSc SNES must give the same stress. So must
+# normalDisplacementZeroShear, with a zero normal displacement, in place of
+# fixedDisplacementZeroShear.
 # ============================================================
 
 SIGMA_MIN=1.3e7
@@ -50,14 +52,20 @@ prepare_case() {
 }
 
 # Prepare and run a finite strain variant of the case
-# Arguments: case directory, solid model, field that is solved for
+# Arguments: case directory, solid model, field that is solved for, and the
+# condition on the symmetry planes
 run_finite_strain_case() {
-    local dir="$1" model="$2" field="$3"
+    local dir="$1" model="$2" field="$3" condition="$4"
 
     prepare_case "${dir}"
     (
         cd "${dir}"
         ./Allclean > /dev/null 2>&1 || true
+        if [[ "${condition}" == "normalDisplacementZeroShear" ]]; then
+            sed -i.bak "s/fixedDisplacementZeroShear;/${condition};\\
+        normalDisplacement uniform 0;/" 0/D
+            rm -f 0/D.bak
+        fi
         if [[ "${field}" != "D" ]]; then
             sed "s/^\( *object *\)D;/\1${field};/" 0/D > "0/${field}"
             rm -f 0/D
@@ -73,12 +81,15 @@ run_finite_strain_case() {
         # Do not run, and so fail, if the material was not changed
         grep -q "neoHookeanElastic;" constant/mechanicalProperties \
             && grep -q "1e+08" constant/mechanicalProperties \
+            && grep -q "${condition};" "0/${field}" \
             && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1
     ) || true
 }
 
 TL_DIR="${REGRESSION_ROOT}/totalLagrangian"
 UL_DIR="${REGRESSION_ROOT}/updatedLagrangian"
+TL_NORMAL_DIR="${REGRESSION_ROOT}/totalLagrangianNormal"
+UL_NORMAL_DIR="${REGRESSION_ROOT}/updatedLagrangianNormal"
 
 CHECK_ONLY=false
 
@@ -136,27 +147,47 @@ else
 fi
 
 if [ "$CHECK_ONLY" = false ]; then
-    run_finite_strain_case "${TL_DIR}" \
-        nonLinearGeometryTotalLagrangianTotalDisplacement D
-    run_finite_strain_case "${UL_DIR}" nonLinearGeometryUpdatedLagrangian DD
+    TL_MODEL=nonLinearGeometryTotalLagrangianTotalDisplacement
+    UL_MODEL=nonLinearGeometryUpdatedLagrangian
+    run_finite_strain_case "${TL_DIR}" "${TL_MODEL}" D \
+        fixedDisplacementZeroShear
+    run_finite_strain_case "${UL_DIR}" "${UL_MODEL}" DD \
+        fixedDisplacementZeroShear
+    run_finite_strain_case "${TL_NORMAL_DIR}" "${TL_MODEL}" D \
+        normalDisplacementZeroShear
+    run_finite_strain_case "${UL_NORMAL_DIR}" "${UL_MODEL}" DD \
+        normalDisplacementZeroShear
 fi
 
 sigmaTL=$(extract_max_sigma "${TL_DIR}")
-sigmaUL=$(extract_max_sigma "${UL_DIR}")
 
-if [[ -n "${sigmaTL}" && -n "${sigmaUL}" ]] \
-    && grep -q "^End" "${TL_DIR}/${SOLVER_LOGFILE}" \
-    && grep -q "^End" "${UL_DIR}/${SOLVER_LOGFILE}" \
-    && awk "BEGIN {e = ${sigmaUL}/${sigmaTL} - 1; \
-        exit !(e*e <= ${FINITE_STRAIN_REL_TOL}^2)}"
-then
-    echo "PASS: finite strain: Max sigmaEq = ${sigmaUL} (updated Lagrangian)," \
-        "${sigmaTL} (total Lagrangian)"
-else
-    echo "FAIL: finite strain: Max sigmaEq = '${sigmaUL}' (updated" \
-        "Lagrangian), '${sigmaTL}' (total Lagrangian)"
-    failures=$((failures + 1))
-fi
+# Compare the stress of a finite strain case with that of the total Lagrangian
+# model with fixedDisplacementZeroShear
+check_finite_strain() {
+    local label="$1" dir="$2" value
+
+    value=$(extract_max_sigma "${dir}")
+
+    if [[ -n "${sigmaTL}" && -n "${value}" ]] \
+        && grep -q "^End" "${TL_DIR}/${SOLVER_LOGFILE}" \
+        && grep -q "^End" "${dir}/${SOLVER_LOGFILE}" \
+        && awk "BEGIN {e = ${value}/${sigmaTL} - 1; \
+            exit !(e*e <= ${FINITE_STRAIN_REL_TOL}^2)}"
+    then
+        echo "PASS: finite strain, ${label}: Max sigmaEq = ${value}" \
+            "(${sigmaTL} expected)"
+    else
+        echo "FAIL: finite strain, ${label}: Max sigmaEq = '${value}'" \
+            "('${sigmaTL}' expected)"
+        failures=$((failures + 1))
+    fi
+}
+
+check_finite_strain "updated Lagrangian" "${UL_DIR}"
+check_finite_strain "total Lagrangian, normalDisplacementZeroShear" \
+    "${TL_NORMAL_DIR}"
+check_finite_strain "updated Lagrangian, normalDisplacementZeroShear" \
+    "${UL_NORMAL_DIR}"
 
 if [ "$CHECK_ONLY" = false ]; then
     ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true

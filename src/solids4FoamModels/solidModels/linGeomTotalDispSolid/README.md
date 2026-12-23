@@ -256,7 +256,7 @@ The following boundary-condition types are treated specially by the solver:
 
 - `solidTraction` patch fields;
 - `solidSpringDashpot` patch fields;
-- `fixedDisplacementZeroShear` patch fields;
+- `fixedDisplacementZeroShear` and `normalDisplacementZeroShear` patch fields;
 - `symmetry` patch fields.
 
 On traction boundaries, the solver enforces the traction and pressure

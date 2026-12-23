@@ -1656,6 +1656,10 @@ Foam::solidModel::solidModel
             (
                 D_.boundaryField()[patchI]
             )
+         || isA<normalDisplacementZeroShearFvPatchVectorField>
+            (
+                D_.boundaryField()[patchI]
+            )
          || isA<solidSpringDashpotFvPatchVectorField>
             (
                 D_.boundaryField()[patchI]
@@ -1678,6 +1682,10 @@ Foam::solidModel::solidModel
                 DD_.boundaryField()[patchI]
             )
          || isA<fixedDisplacementZeroShearFvPatchVectorField>
+            (
+                DD_.boundaryField()[patchI]
+            )
+         || isA<normalDisplacementZeroShearFvPatchVectorField>
             (
                 DD_.boundaryField()[patchI]
             )

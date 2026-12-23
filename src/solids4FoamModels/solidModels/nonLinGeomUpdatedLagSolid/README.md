@@ -203,7 +203,7 @@ Here `oldTime()` means the value stored at the previous time step.
 The solver treats the following patch field types specially:
 
 - `solidTraction`
-- `fixedDisplacementZeroShear`
+- `fixedDisplacementZeroShear` and `normalDisplacementZeroShear`
 - `symmetry`
 - `slip`
 

@@ -265,7 +265,7 @@ The solver treats the following patch field types specially:
 
 - `solidTraction`
 - `solidSpringDashpot`
-- `fixedDisplacementZeroShear`
+- `fixedDisplacementZeroShear` and `normalDisplacementZeroShear`
 - `symmetry`
 - `slip`
 
