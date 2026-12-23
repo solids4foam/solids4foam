@@ -29,6 +29,7 @@ steel, with Young's modulus $$E = 200$$ GPa and Poisson's ratio $$\nu = 0.3$$.
 Gravity is neglected. The problem is solved using the small strain assumption.
 The rigid cylinder is not part of the computational mesh. Instead, it is
 defined analytically as
+
 $$
 (x - c_x)^2 + (y - c_y)^2 = r^2,
 $$

@@ -1,3 +1,7 @@
+---
+sort: 2
+---
+
 # CFD pipe coupled to a Windkessel: `pipeWindkessel`
 
 ---

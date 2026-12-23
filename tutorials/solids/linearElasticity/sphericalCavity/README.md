@@ -103,6 +103,7 @@ where $$a$$ is the hole radius, $$T$$ is the distant stress applied in the $$z$$
  $$x$$, $$y$$, $$z$$ are the Cartesian coordinates.
 
 The displacement distributions were later derived by Goodier [2]:
+
 $$
 u_r = -\frac{A}{r^2} - \frac{3B}{r^4}
 + \left[
@@ -116,11 +117,13 @@ u_{\theta} = - \left[ \frac{2C}{r^2} + 6\frac{B}{r^4}  \right]\sin(2\theta),
 $$
 
 where the constants $$A$$, $$B$$ and $$C$$ are defined as follows:
+
 $$
 \frac{A}{a^3} = -\frac{T}{8\mu}\frac{13-10\nu}{7-5\nu}, \qquad
 \frac{B}{a^5} = -\frac{T}{8\mu}\frac{1}{7-5\nu}, \qquad
 \frac{C}{a^3} = -\frac{T}{8\mu}\frac{5(1-2\nu)}{7-5\nu}.
 $$
+
 and $$\mu$$ is the shear modulus.
 
 The analytical solution is generated alongside solution fields using the
