@@ -29,6 +29,7 @@ Description
         - tmpRef()           : access the underlying object of a tmp<T>
         - autoPtrRef()       : access the underlying object of a autoPtr<T>
         - compactListListCRef(): access CompactListList rows for read-only use
+        - toCompactListList(): pack a list of lists into a CompactListList
         - boundaryFieldRef() : obtain a modifiable boundary field reference
         - makeList<T>()      : construct a List<T> from an initializer_list
         - forAllIters()      : iterate a container without naming its type
@@ -174,6 +175,37 @@ namespace Foam
 #else
         return list;
 #endif
+    }
+
+    // Pack a list of lists into compact storage. An autoPtr is returned
+    // because CompactListList cannot be copied in OpenFOAM.org
+    template<class T>
+    inline autoPtr<CompactListList<T>> toCompactListList
+    (
+        const List<List<T>>& lists
+    )
+    {
+        labelList sizes(lists.size());
+        forAll(lists, i)
+        {
+            sizes[i] = lists[i].size();
+        }
+
+        autoPtr<CompactListList<T>> resultPtr(new CompactListList<T>(sizes));
+        CompactListList<T>& result = autoPtrRef(resultPtr);
+
+        forAll(lists, i)
+        {
+            const List<T>& src = lists[i];
+            UList<T> dst = result[i];
+
+            forAll(src, j)
+            {
+                dst[j] = src[j];
+            }
+        }
+
+        return resultPtr;
     }
 
     // Non-const field → modifiable primitiveField&
