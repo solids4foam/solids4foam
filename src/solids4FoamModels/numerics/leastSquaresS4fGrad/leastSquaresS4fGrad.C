@@ -166,6 +166,9 @@ Foam::fv::leastSquaresS4fGrad<Type>::calcGrad
     const labelList& wideCells = lsv.wideCells();
     const labelListList& wideStencil = lsv.wideStencil();
     const List<vectorList>& wideVectors = lsv.wideVectors();
+    const Field<Type>& internalValues = vsf;
+    const tmp<Field<Type>> tWideValues(lsv.wideStencilValues(internalValues));
+    const Field<Type>& wideValues = tWideValues();
 
     forAll(wideCells, wcI)
     {
@@ -175,7 +178,7 @@ Foam::fv::leastSquaresS4fGrad<Type>::calcGrad
 
         forAll(stencil, i)
         {
-            lsGrad[cellI] += lsVecs[i]*(vsf[stencil[i]] - vsf[cellI]);
+            lsGrad[cellI] += lsVecs[i]*(wideValues[stencil[i]] - vsf[cellI]);
         }
     }
 

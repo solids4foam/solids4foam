@@ -2532,6 +2532,16 @@ release. For complete commit-level details and contributor information, see the
   reconstructed and continued in serial. The state files were looked for in
   `<time>/` rather than `<time>/<region>/`, so such a restart stopped, saying
   that the state was not there.
+- On OpenFOAM.com meshes with standard processor patches,
+  `leastSquaresS4f` now includes point-connected neighbours across processor
+  boundaries when it widens the cell gradient stencil. This makes the wide
+  stencil reproduce the serial gradient on decomposed tetrahedral meshes.
+  On meshes with other coupled patches, such as cyclic patches, a parallel run
+  warns once that the gradient of these cells depends on the decomposition.
+  When the points move, only the neighbour cell centres are exchanged again:
+  the stencil is rebuilt when the topology changes. The `sphericalCavity`
+  regression test compares the serial and the two-processor gradients, with one
+  material, with two, and on a moved mesh.
 - On a restart, the warning that an `elasticWallPressure` (Robin) interface is
   used with relaxed or accelerated coupling was issued for `fixedRelaxation`
   with `relaxationFactor 1` too, as the check ran during the construction of

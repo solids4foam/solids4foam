@@ -33,6 +33,9 @@ SourceFiles
 #include "fvMesh.H"
 #include "surfaceFields.H"
 #include "vectorList.H"
+#ifdef OPENFOAM_COM
+    #include "mapDistribute.H"
+#endif
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -71,6 +74,14 @@ class leastSquaresS4fVectors
         //  cell in wideStencil_
         mutable List<vectorList> wideVectors_;
 
+#ifdef OPENFOAM_COM
+        //- Distribution map for point neighbours on other processors. It and
+        //  wideStencil_ depend only on the mesh topology and the materials, so
+        //  they are kept when the points move, unless wideCells_ changes
+        mutable autoPtr<mapDistribute> wideMap_;
+
+#endif
+
         //- Number of cells that remained rank-deficient after widening the
         //  stencil when the warning was last issued. The vectors are
         //  recomputed on every mesh change, so the warning is repeated only
@@ -82,6 +93,12 @@ class leastSquaresS4fVectors
 
         //- Construct Least-squares gradient vectors
         void calcLeastSquaresVectors() const;
+
+#ifdef OPENFOAM_COM
+        //- Build the wide stencil across processor interfaces, and its
+        //  distribution map
+        void makeDistributedWideStencil(const labelList& materialID) const;
+#endif
 
         //- Replace the face stencil by the wider point-cell stencil in cells
         //  where the face stencil does not span three directions
@@ -145,10 +162,38 @@ public:
             return wideCells_;
         }
 
-        //- Return the point-cell stencil of each cell in wideCells()
+        //- Return the point-cell stencil of each cell in wideCells(). The
+        //  entries are indices into the list returned by wideStencilValues():
+        //  they can refer to cells on other processors, so they must not be
+        //  used to index a local cell field
         const labelListList& wideStencil() const
         {
             return wideStencil_;
+        }
+
+        //- Collect values in the compact indexing of wideStencil()
+        template<class Type>
+        tmp<Field<Type>> wideStencilValues(const Field<Type>& values) const
+        {
+#ifdef OPENFOAM_COM
+            if (wideMap_.valid())
+            {
+                tmp<Field<Type>> tValues
+                (
+                    new Field<Type>(wideMap_().constructSize(), Zero)
+                );
+                Field<Type>& gathered = tValues.ref();
+
+                forAll(values, i)
+                {
+                    gathered[i] = values[i];
+                }
+
+                wideMap_().distribute(gathered);
+                return tValues;
+            }
+#endif
+            return tmp<Field<Type>>(values);
         }
 
         //- Return the least-squares vectors of each cell in wideCells()
