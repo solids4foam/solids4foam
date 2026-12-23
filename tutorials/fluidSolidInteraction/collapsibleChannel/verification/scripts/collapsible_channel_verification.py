@@ -223,6 +223,7 @@ def fingerprint(case: dict, end_time: float, extra: str = "") -> str:
                 or name.endswith(".withDefaultValues")
                 # Build output of the setPoiseuilleFlow utility
                 or ("Make" in path.parts and name not in {"files", "options"})
+                or path.parent == CASE_DIR / "setPoiseuilleFlow" / "bin"
             ):
                 continue
             digest.update(str(path.relative_to(CASE_DIR)).encode())
@@ -895,11 +896,13 @@ def main() -> int:
               " with PETSc (PETSC_DIR is not set)", file=sys.stderr)
         return 2
 
-    # Build setPoiseuilleFlow once, before cases run at the same time: the
-    # copies take its build output and find it up to date, rather than each
-    # relinking the shared executable while another case runs it
+    # Build setPoiseuilleFlow once, where Allrun builds it: each copy takes
+    # the executable with it, so no case relinks one that another case runs
+    utility_bin = CASE_DIR / "setPoiseuilleFlow" / "bin"
+    utility_bin.mkdir(exist_ok=True)
     built = subprocess.run(
         ["wmake", "setPoiseuilleFlow"], cwd=CASE_DIR,
+        env={**os.environ, "FOAM_USER_APPBIN": str(utility_bin)},
         stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT
     )
     if built.returncode != 0:
