@@ -18,6 +18,7 @@ License
 \*---------------------------------------------------------------------------*/
 
 #include "fvMeshQuadrature.H"
+#include "curvedBoundaryGeometry.H"
 #include "triangle.H"
 #include "emptyPolyPatch.H"
 #include "wedgePolyPatch.H"
@@ -533,6 +534,107 @@ void fvMeshQuadrature::synchroniseProcessorFaceQuadrature() const
     }
 
     processorFaceQuadratureSynchronised_ = true;
+}
+
+
+void fvMeshQuadrature::calcCurvedBoundaryQuadrature() const
+{
+    if
+    (
+        curvedBoundaryQuadPointsPtr_.valid()
+     || curvedBoundaryQuadNormalsPtr_.valid()
+     || curvedBoundaryQuadWeightsPtr_.valid()
+    )
+    {
+        FatalErrorInFunction
+            << "Pointers already set!" << abort(FatalError);
+    }
+
+    const fvMesh& mesh = mesh_;
+    const label nInternalFaces = mesh.nInternalFaces();
+
+    auto& faceQP = compactListListCRef(faceQuadPoints());
+    auto& faceQW = compactListListCRef(faceQuadWeights());
+
+    // One row for each boundary face, of the size of its row in the face
+    // quadrature
+    labelList quadPtsPerFace(mesh.nFaces() - nInternalFaces, 0);
+
+    forAll(quadPtsPerFace, bFaceI)
+    {
+        quadPtsPerFace[bFaceI] = faceQP[bFaceI + nInternalFaces].size();
+    }
+
+    curvedBoundaryQuadPointsPtr_.set
+    (
+        new CompactListList<point>(quadPtsPerFace)
+    );
+    curvedBoundaryQuadNormalsPtr_.set
+    (
+        new CompactListList<vector>(quadPtsPerFace)
+    );
+    curvedBoundaryQuadWeightsPtr_.set
+    (
+        new CompactListList<scalar>(quadPtsPerFace)
+    );
+
+    CompactListList<point>& points =
+        autoPtrRef(curvedBoundaryQuadPointsPtr_);
+    CompactListList<vector>& normals =
+        autoPtrRef(curvedBoundaryQuadNormalsPtr_);
+    CompactListList<scalar>& weights =
+        autoPtrRef(curvedBoundaryQuadWeightsPtr_);
+
+    // The geometry of each patch, which is not set for a flat patch
+    const PtrList<curvedPatchGeometry>& geometries =
+        curvedBoundaryGeometry::New(mesh).patchGeometries();
+
+    const vectorField& Sf = mesh.faceAreas();
+
+    forAll(mesh.boundaryMesh(), patchI)
+    {
+        const polyPatch& pp = mesh.boundaryMesh()[patchI];
+        const bool curved = geometries.set(patchI);
+
+        forAll(pp, patchFaceI)
+        {
+            const label faceI = pp.start() + patchFaceI;
+            const label bFaceI = faceI - nInternalFaces;
+
+            if (!faceQP[faceI].size())
+            {
+                // Skip empty faces
+                continue;
+            }
+
+            const vector faceNormal = Sf[faceI]/mag(Sf[faceI]);
+
+            forAll(faceQP[faceI], qpI)
+            {
+                // On a flat patch, the point of the face, the normal of the
+                // face and an area scale of one
+                point surfacePoint = faceQP[faceI][qpI];
+                vector surfaceNormal = faceNormal;
+                scalar areaScale = 1;
+
+                if (curved)
+                {
+                    geometries[patchI].project
+                    (
+                        faceQP[faceI][qpI],
+                        faceNormal,
+                        surfacePoint,
+                        surfaceNormal,
+                        areaScale
+                    );
+                }
+
+                points[bFaceI][qpI] = surfacePoint;
+                normals[bFaceI][qpI] = surfaceNormal;
+                weights[bFaceI][qpI] = faceQW[faceI][qpI]*areaScale;
+            }
+        }
+    }
 }
 
 
@@ -1502,6 +1604,9 @@ fvMeshQuadrature::fvMeshQuadrature
     faceQuadPointsPtr_(),
     faceQuadWeightsPtr_(),
     processorFaceQuadratureSynchronised_(false),
+    curvedBoundaryQuadPointsPtr_(),
+    curvedBoundaryQuadNormalsPtr_(),
+    curvedBoundaryQuadWeightsPtr_(),
     cellQuadPointsPtr_(),
     cellQuadWeightsPtr_(),
     firstOrderCellMomentsPtr_(),
@@ -1546,6 +1651,42 @@ const CompactListList<scalar>& fvMeshQuadrature::faceQuadWeights() const
 
     return autoPtrRef(faceQuadWeightsPtr_);
 }
+
+const CompactListList<point>&
+fvMeshQuadrature::curvedBoundaryQuadPoints() const
+{
+    if (curvedBoundaryQuadPointsPtr_.empty())
+    {
+        calcCurvedBoundaryQuadrature();
+    }
+
+    return autoPtrRef(curvedBoundaryQuadPointsPtr_);
+}
+
+
+const CompactListList<vector>&
+fvMeshQuadrature::curvedBoundaryQuadNormals() const
+{
+    if (curvedBoundaryQuadNormalsPtr_.empty())
+    {
+        calcCurvedBoundaryQuadrature();
+    }
+
+    return autoPtrRef(curvedBoundaryQuadNormalsPtr_);
+}
+
+
+const CompactListList<scalar>&
+fvMeshQuadrature::curvedBoundaryQuadWeights() const
+{
+    if (curvedBoundaryQuadWeightsPtr_.empty())
+    {
+        calcCurvedBoundaryQuadrature();
+    }
+
+    return autoPtrRef(curvedBoundaryQuadWeightsPtr_);
+}
+
 
 const CompactListList<point>& fvMeshQuadrature::cellQuadPoints() const
 {
@@ -1629,6 +1770,9 @@ void fvMeshQuadrature::clear()
     processorFaceQuadratureSynchronised_ = false;
     faceQuadPointsPtr_.clear();
     faceQuadWeightsPtr_.clear();
+    curvedBoundaryQuadPointsPtr_.clear();
+    curvedBoundaryQuadNormalsPtr_.clear();
+    curvedBoundaryQuadWeightsPtr_.clear();
     cellQuadPointsPtr_.clear();
     cellQuadWeightsPtr_.clear();
     firstOrderCellMomentsPtr_.clear();
