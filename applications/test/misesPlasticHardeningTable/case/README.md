@@ -28,7 +28,8 @@ the law is that of the table:
    and with a repeated table. A plain Newton iteration can cycle for the
    first three.
 9. With a repeated softening table, whose yield stress jumps upwards at its
-   end, a step with no solution stops at the jump. The law warns there.
+   end, a step with no solution stops at the jump. The law warns there,
+   and in no other check; `regressionTest.sh` counts the warnings.
 
 `constant/boundedHardening` starts past zero and ends early;
 `constant/shortHardening` starts at zero, as `error` needs, and

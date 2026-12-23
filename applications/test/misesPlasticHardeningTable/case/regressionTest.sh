@@ -56,6 +56,19 @@ if [[ ${status} -ne 0 || -z "${summary}" ]]; then
 fi
 
 echo "PASS: ${summary}"
+
+# Each law warns in the one step that has no solution, and in no other
+warnings=$(grep -c "Newton loop .*not converging" "${LOGFILE}" || true)
+
+if [[ "${warnings}" -ne 2 ]]; then
+    echo "FAIL: ${warnings} Newton loop warnings, where 2 are expected"
+    echo "============================================================"
+    echo "Regression test FAILED"
+    echo "============================================================"
+    exit 1
+fi
+
+echo "PASS: the Newton loop warns only where there is no solution"
 echo "============================================================"
 echo "Regression test PASSED"
 echo "============================================================"
