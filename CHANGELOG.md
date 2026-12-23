@@ -197,7 +197,7 @@ release. For complete commit-level details and contributor information, see the
 - Quasi-monolithic (`NewtonQuasiMonolithic`) coupling for the
   `mokLidDrivenCavity` tutorial, now its default on OpenFOAM.com; the
   partitioned case is run with `./Allrun iqnils` and remains the default on
-  OpenFOAM.org and foam-extend. The membrane is the velocity-based
+  OpenFOAM.org. The membrane is the velocity-based
   total-Lagrangian solid, standard second-order by default and high-order with
   `./Allrun monolithic highOrder`, and the fluid mesh is moved by a hyperelastic
   solid solved for the total displacement. `displacementLaplacian`, which the
@@ -1388,9 +1388,7 @@ release. For complete commit-level details and contributor information, see the
 - `mokLidDrivenCavity`: the non-final PIMPLE outer correctors are now
   under-relaxed (p 0.3, U 0.7) and repeated, up to 30 times, until the
   residualControl tolerances are met (p 1e-4, U 1e-6); the final corrector is
-  not relaxed. foam-extend keeps the four unrelaxed outer correctors
-  (`fvSolution.unrelaxed`) until its `pimpleFluid` selects the `pFinal` and
-  `UFinal` factors (#795). Before, four unrelaxed outer correctors were used,
+  not relaxed. Before, four unrelaxed outer correctors were used,
   with which IQN-ILS stagnated above its tolerance in some time steps on
   several meshes of the verification study when `requireAllResidualMeasures`
   was set. The midpoint peak, trough and mean of the tutorial change by at
@@ -2032,23 +2030,10 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
-- `linearElasticMisesPlastic` and `neoHookeanElasticMisesPlastic` return to
-  the right yield stress outside the range of a two-point hardening table
-  (#920). They used the slope of the table past its ends, so with
-  `outOfBounds clamp` or `warn` the stress was too high: by 20% in a check
-  with a slope of 10 GPa and a table that ends at a plastic strain of 0.01,
-  and by 30% in one large step. `outOfBounds error` did not stop the run in
-  the step that passed the end. Cases whose plastic strain stays within the
-  table are unchanged, except as in the next entry. The new test application
-  `Test-misesPlasticHardeningTable` checks both laws.
-- `neoHookeanElasticMisesPlastic` multiplies the slope of a two-point
-  hardening table by `J` in its closed-form return, as it does the yield
-  stress. Results change slightly for cases with a sloping two-point table
-  where `J` differs from 1: with a slope of 10 GPa, the stress in a check
-  changes by 0.02% at `J = 1.003` and by 0.12% at `J = 1.02`. Tables of three
-  or more points, and of constant yield stress, are not affected. The law
-  also warns when its plasticity Newton loop reaches `NewtonMaxIter`; the
-  warning was never printed.
+- `newtonIcoFluid`: the `physics` preconditioner (`pc_type physics`) leaves the
+  convection term out with `convection no`, as the residual does. In a Stokes
+  run at a Courant number of about 3, this halves the number of Krylov
+  iterations. The converged solution does not change (#855).
 - `linearElasticMohrCoulombPlastic`: two faults in the return mapping, both
   also in v2.4 (#936).
   - The part of the yield surface to return to (the plane, one of its two
@@ -2159,8 +2144,10 @@ release. For complete commit-level details and contributor information, see the
   peak of the tutorial rises by 1.3% (to 0.292 m) and the mean by 0.7%, and
   the OpenFOAM.com and OpenFOAM.org references of `regressionTest.sh` are
   re-recorded.
-  `regressionTest.sh` also checks the drift. foam-extend keeps
-  `velocityLaplacian` with sliding side walls.
+  `regressionTest.sh` also checks the drift.
+- `mokLidDrivenCavity` no longer runs on foam-extend, whose results differ from
+  those of OpenFOAM.com and OpenFOAM.org by more than the regression tolerances
+  (#926); its foam-extend regression references are removed.
 - `linearGeometryTotalDisplacement` now refuses `solvePressure` with the
   high-order Jacobian, as the total-Lagrangian solver does: that Jacobian
   reconstructs the shear modulus from the implicit stiffness assuming
@@ -2273,6 +2260,23 @@ release. For complete commit-level details and contributor information, see the
   grad(U)"; it now calculates the gradient itself when none is registered.
   Results with the solids4foam fluid models, which register `grad(U)`, are
   unchanged.
+- `linearElasticMisesPlastic` and `neoHookeanElasticMisesPlastic` return to
+  the right yield stress outside the range of a two-point hardening table
+  (#920). They used the slope of the table past its ends, so with
+  `outOfBounds clamp` or `warn` the stress was too high: by 20% in a check
+  with a slope of 10 GPa and a table that ends at a plastic strain of 0.01,
+  and by 30% in one large step. `outOfBounds error` did not stop the run in
+  the step that passed the end. Cases whose plastic strain stays within the
+  table are unchanged, except as in the next entry. The new test application
+  `Test-misesPlasticHardeningTable` checks both laws.
+- `neoHookeanElasticMisesPlastic` multiplies the slope of a two-point
+  hardening table by `J` in its closed-form return, as it does the yield
+  stress. Results change slightly for cases with a sloping two-point table
+  where `J` differs from 1: with a slope of 10 GPa, the stress in a check
+  changes by 0.02% at `J = 1.003` and by 0.12% at `J = 1.02`. Tables of three
+  or more points, and of constant yield stress, are not affected. The law
+  also warns when its plasticity Newton loop reaches `NewtonMaxIter`; the
+  warning was never printed.
 - The `tutorials/Alltest` smoke test also limits the solver settings in the
   variants of `fvSolution` and `solidProperties`, such as
   `solidProperties.segregated`. A case whose `Allrun` copied a variant over

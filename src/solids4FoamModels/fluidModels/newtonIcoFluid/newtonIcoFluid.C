@@ -3444,8 +3444,19 @@ label newtonIcoFluid::precondition
     (
         fvm::laplacian(turbulence_->nuEff(), dU)
       - fvm::ddt(dU)
-      - fvm::div(phi, dU, "jacobian-div(phi,U)")
     );
+
+    if (convection_)
+    {
+        UEqn -= fvm::div(phi, dU, "jacobian-div(phi,U)");
+    }
+    else
+    {
+        // Without the convection term the matrix is symmetric. Allocate the
+        // lower triangle, so that the linear solver of dU is an asymmetric
+        // one whether the convection term is included or not
+        UEqn.lower();
+    }
 
     if
     (

@@ -675,7 +675,9 @@ the exact interface motion, n16 to n128: orders 1.94, 2.01, 1.63 against 1.53,
 2. Extract the momentum and pressure components of the incoming PETSc vector
    into OpenFOAM source fields.
 3. Assemble and solve an approximate momentum correction equation for `dU`
-   using `mesh.solverDict("dU")`.
+   using `mesh.solverDict("dU")`. The convection term is left out with
+   `convection no`, as in the residual; `dU` needs an asymmetric linear
+   solver, e.g. `PBiCGStab`, in either case.
 4. Build `rAUf` from the momentum diagonal.
 5. Assemble and solve the pressure correction equation for `dp` using the
    pressure-stabilisation Jacobian and `mesh.solverDict("dp")`.
