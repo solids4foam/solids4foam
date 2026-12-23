@@ -38,6 +38,8 @@ SourceFiles
 
 #include "fvPatchFields.H"
 #include "solidDirectionMixedFvPatchVectorField.H"
+#include "autoPtr.H"
+#include "CompactListList.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -78,6 +80,14 @@ class solidSpringDashpotFvPatchVectorField
 
         //- Time index at which DoldExtrap_ was computed
         mutable label DoldExtrapTimeIndex_;
+
+        //- Old-time displacement at the face quadrature points, for the
+        //  dashpot velocity in springDashpotTractionQuadrature; computed once
+        //  per time step
+        mutable autoPtr<CompactListList<vector>> DoldQuadPtr_;
+
+        //- Time index at which DoldQuadPtr_ was computed
+        mutable label DoldQuadTimeIndex_;
 
 public:
 
@@ -167,6 +177,26 @@ public:
                 const vectorField& nPressure,
                 const scalarField& areaRatio
             ) const;
+
+            //- Spring-dashpot traction per unit reference area at the face
+            //  quadrature points, for the high-order residual. It does not
+            //  include the additional traction and pressure, which act per
+            //  unit current area. Collective: see
+            //  leastSquaresScheme::extrapolatedPatchFaceQuadValues
+            autoPtr<CompactListList<vector>>
+            springDashpotTractionQuadrature() const;
+
+            //- Additional traction per unit current area
+            const vectorField& traction() const
+            {
+                return traction_;
+            }
+
+            //- Additional pressure
+            const scalarField& pressure() const
+            {
+                return pressure_;
+            }
 
         // Mapping functions
 

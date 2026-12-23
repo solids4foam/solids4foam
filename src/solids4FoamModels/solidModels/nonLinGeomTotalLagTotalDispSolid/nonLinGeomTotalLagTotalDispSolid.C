@@ -336,14 +336,69 @@ void nonLinGeomTotalLagTotalDispSolid::enforceTractionBoundaries
             const scalarField& magSfCurrentPatch =
                 magSfCurrent.boundaryField()[patchI];
 
-            // The spring and dashpot act per unit reference area
-            forceP =
-                magSfCurrentPatch
-               *springPatch.springDashpotTraction
+            const vectorField& nPatch = nCurrent.boundaryField()[patchI];
+
+            if (highOrderResidual())
+            {
+                // The face quadrature weights include the reference face
+                // area, which the spring and dashpot act on. The additional
+                // traction and pressure act on the current area, and are
+                // treated as for solidTraction
+                auto& faceQuadWeights = compactListListCRef
                 (
-                    nCurrent.boundaryField()[patchI],
-                    D.mesh().boundary()[patchI].magSf()/magSfCurrentPatch
+                    displacementLeastSquares().quadrature().faceQuadWeights()
                 );
+                auto& faceGradD = compactListListCRef(gradDQuad());
+
+                autoPtr<CompactListList<vector>> springTractionPtr
+                (
+                    springPatch.springDashpotTractionQuadrature()
+                );
+                auto& springTraction =
+                    compactListListCRef(springTractionPtr());
+
+                const vectorField& addedTraction = springPatch.traction();
+                const scalarField& pressure = springPatch.pressure();
+
+                const vectorField nRef
+                (
+                    mesh().boundary()[patchI].Sf()
+                   /mesh().boundary()[patchI].magSf()
+                );
+                const label start = mesh().boundaryMesh()[patchI].start();
+
+                forAll(forceP, faceI)
+                {
+                    const label faceID = start + faceI;
+
+                    forceP[faceI] =
+                       -pressure[faceI]*nPatch[faceI]*magSfCurrentPatch[faceI];
+
+                    forAll(faceQuadWeights[faceID], pointI)
+                    {
+                        const tensor F(I + faceGradD[faceID][pointI].T());
+                        const vector areaMap(cof(F) & nRef[faceI]);
+
+                        forceP[faceI] +=
+                            faceQuadWeights[faceID][pointI]
+                           *(
+                                springTraction[faceI][pointI]
+                              + mag(areaMap)*addedTraction[faceI]
+                            );
+                    }
+                }
+            }
+            else
+            {
+                // The spring and dashpot act per unit reference area
+                forceP =
+                    magSfCurrentPatch
+                   *springPatch.springDashpotTraction
+                    (
+                        nPatch,
+                        D.mesh().boundary()[patchI].magSf()/magSfCurrentPatch
+                    );
+            }
         }
         else if
         (
@@ -701,6 +756,19 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveSnes()
         // Calculate the cell centre stress using run-time selectable
         // mechanical law
         correctStress();
+
+        // solidSpringDashpot builds its boundary value from the stress, which
+        // the high-order residual does not update, so evaluate it again. The
+        // residual does not use this value; the output and pointD do
+        forAll(D().boundaryField(), patchI)
+        {
+            fvPatchVectorField& DP = boundaryFieldRef(D())[patchI];
+
+            if (isA<solidSpringDashpotFvPatchVectorField>(DP))
+            {
+                DP.evaluate();
+            }
+        }
     }
 
     // Interpolate cell displacements to vertices

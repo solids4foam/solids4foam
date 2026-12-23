@@ -4,11 +4,20 @@ IFS=$'\n\t'
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
+SOLIDS4FOAM_SCRIPTS="${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
+
+if [[ -f "${SOLIDS4FOAM_SCRIPTS}" ]]; then
+    source "${SOLIDS4FOAM_SCRIPTS}"
+else
+    source solids4FoamScripts.sh
+fi
 
 # ============================================================
 # springSupportedBar regression test
 # Compares the spring-end and loaded-end displacements with the exact
-# solutions, for the linearGeometry, totalLagrangian and dashpot cases
+# solutions, for the linearGeometry, totalLagrangian and dashpot cases, and
+# for the high-order residual (totalLagrangianHighOrder), in serial and on 2
+# processors
 # ============================================================
 
 # Relative tolerance against the exact solutions
@@ -23,6 +32,10 @@ TL_SPRING_END=2e-4
 # dashpot: linearGeometry with c = 1e7 Pa s/m, 10 steps of 0.1 s
 DP_SPRING_END=6.144567105705e-5
 DP_LOADED_END=1.357313853428e-4
+# totalLagrangianHighOrder: the totalLagrangian force on a spring and dashpot,
+# cN = 1e8 Pa s/m, 10 steps of 0.1 s: 2e-4*(1 - (10/11)^n) after n steps
+HO_SPRING_END_STEP1=1.818181818182e-5
+HO_SPRING_END=1.228913421141e-4
 
 ALLRUN_LOGFILE="log.Allrun"
 
@@ -68,12 +81,39 @@ for option in linearGeometry totalLagrangian dashpot; do
     fi
 done
 
-# Average x displacement of a patch at the last time
+# The high-order residual, in serial and on 2 processors, where the PETSc case
+# runs
+HIGH_ORDER=totalLagrangianHighOrder
+HIGH_ORDER_PARALLEL="${HIGH_ORDER}Parallel"
+if [ "$CHECK_ONLY" = false ]; then
+    prepare_case "${REGRESSION_ROOT}/${HIGH_ORDER}"
+    ( cd "${REGRESSION_ROOT}/${HIGH_ORDER}" \
+        && ./Allrun "${HIGH_ORDER}" > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+
+    rm -rf "${REGRESSION_ROOT:?}/${HIGH_ORDER_PARALLEL}"
+    if ! solids4Foam::regressionCaseSkipped \
+        "${REGRESSION_ROOT}/${HIGH_ORDER}/${ALLRUN_LOGFILE}"
+    then
+        prepare_case "${REGRESSION_ROOT}/${HIGH_ORDER_PARALLEL}"
+        (
+            cd "${REGRESSION_ROOT}/${HIGH_ORDER_PARALLEL}"
+            cp -a "caseOptions/${HIGH_ORDER}/." .
+            solids4Foam::convertCaseFormat .
+            solids4Foam::runApplication blockMesh
+            solids4Foam::runApplication decomposePar
+            solids4Foam::runParallel solids4Foam
+        ) > "${REGRESSION_ROOT}/${HIGH_ORDER_PARALLEL}/${ALLRUN_LOGFILE}" 2>&1 \
+            || true
+    fi
+fi
+
+# Average x displacement of a patch at the last time, or at the time $3
 # (column 8 of the solidDisplacements file)
 extract_avg_dx() {
     local file="${REGRESSION_ROOT}/$1/postProcessing/0/solidDisplacements$2.dat"
     if [[ -f "${file}" ]]; then
-        grep -v "^#" "${file}" | tail -n 1 | awk '{print $8}'
+        awk -v t="${3:-}" \
+            '!/^#/ && (t == "" || $1 == t) {v = $8} END {print v}' "${file}"
     fi
 }
 
@@ -108,9 +148,31 @@ check "dashpot Dx(springEnd)" \
 check "dashpot Dx(loadedEnd)" \
     "$(extract_avg_dx dashpot loadedEnd)" "${DP_LOADED_END}"
 
+if solids4Foam::regressionCaseSkipped \
+    "${REGRESSION_ROOT}/${HIGH_ORDER}/${ALLRUN_LOGFILE}"
+then
+    echo "SKIP: ${HIGH_ORDER} is not available in this environment"
+else
+    for case_name in "${HIGH_ORDER}" "${HIGH_ORDER_PARALLEL}"; do
+        check "${case_name} Dx(springEnd) at 0.1 s" \
+            "$(extract_avg_dx "${case_name}" springEnd 0.1)" \
+            "${HO_SPRING_END_STEP1}"
+        check "${case_name} Dx(springEnd)" \
+            "$(extract_avg_dx "${case_name}" springEnd)" "${HO_SPRING_END}"
+    done
+
+    # The loaded end has no exact value: compare with the serial run
+    check "${HIGH_ORDER_PARALLEL} Dx(loadedEnd), against serial" \
+        "$(extract_avg_dx "${HIGH_ORDER_PARALLEL}" loadedEnd)" \
+        "$(extract_avg_dx "${HIGH_ORDER}" loadedEnd)"
+fi
+
 # Clean cases again
 if [ "$CHECK_ONLY" = false ]; then
-    for option in linearGeometry totalLagrangian dashpot; do
+    for option in linearGeometry totalLagrangian dashpot "${HIGH_ORDER}" \
+        "${HIGH_ORDER_PARALLEL}"
+    do
+        [[ -d "${REGRESSION_ROOT}/${option}" ]] || continue
         ( cd "${REGRESSION_ROOT}/${option}" && ./Allclean > /dev/null 2>&1 ) \
             || true
     done
