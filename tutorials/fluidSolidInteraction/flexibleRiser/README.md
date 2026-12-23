@@ -6,10 +6,10 @@ sort: 17
 
 Prepared by Ivan Batistić
 
-This case is work in progress: four coupled runs have failed, the longest one
-67 time units after the coupling started, and the mesh motion solver set
-after it has only been used for six coupled time-steps (see
-[Status](#status)).
+This case is work in progress: the longest coupled run so far reached
+`t = 168.4`, 68 time units after the coupling started, but not `endTime`, and
+its in-line response differs from that of the book (see
+[Expected Results](#expected-results) and [Status](#status)).
 
 ---
 
@@ -30,9 +30,10 @@ after it has only been used for six coupled time-steps (see
 
 Vortex-induced vibration of a tensioned riser in a uniform current. The
 set-up follows Section 7.4.3 and Fig. 7.21 of Jaiman and Joshi (2021), but
-with a riser 50 diameters long instead of 481.5, so the results cannot be
-compared with the book or with the experiment it uses. They are meant to be
-compared with an independent code.
+with a riser 50 diameters long instead of 481.5, so the results can be
+compared with those of the book only in kind (see
+[Expected Results](#expected-results)), and not with the experiment it uses.
+They are meant to be compared with an independent code.
 
 Everything is non-dimensional: the riser diameter is `D = 1`, the inlet
 velocity is `U = 1` and the fluid density is 1, so time is in units of `D/U`.
@@ -87,7 +88,7 @@ The coupling tolerance is set by three entries in `constant/fsiProperties`.
 `requireAllResidualMeasures yes;` makes both coupling residuals count, not
 the smaller of the two, and `outerCorrAbsoluteTolerance` also accepts a
 time-step once the largest distance between the fluid and solid interface
-points is below 1e-6 D. The fluid force on the riser depends on its
+points is below 2e-6 D. The fluid force on the riser depends on its
 acceleration, so the error in the force grows with this distance divided by
 the square of the time-step.
 
@@ -95,7 +96,7 @@ the square of the time-step.
 
 ## Requirements
 
-- OpenFOAM v2606 or v2412: the case has been run with both.
+- OpenFOAM v2606, v2412 or v2312: the case has been run with all three.
 - solids4foam built from the `development` branch. The build must include the
   prestress feature: the solver log then prints a line starting `Prestress:`.
   An older build ignores `prestress yes;` without warning and runs the riser
@@ -183,6 +184,18 @@ fields that this needs. Checked for a run stopped after eight time-steps and
 continued for three more: the fluid force on the riser continues smoothly.
 `Allrun` does not start the solver while `log.solids4Foam` exists.
 
+The solver needs `<time>/uniform/time` in every processor directory, and
+stops with a message if it is missing. If the processor directories were
+removed after `reconstructPar`, decompose each region again and copy that
+directory in, because `decomposePar -region` copies only the `uniform`
+directory of the region:
+
+```bash
+decomposePar -region fluid -time 165
+decomposePar -region solid -time 165
+for p in processor*; do cp -r 165/uniform $p/165/; done
+```
+
 ---
 
 ## Settings That Must Stay Consistent
@@ -195,6 +208,48 @@ continued for three more: the fluid force on the riser continues smoothly.
   `nCirc` (12) and the radius of the O-grid ring (1.5).
 - The stretches in `0/solid/Fpre` must be recalculated if `E`, `nu` or the
   tension change: see the comment in that file.
+
+---
+
+## Expected Results
+
+The figures are from the fifth run (see [Status](#status)): the samples of
+the riser axis from `t = 130` to `168.4`, about seven periods of the
+cross-flow response, and the fields at `t = 165`.
+
+![Power spectrum and root mean square of the riser displacement](images/riserSpectrumRms.png)
+
+![Response envelope of the riser](images/riserEnvelope.png)
+
+![Displacement of the riser against time and position along it](images/riserSpaceTime.png)
+
+![Z-vorticity on cross-sections of the wake](images/riserVortexSections.png)
+
+![Iso-surfaces of the Q-criterion, coloured by the Z-vorticity](images/riserQCriterion.png)
+
+Compared with Section 7.4.3 of Jaiman and Joshi (2021), whose riser is 481.5
+diameters long with pinned ends:
+
+| | This case | Jaiman and Joshi (2021) |
+| --- | --- | --- |
+| Cross-flow response | first mode, standing wave | first mode, standing wave |
+| Cross-flow frequency, `f D/U` | 0.182 | 0.176 |
+| Largest cross-flow rms | 0.36 D, at `z/L = 0.54` | about 0.37 D |
+| In-line response | third mode | second mode |
+| In-line frequency, `f D/U` | 0.571 | 0.352 |
+| Largest in-line rms | 0.11 D, at `z/L` = 0.2, 0.5 and 0.8 | about 0.1 D |
+
+The frequency resolution of the spectra is 0.026. The cross-flow response is
+close to that of the book. The in-line response is not: its spectrum has a
+smaller peak at 0.36, twice the cross-flow frequency, where the book has its
+in-line peak, but most of the in-line motion is in the third mode, at about
+three times the cross-flow frequency. Its rms is about the same at the three
+antinodes from `t = 130` on, and in the run before the tolerance change, so it
+is not a start-up transient or an effect of `outerCorrAbsoluteTolerance`.
+
+Over the same samples the mean drag coefficient is 1.41, the rms of the lift
+coefficient is 0.25 (both with the riser length as the span), and the mean
+in-line deflection at mid-span is 0.34 D.
 
 ---
 
@@ -341,12 +396,41 @@ solver tolerance of 1e-9. Checked:
 - a coupled time-step takes about 12 % longer than with `velocityLaplacian`
   when both converge.
 
+A fifth run, `./Allrun parallel` from a clean case on 32 processors with
+OpenFOAM v2312 and these settings, stopped at `t = 117.9`:
+
+- 1,148 coupled time-steps were accepted, almost all after one to three
+  coupling iterations, and the mesh motion solver converged in every one;
+- at `t = 117.922` the largest distance between the fluid and solid
+  interface points stayed between 1.2e-6 and 7.7e-6 D for 100 coupling
+  iterations, against an `outerCorrAbsoluteTolerance` of 1e-6, and the
+  solver stopped;
+- the stall is in the IQN-ILS update. In the time-step before, one coupling
+  iteration moved the interface by 7e-13 D and the next five gave the same
+  residual, 1.3e-6 D, until the filter removed a mode. With the interface not
+  moved, the fluid and solid solvers changed the residual by only 4e-10 D,
+  so their tolerances are not the cause.
+
+`outerCorrAbsoluteTolerance` was raised to 2e-6 after this run. Continued
+with it from `t = 110`, the run reached `t = 168.4`:
+
+- 3,739 coupled time-steps were accepted, after 2.5 coupling iterations on
+  average and at most 10, at about 4.75 s per time-step;
+- from `t = 110` to `117.9` the riser moves as in the run with 1e-6, within
+  0.009 D at mid-span. The step-to-step noise in the lift force is about four
+  times larger, at about 2 % of its amplitude;
+- at `t = 165`, with the riser deflected by 0.56 D, the fluid mesh passes
+  `checkMesh`, with a maximum non-orthogonality of 53.8 degrees (53.6 for the
+  mesh not moved);
+- the run then stopped in the mesh motion solution of a time-step, without a
+  message from the solver or from MPI.
+
 Not checked:
 
-- a coupled run with these mesh motion settings beyond six coupled
-  time-steps;
-- whether `velocityLaplacian` keeps the mesh when its solutions converge;
-- the value of `outerCorrAbsoluteTolerance`, which is an estimate.
+- a coupled run to `endTime`;
+- why the in-line response is in the third mode (see
+  [Expected Results](#expected-results));
+- whether `velocityLaplacian` keeps the mesh when its solutions converge.
 
 Known problems:
 
@@ -362,10 +446,10 @@ Known problems:
   length. `Gauss linear` is used instead; `leastSquares` has not been tried
   again with this riser.
 - The settings that made the solid solver converge are `snes_atol` and
-  `ksp_rtol` in `system/solid/fvSolution`. The second failed run suggests
-  that the coupling iterations stall when `snes_stol` and `snes_atol` are
-  loose compared with the coupling tolerance; this has not been confirmed
-  with a run.
+  `ksp_rtol` in `system/solid/fvSolution`.
+- IQN-ILS can stall just above `outerCorrAbsoluteTolerance` with the fluid
+  and solid solvers converged, as in the fifth run with 1e-6. With 2e-6 it
+  has not stalled in 3,739 time-steps.
 
 ---
 

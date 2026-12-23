@@ -51,8 +51,9 @@ fluidSolidInterface    IQNILS;
     // A time-step is also accepted when the largest distance between the
     // fluid and solid interface points is below this value (in units of D).
     // The error in the fluid force grows with this distance divided by the
-    // square of the time-step
-    outerCorrAbsoluteTolerance 1e-6;
+    // square of the time-step. With 1e-6, IQN-ILS sometimes stalls just above
+    // the tolerance for 100 coupling iterations
+    outerCorrAbsoluteTolerance 2e-6;
 
     // Maximum number of outer FSI loop correctors within each time-step
     nOuterCorr 100;
