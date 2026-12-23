@@ -141,6 +141,15 @@ solids4Foam::checkFieldNorms "porePressure at t = ${latest}" \
     "${CASE_DIR}/${latest}/porePressure" "${REF_P_MAX}" "${REF_P_MEAN}" \
     "${REF_REL_TOL}" || failures=$((failures + 1))
 
+# The norms above are of magnitudes. The footing settles, and the largest pore
+# pressure is positive
+solids4Foam::checkFieldExtreme "D at t = ${latest}" \
+    "${CASE_DIR}/${latest}/D" min "-${REF_D_MAX}" "${REF_REL_TOL}" \
+    || failures=$((failures + 1))
+solids4Foam::checkFieldExtreme "porePressure at t = ${latest}" \
+    "${CASE_DIR}/${latest}/porePressure" max "${REF_P_MAX}" \
+    "${REF_REL_TOL}" || failures=$((failures + 1))
+
 # Restart, through a composite law
 #
 # This is the only case where restarting exercises a law that owns history AND

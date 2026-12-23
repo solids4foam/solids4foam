@@ -8,12 +8,6 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
-- `solids/poroelasticity/terzaghiConsolidation` tutorial: one-dimensional
-  consolidation of a soil layer with `poroLinearGeometry`. Its regression test
-  compares the pore pressure and the displacement with Terzaghi's exact
-  solution on two meshes, and checks that the errors fall by a factor of about
-  four. It is the first test of the poroelastic solid model against a known
-  solution.
 - `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
   with the RBF mesh motion solver and its default boundary error blending. On
   the coarse mesh it runs to t = 1 s with a valid mesh, while without the
@@ -581,6 +575,12 @@ release. For complete commit-level details and contributor information, see the
   `tractionPatchSurfaceGradient` (#756) and the outlet
   `fluxConsistentPatches` entry (#776). The coarse case is part of
   `tutorials/Alltest-regression`.
+- `solids/poroelasticity/terzaghiConsolidation` tutorial: one-dimensional
+  consolidation of a soil layer with `poroLinearGeometry`. Its regression test
+  compares the pore pressure and the displacement with Terzaghi's exact
+  solution on two meshes, and checks that the errors fall by a factor of about
+  four. It is the first test of the poroelastic solid model against a known
+  solution.
 - Mixed displacement-pressure arms, each with one representative
   stabilisation configuration, in the tutorials. The stabilisation factors
   were tuned for an implicit stiffness of 2*mu; as `impK` is (4/3)*mu, the
@@ -1377,9 +1377,11 @@ release. For complete commit-level details and contributor information, see the
 - `suctionCaission`: every time step now converges, and the case stops if one
   does not, for the same reasons as `stripFooting`. The full run takes about 22
   minutes. The displacement gradient uses `leastSquaresS4f`, as in the other
-  tutorials, and OpenFOAM and foam-extend now agree to 4e-5, where the largest
-  pore pressure differed by 28%. The regression test runs the first two time
-  steps and is now part of `Alltest` (#844, #938).
+  tutorials. The maximum and mean magnitudes of the displacement and the pore
+  pressure at 1 s now agree to 4e-5 between OpenFOAM and foam-extend, where the
+  largest pore pressure differed by 28%. Cell by cell, the pore pressure
+  differs by up to 29 Pa, 4.7e-4 of the largest value. The regression test runs
+  the first two time steps and is now part of `Alltest` (#844, #938).
 - `stripFooting`: every time step now converges, to the full load, and the case
   stops if one does not (`stopOnError yes`). It allowed 1000 correctors per
   time step, stopped at that limit in every step on OpenFOAM, and went on with

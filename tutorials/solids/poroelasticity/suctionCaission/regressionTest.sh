@@ -32,7 +32,12 @@ YIELD_MIN=0.15
 
 # D and porePressure at the end, as the max and mean component magnitude of
 # each field, written to fourteen figures. The values are OpenFOAM.com v2512's.
-# OpenFOAM.org 9 agrees to 1e-6 and foam-extend 4.1 to 4e-5
+# In these four numbers, OpenFOAM.org 9 agrees to 1e-6 and foam-extend 4.1 to
+# 4e-5; cell by cell, the pore pressure of foam-extend differs by up to 29 Pa,
+# 4.7e-4 of the largest value. The cause is the leastSquares gradient of the
+# pore pressure, in the non-orthogonal correction of its Laplacian, which the
+# forks define differently: with a Gauss linear gradient instead, foam-extend
+# agrees to 5e-6 of the largest value in every cell
 REF_D_MAX=0.039982088912252
 REF_D_MEAN=0.00356543583633143
 REF_P_MAX=61814.056394278
@@ -135,6 +140,15 @@ solids4Foam::checkFieldNorms "D at t = ${latest}" \
     || failures=$((failures + 1))
 solids4Foam::checkFieldNorms "porePressure at t = ${latest}" \
     "${CASE_DIR}/${latest}/porePressure" "${REF_P_MAX}" "${REF_P_MEAN}" \
+    "${REF_REL_TOL}" || failures=$((failures + 1))
+
+# The norms above are of magnitudes. The uplift is positive and the pore
+# pressure is a suction
+solids4Foam::checkFieldExtreme "D at t = ${latest}" \
+    "${CASE_DIR}/${latest}/D" max "${REF_D_MAX}" "${REF_REL_TOL}" \
+    || failures=$((failures + 1))
+solids4Foam::checkFieldExtreme "porePressure at t = ${latest}" \
+    "${CASE_DIR}/${latest}/porePressure" min "-${REF_P_MAX}" \
     "${REF_REL_TOL}" || failures=$((failures + 1))
 
 echo

@@ -34,8 +34,9 @@ COARSE_DELTA_T=0.008
 CHECK_TIMES=(0.2 0.4)
 
 # Largest errors allowed on the fine mesh, as root mean squares: of the pore
-# pressure relative to its initial value, and of the displacement relative to
-# itself. The errors are at most 1.5e-3 and 1.6e-3
+# pressure relative to its initial value, and of the displacement vector
+# relative to the exact one, which is vertical. The errors are at most 1.5e-3
+# and 1.6e-3
 P_ERR_MAX=2e-3
 D_ERR_MAX=2e-3
 
@@ -88,8 +89,7 @@ errors_at() {
 
     paste \
         <(solids4Foam::internalFieldValues "${dir}/${t}/porePressure") \
-        <(solids4Foam::internalFieldValues "${dir}/${t}/D" \
-            | awk 'NR % 3 == 0') \
+        <(solids4Foam::internalFieldValues "${dir}/${t}/D" | paste - - -) \
         | awk -F '\t' -v n="${cells}" -v t="${t}" '
         BEGIN {
             # Soil and loading of the case
@@ -103,8 +103,10 @@ errors_at() {
             p0 = q/(1 + S*M)
             pi = 4*atan2(1, 1)
         }
-        NF != 2 || $1 !~ /^[-+0-9.eE]+$/ || $2 !~ /^[-+0-9.eE]+$/ {bad = 1}
+        NF != 4 {bad = 1}
         {
+            for (i = 1; i <= NF; i++) if ($i !~ /^[-+0-9.eE]+$/) bad = 1
+
             # Two cells across the column
             z = (int((NR - 1)/2) + 0.5)*H/n
             p = 0; w = 0
@@ -117,7 +119,8 @@ errors_at() {
             }
             p *= p0
             w = -(q*z - p0*H*w)/M
-            sp += ($1 - p)^2; sw += ($2 - w)^2; ww += w^2
+            sp += ($1 - p)^2; ww += w^2
+            sw += $2^2 + $3^2 + ($4 - w)^2
         }
         END {
             if (bad || NR != 2*n) exit 1

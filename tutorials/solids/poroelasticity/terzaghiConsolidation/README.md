@@ -97,12 +97,14 @@ the case ends at $$T_v = 0.70$$.
 
 ## Expected Results
 
-Table 3 gives the errors at $$t = 0.2$$ s ($$T_v = 0.35$$), as root mean squares
-over the cells: of the pore pressure relative to $$p_0$$, and of the
-displacement relative to itself. The time step is divided by four when the
-number of cells doubles, and the errors then fall by a factor of about four. The
-method is second order in space and first order in time. The displacement at the
-surface goes from 2.0 mm at $$t = 0.05$$ s to 3.3 mm at $$t = 0.4$$ s.
+Table 3 gives the errors of a refinement study at $$t = 0.2$$ s ($$T_v =
+0.35$$), as root mean squares over the cells: of the pore pressure relative to
+$$p_0$$, and of the displacement vector relative to the exact one. The time step
+is divided by four when the number of cells doubles, and the errors then fall by
+a factor of about four. The method is second order in space and first order in
+time. With its own time step of 0.002 s, the tutorial gives errors of 1.5e-3 in
+both. The displacement at the surface goes from 2.0 mm at $$t = 0.05$$ s to 3.3
+mm at $$t = 0.4$$ s.
 
 Table 3 - Errors at $$t = 0.2$$ s
 
