@@ -80,8 +80,12 @@ cp "0/fluid/p.${fluidPressure}" 0/fluid/p
 
 # Build the utility that sets the initial Poiseuille flow; stop if it does
 # not build, rather than running the solver without the initial flow (set
-# SOLIDS4FOAM_ROOT when the case is copied outside the solids4foam tree)
-if ! wmake setPoiseuilleFlow
+# SOLIDS4FOAM_ROOT when the case is copied outside the solids4foam tree). The
+# executable is kept in the case, as copies of the case that run at the same
+# time would otherwise relink one shared executable while another runs it
+utilityBin="$PWD/setPoiseuilleFlow/bin"
+mkdir -p "$utilityBin"
+if ! FOAM_USER_APPBIN="$utilityBin" wmake setPoiseuilleFlow
 then
     echo "ERROR: setPoiseuilleFlow did not build" 1>&2
     exit 1
@@ -94,8 +98,19 @@ solids4Foam::convertCaseFormat .
 solids4Foam::runApplication -s solid blockMesh -region solid
 solids4Foam::runApplication -s fluid blockMesh -region fluid
 
-# Start the fluid from the steady Poiseuille flow; stop if it fails
-solids4Foam::runApplication setPoiseuilleFlow -region fluid || exit 1
+# Start the fluid from the steady Poiseuille flow; stop if it fails. The
+# fields are checked too, as the shell runs an incompletely written, empty
+# executable as an empty script, which succeeds
+solids4Foam::runApplication setPoiseuilleFlow/bin/setPoiseuilleFlow \
+    -region fluid || exit 1
+for field in U p
+do
+    if ! grep -q "^internalField *nonuniform" "0/fluid/$field"
+    then
+        echo "ERROR: setPoiseuilleFlow did not set 0/fluid/$field" 1>&2
+        exit 1
+    fi
+done
 
 # Run solver
 solids4Foam::runApplication solids4Foam
