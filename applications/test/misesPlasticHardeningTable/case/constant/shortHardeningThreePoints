@@ -1,0 +1,7 @@
+// Yield stress against equivalent plastic strain: the line of shortHardening
+// written as three points
+(
+    ( 0     400e6 )
+    ( 0.005 450e6 )
+    ( 0.01  500e6 )
+)

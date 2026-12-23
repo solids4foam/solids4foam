@@ -172,8 +172,9 @@ The model needs both `0/D` and `0/U`:
 
 - `0/D` holds the boundary conditions that apply the loads and constraints,
   as for the displacement-based models: `fixedDisplacement`,
-  `solidTraction`, `fixedDisplacementZeroShear`, `symmetry`, `slip`, and
-  constraint types such as `wedge`, `empty` and `processor`.
+  `solidTraction`, `fixedDisplacementZeroShear`,
+  `normalDisplacementZeroShear`, `symmetry`, `slip`, and constraint types such
+  as `wedge`, `empty` and `processor`.
 - `0/U` holds the initial velocity and conditions that match those of `D`:
   - where the displacement is prescribed, a `fixedValue` velocity equal to
     its rate (`uniform (0 0 0)` for a clamp);

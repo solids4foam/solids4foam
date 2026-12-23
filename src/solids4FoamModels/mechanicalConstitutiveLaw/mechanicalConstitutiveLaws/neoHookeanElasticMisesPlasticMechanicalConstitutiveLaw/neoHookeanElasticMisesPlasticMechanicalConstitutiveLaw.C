@@ -88,8 +88,29 @@ Foam::neoHookeanElasticMisesPlasticMechanicalConstitutiveLaw::newtonLoop
     scalar f = yieldFunction(epsilonPEqOld, magSTrial, dLambda, muBar, J);
     scalar residual = 1.0;
 
+    // The largest dLambda known to leave the point outside the yield surface,
+    // and the smallest known to take it inside
+    scalar dLambdaMin = 0;
+    scalar dLambdaMax = GREAT;
+
+    // The sizes of the last step and of the one before
+    scalar magStep = GREAT;
+    scalar magStepOld = GREAT;
+
+    // Was the last step to the midpoint? It is not one to converge on
+    bool midpoint = false;
+
     do
     {
+        if (f > 0)
+        {
+            dLambdaMin = max(dLambdaMin, dLambda);
+        }
+        else
+        {
+            dLambdaMax = min(dLambdaMax, dLambda);
+        }
+
         // First-order numerical derivative: two function evaluations per
         // iteration, following Hauser (2009)
         const scalar fStep =
@@ -101,21 +122,48 @@ Foam::neoHookeanElasticMisesPlasticMechanicalConstitutiveLaw::newtonLoop
         const scalar fDeriv = (fStep - f)/finiteDiff_;
 
         residual = f/fDeriv;
+
+        // With a two-point table the iterations can cycle between the constant
+        // yield stresses past its ends, if it is steep. The midpoint of the
+        // interval that holds the solution is taken instead if the iterate is
+        // not strictly inside it, or if the step is not half the one before
+        // last, so that the interval keeps shrinking. A step within the
+        // tolerance is the last one and is left as it is
+        midpoint =
+        (
+            !nonLinearPlasticity_
+         && dLambdaMax < GREAT
+         && mag(residual) > loopTol_*maxMagDEpsilon
+         && (
+                dLambda - residual <= dLambdaMin
+             || dLambda - residual >= dLambdaMax
+             || mag(residual) > 0.5*magStepOld
+            )
+        );
+
+        if (midpoint)
+        {
+            residual = dLambda - 0.5*(dLambdaMin + dLambdaMax);
+        }
+
         dLambda -= residual;
+
+        magStepOld = magStep;
+        magStep = mag(residual);
 
         // Normalise with respect to the largest strain increment, so the
         // tolerance means the same thing at every integration point
         residual /= maxMagDEpsilon;
 
         f = yieldFunction(epsilonPEqOld, magSTrial, dLambda, muBar, J);
-
-        if (i == maxNewtonIter_)
-        {
-            WarningInFunction
-                << "Plasticity Newton loop is not converging" << endl;
-        }
     }
-    while ((mag(residual) > loopTol_) && ++i < maxNewtonIter_);
+    while ((midpoint || mag(residual) > loopTol_) && ++i < maxNewtonIter_);
+
+    if (i >= maxNewtonIter_)
+    {
+        WarningInFunction
+            << "Plasticity Newton loop is not converging" << endl;
+    }
 
     // Back to a Cauchy yield stress
     curSigmaY =
@@ -488,13 +536,44 @@ void Foam::neoHookeanElasticMisesPlasticMechanicalConstitutiveLaw::evaluate
             }
             else
             {
-                // Linear hardening has a closed-form return
+                // Linear hardening has a closed-form return. The slope is
+                // multiplied by J, as the yield stress is, since the return
+                // is in Kirchhoff stress; curSigmaY is a Cauchy stress
                 dLambda = fTrial/(2.0*muBar);
 
                 if (mag(Hp_) > SMALL)
                 {
-                    dLambda /= 1.0 + Hp_/(3.0*muBar);
+                    dLambda /= 1.0 + Ji*Hp_/(3.0*muBar);
                     curSigmaY = sigmaYOld + sqrt(2.0/3.0)*dLambda*Hp_;
+                }
+
+                // The closed form does not hold outside the range of the
+                // table, where the yield stress is as outOfBounds sets it.
+                // The table then gives another yield stress, and the Newton
+                // loop is used, normalised by the trial elastic strain of
+                // this point
+                const scalar tableSigmaY =
+                    yieldStress
+                    (
+                        epsilonPEq0[i] + sqrt(2.0/3.0)*dLambda, 1.0
+                    );
+
+                if
+                (
+                    mag(tableSigmaY - curSigmaY)
+                  > 1e-10*max(sigmaYOld, curSigmaY)
+                )
+                {
+                    newtonLoop
+                    (
+                        dLambda,
+                        curSigmaY,
+                        epsilonPEq0[i],
+                        magSTrial,
+                        muBar,
+                        Ji,
+                        mag(bEbarTrial)
+                    );
                 }
             }
         }

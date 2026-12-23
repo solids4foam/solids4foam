@@ -24,6 +24,10 @@ Description
     Note: Underlying fields are not symmetric, i.e. this means that this
           utility can't be used with cases with symmetry boundary conditions.
 
+    With -moveMesh, the points are moved after each gradient has been
+    calculated once, and the gradient is then calculated and compared on the
+    moved mesh. This tests the update of the stored least-squares vectors.
+
 Author
     Ivan Batistic, UCD
     Philip Cardiff, UCD.
@@ -464,16 +468,47 @@ errorStats calcErrorStats
 }
 
 
+// Move the points by a smooth displacement in x, of 2% of the size of the mesh
+void movePoints(fvMesh& mesh)
+{
+    const scalar pi(mathematicalPi());
+    const scalar L = mesh.bounds().mag();
+
+    pointField newPoints(mesh.points());
+    forAll(newPoints, pointI)
+    {
+        newPoints[pointI].x() +=
+            0.02*L*Foam::sin(2.0*pi*newPoints[pointI].y()/L);
+    }
+
+    mesh.movePoints(newPoints);
+}
+
+
 errorStats testGrad
 (
     const scalarGradTest& test,
-    const fvMesh& mesh,
+    fvMesh& mesh,
     const Time& runTime,
     const boolList& isBoundaryCell,
     const volVectorField& D,
-    const bool writeFields
+    const bool writeFields,
+    const bool moveMesh
 )
 {
+    if (moveMesh)
+    {
+        // Calculate the gradient, so that its least-squares vectors are stored
+        const volScalarField field(makeField(test, mesh, runTime));
+        const boolIOList useBoundaryFaceValuesList
+        (
+            makeUseBoundaryFaceValues(field, runTime, D)
+        );
+        fvc::grad(field);
+
+        movePoints(mesh);
+    }
+
     volScalarField field(makeField(test, mesh, runTime));
     volVectorField exactGrad(makeExactGradField(test, mesh, runTime));
     boolIOList useBoundaryFaceValuesList
@@ -534,9 +569,15 @@ int main(int argc, char *argv[])
         "writeFields",
         "Write analytical fields, gradients and error fields"
     );
+    argList::addBoolOption
+    (
+        "moveMesh",
+        "Move the points after calculating each gradient once"
+    );
     #include "setRootCase.H"
 
     const bool writeFields = optionFound(args, "writeFields");
+    const bool moveMesh = optionFound(args, "moveMesh");
 
     #include "createTime.H"
     #include "createMesh.H"
@@ -590,7 +631,8 @@ int main(int argc, char *argv[])
                 runTime,
                 isBoundaryCell,
                 D,
-                writeFields
+                writeFields,
+                moveMesh
             );
 
         const word& fieldName = tests[testI].name;

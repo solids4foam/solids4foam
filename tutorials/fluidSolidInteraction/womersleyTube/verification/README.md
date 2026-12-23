@@ -158,17 +158,13 @@ the tutorial mesh; `womersley_temporal_investigation.md`, section 15).
 
 Womersley's classical benchmark, and Filonova et al. (2020), use a
 longitudinally tethered wall. A tethered outer surface needs a condition that
-fixes the axial displacement and leaves the radial traction free. The only
-such solids4foam condition, `displacementOrTraction` (with
-`specifyNormalDirection -1`), is not enforced by the residual of the PETSc
-SNES solid solver, which only enforces `solidTraction` boundaries directly: in
-a test its SNES iterations diverged from the first time-step. The segregated
-solid solver diverged with it too; see
+fixes the axial displacement and leaves the radial traction free. solids4foam
+has no such condition; see
 [#511](https://github.com/solids4foam/solids4foam/issues/511). The wall is
-therefore free, and the free
-wall of the same parameters is solved exactly instead; the tethered exact and
-thin-wall values are kept in the reference file for comparison (the tethered
-wave is 0.9% faster and 13% more strongly attenuated).
+therefore free, and the free wall of the same parameters is solved exactly
+instead; the tethered exact and thin-wall values are kept in the reference file
+for comparison (the tethered wave is 0.9% faster and 13% more strongly
+attenuated).
 
 ## Parameters
 

@@ -124,15 +124,6 @@ private:
             const List<Field<Type>>& remoteField
         ) const;
 
-        //- Exchange reconstructed values across a processor patch
-        template<class Type>
-        void exchangeProcessorPatchField
-        (
-            const processorFvPatch& procPatch,
-            const Field<Type>& sendField,
-            Field<Type>& receiveField
-        ) const;
-
         //- Evaluate owner- and neighbour-side values at face centres
         template<class Type>
         void evaluateFaceCentreValues
@@ -313,6 +304,18 @@ public:
 
         //- Gradient of a vector field at face quadrature points
         virtual void fGrad
+        (
+            const volVectorField& vf,
+            CompactListList<tensor>& result
+        ) const = 0;
+
+        //- Gradient of a vector field at the face quadrature points of the
+        //  neighbour side of the material interfaces: reconstructed from the
+        //  neighbour's material, where fGrad() reconstructs a face between
+        //  two materials from its owner's. result has a row per face, sized
+        //  as the face's quadrature points for a face between two materials
+        //  and empty otherwise; only those rows are written
+        virtual void fGradInterfaceNeighbour
         (
             const volVectorField& vf,
             CompactListList<tensor>& result

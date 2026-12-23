@@ -58,6 +58,16 @@ Description
     reconstruction stencils use off-processor cell values. Scalar and vector
     gradients are also checked directly at processor-face quadrature points.
 
+    With -writeStencils <file>, the utility writes the face and cell
+    stencils in the serial numbering of cells and faces and exits: one line
+    per stencil, "f <face>" or "c <cell>" followed by the sorted cells. A
+    processor face is written by both of its processors. The file of a
+    decomposed run (written by the master, from cellProcAddressing and
+    faceProcAddressing) is then identical to the serial one exactly when the
+    stencils do not depend on the decomposition. The utility also prints the
+    time taken to build the stencils and the number of remote cells they
+    use.
+
     Scalar and vector gradients are checked at physical traction/Neumann face
     quadrature points in serial and parallel. These patches are identified by
     the fixedGradient base type of the primary displacement boundary field.
@@ -78,6 +88,7 @@ Author
 #include "fvCFD.H"
 
 #include "compatibilityFunctions.H"
+#include "clockTime.H"
 #include "fvMeshQuadrature.H"
 #include "fixedDisplacementFvPatchVectorField.H"
 #include "fixedGradientFvPatchFields.H"
@@ -1022,6 +1033,174 @@ polynomialErrors calculateErrors
     return errors;
 }
 
+
+// The serial number of each local cell or face of a decomposed mesh, from
+// its processor addressing; the identity in serial
+labelList serialAddressing(const fvMesh& mesh, const word& name, const label n)
+{
+    if (!Pstream::parRun())
+    {
+        return identity(n);
+    }
+
+    const labelIOList addr
+    (
+        IOobject
+        (
+            name,
+            mesh.facesInstance(),
+            polyMesh::meshSubDir,
+            mesh,
+            IOobject::MUST_READ,
+            IOobject::NO_WRITE,
+            false
+        )
+    );
+
+    // A face's entry carries its orientation in the sign, offset by one
+    labelList serial(addr.size());
+    forAll(addr, i)
+    {
+        serial[i] = (name == "faceProcAddressing") ? mag(addr[i]) - 1 : addr[i];
+    }
+
+    return serial;
+}
+
+
+// Write the face and cell stencils, in serial numbering, sorted
+void writeStencils
+(
+    const fvMesh& mesh,
+    const leastSquaresScheme& reconstruction,
+    const fileName& file
+)
+{
+    const leastSquaresStencil& stencil = reconstruction.stencil();
+    const globalIndex& globalCells = stencil.globalCells();
+
+    // The set-up cost: the time to build the face and cell stencils, and
+    // the number of remote cells they use (the halo)
+    {
+        clockTime timer;
+        stencil.facesStencil();
+        stencil.cellsStencil();
+        const scalar buildTime = timer.elapsedTime();
+
+        label nRemote = 0;
+        forAll(stencil.remoteCellsPerProc(), procI)
+        {
+            nRemote += stencil.remoteCellsPerProc()[procI].size();
+        }
+
+        Info<< "Stencil build time (s): max "
+            << returnReduce(buildTime, maxOp<scalar>()) << nl
+            << "Remote cells: total "
+            << returnReduce(nRemote, sumOp<label>()) << ", max per processor "
+            << returnReduce(nRemote, maxOp<label>()) << endl;
+    }
+
+    const labelList cellAddr
+    (
+        serialAddressing(mesh, "cellProcAddressing", mesh.nCells())
+    );
+    const labelList faceAddr
+    (
+        serialAddressing(mesh, "faceProcAddressing", mesh.nFaces())
+    );
+
+    // The serial cell of every global cell
+    List<labelList> allCellAddr(Pstream::nProcs());
+    allCellAddr[Pstream::myProcNo()] = cellAddr;
+    Pstream::gatherList(allCellAddr);
+    Pstream::scatterList(allCellAddr);
+
+    labelList serialCell(globalCells.size(), -1);
+    forAll(allCellAddr, procI)
+    {
+        forAll(allCellAddr[procI], i)
+        {
+            serialCell[globalCells.offset(procI) + i] = allCellAddr[procI][i];
+        }
+    }
+
+    DynamicList<string> lines;
+
+    const auto addLine = [&]
+    (
+        const char tag,
+        const label id,
+        const labelUList& cells
+    )
+    {
+        labelList serial(cells.size());
+        forAll(cells, i)
+        {
+            serial[i] = serialCell[cells[i]];
+        }
+        Foam::sort(serial);
+
+        OStringStream os;
+        os << tag << ' ' << id;
+        forAll(serial, i)
+        {
+            os << ' ' << serial[i];
+        }
+        lines.append(os.str());
+    };
+
+    // Both sides of a face between two materials, in serial the owner's and
+    // the neighbour's stencils, in parallel on a processor face each
+    // processor's own
+    auto& faceStencils = compactListListCRef(stencil.facesStencil());
+    auto& neiStencils =
+        compactListListCRef(stencil.interfaceNeighbourFacesStencil());
+
+    forAll(faceStencils, faceI)
+    {
+        if (faceStencils[faceI].size())
+        {
+            addLine('f', faceAddr[faceI], faceStencils[faceI]);
+        }
+        if (neiStencils[faceI].size())
+        {
+            addLine('f', faceAddr[faceI], neiStencils[faceI]);
+        }
+    }
+
+    auto& cellStencils = compactListListCRef(stencil.cellsStencil());
+
+    forAll(cellStencils, cellI)
+    {
+        addLine('c', cellAddr[cellI], cellStencils[cellI]);
+    }
+
+    List<List<string>> allLines(Pstream::nProcs());
+    allLines[Pstream::myProcNo()] = lines;
+    Pstream::gatherList(allLines);
+
+    if (Pstream::master())
+    {
+        // A processor face appears once per processor: kept once when the
+        // two agree
+        DynamicList<string> merged;
+        forAll(allLines, procI)
+        {
+            merged.append(allLines[procI]);
+        }
+        Foam::sort(merged);
+
+        OFstream os(file);
+        forAll(merged, i)
+        {
+            if (i == 0 || merged[i] != merged[i - 1])
+            {
+                os << merged[i].c_str() << nl;
+            }
+        }
+    }
+}
+
 } // End anonymous namespace
 
 
@@ -1029,6 +1208,13 @@ polynomialErrors calculateErrors
 
 int main(int argc, char *argv[])
 {
+    argList::addOption
+    (
+        "writeStencils",
+        "file",
+        "write the face and cell stencils in serial numbering and exit"
+    );
+
     #include "setRootCase.H"
     #include "createTime.H"
 
@@ -1101,6 +1287,21 @@ int main(int argc, char *argv[])
         includePatchInStencils,
         displacementCoeffs
     );
+
+    fileName stencilFile;
+#ifdef OPENFOAM_COM
+    args.readIfPresent("writeStencils", stencilFile);
+#else
+    args.optionReadIfPresent("writeStencils", stencilFile);
+#endif
+
+    if (!stencilFile.empty())
+    {
+        const fileName& file = stencilFile;
+        writeStencils(mesh, reconstruction, file);
+        Info<< "Stencils written to " << file << nl << "End" << endl;
+        return 0;
+    }
 
     const bool cellAverageUnknown = reconstruction.cellAverageUnknowns();
 

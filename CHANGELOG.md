@@ -125,12 +125,18 @@ release. For complete commit-level details and contributor information, see the
   and the cell average are both weighted sums with constant weights, so any
   `d2dt2Schemes` and `ddtSchemes` scheme can be used. The results are
   unchanged for `kExactLeastSquares`, whose unknowns are cell averages, and
-  in steady cases. The approximate Jacobian (the preconditioner) still has
-  the diagonal mass matrix, so the Krylov iterations rise by 30-80 % at small
-  time steps (20-30 % longer runs in that case); a consistent preconditioner
-  is to follow. `Test-highOrderGrad` also checks that `cellAverageValues()`
-  reproduces the exact cell averages of polynomials up to the reconstruction
-  order.
+  in steady cases. With `highOrderJacobian true`, the approximate Jacobian
+  (the preconditioner) of the `linearGeometryTotalDisplacement` and
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` models holds the same
+  averaging weights (new `hofvm::cellAverageIntoPETScMatrix`), and the Krylov
+  iterations in serial runs are about the same as with the centre values.
+  With `highOrderJacobian false` it keeps the diagonal mass matrix, because
+  the weights extend over the reconstruction stencil and do not fit the
+  compact matrix; the `nonLinearGeometryUpdatedLagrangian` model also keeps
+  it. The Krylov iterations then rise by 30-80 % at small time steps (20-30 %
+  longer runs in that case). `Test-highOrderGrad` also checks that
+  `cellAverageValues()` reproduces the exact cell averages of polynomials up
+  to the reconstruction order.
 - The `dynamic` mode of the hyperelastic `manufacturedSolution` tutorial
   starts from the exact solution history, so that the time scheme runs at its
   full order from the first time step. The new
@@ -191,7 +197,7 @@ release. For complete commit-level details and contributor information, see the
 - Quasi-monolithic (`NewtonQuasiMonolithic`) coupling for the
   `mokLidDrivenCavity` tutorial, now its default on OpenFOAM.com; the
   partitioned case is run with `./Allrun iqnils` and remains the default on
-  OpenFOAM.org and foam-extend. The membrane is the velocity-based
+  OpenFOAM.org. The membrane is the velocity-based
   total-Lagrangian solid, standard second-order by default and high-order with
   `./Allrun monolithic highOrder`, and the fluid mesh is moved by a hyperelastic
   solid solved for the total displacement. `displacementLaplacian`, which the
@@ -337,6 +343,10 @@ release. For complete commit-level details and contributor information, see the
   agree with their recorded references. The per-block test needs about the
   same number of Newton iterations per step in the first three, and 2.3 to
   3 instead of 2 in the last four, whose solid residual it now converges.
+- `stencilOverSampleFactor` (default 1.5) and `stencilDistanceTolerance`
+  (default 1e-8), optional entries of the high-order reconstruction schemes in
+  `highOrderCoeffs`, set how many candidate cells a least-squares stencil is
+  chosen from and when two cells count as equally distant.
 - Added the `pointLeastSquares` high-order reconstruction scheme: the stored
   cell values are point values at the cell centres, one polynomial per cell
   is fitted to them and evaluated at the face quadrature points. It is
@@ -349,6 +359,66 @@ release. For complete commit-level details and contributor information, see the
   `Test-highOrderGrad` use it instead of checking the scheme type. The
   high-order regression suites and the manufactured-solution tutorials run
   the new scheme as `highOrder-pointLeastSquares`.
+- More than one material with the high-order face-quadrature discretisation,
+  in `linearGeometryTotalDisplacement` and
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` (other solid models,
+  and `highOrderJacobian`, still refuse it). The least-squares stencils
+  (`movingLeastSquares`, `kExactLeastSquares` and `pointLeastSquares`) keep
+  to one connected region of one material. Each material interface face is
+  evaluated from both sides: each side has its own reconstruction, its own
+  law and history and, at finite strain, its own F and J. The face traction
+  is the weighted mean of the two sides' tractions, chosen by
+  `interfaceTractionWeighting` in `highOrderCoeffs`: `average` (default),
+  `harmonic`, `stiffnessWeighted`, `stiffer` or `softer`. The momentum
+  stabilisation holds the two sides together, with the series stiffness of
+  the two materials and its own scale factor,
+  `interfaceStabilisationScaleFactor` in `highOrderCoeffs` (default 1); a
+  weaker penalty can stall the Krylov solver; the `multiple` momentum
+  stabilisation is refused. The result does not depend on the order of the
+  materials, and an interface on a processor boundary gives the serial
+  result; interfaces on cyclic and processorCyclic patches are still refused.
+  In parallel, a stencil's cells are collected by walking through neighbours
+  of its own material region across processor faces as well, so a parallel
+  stencil is the serial one even beside a thin region of another material.
+  `kExactLeastSquares` or `pointLeastSquares` is recommended: at a material
+  interface the one-sided `movingLeastSquares` fit can be rank-deficient,
+  when its stencil has fewer cell layers than the polynomial order needs. On
+  a hex mesh at polynomial order 3 it converges at about order 2.5 with 65
+  extra stencil cells, and at order 4 again with 68 or more.
+  The `layeredPipe` tutorial's high-order variant uses `kExactLeastSquares`,
+  and gets regression arms that check all three schemes against the
+  analytical solution, with the materials in both orders and in parallel, a
+  plate with a thin inclusion that must give the serial answer in parallel,
+  and a restart with plastic history on both sides of the interface. The
+  arms run on foam-extend as well, except the two with an empty processor,
+  which foam-extend refuses in a 2-D case. Contributed in part by Li Chen.
+- `linearElasticMisesPlasticPhaseFieldFracture` mechanical constitutive
+  law: J2 plasticity coupled to the ductile phase field fracture model of
+  Borden et al., ported from the phase field laws of Andrew Whelan. The
+  crack is driven by the history of the tensile elastic energy and by the
+  plastic work past a threshold, and the stress is degraded except for its
+  volumetric part in compression; with a yield stress out of reach it is the
+  brittle model of Miehe et al. The phase field `phaseField` is an
+  implicit-gradient field, which may now carry a coefficient: a law names a
+  state variable `c` and the solid model solves
+  `c phi - div(l^2 grad(phi)) = source`. A solid model that assembles this
+  equation itself must pass a fourth argument, the coefficient at the cells,
+  to `mechanicalConstitutiveLawManager::implicitGradientSource()`, and use it
+  in place of 1 in the first term. Used at finite strain under
+  `logStrain`. `Test-phaseFieldFractureMechanicalConstitutiveLaw` checks it at
+  a material point, including the analytical homogeneous brittle response,
+  and the tutorial `fracture/flatNotchedBarPhaseField` compares it with
+  Borden et al. and Eldahshan et al.
+- `linearElasticGTNPlastic` mechanical constitutive law:
+  Gurson-Tvergaard-Needleman porous plasticity, ported from the GTN laws of
+  Andrew Whelan, with strain-controlled void nucleation, optional
+  coalescence and the shear term of Nahshon and Hutchinson. The return
+  mapping and the void fraction update are solved together, implicitly, at
+  each point. With `nonLocal classic` the yield function is written with the
+  implicit non-local void fraction `voidFractionNonLocal`. Used at finite
+  strain under `logStrain`. `Test-GTNPlasticMechanicalConstitutiveLaw` checks
+  it at a material point, and the tutorial `fracture/notchedBarGTN` compares
+  the reaction force with the Abaqus result of Whelan et al. (2025).
 - Non-local forms of `linearElasticMisesPlasticLemaitreDamage`
   (`nonLocal classic` or `effective`, with a `characteristicLength`): the
   stress is degraded by the implicit non-local damage of Peerlings et al.,
@@ -509,6 +579,43 @@ release. For complete commit-level details and contributor information, see the
   `tractionPatchSurfaceGradient` (#756) and the outlet
   `fluxConsistentPatches` entry (#776). The coarse case is part of
   `tutorials/Alltest-regression`.
+- `solids/poroelasticity/terzaghiConsolidation` tutorial: one-dimensional
+  consolidation of a soil layer with `poroLinearGeometry`. Its regression test
+  compares the pore pressure and the displacement with Terzaghi's exact
+  solution on two meshes, and checks that the errors fall by a factor of about
+  four. It is the first test of the poroelastic solid model against a known
+  solution.
+- Mixed displacement-pressure arms, each with one representative
+  stabilisation configuration, in the tutorials. The stabilisation factors
+  were tuned for an implicit stiffness of 2*mu; as `impK` is (4/3)*mu, the
+  dictionaries hold the momentum factors times 1.5 and the pressure factors
+  times 2/3, which gives the same stabilisation:
+  - `linearElasticity/cooksMembrane` (`petscSnesPressure`): the nearly
+    incompressible membrane (nu = 0.4999), with a verification approach
+    against Bijelonja et al. (2006);
+  - `hyperelasticity/cooksMembrane` (`petscSnesPressure`), with a plot
+    against the Abaqus and deal.II references;
+  - `LandEtAl2015/problem1` (`petscPressureQuasiStatic`), which previously
+    ran on foam-extend only: one quasi-static load step on the default mesh,
+    within the range of the solutions of Land et al. (2015), with a plot
+    against them and a regression test;
+  - `LandEtAl2015/problem2` (`petscPressureQuasiStatic`), quasi-static as
+    published, with a verification variant;
+  - `LandEtAl2015/problem3` (`petscSnesPressure`): the published
+    configuration, with the analytic fibre definition of the benchmark, a bulk
+    modulus of 160 MPa and quasi-static load steps, extracting the deformed
+    apices and mid-wall line, with a plot and a regression arm (the first 10
+    of the 100 load steps, to keep the test quick). The analytic fibre field,
+    evaluated from the ellipsoid parametrisation of the problem definition, is
+    set by the case's own `setAnalyticLand2015FibreField` utility (`src`), by
+    Aaron Mullen-Hales. The results of the existing `displacement` and
+    `pressure` arms are unchanged; their shared settings are now the
+    `*.displacement` files.
+- Tuned the mixed PETSc preconditioners in the linear Cook membrane and
+  Land et al. problems 1 and 3. Land problem 1 uses a coloured
+  finite-difference preconditioning matrix with serial PETSc LU. Like the
+  other tutorials, the mixed arms build the preconditioning matrix once per
+  time step (`snes_lag_jacobian -2`).
 - Cook's membrane verification studies now store the per-mesh tip
   displacements of the published references migrated from solid-benchmarks
   (Simo and Armero, César de Sá et al., Areias and Abaqus for the
@@ -1136,6 +1243,15 @@ release. For complete commit-level details and contributor information, see the
   `absoluteTemperatureTolerance` are no longer read by this model, and a case
   that still sets them stops with an error naming the new entries. The
   `thermalCavity` and `flowOverHeatedPlate` tutorials use `rTol`.
+- The high-order Jacobian (`highOrderJacobian true`) is assembled faster. The
+  gradient coefficients of the quadrature points of an internal face are
+  summed, multiplied by the quadrature weights, before the matrix blocks are
+  calculated, so that each block is calculated and inserted once per face
+  instead of once per quadrature point. The Jacobian changes only at the
+  round-off level. On a steady neo-Hookean manufactured solution on 30x30x30
+  hexahedra with `polynomialOrder 3` and `pointLeastSquares`, the insertion of
+  the internal-face contributions takes 29 s instead of 134 s, and the
+  nonlinear solution 151 s instead of 256 s.
 - The gradients at the face quadrature points of the high-order
   least-squares reconstructions (`kExactLeastSquares`, `pointLeastSquares`
   and `movingLeastSquares`) gather the stencil values once per internal face,
@@ -1145,6 +1261,17 @@ release. For complete commit-level details and contributor information, see the
   `polynomialOrder 3`, the nonlinear solution takes 84 s instead of 127 s
   with `pointLeastSquares` and 74 s instead of 110 s with
   `movingLeastSquares`.
+- `kExactLeastSquares` and `pointLeastSquares` evaluate the gradients at the
+  internal-face and processor-face quadrature points from the derivatives of
+  the owner and neighbour cell reconstructions at their cell centres, which
+  are computed once per cell. Before, they were evaluated from coefficients
+  stored over the merged owner and neighbour stencils of every internal face.
+  The gradients are the same up to round-off, so results change only at the
+  round-off level. The internal-face coefficients are now built only for the
+  implicit high-order operators (`highOrderJacobian`): on a steady neo-Hookean
+  manufactured solution on 30x30x30 hexahedra with `polynomialOrder 3` and
+  `pointLeastSquares`, the nonlinear solution takes 52 s instead of 83 s, and
+  the peak memory is 1.4 GB instead of 3.0 GB.
 - The matrix-free PETSc SNES options of the `wobblyNewton` and
   `LandEtAl2015/problem2` tutorials (`petscOptions.mf.hypre`,
   `petscOptions.hypre`) use GMRES with a restart of 100 and an inexact Newton
@@ -1256,14 +1383,25 @@ release. For complete commit-level details and contributor information, see the
   stops the run. `solutionTolerance` and `alternativeTolerance` are no longer
   read by this model, and a case that still sets them stops with an error
   naming the new entries. Its tutorials (`stripFooting`, `rodAndSeabed`,
-  `suctionCaission`) use `rTol`. `suctionCaission`, and `stripFooting` on
-  OpenFOAM, do not reach it within `nCorrectors` on any step, so they set
-  `stopOnError no` to warn and go on, as before (#844). On foam-extend,
-  `stripFooting` now meets `rTol` in its first 28 steps and stops there, which
-  moves its final D by 4e-4 relative; its foam-extend regression reference was
-  re-recorded. The OpenFOAM.com `suctionCaission` regression reference was
-  re-recorded: it no longer matched `development` before this change, which
-  leaves the results unchanged (#844).
+  `suctionCaission`) use `rTol`.
+- `suctionCaission`: every time step now converges, and the case stops if one
+  does not, for the same reasons as `stripFooting`. The full run takes about 22
+  minutes. The displacement gradient uses `leastSquaresS4f`, as in the other
+  tutorials. The maximum and mean magnitudes of the displacement and the pore
+  pressure at 1 s now agree to 4e-5 between OpenFOAM and foam-extend, where the
+  largest pore pressure differed by 28%. Cell by cell, the pore pressure
+  differs by up to 29 Pa, 4.7e-4 of the largest value. The regression test runs
+  the first two time steps and is now part of `Alltest` (#844, #938).
+- `stripFooting`: every time step now converges, to the full load, and the case
+  stops if one does not (`stopOnError yes`). It allowed 1000 correctors per
+  time step, stopped at that limit in every step on OpenFOAM, and went on with
+  a warning. The convergence comes from the corrected
+  `linearElasticMohrCoulombPlastic` (#936) and from removing the
+  under-relaxation of the equations. For `D`, `fvMatrix::relax` slows down the
+  displacement components that a symmetry or `fixedDisplacementZeroShear`
+  patch leaves free. The run takes about 80 s. The largest
+  displacement at the end is 0.113 m instead of 0.046 m, and the three forks now
+  agree to 1e-7, where they differed by 2.8% (#844, #925).
 - The cell condition-number field written by the high-order schemes with
   `calcConditionNumber true` is now named after the scheme,
   `kExactLeastSquaresCellConditionNumber` or
@@ -1272,9 +1410,7 @@ release. For complete commit-level details and contributor information, see the
 - `mokLidDrivenCavity`: the non-final PIMPLE outer correctors are now
   under-relaxed (p 0.3, U 0.7) and repeated, up to 30 times, until the
   residualControl tolerances are met (p 1e-4, U 1e-6); the final corrector is
-  not relaxed. foam-extend keeps the four unrelaxed outer correctors
-  (`fvSolution.unrelaxed`) until its `pimpleFluid` selects the `pFinal` and
-  `UFinal` factors (#795). Before, four unrelaxed outer correctors were used,
+  not relaxed. Before, four unrelaxed outer correctors were used,
   with which IQN-ILS stagnated above its tolerance in some time steps on
   several meshes of the verification study when `requireAllResidualMeasures`
   was set. The midpoint peak, trough and mean of the tutorial change by at
@@ -1498,8 +1634,8 @@ release. For complete commit-level details and contributor information, see the
   the fork's volume-to-point interpolation. The thermal and poroelastic
   tutorials use `leastSquaresS4f` for `grad(D)` only, with `leastSquares` for
   the scalar fields, for which the solid models register no boundary-face
-  list; `hotSphere` and `suctionCaission` keep `leastSquares` for `D` too, as
-  `leastSquaresS4f` moves their peak stress outside the regression bands
+  list; `hotSphere` keeps `leastSquares` for `D` too, as
+  `leastSquaresS4f` moves its peak stress outside the regression band
   until the least-squares treatment of the symmetry and zero-shear patches is
   settled.
   The tutorials that run only on foam-extend keep `leastSquares`, which they
@@ -1588,6 +1724,25 @@ release. For complete commit-level details and contributor information, see the
   point already did, and a processor face forms it from the neighbour values
   the rank holds. A point-centred point takes the average of the law's cells
   around it. Both took the value of whichever cell was visited last.
+- A prescribed material state, such as a fibre direction, reaches a point on
+  a face between two materials from the law's own cell, not as the
+  interpolated face value, which blends the two materials. This applies to
+  every face topology, with the second-order discretisation too, so it
+  changes the results of a multi-material case that prescribes a state on a
+  face-based topology. Coupling inputs that are continuous across materials,
+  such as a temperature, still take the interpolated face value.
+- In parallel, the high-order least-squares stencils (`movingLeastSquares`,
+  `kExactLeastSquares` and `pointLeastSquares`) are those of the serial run,
+  with one material too. A stencil's cells are collected by the serial walk
+  through cell neighbours, continued across processor faces, instead of
+  being taken by distance beyond the processor boundary. The distance rule
+  chose other cells than serial on tetrahedral meshes, on 3-D hexahedral
+  meshes and beside a narrow slot, where it reached across the slot, so the
+  parallel results differed from serial: by about 1e-2 in D, and more in
+  sigma, beside a one-cell slot (#683). A small partition, which could stop
+  with too few stencil candidates (#696), now gets the serial stencils too.
+  The `layeredPipe` regression test checks a slotted plate of one material
+  in parallel against serial.
 - A law dictionary that still sets an entry only the removed legacy laws read,
   such as `pressureDisplacement`, `impKcoeff`, `tangentEps`, `regionName` or
   `pressureFieldRegion`, gives a warning naming it; the entries were ignored
@@ -1839,6 +1994,10 @@ release. For complete commit-level details and contributor information, see the
   the solid interface acceleration only to discard it, and the log no longer
   prints "Setting acceleration at fluid side of the interface". The
   `elasticWallPressure` acceleration update is unaffected.
+- **Breaking:** the `displacementOrTraction` boundary condition, which no
+  tutorial or test used, is removed. It ignored `tractionSeries`, could not be
+  restarted, and was not enforced with PETSc SNES. See the upgrade notes for
+  the conditions to use instead (#511).
 - **Breaking:** the `vertexCentredNonLinTotalLagGeometry` solid model is
   removed, on every fork. No tutorial selected it, and it did not run: an
   attempt to give it a tutorial failed inside the PETSc solve.
@@ -1897,13 +2056,36 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `newtonIcoFluid`: the `physics` preconditioner (`pc_type physics`) leaves the
+  convection term out with `convection no`, as the residual does. In a Stokes
+  run at a Courant number of about 3, this halves the number of Krylov
+  iterations. The converged solution does not change (#855).
+- `linearElasticMohrCoulombPlastic`: two faults in the return mapping, both
+  also in v2.4 (#936).
+  - The part of the yield surface to return to (the plane, one of its two
+    edges or the apex) was chosen from the principal stresses sorted by
+    magnitude, not in descending order. The two orders differ when the
+    largest principal stress is not the smallest in magnitude, as with
+    tension in one direction. The stress could then be returned to the wrong
+    part of the surface, and the choice could change from one corrector to
+    the next, so that time steps with plastic flow did not converge.
+  - A trial stress with two equal principal stresses lost the corresponding
+    part of the stress, with the warning "Strange things detected for stress
+    tensor".
+
+  The principal stresses and directions now come from `eig3`, and the small
+  perturbation of the tensile stress components, of up to 6e-6 relative, is
+  gone. Results with plastic flow change; elastic results change by up to
+  about 6e-6. `Test-mechanicalConstitutiveLawChecks` now checks the return to
+  each part of the surface against known solutions.
+- On foam-extend, the previous-time displacement gradient at the face
+  quadrature points (`gradDQuad0`) is advanced at the end of each time step,
+  as on the other forks. It kept its first value, so from the second time
+  step a high-order run with a law that uses the old gradient got the wrong
+  increment.
 - The `solidSpringDashpot` finite-volume condition evaluates the normal
   and tangential traction per face. The previous field expression could
   give different tractions when the same patch was decomposed.
-- On OpenFOAM.com meshes with standard processor patches,
-  `leastSquaresS4f` now includes point-connected neighbours across processor
-  boundaries when it widens the cell gradient stencil. This makes the wide
-  stencil reproduce the serial gradient on decomposed tetrahedral meshes.
 - A restart of a high-order run (`highOrderResidual true`) with a
   history-dependent mechanical law, such as `linearElasticMisesPlastic`, no
   longer stops at its first time step with "the constitutive state field
@@ -1976,8 +2158,22 @@ release. For complete commit-level details and contributor information, see the
   coarsest mesh of the verification study (16 x 16, time step 0.2 s) the drift
   halved the smallest fluid cell by t = 70 s, the fluid solves stopped
   converging, and runs could stop with an error in the solid solver (#891).
-  The midpoint peak, trough and mean of the tutorial change by at most 0.12%.
-  `regressionTest.sh` checks the drift. foam-extend keeps `velocityLaplacian`.
+  The mesh equation is discretised without a non-orthogonal correction, which
+  the motion solver would lag by one coupling iteration: on a 128 x 128 mesh
+  that correction did not settle, and the mesh motion diverged at t = 8.7 s
+  with fixed side walls and the coupling stalled with sliding walls. The mesh
+  is also fixed on the side walls instead of sliding along
+  them: when sliding, the wall point below each opening rose past the fixed
+  corner of the opening and inverted the wall face between them on the
+  96 x 96 and 128 x 128 meshes. With fixed walls the fluid mesh passes
+  `checkMesh` at every written time from 16 x 16 to 128 x 128. The midpoint
+  peak of the tutorial rises by 1.3% (to 0.292 m) and the mean by 0.7%, and
+  the OpenFOAM.com and OpenFOAM.org references of `regressionTest.sh` are
+  re-recorded.
+  `regressionTest.sh` also checks the drift.
+- `mokLidDrivenCavity` no longer runs on foam-extend, whose results differ from
+  those of OpenFOAM.com and OpenFOAM.org by more than the regression tolerances
+  (#926); its foam-extend regression references are removed.
 - `linearGeometryTotalDisplacement` now refuses `solvePressure` with the
   high-order Jacobian, as the total-Lagrangian solver does: that Jacobian
   reconstructs the shear modulus from the implicit stiffness assuming
@@ -2090,6 +2286,23 @@ release. For complete commit-level details and contributor information, see the
   grad(U)"; it now calculates the gradient itself when none is registered.
   Results with the solids4foam fluid models, which register `grad(U)`, are
   unchanged.
+- `linearElasticMisesPlastic` and `neoHookeanElasticMisesPlastic` return to
+  the right yield stress outside the range of a two-point hardening table
+  (#920). They used the slope of the table past its ends, so with
+  `outOfBounds clamp` or `warn` the stress was too high: by 20% in a check
+  with a slope of 10 GPa and a table that ends at a plastic strain of 0.01,
+  and by 30% in one large step. `outOfBounds error` did not stop the run in
+  the step that passed the end. Cases whose plastic strain stays within the
+  table are unchanged, except as in the next entry. The new test application
+  `Test-misesPlasticHardeningTable` checks both laws.
+- `neoHookeanElasticMisesPlastic` multiplies the slope of a two-point
+  hardening table by `J` in its closed-form return, as it does the yield
+  stress. Results change slightly for cases with a sloping two-point table
+  where `J` differs from 1: with a slope of 10 GPa, the stress in a check
+  changes by 0.02% at `J = 1.003` and by 0.12% at `J = 1.02`. Tables of three
+  or more points, and of constant yield stress, are not affected. The law
+  also warns when its plasticity Newton loop reaches `NewtonMaxIter`; the
+  warning was never printed.
 - The `tutorials/Alltest` smoke test also limits the solver settings in the
   variants of `fvSolution` and `solidProperties`, such as
   `solidProperties.segregated`. A case whose `Allrun` copied a variant over
@@ -2219,6 +2432,20 @@ release. For complete commit-level details and contributor information, see the
   `|N|^2` of a unit fibre direction is not exactly 1 in floating point, and
   `HolzapfelGasserOgdenElastic` now normalises its fibre directions.
 
+- The segregated solid models stop with an error if the residual, the step or
+  the solution is NaN or infinite, whatever `stopOnError` is. A NaN residual
+  leaves the solution unchanged, so the step norm was zero and passed as
+  converged, and the run ended normally with wrong results (#469). The
+  fluid-solid and thermal coupling residuals are checked too.
+- `fixedDisplacementZeroShear` converges at finite strain with PETSc SNES in
+  `nonLinearGeometryUpdatedLagrangian`: the residual updates the boundary
+  conditions again after the stress, as the other models do (#386).
+- `normalDisplacementZeroShear` is treated as `fixedDisplacementZeroShear` in
+  every solid model. The finite-strain models and `meshMotionTotalDisplacement`
+  left a shear force on the patch, which gave wrong results without a warning,
+  and the `leastSquaresS4f` gradient used its boundary value, so PETSc SNES
+  diverged. Results of cases that use this condition change, also with small
+  strains.
 - `IQNILS`: the `preciceStyleCouplingQR` least-squares solve, per interface
   and with `combinedCouplingSystem`, had the wrong sign and moved the interface
   away from the fixed point. With `residualSumPreconditioning`, the residual
@@ -2341,6 +2568,16 @@ release. For complete commit-level details and contributor information, see the
   reconstructed and continued in serial. The state files were looked for in
   `<time>/` rather than `<time>/<region>/`, so such a restart stopped, saying
   that the state was not there.
+- On OpenFOAM.com meshes with standard processor patches,
+  `leastSquaresS4f` now includes point-connected neighbours across processor
+  boundaries when it widens the cell gradient stencil. This makes the wide
+  stencil reproduce the serial gradient on decomposed tetrahedral meshes.
+  On meshes with other coupled patches, such as cyclic patches, a parallel run
+  warns once that the gradient of these cells depends on the decomposition.
+  When the points move, only the neighbour cell centres are exchanged again:
+  the stencil is rebuilt when the topology changes. The `sphericalCavity`
+  regression test compares the serial and the two-processor gradients, with one
+  material, with two, and on a moved mesh.
 - On a restart, the warning that an `elasticWallPressure` (Robin) interface is
   used with relaxed or accelerated coupling was issued for `fixedRelaxation`
   with `relaxationFactor 1` too, as the check ran during the construction of
@@ -2453,6 +2690,20 @@ release. For complete commit-level details and contributor information, see the
   change for such cases; symmetry planes through the origin and scalar
   gradients are unaffected. A cell whose centre lies in the plane of its
   symmetry face is now a fatal error instead of a division by zero.
+- The high-order least-squares schemes no longer deadlock in parallel when the
+  processor patches of the ranks are in a cyclic order, e.g. three ranks that
+  border each other with the orders 0: (1 2), 1: (2 0) and 2: (0 1). Their
+  exchange of reconstructions across processor patches sent and received one
+  patch at a time; every rank now sends on all of its processor patches before
+  receiving on any. On foam-extend, the least-squares interpolation from cells
+  to points (`newLeastSquaresVolPointInterpolation`), which the solid models
+  use there for the point displacement, exchanged its processor-boundary
+  addressing in the same way and deadlocked with the same order; it now also
+  sends before it receives. The results are unchanged. OpenFOAM.com's
+  `decomposePar` writes the patches in ascending order, which never
+  deadlocked; foam-extend's need not be ascending. The `plateHole` regression
+  test runs `kExactLeastSquares` and `movingLeastSquares` on three ranks with
+  the processor patches in a cyclic order, within a time limit.
 
 ### Upgrade notes
 
@@ -2514,6 +2765,15 @@ details, most of them marked **Breaking**.
     foam-extend's own `dynamicBodyFvMesh`, which reads the same entries, and
     rename `newDynamicBodyFvMeshCoeffs` to `dynamicBodyFvMeshCoeffs` in
     `constant/dynamicMeshDict`.
+- **Removed boundary condition.** `displacementOrTraction` is removed, and a
+  case selecting it stops with an unknown patch field type. Use
+  `solidTraction` for a traction, `fixedDisplacement` for a displacement, and
+  `fixedDisplacementZeroShear` or `normalDisplacementZeroShear` for a normal
+  displacement with zero shear traction. A patch that combined them by face
+  must be split. There is no replacement for the other mixed cases, such as a
+  tethered boundary, with one tangential displacement component fixed and
+  the traction given in the others, or a normal traction with a fixed
+  tangential displacement (#511).
 - **Convergence entries and output (#606).** No solid model reads
   `solutionTolerance` or `alternativeTolerance` any more.
   - `linearGeometryTotalDisplacement`,
@@ -2546,6 +2806,11 @@ details, most of them marked **Breaking**.
   `porePressure`: in `fvSchemes`, for example `ddt(p)` and `laplacian(p)`, which
   a case with `default none` needs; and in `fvSolution`, the `p` solver and
   relaxation factors.
+- **Mohr-Coulomb plasticity.** Results of `linearElasticMohrCoulombPlastic`
+  with plastic flow differ from v2.4, which could return the stress to the
+  wrong part of the yield surface (#936). In `stripFooting` at 3.4 times the
+  cohesion, the corrected law alone makes the largest displacement 20% larger.
+  Rerun and recheck such cases.
 - **Restarts.** Continuing a run from a later time now stops with an error if
   the fields that a consistent restart needs were not written and the solid
   model's coefficients do not set `restart`. v2.4 continued with part of the

@@ -1434,6 +1434,55 @@ function solids4Foam::checkFieldNorms()
 
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# checkFieldExtreme
+#     Compare the smallest or the largest value over all the components of a
+#     field file's internal values, with its sign, with a reference.
+#     checkFieldNorms takes magnitudes, so it does not notice a field whose
+#     sign is reversed; this does. Prints PASS or FAIL and returns 0 or 1
+# Arguments:
+#     1: LABEL
+#     2: FIELD_FILE
+#     3: min or max
+#     4: REF, which must not be zero
+#     5: TOL, relative to the magnitude of REF
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::checkFieldExtreme()
+{
+    local LABEL=$1
+    local FIELD_FILE=$2
+    local EXTREME=$3
+    local REF=$4
+    local TOL=$5
+    local VALUES VALUE
+
+    if [[ "${EXTREME}" != "min" && "${EXTREME}" != "max" ]] \
+        || ! VALUES=$(solids4Foam::internalFieldValues "${FIELD_FILE}")
+    then
+        echo "FAIL: ${LABEL}: no signed ${EXTREME} to check"
+        return 1
+    fi
+
+    # Nothing is printed if a value is not a finite number
+    VALUE=$(awk -v extreme="${EXTREME}" '
+        $1 !~ /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/ {bad = 1}
+        NR == 1 || (extreme == "min" ? $1 + 0 < v : $1 + 0 > v) {v = $1 + 0}
+        END {if (!bad && NR > 0) printf "%.15g\n", v}
+    ' <<< "${VALUES}")
+
+    if [[ -n "${VALUE}" ]] && awk -v v="${VALUE}" -v r="${REF}" \
+        -v tol="${TOL}" 'BEGIN {exit !((v - r)^2 <= (tol*r)^2 && r != 0)}'
+    then
+        echo "PASS: ${LABEL}: signed ${EXTREME} ${VALUE} (${REF})"
+        return 0
+    fi
+
+    echo "FAIL: ${LABEL}: signed ${EXTREME} ${VALUE:-not finite} (${REF})," \
+        "tolerance ${TOL}"
+    return 1
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # setDictEntry
 #     Set the value of the first "KEY value;" entry of a dictionary file,
 #     keeping its indentation, whatever spaces or tabs separate the key from

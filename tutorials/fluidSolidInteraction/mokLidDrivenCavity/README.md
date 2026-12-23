@@ -84,8 +84,8 @@ scheme is used in time.
 By default the fluid and the membrane are solved together with the
 quasi-monolithic Newton coupling; see
 [Quasi-monolithic coupling](#quasi-monolithic-coupling) below. It needs
-OpenFOAM.com, so on OpenFOAM.org and foam-extend the default is the partitioned
-case. The rest of this section describes the partitioned case.
+OpenFOAM.com, so on OpenFOAM.org the default is the partitioned case. The rest
+of this section describes the partitioned case.
 
 The partitioned case uses the
 `nonLinearGeometryTotalLagrangianTotalDisplacement` solid model. Its default
@@ -98,32 +98,47 @@ available as an alternative. Because the membrane rises by about a quarter of
 the cavity height, the fluid mesh motion uses a uniform diffusivity, which
 spreads the compression over the whole cavity.
 
-The mesh motion is displacement-based (`displacementLaplacian`), so the mesh
-returns to the same position in every lid period. The velocity-based
-`velocityLaplacian` solver adds up the motion of each time step, and its mesh
-drifts from period to period: on a 16 x 16 mesh with $$\Delta t = 0.2$$ s by
-about 3 mm per period, which halves the smallest cell volume by
-$$t = 70$$ s. The fluid solves then need more and more outer correctors until
-they no longer converge, and runs of this mesh stopped between
-$$t = 69$$ and 120 s (#891). The drift falls roughly in proportion to the
-time step. On foam-extend, where displacement-based mesh motion is not
-supported in FSI, `Allrun` selects `velocityLaplacian`.
+The mesh motion is displacement-based (`displacementLaplacian`): it solves for
+the total displacement, so the motion does not accumulate: in the runs of the
+verification study, from 16 x 16 to 128 x 128, the mesh returns from
+$$t \approx 35$$ s to the same position in every lid period to within about
+0.4 mm. The equation is discretised on the current mesh without a
+non-orthogonal correction (`system/fluid/fvSchemes`), because the motion solver
+would take the correction from the previous coupling iteration. On the
+128 x 128 mesh of the verification study that lagged correction does not
+settle: with the standard `corrected` scheme and the tutorial settings, the
+mesh motion diverges at about $$t = 8.7$$ s, and with the mesh sliding along the
+side walls the coupling stalls. This is a setting for this case, not a general
+recommendation (see the `fluidSolidInterfaces` README). The mesh is
+fixed on the side walls (`walls` in `0/fluid/pointDisplacement`): with the mesh
+sliding along them, the wall point below each opening rises past the fixed
+corner of the opening near every peak, and on the 96 x 96 and 128 x 128 meshes
+of the verification study the wall face between them is inverted.
+
+The velocity-based `velocityLaplacian` solver adds up the motion of each time
+step, and its mesh drifts from period to period: on a 16 x 16 mesh with
+$$\Delta t = 0.2$$ s by about 3 mm per period, which halves the smallest cell
+volume by $$t = 70$$ s. The fluid solves then need more and more outer
+correctors until they no longer converge, and runs of this mesh stopped between
+$$t = 69$$ and 120 s (#891). The drift falls roughly in proportion to the time
+step.
 
 In each coupling iteration the non-final PIMPLE outer correctors are
 under-relaxed (pressure 0.3, velocity 0.7) and repeated, up to 30 times, until
 the pressure and velocity residuals fall below $$10^{-4}$$ and $$10^{-6}$$; the
-final corrector is not relaxed (`system/fluid/fvSolution.relaxed`). This
-converges the fluid response to each interface displacement tightly enough for
-the coupling: with four unrelaxed outer correctors, IQN-ILS stagnates above its
-tolerance in some time steps on several meshes of the verification study when
-every residual measure must meet it (`requireAllResidualMeasures` in
-`fsiProperties`). Some fluid solves reach the limit of 30 without confirmed
-convergence, but raising the limit to 100, also with ten times tighter
-tolerances, changes the midpoint peak, trough and mean by at most 0.002% (see
-`verification/README.md`). On foam-extend, `Allrun` selects the four unrelaxed
-outer correctors instead (`system/fluid/fvSolution.unrelaxed`), because there
-`pimpleFluid` does not select the `pFinal` and `UFinal` factors and would relax
-the final corrector too (#795).
+final corrector is not relaxed (`system/fluid/fvSolution.relaxed`). With four
+unrelaxed outer correctors, `velocityLaplacian` and sliding side walls, IQN-ILS
+stagnates above its tolerance in some time steps on several meshes of the
+verification study when every residual measure must meet it
+(`requireAllResidualMeasures` in `fsiProperties`); the relaxed correctors
+remove that. The tutorial accepts a coupling iteration when either measure
+meets the tolerance (`requireAllResidualMeasures` off). Fluid solves can reach
+the limit of 30 without confirmed convergence: 52% and 64% of the fluid solves
+do on the 96 x 96 and 128 x 128 meshes of the verification study. Raising the
+limit to 100, also with ten times tighter tolerances, changes the midpoint
+peak, trough and mean by at most 0.002% on the members checked. With fixed side
+walls and every measure required, the coupling stalls near the midpoint peaks
+on the 96 x 96 and 128 x 128 meshes; see `verification/README.md`.
 
 ---
 
@@ -134,7 +149,7 @@ The tutorial case is located at
 with the `Allrun` script:
 
 ```bash
-./Allrun                      # quasi-monolithic (IQN-ILS on other forks)
+./Allrun                      # quasi-monolithic (IQN-ILS on OpenFOAM.org)
 ./Allrun monolithic highOrder # quasi-monolithic, high-order solid
 ./Allrun iqnils               # partitioned IQN-ILS, high-order solid
 ./Allrun standard             # partitioned IQN-ILS, standard solid
@@ -157,15 +172,18 @@ history, which is written to
 
 The case requires solids4foam built with PETSc. The quasi-monolithic coupling
 also needs PETSc built with hypre: without it, `./Allrun` skips the case, and
-`./Allrun iqnils` still runs. The partitioned case runs on all
-three forks, but the results differ between them. At t = 5 s, the end of the
-regression test, OpenFOAM.com gives a midpoint displacement of 0.1362 m and
-OpenFOAM-9 0.1358 m in CI; with the earlier, unrelaxed PIMPLE settings
-OpenFOAM-9 gave 0.1360-0.1373 m depending on the machine. foam-extend 4.1, which
-runs with the unrelaxed outer correctors until #795 is fixed, gives 0.1326 m,
-with a lower pressure next to the membrane and a vertical force about a tenth of
-that on the other forks; the cause has not been investigated. The verification
-study was run on OpenFOAM.com.
+`./Allrun iqnils` still runs. The partitioned case also runs on OpenFOAM.org,
+with slightly different results: at t = 5 s, the end of the regression test,
+OpenFOAM.com gives a midpoint displacement of 0.1377 m and
+OpenFOAM-9 0.1372 m in CI. With the mesh sliding along the side walls and
+unrelaxed PIMPLE settings, OpenFOAM-9 gave 0.1360-0.1373 m depending on the
+machine. The verification study was run on OpenFOAM.com.
+
+The case does not run with foam-extend: its results differ from those of
+OpenFOAM.com and OpenFOAM.org by more than the regression tolerances, for a
+reason not yet known
+([#926](https://github.com/solids4foam/solids4foam/issues/926)). `Allrun` keeps
+the foam-extend settings for when it does.
 
 ### Quasi-monolithic coupling
 
@@ -195,13 +213,13 @@ step to the predicted interface displacement, the cells above the membrane are
 squeezed a little more in every lid period, and the Newton solve fails at about
 50 s.
 
-The `displacementLaplacian` motion of the partitioned case is not path dependent
-and also works on this mesh: the midpoint history differs by at most 1 mm. It is
-not used because it fails on the 96 x 96 mesh of the verification study. With
-the mesh free to slide along the side walls, as in the partitioned case, two
-faces at the corners of the openings fold near the peak of every lid period;
-with the mesh fixed on the side walls, the run stops at 13.2 s. The hyperelastic
-solid keeps the mesh valid on every mesh of the study.
+The `displacementLaplacian` motion of the partitioned case does not drift from
+period to period and also works on this mesh: the midpoint history differs by at
+most 1 mm. It is not used because it fails on the 96 x 96 mesh of the
+verification study. With the mesh free to slide along the side walls, two faces
+at the corners of the openings fold near the peak of every lid period; with the
+mesh fixed on the side walls, as in the partitioned case, the run stops at
+13.2 s. The hyperelastic solid keeps the mesh valid on every mesh of the study.
 
 The hyperelastic model solves the elastic law on the current fluid mesh; with
 the same law solved on the undeformed mesh
@@ -236,11 +254,11 @@ After a start-up transient of about 20 s, in which the membrane is first pushed
 down slightly and then lifted by the developing cavity flow, the membrane
 oscillates with the 5 s period of the lid (Figure 2). On the tutorial mesh the
 midpoint oscillates between 0.200 m and 0.289 m, about a mean of 0.244 m, with
-the quasi-monolithic coupling, and between 0.198 m and 0.288 m, about a mean of
-0.242 m, with the partitioned coupling. Figure 2 shows the partitioned
+the quasi-monolithic coupling, and between 0.198 m and 0.292 m, about a mean of
+0.244 m, with the partitioned coupling. Figure 2 shows the partitioned
 coupling. On the finest mesh of the verification study (96 x 96) the midpoint
 oscillates between 0.203 m and 0.287 m with the quasi-monolithic coupling, and
-between 0.204 m and 0.286 m with the partitioned coupling.
+between 0.203 m and 0.288 m with the partitioned coupling.
 
 ![Figure 1: Geometry and boundary conditions](images/mokLidDrivenCavity-geometry.png)
 
@@ -255,9 +273,9 @@ published solutions**
 | Solution | Peak (m) | Trough (m) | Mean (m) |
 | :--- | ---: | ---: | ---: |
 | solids4foam, quasi-monolithic, tutorial (32 x 32) | 0.289 | 0.200 | 0.244 |
-| solids4foam, partitioned, tutorial (32 x 32) | 0.288 | 0.198 | 0.242 |
+| solids4foam, partitioned, tutorial (32 x 32) | 0.292 | 0.198 | 0.244 |
 | solids4foam, quasi-monolithic, 96 x 96 | 0.287 | 0.203 | 0.244 |
-| solids4foam, partitioned, 96 x 96 | 0.286 | 0.204 | 0.244 |
+| solids4foam, partitioned, 96 x 96 | 0.288 | 0.203 | 0.245 |
 | Kratos, openings fixed, 128 x 128 [6] | 0.283 | 0.206 | 0.244 |
 | Valdés [3] | 0.269 | 0.197 | 0.232 |
 | Kratos Multiphysics example [4] (moving openings) | 0.262 | 0.203 | 0.232 |
@@ -266,23 +284,27 @@ published solutions**
 **Table 2: Periodic response of the midpoint for $$t = 20$$-$$70$$ s.**
 
 The independent Kratos solution with fixed openings [6], computed on meshes up
-to 128 x 128 with its own convergence study, agrees closely with solids4foam:
-on the same sequence of meshes and time steps the 96 x 96 peak, trough and
-mean differ by -0.71%, +0.86% and -0.04% (Kratos relative to solids4foam); the
-trough difference shrinks with every refinement and the mean difference from
-32 x 32 on. The two codes use
-slightly different outlet conditions, which limits the comparison to about 1%.
+to 128 x 128 with its own convergence study, agrees with solids4foam to
+within about 1.5%: on the same sequence of meshes and time steps the 96 x 96
+peak, trough and mean differ by -1.5%, +1.6% and -0.25% (Kratos relative to
+solids4foam), and the trough difference shrinks with every refinement. The
+side walls likely account for part of the peak difference: Kratos fixes only
+the mesh nodes beside the openings and lets the nodes below them slide, and
+with the mesh sliding along the side walls the solids4foam peak is about 0.75%
+lower, although those runs invert wall faces on the finest meshes. The two
+codes also use slightly different outlet conditions, which move the Kratos
+peak by about 0.5%.
 
 The published single-mesh solutions of Valdés [3] and Tiba et al. [5] lie
-below both codes' finest-mesh solutions: the solids4foam 96 x 96 peak is 6.1%
-above that of Valdés and 3.3% above that of Tiba et al., and the trough is
-3.8% above that of Valdés. The mean lies within their range. None of the
+below both codes' finest-mesh solutions: the solids4foam 96 x 96 peak is 6.9%
+above that of Valdés and 4.1% above that of Tiba et al., and the trough is
+3.0% above that of Valdés. The mean lies within their range. None of the
 published solutions demonstrates mesh or time-step insensitivity. The
-solids4foam solution changes by 0.8% of the peak between the 64 x 64 and
-96 x 96 meshes (the peak by 0.3%, and by a further 0.4% on a 128 x 128 mesh),
-and by 0.05% between time steps of 0.05 s and 0.025 s. These are the measured
-changes between refinement levels; they do not bound the remaining
-discretisation error, which has not been estimated.
+solids4foam peak changes by 0.45% between the 64 x 64 and 96 x 96 meshes and
+by a further 0.27% on a 128 x 128 mesh, and, with `velocityLaplacian` and
+sliding side walls, by 0.05% between time steps of 0.05 s and 0.025 s. These
+are the measured changes between refinement levels; they do not bound the
+remaining discretisation error, which has not been estimated.
 
 The solution of Mok [2] lies about 25% lower, because his openings are defined
 by unconstrained mesh nodes rather than a prescribed inflow; see the
@@ -308,17 +330,20 @@ cd verification
 ./Allverify
 ```
 
-Halving the time step from 0.1 s changes the response by 0.2% of the peak,
-the response changes by 0.8% of the peak between the two finest meshes, and
-the standard and the
-high-order solids agree to 0.03%. For this tension-dominated membrane the
-high-order solid gives no accuracy benefit: the standard solid reaches the same
-answer with two cells through the thickness, whereas the high-order solid needs
-eight and costs 1.2-1.5 times as much. A separate 128 x 128 run gives a peak
-0.4% below the 96 x 96 level. The study is separate from
-`regressionTest.sh` and is not run by the normal tutorial test suites. See the
-verification README for the benchmark definition, the reference quality, the
-acceptance criteria and the recorded results.
+On meshes from 16 x 16 to 128 x 128 the fluid mesh passes `checkMesh` at every
+written time, and the peak changes by 0.45% from 64 x 64 to 96 x 96 and by a
+further 0.27% on 128 x 128. With the mesh sliding along the side walls the peak
+is about 0.75% lower on the finest meshes, a gap that does not close by
+128 x 128, and wall faces invert on the two finest meshes. With
+`velocityLaplacian` and sliding side walls, halving the time step from 0.1 s
+changes the response by 0.2% of the peak, and the standard and the high-order
+solids agree to 0.03%. For this tension-dominated membrane the high-order
+solid gives no accuracy benefit: the standard solid reaches the same answer
+with two cells through the thickness, whereas the high-order solid needs eight
+and costs 1.2-1.5 times as much. The study is separate from `regressionTest.sh`
+and is not run by the normal tutorial test suites. See the verification README
+for the benchmark definition, the reference quality, the acceptance criteria
+and the recorded results.
 
 ---
 

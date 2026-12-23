@@ -802,6 +802,20 @@ public:
             const word& topologyTypeName
         ) const;
 
+        //- Return (and lazily construct) the compact face topology of the
+        //  neighbour side of the material interfaces, from a layout with one
+        //  row per face whose only non-empty rows are the faces between two
+        //  materials.
+        //  Each of its points belongs to the face neighbour's law, so with
+        //  the owner-side topology compactCellTopologyFor() builds for more
+        //  than one law, an interface face is evaluated once by each of its
+        //  two materials, each with its own kinematics and history. Pass it
+        //  to the flat-list updates. Requires more than one law
+        const integrationPointTopology& interfaceNeighbourTopologyFor
+        (
+            const CompactListList<tensor>& layout
+        ) const;
+
         //- Const-access to the unregistered material-density fallback field
         const volScalarField& rho() const;
 
@@ -1277,10 +1291,12 @@ public:
         //  they wrap, read, sorted, each once
         wordList implicitGradientFieldNames() const;
 
-        //- The source and the squared length scale of one implicit-gradient
-        //  field at the cells: in the cells of each law that reads it, the
-        //  current value of the state variable it names as the source and
-        //  the square of its length; zero in the cells of every other law.
+        //- The source, the squared length scale and the coefficient of one
+        //  implicit-gradient field at the cells: in the cells of each law
+        //  that reads it, the current values of the state variables it
+        //  names as the source and the coefficient, or 1 if it names none,
+        //  and the square of its length; in the cells of every other law,
+        //  zero source and length and a coefficient of 1.
         //
         //  The source is the law's current state, so this is called after
         //  the stress update it is to follow. Read from the cell-centred
@@ -1290,7 +1306,8 @@ public:
         (
             const word& name,
             scalarField& source,
-            scalarField& lengthSqr
+            scalarField& lengthSqr,
+            scalarField& coefficient
         ) const;
 };
 

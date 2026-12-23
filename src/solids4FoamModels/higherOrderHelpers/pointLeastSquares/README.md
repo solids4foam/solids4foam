@@ -68,7 +68,22 @@ displacement
 ```
 
 `haloDepthScale` (default `2.5*polynomialOrder`) controls the parallel halo
-depth of the stencil, as for the other schemes.
+depth of the stencil, as for the other schemes. It sets only how far out the
+first candidates are exchanged: the stencil itself is the serial one, walked
+through cell neighbours across processor faces, and the candidates are
+exchanged further out when a walk needs them.
+
+Two more optional entries, common to all the schemes, control the choice of
+the stencil cells. They apply to every stencil, including both sides of a
+material interface:
+
+- `stencilOverSampleFactor` (default `1.5`, at least `1`): the layers of cell
+  neighbours around a face are collected until there are this many times the
+  stencil size of candidates, and the nearest of these are kept.
+- `stencilDistanceTolerance` (default `1e-8`, greater than zero): relative
+  tolerance on the squared distance within which cells count as equally
+  distant. A stencil is enlarged by the cells as distant as its last one,
+  which keeps it symmetric on regular meshes.
 
 ## Representation query
 
@@ -89,8 +104,14 @@ averages of the reconstructed acceleration and velocity,
 average are weighted sums with constant weights, so on a fixed mesh this
 equals the time scheme applied to the cell averages of the displacement, for
 any scheme. The derivatives at the cell centres would limit the transient
-terms to second order in space. The approximate Jacobian (the
-preconditioner) keeps the diagonal mass matrix, without the averaging
-weights, which slows the Krylov convergence at small time steps but does not
-change the converged solution. For `kExactLeastSquares`, whose unknowns are
+terms to second order in space. For `kExactLeastSquares`, whose unknowns are
 cell averages, the derivatives are used as they are.
+
+The approximate Jacobian (the preconditioner) holds the averaging weights
+only with `highOrderJacobian true`, in the `linearGeometryTotalDisplacement`
+and `nonLinearGeometryTotalLagrangianTotalDisplacement` models: the weights
+extend over the reconstruction stencil, which that matrix already covers.
+With `highOrderJacobian false`, and in the
+`nonLinearGeometryUpdatedLagrangian` model, it keeps the diagonal mass
+matrix, which slows the Krylov convergence at small time steps but does not
+change the converged solution.
