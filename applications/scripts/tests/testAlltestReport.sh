@@ -173,6 +173,11 @@ solids4Foam::runParallel -np 2 anApplication
 exit 0
 EOT
 
+addScript smoke/missingToolDash Allrun <<'EOT'
+solids4Foam::runApplication echo End
+echo "./Allrun: 7: aToolThatDoesNotExist: not found"
+EOT
+
 addScript smoke/nothingRan Allrun <<< 'exit 0'
 
 addScript smoke/emptyLog Allrun <<'EOT'
@@ -222,6 +227,8 @@ check "a smoke test fails on an undeclared missing tool" "${log}" \
     '^FAIL: .* smoke/missingTool: .*aToolThatDoesNotExist: command not found$'
 check "a smoke test fails on a missing command in a log" "${log}" \
     '^FAIL: .* smoke/missingMpirun: .*DoesNotExist: command not found$'
+check "a smoke test fails on the message of dash" "${log}" \
+    '^FAIL: .* smoke/missingToolDash: .*DoesNotExist: not found$'
 check "a smoke test that runs nothing fails" "${log}" \
     '^FAIL: .* smoke/nothingRan: no application ran'
 check "a smoke test with only an empty log fails" "${log}" \
@@ -231,10 +238,10 @@ check "a smoke test with an error in a log fails" "${log}" \
 check "a case runs after an error in another case of its unit" "${log}" \
     '^PASS: smoke test passed in smoke/unit/second$'
 check "the smoke summary counts the tests" "${log}" \
-    'smoke tests: 3 passed, 2 skipped, 5 failed$'
+    'smoke tests: 3 passed, 2 skipped, 6 failed$'
 
 echo "A run with skips and no failure"
-rm -rf "${WORK_DIR}"/tutorials/smoke/{missingTool,missingMpirun} \
+rm -rf "${WORK_DIR}"/tutorials/smoke/{missingTool*,missingMpirun} \
     "${WORK_DIR}"/tutorials/smoke/{nothingRan,emptyLog,solverError} \
     "${WORK_DIR}/tutorials/reg/failing"
 log="${WORK_DIR}/log.skips"

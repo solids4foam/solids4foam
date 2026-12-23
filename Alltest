@@ -486,6 +486,8 @@ run_smoke_test()
 classify_smoke_test()
 {
     local caseDir="$1" output reason
+    # The messages of bash and of dash, e.g. "sh: 1: gmsh: not found"
+    local notFound=': command not found$|: [0-9]+: [^ ]+: not found$'
 
     output="$(cat)"
 
@@ -499,8 +501,8 @@ classify_smoke_test()
         {
             echo "${output}"
             find "${caseDir}" -type f -name 'log.*' \
-                -exec grep -hE ': command not found$' {} + || true
-        } | awk '/: command not found$/ && !n++ { print } END { exit !n }'
+                -exec grep -hE "${notFound}" {} + || true
+        } | awk -v e="${notFound}" '$0 ~ e && !n++ { print } END { exit !n }'
     )"; then
         printf 'FAIL\t%s' "${reason}"
     elif ! grep -q '^Running ' <<< "${output}" \
