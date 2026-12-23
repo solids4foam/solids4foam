@@ -62,7 +62,8 @@ HIGH_ORDER_ORDER_REL_MAX=1e-10
 # interface stabilisation, thousands (or a stall) when it is too weak
 HIGH_ORDER_KSP_MAX=200
 # Parallel against serial, with the material interface on the processor
-# boundary: equal to the solver tolerance (about 1e-9 here)
+# boundary or with the processor boundary cutting across it: the two agree to
+# the solver tolerance (about 1e-9 here), and the bound leaves a margin
 HIGH_ORDER_PARALLEL_REL_MAX=1e-7
 # The high-order variant in parallel with Allrun's own preconditioner,
 # BoomerAMG, on the simple decomposition: about 70 Krylov iterations, against
