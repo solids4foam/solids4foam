@@ -1899,9 +1899,10 @@ release. For complete commit-level details and contributor information, see the
   face, and needs only wall values and the wall-cell velocity. Wall faces
   whose normals are more than 45 degrees apart are not fitted together, so
   that a point on a sharp edge of the wall (e.g. a corner of the Turek-Hron
-  flag) has one value per side. In parallel, the fits at the edges of the
-  patch use the faces of the whole patch, so that the term does not depend
-  on the decomposition. The geometry of the fits is stored and recalculated
+  flag) has one value per side. The quadratic terms of the fits that the faces
+  on one side do not determine (e.g. across a bevel two cells wide) are left
+  out. In parallel, the fits at the edges of the patch use the faces of the
+  whole patch, so that the term does not depend on the decomposition. The geometry of the fits is stored and recalculated
   only when the wall moves or its topology changes. The prescribed gradient
   is first-order accurate and the pressure increment across the wall cell,
   `g/deltaCoeffs`, second order on smooth meshes, also on curved,

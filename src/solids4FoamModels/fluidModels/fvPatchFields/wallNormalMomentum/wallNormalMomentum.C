@@ -58,6 +58,14 @@ namespace
 // fitted together (45 degrees, the criterion of the newtonIcoFluid wall fits)
 const scalar sharpEdgeCos = 0.7;
 
+// A term of the quadratic wall-face fits is determined by the faces of the
+// stencil if at least this fraction of its (weighted) sum of squares is
+// independent of the terms before it. The fraction is 0.1 for the quadratic
+// term along two faces of the same size on one side of the fitted face, and
+// 0.01 if the second is only 0.22 of that distance beyond the first, for which
+// the coefficients of the term are about five times larger
+const scalar minIndependentFraction = 0.01;
+
 
 // Synchronise the values of the patch points across processor and cyclic
 // boundaries
@@ -91,21 +99,19 @@ void syncPatchPoints
 
 // Factorise the small dense matrix A by Gaussian elimination with partial
 // pivoting: A is overwritten by the eliminated (upper triangular) matrix,
-// pivotRow[k] is the row swapped with row k, factors[i*n + k] the multiple
-// of row k subtracted from row i, and pivots the magnitude of each pivot
+// pivotRow[k] is the row swapped with row k, and factors[i*n + k] the
+// multiple of row k subtracted from row i
 void factoriseSmallSystem
 (
     scalarSquareMatrix& A,
     labelList& pivotRow,
-    scalarList& factors,
-    scalarList& pivots
+    scalarList& factors
 )
 {
     const label n = A.n();
     pivotRow.setSize(n);
     factors.setSize(n*n);
     factors = 0;
-    pivots.setSize(n);
 
     for (label k = 0; k < n; ++k)
     {
@@ -127,8 +133,6 @@ void factoriseSmallSystem
                 Swap(A[k][j], A[pivot][j]);
             }
         }
-
-        pivots[k] = mag(A[k][k]);
 
         for (label i = k + 1; i < n; ++i)
         {
@@ -179,6 +183,53 @@ List<vector> solveFactorisedSystem
     }
 
     return x;
+}
+
+
+// Whether each term of a least-squares fit with the normal matrix A has data
+// (hasData, false e.g. for the terms of the empty direction of a 2-D mesh)
+// and is determined by it (kept). Each term with data in turn is eliminated
+// from those after it, which leaves on the diagonal the part of the sum of
+// squares of each term that is independent of the terms before it: a term is
+// determined if this part is at least minIndependentFraction of the whole.
+// The quadratic term across a stencil that is two faces wide, for example, is
+// proportional to the linear one, and is not determined. The terms that are
+// not kept are left out of the elimination
+void findDeterminedTerms
+(
+    const scalarSquareMatrix& A,
+    FixedList<bool, 5>& hasData,
+    FixedList<bool, 5>& kept
+)
+{
+    scalar maxDiag = VSMALL;
+    for (label i = 0; i < 5; ++i)
+    {
+        maxDiag = max(maxDiag, A[i][i]);
+    }
+
+    scalarSquareMatrix R(A);
+
+    for (label k = 0; k < 5; ++k)
+    {
+        hasData[k] = A[k][k] >= 1e-10*maxDiag;
+        kept[k] = hasData[k] && R[k][k] >= minIndependentFraction*A[k][k];
+
+        if (!kept[k])
+        {
+            continue;
+        }
+
+        for (label i = k + 1; i < 5; ++i)
+        {
+            const scalar factor = R[i][k]/R[k][k];
+
+            for (label j = k; j < 5; ++j)
+            {
+                R[i][j] -= factor*R[k][j];
+            }
+        }
+    }
 }
 
 
@@ -398,7 +449,7 @@ struct faceFit
     labelList stencil;
     List<FixedList<scalar, 5>> wBasis;
 
-    //- Basis functions with data
+    //- Basis functions with data that the stencil faces determine
     FixedList<bool, 5> kept;
 
     //- Factorised fit matrix
@@ -406,8 +457,9 @@ struct faceFit
     labelList pivotRow;
     scalarList factors;
 
-    //- The faces do not determine the fit: linear extrapolation instead,
-    //  from the face and its points that are not on an edge
+    //- The faces do not determine the linear terms of the fit: linear
+    //  extrapolation instead, from the face and its points that are not on
+    //  an edge
     bool deficient;
     FixedList<vector, 2> e;
     FixedList<scalar, 2> lambda;
@@ -519,7 +571,11 @@ void makeFaceFit
     // Quadratic fit phi = phi_f + c & (x, y, x^2/2, x*y, y^2/2), with
     // x and y the tangential coordinates scaled by the stencil size,
     // weighted by the inverse squared distance. The terms without data
-    // (e.g. in the empty direction of a 2-D mesh) are left out
+    // (e.g. in the empty direction of a 2-D mesh), and the quadratic terms
+    // that the faces do not determine (e.g. across a stencil that is two
+    // faces wide, on the side of a sharp edge), are left out: they would have
+    // arbitrarily large coefficients that depend on the distortion of the
+    // faces only
     scalar hf = SMALL;
     forAllConstIter(labelHashSet, stencil, iter)
     {
@@ -560,16 +616,22 @@ void makeFaceFit
     {
         maxDiag = max(maxDiag, A[i][i]);
     }
-    label nKept = 0;
-    scalar diag[5];
+
+    FixedList<bool, 5> hasData;
+    findDeterminedTerms(A, hasData, fit.kept);
+
+    // The faces do not determine the linear terms (e.g. a single row of
+    // faces on the side of a sharp edge): linear extrapolation from the face
+    // value and the values at the other points of the face instead
+    fit.deficient =
+        (hasData[0] && !fit.kept[0])
+     || (hasData[1] && !fit.kept[1])
+     || !(fit.kept[0] || fit.kept[1]);
+
     for (label i = 0; i < 5; ++i)
     {
-        diag[i] = A[i][i];
-        fit.kept[i] = true;
-
-        if (A[i][i] < 1e-10*maxDiag)
+        if (!fit.kept[i])
         {
-            fit.kept[i] = false;
             for (label j = 0; j < 5; ++j)
             {
                 A[i][j] = 0;
@@ -580,26 +642,11 @@ void makeFaceFit
         else
         {
             A[i][i] += 1e-12*maxDiag;
-            ++nKept;
         }
     }
 
-    scalarList pivots;
-    factoriseSmallSystem(A, fit.pivotRow, fit.factors, pivots);
+    factoriseSmallSystem(A, fit.pivotRow, fit.factors);
     fit.A = A;
-
-    // The faces do not determine the fit (e.g. too few faces on the side of
-    // a sharp edge): linear extrapolation from the face value and the
-    // values at the other points of the face instead
-    fit.deficient =
-        (stencil.size() < nKept || !(fit.kept[0] || fit.kept[1]));
-    for (label i = 0; i < 5; ++i)
-    {
-        if (fit.kept[i] && pivots[i] < 1e-8*diag[i])
-        {
-            fit.deficient = true;
-        }
-    }
 
     symmTensor M(symmTensor::zero);
     fit.hf = hf;

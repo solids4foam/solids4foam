@@ -43,6 +43,12 @@ Description
     wallNormalMomentum.H), is also printed (cornerLinf: the faces with a
     point on an edge between faces more than 45 degrees apart).
 
+    The gain of the evaluation is the largest magnitude of the term, times
+    h^2, for a velocity that is zero on the wall and has components between
+    -1 and 1 that vary from cell to cell: the term is linear in the velocity,
+    so a gain that is not of order one shows fits with large coefficients of
+    opposite signs.
+
     Usage: Test-wallNormalViscousTerm [-variableMu] [-parallel]
     prints one line; see case/regressionTest.sh for the checks.
 
@@ -430,6 +436,36 @@ int main(int argc, char *argv[])
         reduce(cornerLinf, maxOp<scalar>());
     }
 
+    // Gain: the term for a cell-to-cell varying velocity, with zero velocity
+    // on the boundary and a unit viscosity
+    scalar gain = 0;
+    {
+        volVectorField roughU("roughU", 0.0*U);
+        vectorField& roughUI = roughU;
+        const vectorField& C = mesh.C();
+
+        forAll(roughUI, cellI)
+        {
+            const vector x(C[cellI]/h);
+
+            roughUI[cellI] =
+                vector
+                (
+                    Foam::sin(997.0*x.x() + 1499.0*x.y() + 2003.0*x.z()),
+                    Foam::sin(1601.0*x.x() + 701.0*x.y() + 1103.0*x.z()),
+                    Foam::sin(409.0*x.x() + 1901.0*x.y() + 1301.0*x.z())
+                );
+        }
+
+        const volScalarField unitMu("unitMu", mu/mu);
+        const scalarField gRough
+        (
+            wallNormalMomentum::faceViscousNormal(patch, roughU, unitMu)
+        );
+
+        gain = gMax(mag(gRough))*sqr(h);
+    }
+
     Info<< "wallNormalViscousTerm"
         << " nFaces " << nFaces
         << " h " << h
@@ -444,6 +480,7 @@ int main(int argc, char *argv[])
         << " oldRatio " << gSum(magSf*gOld*gExact)/gSum(magSf*sqr(gExact))
         << " newRatio " << gSum(magSf*gNew*gExact)/gSum(magSf*sqr(gExact))
         << " cornerLinf " << cornerLinf
+        << " gain " << gain
         << endl;
 
     Info<< "End" << endl;

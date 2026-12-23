@@ -37,6 +37,14 @@ flag), rotated and graded, with the 2-D field. The point values at the corner
 are not fitted across the two sides; mixing them would give an error on the
 faces next to the corner that grows like `1/h`.
 
+A fourth mesh is a 3-D domain round a ridge of the wall with a bevel that is
+two cells wide on every mesh, between two sides whose normals are 50 degrees
+from that of the bevel. The wall faces of the bevel have only one other column
+of faces on their side of the sharp edges, which does not determine the
+quadratic term of their fits across the bevel. The edges of the bevel are
+slightly curved, so that the two columns are not quite straight, as on a mesh
+that moves with a deforming wall.
+
 ## Checks
 
 `regressionTest.sh` runs the application on 2-D meshes of 10 to 160 cells
@@ -50,7 +58,12 @@ cells per side, and checks, on the two finest meshes of each series:
 2. that the face term is consistent: its projection on the exact term,
    `sum(g g_exact)/sum(g_exact^2)`, is within 2 % of 1;
 3. on the corner meshes, that the largest error on the faces next to the
-   corner (`cornerLinf`) converges at least at order 0.8.
+   corner (`cornerLinf`) converges at least at order 0.8;
+4. on the bevel meshes, that the `gain` is less than 10: the largest magnitude
+   of the term, times `h^2`, for a unit velocity that varies from cell to
+   cell. A quadratic term that the faces do not determine would give
+   coefficients of opposite signs that are larger by orders of magnitude,
+   which stalls the Newton iterations of a coupled solution.
 
 The errors of the finite volume operators in the wall cells (the `old`
 columns) are printed for comparison: their normal component

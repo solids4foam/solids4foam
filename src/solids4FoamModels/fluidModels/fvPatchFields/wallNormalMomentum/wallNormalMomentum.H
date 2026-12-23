@@ -71,9 +71,14 @@ Description
     of the patch (e.g. a corner of the Turek-Hron flag) each face takes the
     value from the quadratic fits of the faces on its own side of the edge,
     so that the point has one value per side. Mixing the two sides would
-    give an O(1/h) error on the faces next to the edge. Where the faces do
-    not determine a quadratic fit, the value is extrapolated linearly from
-    the face and its other points instead. On axisymmetric (wedge) meshes
+    give an O(1/h) error on the faces next to the edge. The quadratic terms
+    that the faces do not determine, e.g. the one across a stencil that is
+    two faces wide, between two sharp edges, are left out of the fit: their
+    coefficients would depend on the distortion of the faces only, and make
+    the term arbitrarily sensitive to the velocity. Where the faces do not
+    determine the linear terms either, the value is extrapolated linearly
+    from the face and its other points instead. The term is then not
+    first-order accurate on those faces. On axisymmetric (wedge) meshes
     the point values on a wedge plane are rotated to that plane, and those
     on the axis keep their axial component only. The surface gradient of a
     face is that of the Gauss theorem with the point values.

@@ -9,7 +9,8 @@ IFS=$'\n\t'
 # field on the curved, non-orthogonal, graded wall of an annular sector, in
 # 2-D and 3-D and with a variable viscosity, on the wall of an
 # axisymmetric wedge and round a convex corner of the wall, on a sequence of
-# meshes, and in parallel against serial. See README.md
+# meshes, and in parallel against serial, and checks that its gain is bounded
+# on a bevel two cells wide between sharp edges. See README.md
 # ============================================================
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -178,6 +179,63 @@ function writeCornerMesh()
     }' > "${BLOCK_MESH_DICT}"
 }
 
+# Write the blockMeshDict of a 3-D domain round a ridge of the wall with a
+# bevel that is two cells wide: the normals of the two sides are 50 degrees
+# from that of the bevel (x direction), so both edges of the bevel are sharp.
+# The edges of the bevel are arcs in the planes of the two sides: its width is
+# 2/N at the ends and 15 % larger at mid-depth, so that its two columns of
+# faces are not quite straight. Argument: N (cells along each side)
+function writeBevelMesh()
+{
+    local N=$1
+
+    awk -v N="${N}" 'BEGIN {
+        r = 3.14159265358979/180; z1 = 0.5
+        print "FoamFile\n{\n    version     2.0;\n    format      ascii;"
+        print "    class       dictionary;\n    object      blockMeshDict;\n}\n"
+        print "vertices\n("
+        for (k = 0; k < 2; k++)
+        {
+            w = 1/N
+            # Wall: end of side 1, edges of the bevel, end of side 2
+            x[1] = -w/sin(40*r)*cos(40*r); y[1] = -w
+            x[0] = -1.2*cos(40*r); y[0] = -1.2*sin(40*r)
+            x[2] = x[1]; y[2] = w
+            x[3] = x[0]; y[3] = -y[0]
+            a[0] = -50; a[1] = -25; a[2] = 25; a[3] = 50
+            for (j = 0; j < 2; j++)
+                for (i = 0; i < 4; i++)
+                    printf "    (%.15g %.15g %.15g)\n",
+                        x[i] + 0.5*j*cos(a[i]*r), y[i] + 0.5*j*sin(a[i]*r),
+                        k*z1
+        }
+        print ");\n\nblocks\n("
+        for (i = 0; i < 3; i++)
+            printf "    hex (%d %d %d %d %d %d %d %d) (%d %d %d) %s\n",
+                i + 1, i, i + 4, i + 5, i + 9, i + 8, i + 12, i + 13,
+                (i == 1 ? 2 : N), N/2, N/2, "simpleGrading (1 1 1)"
+        print ");\n\nedges\n("
+        w = 1.15/N
+        for (i = 1; i < 3; i++)
+            printf "    arc %d %d (%.15g %.15g %.15g)\n", i, i + 8,
+                -w/sin(40*r)*cos(40*r), (i == 1 ? -w : w), 0.5*z1
+        print ");\n\nboundary\n("
+        print "    wall\n    {\n        type wall;\n        faces\n        ("
+        for (i = 0; i < 3; i++)
+            printf "            (%d %d %d %d)\n", i, i + 1, i + 9, i + 8
+        print "        );\n    }"
+        print "    outer\n    {\n        type patch;\n        faces\n        ("
+        for (i = 0; i < 3; i++)
+        {
+            printf "            (%d %d %d %d)\n", i + 4, i + 12, i + 13, i + 5
+            printf "            (%d %d %d %d)\n", i, i + 4, i + 5, i + 1
+            printf "            (%d %d %d %d)\n", i + 8, i + 9, i + 13, i + 12
+        }
+        print "            (0 8 12 4)\n            (3 7 15 11)"
+        print "        );\n    }\n);"
+    }' > "${BLOCK_MESH_DICT}"
+}
+
 # Run one mesh; prints the result line of the application
 function runCase()
 {
@@ -198,6 +256,9 @@ function runCase()
         elif [[ "${DIM}" == "corner" ]]
         then
             writeCornerMesh "${N}"
+        elif [[ "${DIM}" == "bevel" ]]
+        then
+            writeBevelMesh "${N}"
         else
             writeBlockMesh "${N}" "${DIM}"
         fi
@@ -333,6 +394,24 @@ awk -v c="$(order cornerLinf "${LINES[n-2]}" "${LINES[n-1]}")" \
     'BEGIN { exit !(c >= 0.8) }' \
     || failed "2-D convex corner: order of the error next to the corner"
 LINESCORNER=("${LINES[@]}")
+
+# Ridge of the wall with a bevel two cells wide. The faces of the bevel have
+# only one other column of faces on their side of the sharp edges, which does
+# not determine the quadratic term across the bevel: its coefficient depends
+# on the distortion of the two columns only, and is unbounded as they become
+# straight. The term is left out of their fits, so that the gain of the
+# evaluation is of order one on every mesh
+echo "3-D bevel two cells wide"
+echo "3-D bevel two cells wide" >> "${CHECKS}"
+for N in 8 16 32 64
+do
+    LINE="$(runCase "bevel-n${N}" "${N}" bevel "")"
+    echo "${LINE}" >> "${CHECKS}"
+    echo "  N ${N}: gain $(value gain "${LINE}")" \
+        "cornerLinf $(value cornerLinf "${LINE}")" | tee -a "${CHECKS}"
+    awk -v g="$(value gain "${LINE}")" 'BEGIN { exit !(g > 0 && g < 10) }' \
+        || failed "3-D bevel, N ${N}: gain of the evaluation"
+done
 
 # Parallel against serial: the processor boundary crosses the wall. In 2-D
 # it is away from the edges of the wall patch; in 3-D it also crosses the
