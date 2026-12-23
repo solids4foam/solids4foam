@@ -807,6 +807,25 @@ In case that `$FOAM_MPI` is set to `msmpi`, `mpirun` is replaced with `msmpi`.
 
 ---
 
+## `solids4foam::subsetMesh()`
+
+- **Function purpose**
+  Replaces the mesh of the case in the current directory with the cells of a
+  cell set. `foam-extend` writes the new mesh to `constant/setSubset` and leaves
+  `constant/polyMesh` as it is; the function moves the new mesh into place
+  there. It returns a non-zero status on failure.
+
+- **Function arguments**
+  Name of the cell set to keep, and name of the patch for the exposed faces
+
+- **Example of usage**
+
+  ```bash
+  solids4Foam::subsetMesh keepCells outlet || exit 1
+  ```
+
+---
+
 ## `solids4foam::requireGnuSed()`
 
 The case-format conversion functions rely on GNU `sed`, in particular on

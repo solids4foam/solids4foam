@@ -2034,10 +2034,15 @@ release. For complete commit-level details and contributor information, see the
   `solids4FoamScripts.sh` sets `SOLIDS4FOAM_ROOT` to the source tree it was
   built from. If the source tree is not found, the build stops and says to set
   `SOLIDS4FOAM_ROOT`, where it failed before with errors such as "undeclared
-  identifier 'mathematicalConstant'" (#693).
+  identifier 'mathematicalConstant'" (#693). The `Allrun` scripts of
+  `decayingTaylorGreenVortex`, `contactPatchTest`, `curvedCantilever`,
+  `hotCylinder`, `squarePlate`, `manufacturedSolution` (hyperelasticity) and
+  `LandEtAl2015/problem3` now stop when their library or utility does not
+  build.
 - `cylinderInChannel`: `./Allrun shortOutlet` runs on the short channel with
   foam-extend too. It ran on the full channel there, so no flow came back
-  through the outlet (#733).
+  through the outlet (#733). The new `solids4Foam::subsetMesh` in
+  `solids4FoamScripts.sh` puts the reduced mesh in place on every variant.
 - `narrowTmember`: `./Allrun segregated` has its own `system/fvSolution`. It
   stopped with "Unknown symmetric matrix solver type petsc" (#882).
 - `twistingHemisphere`: the README gives the results of the current solver.

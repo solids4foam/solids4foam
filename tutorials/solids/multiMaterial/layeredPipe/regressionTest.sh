@@ -1246,6 +1246,23 @@ run_inclusion_plate_arm() {
         fi
     done
 
+    # Cells of the plate, without those of the slot
+    local cells=1440
+    local n
+    [[ "${plate}" == slot ]] && cells=1420
+    for d in "${serial}" "${parallel}"; do
+        n=$(grep -o 'nCells:[ ]*[0-9]*' "${d}/constant/polyMesh/owner" \
+            2>/dev/null | grep -o '[0-9]*$') || n=""
+        if [[ "${n}" != "${cells}" ]]
+        then
+            echo "FAIL: ${arm}: the mesh of $(basename "${d}") has '${n}'" \
+                "cells, not ${cells}"
+            failures=$((failures + 1))
+            return
+        fi
+    done
+    echo "PASS: ${arm}: ${cells} cells"
+
     if [[ ! -d "${parallel}/processor1" ]]
     then
         echo "FAIL: ${arm}: did not run in parallel"
@@ -1310,7 +1327,7 @@ cellSet keep invert
 SETEOF
 
     sed -i.bak \
-        -e 's/^solids4Foam::runApplication setsToZones$/solids4Foam::runApplication subsetMesh keep -patch topAndBottom -overwrite/' \
+        -e 's/^solids4Foam::runApplication setsToZones$/solids4Foam::subsetMesh keep topAndBottom || exit 1/' \
         "${dir}/Allrun"
     rm -f "${dir}/Allrun.bak"
 }

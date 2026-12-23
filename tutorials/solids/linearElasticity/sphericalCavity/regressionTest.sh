@@ -178,7 +178,7 @@ run_parallel_case() {
         solids4Foam::convertCaseFormat .
 
         echo "Compiling libraries..."
-        (cd src && bash ./Allwmake -s)
+        (cd src && bash ./Allwmake -s) || exit 1
 
         mv 0 0.tmp
         solids4Foam::runApplication gmsh -3 -format msh2 sphericalCavity.geo

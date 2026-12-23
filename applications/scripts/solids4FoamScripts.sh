@@ -1934,6 +1934,35 @@ function solids4Foam::runApplication()
 
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# subsetMesh
+#     Replaces the mesh of the case in the current directory with the cells of a
+#     cell set. "subsetMesh -overwrite" does this on OpenFOAM; on foam-extend
+#     it writes the new mesh to constant/setSubset and leaves
+#     constant/polyMesh as it is, so the new mesh is then moved into place.
+#     Returns a non-zero status on failure.
+# Arguments:
+#     1: Name of the cell set to keep
+#     2: Name of the patch for the exposed faces
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::subsetMesh()
+{
+    solids4Foam::runApplication subsetMesh -overwrite "$1" -patch "$2" \
+        || return 1
+
+    if [[ "$(solids4Foam::foamFlavour)" == "foamextend" ]]
+    then
+        if [[ ! -f constant/setSubset/polyMesh/points ]]
+        then
+            echo "subsetMesh did not write constant/setSubset/polyMesh"
+            return 1
+        fi
+        \rm -rf constant/polyMesh || return 1
+        \mv constant/setSubset/polyMesh constant/polyMesh || return 1
+        \rm -rf constant/setSubset system/setSubset 0/setSubset
+    fi
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # getNumberOfProcessors
 #      Extract 'numberOfSubdomains' from system/decomposeParDict
 #      (or alternative location). Copied from OpenFOAM-v2012 and adapted to

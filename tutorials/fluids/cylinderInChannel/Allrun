@@ -112,26 +112,10 @@ then
         || exit 1
     \mv 0 0.subsetMesh
     rc=0
-    solids4Foam::runApplication subsetMesh -overwrite keepCells \
-        -patch outlet || rc=$?
-    # foam-extend also writes the cell and point maps to 0/setSubset
+    solids4Foam::subsetMesh keepCells outlet || rc=$?
     \rm -rf 0
     \mv 0.subsetMesh 0
     [[ ${rc} -eq 0 ]] || exit 1
-
-    # foam-extend writes the short mesh to constant/setSubset and leaves the
-    # mesh of the full channel in constant/polyMesh
-    if [[ $(solids4Foam::foamFlavour) == "foamextend" ]]
-    then
-        if [[ ! -f constant/setSubset/polyMesh/points ]]
-        then
-            echo "subsetMesh did not write constant/setSubset/polyMesh"
-            exit 1
-        fi
-        \rm -rf constant/polyMesh
-        \mv constant/setSubset/polyMesh constant/polyMesh
-        \rm -rf constant/setSubset system/setSubset
-    fi
 fi
 
 # Run the solver
