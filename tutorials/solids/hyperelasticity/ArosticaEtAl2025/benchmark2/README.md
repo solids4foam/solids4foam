@@ -99,8 +99,8 @@ default.
 ./Allclean
 ```
 
-For a Slurm run, set `numberOfSubdomains` in `system/decomposeParDict`
-to the allocated MPI rank count before running `Allrun`.
+A parallel run uses the number of processes given by `numberOfSubdomains` in
+`system/decomposeParDict`.
 
 The reference curves in `verification/reference/{coarse,fine}` are the
 participants' submitted solutions from the toolkit [2] (MIT licence).
