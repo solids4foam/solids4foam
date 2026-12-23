@@ -343,6 +343,10 @@ release. For complete commit-level details and contributor information, see the
   agree with their recorded references. The per-block test needs about the
   same number of Newton iterations per step in the first three, and 2.3 to
   3 instead of 2 in the last four, whose solid residual it now converges.
+- `stencilOverSampleFactor` (default 1.5) and `stencilDistanceTolerance`
+  (default 1e-8), optional entries of the high-order reconstruction schemes in
+  `highOrderCoeffs`, set how many candidate cells a least-squares stencil is
+  chosen from and when two cells count as equally distant.
 - Added the `pointLeastSquares` high-order reconstruction scheme: the stored
   cell values are point values at the cell centres, one polynomial per cell
   is fitted to them and evaluated at the face quadrature points. It is
@@ -1974,6 +1978,10 @@ release. For complete commit-level details and contributor information, see the
   the solid interface acceleration only to discard it, and the log no longer
   prints "Setting acceleration at fluid side of the interface". The
   `elasticWallPressure` acceleration update is unaffected.
+- **Breaking:** the `displacementOrTraction` boundary condition, which no
+  tutorial or test used, is removed. It ignored `tractionSeries`, could not be
+  restarted, and was not enforced with PETSc SNES. See the upgrade notes for
+  the conditions to use instead (#511).
 - **Breaking:** the `vertexCentredNonLinTotalLagGeometry` solid model is
   removed, on every fork. No tutorial selected it, and it did not run: an
   attempt to give it a tutorial failed inside the PETSc solve.
@@ -2279,6 +2287,23 @@ release. For complete commit-level details and contributor information, see the
   grad(U)"; it now calculates the gradient itself when none is registered.
   Results with the solids4foam fluid models, which register `grad(U)`, are
   unchanged.
+- `linearElasticMisesPlastic` and `neoHookeanElasticMisesPlastic` return to
+  the right yield stress outside the range of a two-point hardening table
+  (#920). They used the slope of the table past its ends, so with
+  `outOfBounds clamp` or `warn` the stress was too high: by 20% in a check
+  with a slope of 10 GPa and a table that ends at a plastic strain of 0.01,
+  and by 30% in one large step. `outOfBounds error` did not stop the run in
+  the step that passed the end. Cases whose plastic strain stays within the
+  table are unchanged, except as in the next entry. The new test application
+  `Test-misesPlasticHardeningTable` checks both laws.
+- `neoHookeanElasticMisesPlastic` multiplies the slope of a two-point
+  hardening table by `J` in its closed-form return, as it does the yield
+  stress. Results change slightly for cases with a sloping two-point table
+  where `J` differs from 1: with a slope of 10 GPa, the stress in a check
+  changes by 0.02% at `J = 1.003` and by 0.12% at `J = 1.02`. Tables of three
+  or more points, and of constant yield stress, are not affected. The law
+  also warns when its plasticity Newton loop reaches `NewtonMaxIter`; the
+  warning was never printed.
 - The `tutorials/Alltest` smoke test also limits the solver settings in the
   variants of `fvSolution` and `solidProperties`, such as
   `solidProperties.segregated`. A case whose `Allrun` copied a variant over
@@ -2408,6 +2433,20 @@ release. For complete commit-level details and contributor information, see the
   `|N|^2` of a unit fibre direction is not exactly 1 in floating point, and
   `HolzapfelGasserOgdenElastic` now normalises its fibre directions.
 
+- The segregated solid models stop with an error if the residual, the step or
+  the solution is NaN or infinite, whatever `stopOnError` is. A NaN residual
+  leaves the solution unchanged, so the step norm was zero and passed as
+  converged, and the run ended normally with wrong results (#469). The
+  fluid-solid and thermal coupling residuals are checked too.
+- `fixedDisplacementZeroShear` converges at finite strain with PETSc SNES in
+  `nonLinearGeometryUpdatedLagrangian`: the residual updates the boundary
+  conditions again after the stress, as the other models do (#386).
+- `normalDisplacementZeroShear` is treated as `fixedDisplacementZeroShear` in
+  every solid model. The finite-strain models and `meshMotionTotalDisplacement`
+  left a shear force on the patch, which gave wrong results without a warning,
+  and the `leastSquaresS4f` gradient used its boundary value, so PETSc SNES
+  diverged. Results of cases that use this condition change, also with small
+  strains.
 - `IQNILS`: the `preciceStyleCouplingQR` least-squares solve, per interface
   and with `combinedCouplingSystem`, had the wrong sign and moved the interface
   away from the fixed point. With `residualSumPreconditioning`, the residual
@@ -2530,6 +2569,16 @@ release. For complete commit-level details and contributor information, see the
   reconstructed and continued in serial. The state files were looked for in
   `<time>/` rather than `<time>/<region>/`, so such a restart stopped, saying
   that the state was not there.
+- On OpenFOAM.com meshes with standard processor patches,
+  `leastSquaresS4f` now includes point-connected neighbours across processor
+  boundaries when it widens the cell gradient stencil. This makes the wide
+  stencil reproduce the serial gradient on decomposed tetrahedral meshes.
+  On meshes with other coupled patches, such as cyclic patches, a parallel run
+  warns once that the gradient of these cells depends on the decomposition.
+  When the points move, only the neighbour cell centres are exchanged again:
+  the stencil is rebuilt when the topology changes. The `sphericalCavity`
+  regression test compares the serial and the two-processor gradients, with one
+  material, with two, and on a moved mesh.
 - On a restart, the warning that an `elasticWallPressure` (Robin) interface is
   used with relaxed or accelerated coupling was issued for `fixedRelaxation`
   with `relaxationFactor 1` too, as the check ran during the construction of
@@ -2642,6 +2691,20 @@ release. For complete commit-level details and contributor information, see the
   change for such cases; symmetry planes through the origin and scalar
   gradients are unaffected. A cell whose centre lies in the plane of its
   symmetry face is now a fatal error instead of a division by zero.
+- The high-order least-squares schemes no longer deadlock in parallel when the
+  processor patches of the ranks are in a cyclic order, e.g. three ranks that
+  border each other with the orders 0: (1 2), 1: (2 0) and 2: (0 1). Their
+  exchange of reconstructions across processor patches sent and received one
+  patch at a time; every rank now sends on all of its processor patches before
+  receiving on any. On foam-extend, the least-squares interpolation from cells
+  to points (`newLeastSquaresVolPointInterpolation`), which the solid models
+  use there for the point displacement, exchanged its processor-boundary
+  addressing in the same way and deadlocked with the same order; it now also
+  sends before it receives. The results are unchanged. OpenFOAM.com's
+  `decomposePar` writes the patches in ascending order, which never
+  deadlocked; foam-extend's need not be ascending. The `plateHole` regression
+  test runs `kExactLeastSquares` and `movingLeastSquares` on three ranks with
+  the processor patches in a cyclic order, within a time limit.
 
 ### Upgrade notes
 
@@ -2703,6 +2766,15 @@ details, most of them marked **Breaking**.
     foam-extend's own `dynamicBodyFvMesh`, which reads the same entries, and
     rename `newDynamicBodyFvMeshCoeffs` to `dynamicBodyFvMeshCoeffs` in
     `constant/dynamicMeshDict`.
+- **Removed boundary condition.** `displacementOrTraction` is removed, and a
+  case selecting it stops with an unknown patch field type. Use
+  `solidTraction` for a traction, `fixedDisplacement` for a displacement, and
+  `fixedDisplacementZeroShear` or `normalDisplacementZeroShear` for a normal
+  displacement with zero shear traction. A patch that combined them by face
+  must be split. There is no replacement for the other mixed cases, such as a
+  tethered boundary, with one tangential displacement component fixed and
+  the traction given in the others, or a normal traction with a fixed
+  tangential displacement (#511).
 - **Convergence entries and output (#606).** No solid model reads
   `solutionTolerance` or `alternativeTolerance` any more.
   - `linearGeometryTotalDisplacement`,

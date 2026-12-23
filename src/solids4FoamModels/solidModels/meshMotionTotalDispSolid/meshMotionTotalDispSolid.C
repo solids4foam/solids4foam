@@ -26,6 +26,7 @@ License
 #include "addToRunTimeSelectionTable.H"
 #include "solidTractionFvPatchVectorField.H"
 #include "fixedDisplacementZeroShearFvPatchVectorField.H"
+#include "normalDisplacementZeroShearFvPatchVectorField.H"
 #include "symmetryFvPatchFields.H"
 #include "slipFvPatchFields.H"
 #include "compatibilityFunctions.H"
@@ -178,6 +179,7 @@ void meshMotionTotalDispSolid::enforceTractionBoundaries
         else if
         (
             isA<fixedDisplacementZeroShearFvPatchVectorField>(DPatch)
+         || isA<normalDisplacementZeroShearFvPatchVectorField>(DPatch)
          || isA<symmetryFvPatchVectorField>(DPatch)
          || isA<slipFvPatchVectorField>(DPatch)
         )
@@ -298,7 +300,7 @@ bool meshMotionTotalDispSolid::evolveImplicitSegregated()
         solidModel::setCellDisps(DEqn);
 
         // Solve the linear system and store the residual
-        currentResidualNorm = mag(DEqn.solve().initialResidual());
+        currentResidualNorm = solveResidualNorm(DEqn);
 
         // Norm of the solution correction
         deltaXNorm =

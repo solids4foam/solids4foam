@@ -124,15 +124,6 @@ private:
             const List<Field<Type>>& remoteField
         ) const;
 
-        //- Exchange reconstructed values across a processor patch
-        template<class Type>
-        void exchangeProcessorPatchField
-        (
-            const processorFvPatch& procPatch,
-            const Field<Type>& sendField,
-            Field<Type>& receiveField
-        ) const;
-
         //- Evaluate owner- and neighbour-side values at face centres
         template<class Type>
         void evaluateFaceCentreValues

@@ -24,9 +24,10 @@ Description
 
     The candidates of a face stencil are collected by a layered walk
     through cell neighbours, from the face's cells, until there are enough
-    of them; the stencil is then the nearest of them to the face centre,
-    with any candidate as near as the last one within a relative tolerance,
-    so that cells at equal distances are all in the stencil or all out.
+    of them (stencilOverSampleFactor times the stencil size); the stencil is
+    then the nearest of them to the face centre, with any candidate as near as
+    the last one within a relative tolerance (stencilDistanceTolerance), so
+    that cells at equal distances are all in the stencil or all out.
     With more than one material the walk keeps to one connected region of
     one material.
 
@@ -78,6 +79,7 @@ namespace Foam
 {
 
 // Forward Declarations
+class dictionary;
 class fvMesh;
 
 
@@ -96,6 +98,14 @@ class leastSquaresStencil
         //- First halo depth is multiplied with this number to get estimation
         //  of multi-layer thickness
         const scalar haloDepthScale_;
+
+        //- Relative tolerance on the squared distance within which cells are
+        //  equally distant, and so all in a stencil or all out
+        const scalar stencilDistanceTolerance_;
+
+        //- The cell layers of a face stencil are collected until there are
+        //  this many times N_ candidates
+        const scalar stencilOverSampleFactor_;
 
         //- Stencil size for faces
         const label N_;
@@ -273,8 +283,6 @@ class leastSquaresStencil
         labelList buildFacesStencil
         (
             const label faceI,
-            const scalar relTol = 1e-8,
-            const scalar overSampleFactor = 1.5,
             const label stencilRegion = -1
         ) const;
 
@@ -286,8 +294,7 @@ class leastSquaresStencil
         (
             const label faceI,
             const label stencilRegion,
-            const label nbOfCandidates,
-            const scalar relTol
+            const label nbOfCandidates
         ) const;
 
         //- Filter unused cells and store cells IDs and their cell centres
@@ -309,16 +316,21 @@ class leastSquaresStencil
         ) const;
 
         //- Calculate cells stencil
-        void calcCellsStencil(const scalar relTol = 1e-8) const;
+        void calcCellsStencil() const;
 
 public:
 
     TypeName("leastSquaresStencil");
 
     // Constructors
+
+    //- Construct from the mesh, the dictionary of the reconstruction scheme,
+    //  which may hold stencilDistanceTolerance and stencilOverSampleFactor,
+    //  the halo depth scale and the stencil sizes
     leastSquaresStencil
     (
         const fvMesh& mesh,
+        const dictionary& dict,
         const scalar haloDepthScale,
         const label N,
         const label Nc

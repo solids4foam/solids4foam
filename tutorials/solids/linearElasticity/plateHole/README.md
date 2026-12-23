@@ -198,6 +198,14 @@ for example:
 ./Allrun highOrder parallel
 ```
 
+`regressionTest.sh` also runs the high-order approach on three processors
+whose processor patches are in a cyclic order: each processor borders the other
+two, and after `decomposePar` the two processor patches of a processor are
+swapped where needed, so that processor 0 lists processor 1 first, processor 1
+lists processor 2 first and processor 2 lists processor 0 first. The run is
+bounded in time, so that an exchange between processors that deadlocks with
+this order fails the test instead of blocking it.
+
 The script also supports pressure-displacement solution options (foam-extend
 only):
 

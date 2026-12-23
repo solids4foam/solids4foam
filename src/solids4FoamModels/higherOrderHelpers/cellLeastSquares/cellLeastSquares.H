@@ -96,6 +96,9 @@ class cellLeastSquares
         //- Halo depth scaling used when building the stencil
         const scalar haloDepthScale_;
 
+        //- Scheme dictionary, from which the stencil reads its settings
+        const dictionary dict_;
+
         //- Weight function coefficients dictionary
         const dictionary weightFunctionCoeffs_;
 
@@ -336,15 +339,6 @@ class cellLeastSquares
             const GeometricField<Type, fvPatchField, volMesh>& vf,
             const label cellID,
             const point& x
-        ) const;
-
-        //- Exchange a field across a processor patch
-        template<class Type>
-        void exchangeProcessorPatchField
-        (
-            const processorFvPatch& procPatch,
-            const Field<Type>& sendField,
-            Field<Type>& receiveField
         ) const;
 
         //- Calculate the first, second and third derivatives of a field at

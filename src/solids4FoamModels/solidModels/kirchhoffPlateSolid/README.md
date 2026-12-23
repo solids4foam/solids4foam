@@ -131,7 +131,7 @@ models, applied to `M` and to `w` separately:
 | `sTol` | `1e-10` | Change in a field relative to the field, as L2 norms |
 | `divTol` | `1e6` | Stop if a residual exceeds this times the largest earlier |
 | `nCorrectors` | `10000` | Maximum number of outer correctors |
-| `stopOnError` | `yes` | Stop on divergence or at `nCorrectors` |
+| `stopOnError` | `yes` | Stop on divergence or at `nCorrectors` (NaN always) |
 | `infoFrequency` | `100` | Frequency for solver progress output |
 
 A field passes when any of `rTol`, `aTol` and `sTol` is met, and the loop
