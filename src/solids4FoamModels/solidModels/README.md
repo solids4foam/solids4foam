@@ -322,6 +322,26 @@ the specific solution algorithms:
   correction manner. These semi-coupled approaches are similar to the coupled
   approaches used in fluid solvers, e.g. `pUCoupledFoam` in foam-extend.
 
+### Under-Relaxation of the Segregated Approach
+
+The outer iterations can be under-relaxed in two ways in
+`system/fvSolution`:
+
+- `relaxationFactors/fields` relaxes the displacement after each solution of
+  the linear system.
+- `relaxationFactors/equations` relaxes the linear system itself. It adds to the
+  diagonal, so it can stabilise cases with contact.
+
+Prefer the first, and add the second only when a case does not converge without
+it. On OpenFOAM.com and OpenFOAM.org, an `equations` entry for `D` or `DD` with
+any factor, even `1`, also slows down the displacement components that a patch
+leaves free when it fixes only some of them, such as a symmetry plane or
+`fixedDisplacementZeroShear`. OpenFOAM's `fvMatrix::relax` adds the largest of
+the boundary coefficients to all components of the diagonal and removes only
+the smallest. In the `stripFooting` tutorial, a `D` equation factor of `0.999`
+or `1` increases the number of outer iterations by a factor of about twenty. The
+converged solution is the same. foam-extend does not show this slowdown.
+
 ```note
 Most solid models in solids4foam are discretised using the cell-centred finite
  volume method; however, vertex-centred solid models are also available.

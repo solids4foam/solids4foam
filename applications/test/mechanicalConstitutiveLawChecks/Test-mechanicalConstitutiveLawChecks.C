@@ -34,6 +34,7 @@ Description
             linear          yes;    // optional, default no; small strain
             referenceChecks no;     // optional, default yes: checks 1-3
             yieldBounds     (243e6 600e6);  // optional: check 6
+            mohrCoulomb     yes;    // optional, default no: check 7
             fields          { T T [0 0 0 1 0 0 0] 0; }  // optional
             law             { type ...; ... }
         }
@@ -65,6 +66,13 @@ Description
          a finite-strain one, as a Kirchhoff stress - lies between the initial
          yield stress and the last of its hardening table. This is what runs
          the return mapping.
+      7. For a law marked mohrCoulomb, the return mapping gives back stresses
+         chosen on each part of the yield surface - the plane, both edges and
+         the apex - from trial stresses built with the flow rule: the chosen
+         stress plus the elastic stress of a plastic strain along the flow
+         directions of the active planes, with positive multipliers. The
+         principal stresses are of mixed sign or all compressive, some are
+         equal, and each state is checked along the axes and rotated.
 
     Every law is checked for a stiffness that is positive and finite and a
     stress that is not zero under load, so that a law that is never reached
@@ -258,6 +266,64 @@ public:
         return C;
     }
 };
+
+
+//- The largest error in the stress returned by a Mohr-Coulomb law, relative to
+//  the cohesion, for a principal trial stress whose return is known. The trial
+//  is applied as an elastic strain, along the axes and rotated
+scalar mohrCoulombReturnError
+(
+    lawProbe& probe,
+    const vector& trial,
+    const vector& expected,
+    const scalar E,
+    const scalar nu,
+    const scalar cohesion
+)
+{
+    const scalar trTrial = trial.x() + trial.y() + trial.z();
+    const vector strain
+    (
+        ((1 + nu)*trial - nu*trTrial*vector(1, 1, 1))/E
+    );
+
+    scalar err = 0;
+
+    // The second rotation is a permutation of the axes
+    const scalar degree = Foam::atan(1.0)/45;
+    const tensor Q[3] =
+    {
+        tensor(I),
+        tensor(0, 0, 1, 1, 0, 0, 0, 1, 0),
+        rotation(vector(1, 2, 3), 40*degree)
+    };
+
+    for (label i = 0; i < 3; ++i)
+    {
+        const tensor gradD
+        (
+            Q[i]
+          & tensor(strain.x(), 0, 0, 0, strain.y(), 0, 0, 0, strain.z())
+          & Q[i].T()
+        );
+        const symmTensor sigmaExpected
+        (
+            symm
+            (
+                Q[i]
+              & tensor
+                (
+                    expected.x(), 0, 0, 0, expected.y(), 0, 0, 0, expected.z()
+                )
+              & Q[i].T()
+            )
+        );
+
+        err = max(err, mag(probe.stress(gradD) - sigmaExpected)/cohesion);
+    }
+
+    return err;
+}
 
 } // End anonymous namespace
 
@@ -536,6 +602,206 @@ int main(int argc, char *argv[])
                 name,
                 "past yield, the equivalent stress lies within yieldBounds",
                 sigmaEq, bounds[1]
+            );
+        }
+
+        // 7. The Mohr-Coulomb return, onto each part of the yield surface
+        if (spec.lookupOrDefault<Switch>("mohrCoulomb", false))
+        {
+            const dictionary& lawDict = spec.subDict("law");
+
+            const scalar E = dimensionedScalar(lawDict.lookup("E")).value();
+            const scalar nu = dimensionedScalar(lawDict.lookup("nu")).value();
+            const scalar c =
+                dimensionedScalar(lawDict.lookup("cohesion")).value();
+            const scalar degree = Foam::atan(1.0)/45;
+            const scalar sinPhi =
+                Foam::sin
+                (
+                    degree
+                   *dimensionedScalar(lawDict.lookup("frictionAngle")).value()
+                );
+            const scalar sinPsi =
+                Foam::sin
+                (
+                    degree
+                   *dimensionedScalar(lawDict.lookup("dilationAngle")).value()
+                );
+
+            // Yield: k*sigma1 - sigma3 = h, with sigma1 >= sigma2 >= sigma3
+            const scalar k = (1 + sinPhi)/(1 - sinPhi);
+            const scalar m = (1 + sinPsi)/(1 - sinPsi);
+            const scalar h = 2*c*Foam::sqrt(k);
+            const scalar apex = h/(k - 1);
+
+            // The elastic stress of a unit plastic multiplier on the plane of
+            // sigma1 and sigma3, of sigma2 and sigma3 (active as well where
+            // sigma1 = sigma2), and of sigma1 and sigma2 (where
+            // sigma2 = sigma3)
+            const scalar mu = E/(2*(1 + nu));
+            const scalar lambda = nu*E/((1 + nu)*(1 - 2*nu));
+            const vector ones(1, 1, 1);
+            const vector flow13(2*mu*vector(m, 0, -1) + lambda*(m - 1)*ones);
+            const vector flow23(2*mu*vector(0, m, -1) + lambda*(m - 1)*ones);
+            const vector flow12(2*mu*vector(m, -1, 0) + lambda*(m - 1)*ones);
+
+            // A plastic multiplier that gives a stress of the order of the
+            // cohesion
+            const scalar l = 0.3*c/mu;
+
+            // The largest principal stress: tensile, with sigma3 = -h/2, then
+            // compressive
+            const scalar sigma1[2] =
+            {
+                0.5*h/k,
+                -c
+            };
+            const char* sign[2] =
+            {
+                "mixed-sign",
+                "compressive"
+            };
+
+            for (label i = 0; i < 2; ++i)
+            {
+                const scalar s1 = sigma1[i];
+                const scalar s3 = k*s1 - h;
+                const word signName(sign[i]);
+
+                const vector plane(s1, 0.7*s1 + 0.3*s3, s3);
+                const vector edge12(s1, s1, s3);
+                const vector edge23(s1, s3, s3);
+
+                const scalar errPlane = mohrCoulombReturnError
+                (
+                    probe, plane + l*flow13, plane, E, nu, c
+                );
+                check
+                (
+                    errPlane <= 1e-8,
+                    name,
+                    "return to the plane, " + signName + ", |error|/c",
+                    errPlane, 1e-8
+                );
+
+                const scalar errEdge12 = mohrCoulombReturnError
+                (
+                    probe, edge12 + l*flow13 + 0.4*l*flow23, edge12, E, nu, c
+                );
+                check
+                (
+                    errEdge12 <= 1e-8,
+                    name,
+                    "return to the edge sigma1 = sigma2, " + signName
+                  + ", |error|/c",
+                    errEdge12, 1e-8
+                );
+
+                const scalar errEdge23 = mohrCoulombReturnError
+                (
+                    probe, edge23 + l*flow13 + 0.4*l*flow12, edge23, E, nu, c
+                );
+                check
+                (
+                    errEdge23 <= 1e-8,
+                    name,
+                    "return to the edge sigma2 = sigma3, " + signName
+                  + ", |error|/c",
+                    errEdge23, 1e-8
+                );
+
+                // No flow on the second plane: the trial stress is on the
+                // boundary between the regions of the plane and the edge
+                const scalar errBoundary = max
+                (
+                    mohrCoulombReturnError
+                    (
+                        probe, edge12 + l*flow13, edge12, E, nu, c
+                    ),
+                    mohrCoulombReturnError
+                    (
+                        probe, edge23 + l*flow13, edge23, E, nu, c
+                    )
+                );
+                check
+                (
+                    errBoundary <= 1e-8,
+                    name,
+                    "return from between the plane and an edge, " + signName
+                  + ", |error|/c",
+                    errBoundary, 1e-8
+                );
+
+                // Equal multipliers give equal principal trial stresses
+                const scalar errEqual12 = mohrCoulombReturnError
+                (
+                    probe, edge12 + l*(flow13 + flow23), edge12, E, nu, c
+                );
+                check
+                (
+                    errEqual12 <= 1e-8,
+                    name,
+                    "return with equal sigma1 and sigma2, " + signName
+                  + ", |error|/c",
+                    errEqual12, 1e-8
+                );
+
+                const scalar errEqual23 = mohrCoulombReturnError
+                (
+                    probe, edge23 + l*(flow13 + flow12), edge23, E, nu, c
+                );
+                check
+                (
+                    errEqual23 <= 1e-8,
+                    name,
+                    "return with equal sigma2 and sigma3, " + signName
+                  + ", |error|/c",
+                    errEqual23, 1e-8
+                );
+            }
+
+            // On the boundaries between the edges and the apex
+            const scalar errEdgeApex = max
+            (
+                mohrCoulombReturnError
+                (
+                    probe,
+                    apex*ones + l*flow13 + 0.4*l*flow23,
+                    apex*ones, E, nu, c
+                ),
+                mohrCoulombReturnError
+                (
+                    probe,
+                    apex*ones + l*flow13 + 0.4*l*flow12,
+                    apex*ones, E, nu, c
+                )
+            );
+            check
+            (
+                errEdgeApex <= 1e-8,
+                name, "return from between an edge and the apex, |error|/c",
+                errEdgeApex, 1e-8
+            );
+
+            // Beyond the apex, where neither the plane nor an edge has a
+            // return: with unequal and with equal principal stresses
+            const scalar errApex = max
+            (
+                mohrCoulombReturnError
+                (
+                    probe,
+                    3*apex*ones + 0.1*c*vector(1, 0.3, -1),
+                    apex*ones, E, nu, c
+                ),
+                mohrCoulombReturnError
+                (
+                    probe, 3*apex*ones, apex*ones, E, nu, c
+                )
+            );
+            check
+            (
+                errApex <= 1e-8,
+                name, "return to the apex, |error|/c", errApex, 1e-8
             );
         }
     }

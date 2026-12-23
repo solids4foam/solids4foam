@@ -84,8 +84,8 @@ scheme is used in time.
 By default the fluid and the membrane are solved together with the
 quasi-monolithic Newton coupling; see
 [Quasi-monolithic coupling](#quasi-monolithic-coupling) below. It needs
-OpenFOAM.com, so on OpenFOAM.org and foam-extend the default is the partitioned
-case. The rest of this section describes the partitioned case.
+OpenFOAM.com, so on OpenFOAM.org the default is the partitioned case. The rest
+of this section describes the partitioned case.
 
 The partitioned case uses the
 `nonLinearGeometryTotalLagrangianTotalDisplacement` solid model. Its default
@@ -121,10 +121,7 @@ $$\Delta t = 0.2$$ s by about 3 mm per period, which halves the smallest cell
 volume by $$t = 70$$ s. The fluid solves then need more and more outer
 correctors until they no longer converge, and runs of this mesh stopped between
 $$t = 69$$ and 120 s (#891). The drift falls roughly in proportion to the time
-step. On foam-extend, where displacement-based mesh motion is not supported in
-FSI, `Allrun` selects `velocityLaplacian`, and the mesh slides along the side
-walls (`slip` for `walls` in `0/fluid/pointMotionU`); fixed walls have not been
-tested there.
+step.
 
 In each coupling iteration the non-final PIMPLE outer correctors are
 under-relaxed (pressure 0.3, velocity 0.7) and repeated, up to 30 times, until
@@ -141,11 +138,7 @@ do on the 96 x 96 and 128 x 128 meshes of the verification study. Raising the
 limit to 100, also with ten times tighter tolerances, changes the midpoint
 peak, trough and mean by at most 0.002% on the members checked. With fixed side
 walls and every measure required, the coupling stalls near the midpoint peaks
-on the 96 x 96 and 128 x 128 meshes; see `verification/README.md`. On
-foam-extend, `Allrun` selects the four unrelaxed outer correctors instead
-(`system/fluid/fvSolution.unrelaxed`), because there `pimpleFluid` does not
-select the `pFinal` and `UFinal` factors and would relax the final corrector
-too (#795).
+on the 96 x 96 and 128 x 128 meshes; see `verification/README.md`.
 
 ---
 
@@ -156,7 +149,7 @@ The tutorial case is located at
 with the `Allrun` script:
 
 ```bash
-./Allrun                      # quasi-monolithic (IQN-ILS on other forks)
+./Allrun                      # quasi-monolithic (IQN-ILS on OpenFOAM.org)
 ./Allrun monolithic highOrder # quasi-monolithic, high-order solid
 ./Allrun iqnils               # partitioned IQN-ILS, high-order solid
 ./Allrun standard             # partitioned IQN-ILS, standard solid
@@ -179,18 +172,18 @@ history, which is written to
 
 The case requires solids4foam built with PETSc. The quasi-monolithic coupling
 also needs PETSc built with hypre: without it, `./Allrun` skips the case, and
-`./Allrun iqnils` still runs. The partitioned case runs on all
-three forks, but the results differ between them. At t = 5 s, the end of the
-regression test, OpenFOAM.com gives a midpoint displacement of 0.1377 m and
+`./Allrun iqnils` still runs. The partitioned case also runs on OpenFOAM.org,
+with slightly different results: at t = 5 s, the end of the regression test,
+OpenFOAM.com gives a midpoint displacement of 0.1377 m and
 OpenFOAM-9 0.1372 m in CI. With the mesh sliding along the side walls and
 unrelaxed PIMPLE settings, OpenFOAM-9 gave 0.1360-0.1373 m depending on the
-machine. foam-extend 4.1, which runs with the
-unrelaxed outer correctors until #795 is fixed, and with `velocityLaplacian`
-and sliding side walls, gives 0.1326 m and a vertical force about 0.08 of that
-on the other forks. The difference includes the side-wall condition: on
-OpenFOAM.com, fixing the side walls moves the midpoint at t = 5 s by 1.4 mm.
-foam-extend also gives a lower pressure next to the membrane; the cause has
-not been investigated. The verification study was run on OpenFOAM.com.
+machine. The verification study was run on OpenFOAM.com.
+
+The case does not run with foam-extend: its results differ from those of
+OpenFOAM.com and OpenFOAM.org by more than the regression tolerances, for a
+reason not yet known
+([#926](https://github.com/solids4foam/solids4foam/issues/926)). `Allrun` keeps
+the foam-extend settings for when it does.
 
 ### Quasi-monolithic coupling
 
