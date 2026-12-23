@@ -105,7 +105,7 @@ solids4Foam::runApplication setPoiseuilleFlow/bin/setPoiseuilleFlow \
     -region fluid || exit 1
 for field in U p
 do
-    if ! grep -q "^internalField *nonuniform" "0/fluid/$field"
+    if ! grep -q "^internalField[[:space:]]*nonuniform" "0/fluid/$field"
     then
         echo "ERROR: setPoiseuilleFlow did not set 0/fluid/$field" 1>&2
         exit 1

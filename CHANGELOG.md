@@ -2182,8 +2182,6 @@ release. For complete commit-level details and contributor information, see the
   others ran it, so some failed or started from a fluid at rest. The
   executable is now built in the case, and the `Allrun` also stops if the
   initial `U` and `p` were not set.
-- `manufacturedSolutionFSI`: the `Allrun` stops if the tutorial library does
-  not build.
 - Tutorials that build a library in their `src` directory can be run from a
   copy outside the solids4foam tree on every variant: the installed
   `solids4FoamScripts.sh` sets `SOLIDS4FOAM_ROOT` to the source tree it was

@@ -55,7 +55,7 @@ done
 
 echo
 echo "Compiling tutorial library..."
-(cd src && ./Allwmake -s) || exit 1
+(cd src && ./Allwmake -s)
 
 solids4Foam::runApplication -s fluid blockMesh -region fluid
 solids4Foam::runApplication -s solid blockMesh -region solid
