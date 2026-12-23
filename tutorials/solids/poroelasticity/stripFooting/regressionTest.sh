@@ -67,6 +67,9 @@ prepare_case() {
         cp -a "${item}" "${dir}/"
     done
 
+    # Results of an earlier run of the tutorial are copied with it
+    ( cd "${dir}" && ./Allclean > /dev/null 2>&1 ) || true
+
     # Enough digits that a comparison is about the solution rather than about
     # the last figure written, and the fields a restart needs
     solids4Foam::setDictEntry "${dir}/system/controlDict" \
@@ -136,6 +139,15 @@ solids4Foam::checkFieldNorms "D at t = ${latest}" \
     || failures=$((failures + 1))
 solids4Foam::checkFieldNorms "porePressure at t = ${latest}" \
     "${CASE_DIR}/${latest}/porePressure" "${REF_P_MAX}" "${REF_P_MEAN}" \
+    "${REF_REL_TOL}" || failures=$((failures + 1))
+
+# The norms above are of magnitudes. The footing settles, and the largest pore
+# pressure is positive
+solids4Foam::checkFieldExtreme "D at t = ${latest}" \
+    "${CASE_DIR}/${latest}/D" min "-${REF_D_MAX}" "${REF_REL_TOL}" \
+    || failures=$((failures + 1))
+solids4Foam::checkFieldExtreme "porePressure at t = ${latest}" \
+    "${CASE_DIR}/${latest}/porePressure" max "${REF_P_MAX}" \
     "${REF_REL_TOL}" || failures=$((failures + 1))
 
 # Restart, through a composite law

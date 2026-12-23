@@ -579,6 +579,12 @@ release. For complete commit-level details and contributor information, see the
   `tractionPatchSurfaceGradient` (#756) and the outlet
   `fluxConsistentPatches` entry (#776). The coarse case is part of
   `tutorials/Alltest-regression`.
+- `solids/poroelasticity/terzaghiConsolidation` tutorial: one-dimensional
+  consolidation of a soil layer with `poroLinearGeometry`. Its regression test
+  compares the pore pressure and the displacement with Terzaghi's exact
+  solution on two meshes, and checks that the errors fall by a factor of about
+  four. It is the first test of the poroelastic solid model against a known
+  solution.
 - Mixed displacement-pressure arms, each with one representative
   stabilisation configuration, in the tutorials. The stabilisation factors
   were tuned for an implicit stiffness of 2*mu; as `impK` is (4/3)*mu, the
@@ -1371,9 +1377,15 @@ release. For complete commit-level details and contributor information, see the
   stops the run. `solutionTolerance` and `alternativeTolerance` are no longer
   read by this model, and a case that still sets them stops with an error
   naming the new entries. Its tutorials (`stripFooting`, `rodAndSeabed`,
-  `suctionCaission`) use `rTol`. `suctionCaission` does not reach it within
-  `nCorrectors` on any step, so it sets `stopOnError no` to warn and go on, as
-  before (#844).
+  `suctionCaission`) use `rTol`.
+- `suctionCaission`: every time step now converges, and the case stops if one
+  does not, for the same reasons as `stripFooting`. The full run takes about 22
+  minutes. The displacement gradient uses `leastSquaresS4f`, as in the other
+  tutorials. The maximum and mean magnitudes of the displacement and the pore
+  pressure at 1 s now agree to 4e-5 between OpenFOAM and foam-extend, where the
+  largest pore pressure differed by 28%. Cell by cell, the pore pressure
+  differs by up to 29 Pa, 4.7e-4 of the largest value. The regression test runs
+  the first two time steps and is now part of `Alltest` (#844, #938).
 - `stripFooting`: every time step now converges, to the full load, and the case
   stops if one does not (`stopOnError yes`). It allowed 1000 correctors per
   time step, stopped at that limit in every step on OpenFOAM, and went on with
@@ -1616,8 +1628,8 @@ release. For complete commit-level details and contributor information, see the
   the fork's volume-to-point interpolation. The thermal and poroelastic
   tutorials use `leastSquaresS4f` for `grad(D)` only, with `leastSquares` for
   the scalar fields, for which the solid models register no boundary-face
-  list; `hotSphere` and `suctionCaission` keep `leastSquares` for `D` too, as
-  `leastSquaresS4f` moves their peak stress outside the regression bands
+  list; `hotSphere` keeps `leastSquares` for `D` too, as
+  `leastSquaresS4f` moves its peak stress outside the regression band
   until the least-squares treatment of the symmetry and zero-shear patches is
   settled.
   The tutorials that run only on foam-extend keep `leastSquares`, which they

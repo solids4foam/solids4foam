@@ -30,11 +30,12 @@ ddtSchemes
 
 gradSchemes
 {
-    // leastSquaresS4f is not used here yet: with it for D, the max sigmaEq
-    // falls by about 50% and the max porePressure by 7% on foam-extend 4.1,
-    // outside the bands below, until the least-squares treatment of the
-    // zero-shear patches is settled (#578)
+    // leastSquaresS4f needs a list of the patches whose face values enter
+    // the least-squares stencils, which the solid models register for D but
+    // not for the scalar fields
     default            leastSquares;
+    grad(D)            leastSquaresS4f;
+    snGradCorr(D)      leastSquaresS4f;
 }
 
 divSchemes

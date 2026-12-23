@@ -87,6 +87,14 @@ so the pullout resistance is lower.
 
 **Figure 3 - Comparison of passive suction under different loading rates [2]**
 
+Two limits apply to the results of this tutorial:
+
+- **The mesh is not fine enough for the pore pressure.** Its largest value at
+  the end of the uplift falls from 44 kPa on a mesh of 4225 cells to 35 kPa on
+  the present mesh of 33 800 cells, a change of about 20%.
+- **The results have not been compared with published ones.** Figure 3 is taken
+  from [2], and the case does not write the uplift force.
+
 ---
 
 ## Running the Case
@@ -100,7 +108,12 @@ run using the included `Allrun` script:
 ```
 
 The script creates the mesh using `blockMesh` and then runs the `solids4Foam`
-solver.
+solver. The full uplift, ten time steps on 33 800 cells, takes about 22 minutes
+in serial. Every time step converges, and the case stops with an error if one
+does not. The soil around the caisson yields from the first step, and the number
+of correctors rises from 470 in the first step to 2300 in the last.
+
+The regression test runs the first two steps, to an uplift of 0.04 m.
 
 ---
 
