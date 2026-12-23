@@ -116,11 +116,11 @@ checks and left others out. Only failures change the exit status.
   messages are in `solids4Foam::skipReason`, in
   `applications/scripts/solids4FoamScripts.sh`.
 - **`regressionTest.sh`** prints a line starting with `PASS` for each check it
-  makes, and a line starting with `SKIP:` for what it leaves out. If it leaves
-  something out and makes no check, the test is skipped.
+  makes, and a line starting with `SKIP:` for what it leaves out. Without any
+  `PASS` line, a test that returns 0 is reported as skipped.
 
-In the smoke test, a case also fails if its `Allrun` calls a command that is not
-found without declaring it, or if it runs no application at all.
+In the smoke test, a case also fails if it calls a command that is not found
+without declaring it, or if it runs no application at all.
 
 #### Smoke tests
 

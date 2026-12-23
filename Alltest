@@ -478,8 +478,10 @@ run_smoke_test()
 #   - failed if a log file of the case has an error;
 #   - skipped if the output has a declared skip message, see
 #     solids4Foam::skipReason;
-#   - failed if a command was not found without such a message, or if no
-#     application ran, as something is then missing;
+#   - failed if the output or a log file, e.g. of runParallel, says that a
+#     command was not found, without such a message;
+#   - failed if no application ran, i.e. there is no "Running" line and no log
+#     file with any content;
 #   - otherwise passed
 classify_smoke_test()
 {
@@ -493,10 +495,16 @@ classify_smoke_test()
         printf 'FAIL\ta log file has an error, see the failed runs above'
     elif reason="$(solids4Foam::skipReason <<< "${output}")"; then
         printf 'SKIP\t%s' "${reason}"
-    elif reason="$(grep -m 1 -E ': command not found$' <<< "${output}")"; then
+    elif reason="$(
+        {
+            echo "${output}"
+            find "${caseDir}" -type f -name 'log.*' \
+                -exec grep -hE ': command not found$' {} + || true
+        } | awk '/: command not found$/ && !n++ { print } END { exit !n }'
+    )"; then
         printf 'FAIL\t%s' "${reason}"
     elif ! grep -q '^Running ' <<< "${output}" \
-        && [[ -z "$(find "${caseDir}" -type f -name 'log.*')" ]]
+        && [[ -z "$(find "${caseDir}" -type f -name 'log.*' -size +0)" ]]
     then
         printf 'FAIL\tno application ran, and no reason was given'
     else
@@ -511,10 +519,9 @@ classify_smoke_test()
 # output: they print a line starting with PASS for each check made, and one
 # starting with SKIP or Skipping for what they leave out. With exit status 0,
 # the test is
-#   - passed if nothing was left out;
-#   - passed in part (PART) if something was left out and a check was made;
-#   - skipped if something was left out and no check was made, or if there is
-#     no output at all.
+#   - skipped if no check was made;
+#   - passed in part (PART) if a check was made and something was left out;
+#   - passed if a check was made and nothing was left out.
 # The reason of a skipped test is the declared skip message of the tutorial,
 # if there is one, which may be only in the log.Allrun files of the test
 classify_regression_test()
@@ -531,9 +538,6 @@ classify_regression_test()
     elif [[ "$(cat "${statusFile}")" != "0" ]]; then
         printf 'FAIL\texit status %s' "$(cat "${statusFile}")"
         return
-    elif ! grep -q '[^[:space:]]' "${logFile}"; then
-        printf 'SKIP\tthe test printed nothing'
-        return
     fi
 
     skips="$(
@@ -544,19 +548,19 @@ classify_regression_test()
         } | sed -E -e 's/^[[:space:]]*(SKIP: *)?//' | awk '!seen[$0]++'
     )"
 
-    if [[ -z "${skips}" ]]; then
-        printf 'PASS\t'
-        return
-    fi
-
     reason="${skips%%$'\n'*}"
     if grep -Eq '^[[:space:]]*PASS([^[:alnum:]]|$)' "${logFile}"; then
+        if [[ -z "${skips}" ]]; then
+            printf 'PASS\t'
+            return
+        fi
         nSkips="$(wc -l <<< "${skips}" | tr -d ' ')"
         (( nSkips > 1 )) && reason="${reason} (and $((nSkips - 1)) more)"
         printf 'PART\t%s' "${reason}"
         return
     fi
 
+    [[ -n "${reason}" ]] || reason="the test reported no check"
     while IFS= read -r file; do
         if solids4Foam::skipReason "${file}" > /dev/null; then
             reason="$(solids4Foam::skipReason "${file}")"

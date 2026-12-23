@@ -134,9 +134,9 @@ addScript reg/silent regressionTest.sh <<'EOT'
 exit 0
 EOT
 
-addScript reg/noPassLine regressionTest.sh <<'EOT'
-echo "Running in check-only mode: skipping Allclean and ./Allrun"
-echo "parallel equals serial"
+addScript reg/bannerOnly regressionTest.sh <<'EOT'
+echo "Regression test of ./Allrun"
+exit 0
 EOT
 
 addScript reg/failing regressionTest.sh <<'EOT'
@@ -145,7 +145,7 @@ echo "FAIL: stress"
 exit 1
 EOT
 
-for c in full partial petsc silent noPassLine failing
+for c in full partial petsc silent bannerOnly failing
 do
     addScript "reg/$c" Allrun <<< 'echo done'
 done
@@ -166,7 +166,19 @@ aToolThatDoesNotExist archive.zip
 exit 0
 EOT
 
+# runParallel writes the error to the log of the application only
+addScript smoke/missingMpirun Allrun <<'EOT'
+mpirun() { bash -c 'exec 2>&1; aLauncherThatDoesNotExist'; }
+solids4Foam::runParallel -np 2 anApplication
+exit 0
+EOT
+
 addScript smoke/nothingRan Allrun <<< 'exit 0'
+
+addScript smoke/emptyLog Allrun <<'EOT'
+: > log.setup
+exit 0
+EOT
 
 addScript smoke/solverError Allrun <<'EOT'
 solids4Foam::runApplication false
@@ -187,7 +199,7 @@ addScript smoke/unit/second Allrun <<< 'solids4Foam::runApplication echo End'
 
 echo "A run with failures"
 log="${WORK_DIR}/log.failures"
-runAlltest "${log}" reg/full reg/partial reg/petsc reg/silent reg/noPassLine \
+runAlltest "${log}" reg/full reg/partial reg/petsc reg/silent reg/bannerOnly \
     reg/failing
 checkStatus "the exit status is 1" 1 $?
 check "a full test passes" "${log}" '^PASS: regression test passed in reg/full$'
@@ -196,11 +208,11 @@ check "a partly skipped test passes, and says so" "${log}" \
 check "a skipped test gives the reason of the tutorial" "${log}" \
     '^SKIP: .* reg/petsc: Skipping this case as PETSc is not installed$'
 check "a silent test is not a pass" "${log}" '^SKIP: .* reg/silent: '
-check "a test without PASS lines passes" "${log}" \
-    '^PASS: regression test passed in reg/noPassLine$'
+check "a test that reports no check is not a pass" "${log}" \
+    '^SKIP: .* reg/bannerOnly: the test reported no check$'
 check "a failing test fails" "${log}" '^FAIL: .* reg/failing: exit status 1$'
 check "the regression summary counts the tests" "${log}" \
-    'regression tests: 3 passed, 2 skipped, 1 failed$'
+    'regression tests: 2 passed, 3 skipped, 1 failed$'
 check "a smoke test passes" "${log}" '^PASS: smoke test passed in smoke/runs$'
 check "a smoke test skips on another OpenFOAM" "${log}" \
     '^SKIP: .* smoke/foamExtend: This case currently only runs in foam-extend$'
@@ -208,23 +220,28 @@ check "a smoke test skips when it declares a missing tool" "${log}" \
     '^SKIP: .* smoke/declaredTool: unzip: command not found'
 check "a smoke test fails on an undeclared missing tool" "${log}" \
     '^FAIL: .* smoke/missingTool: .*aToolThatDoesNotExist: command not found$'
+check "a smoke test fails on a missing command in a log" "${log}" \
+    '^FAIL: .* smoke/missingMpirun: .*DoesNotExist: command not found$'
 check "a smoke test that runs nothing fails" "${log}" \
     '^FAIL: .* smoke/nothingRan: no application ran'
+check "a smoke test with only an empty log fails" "${log}" \
+    '^FAIL: .* smoke/emptyLog: no application ran'
 check "a smoke test with an error in a log fails" "${log}" \
     '^FAIL: .* smoke/solverError: a log file has an error'
 check "a case runs after an error in another case of its unit" "${log}" \
     '^PASS: smoke test passed in smoke/unit/second$'
 check "the smoke summary counts the tests" "${log}" \
-    'smoke tests: 3 passed, 2 skipped, 3 failed$'
+    'smoke tests: 3 passed, 2 skipped, 5 failed$'
 
 echo "A run with skips and no failure"
-rm -rf "${WORK_DIR}"/tutorials/smoke/{missingTool,nothingRan,solverError} \
+rm -rf "${WORK_DIR}"/tutorials/smoke/{missingTool,missingMpirun} \
+    "${WORK_DIR}"/tutorials/smoke/{nothingRan,emptyLog,solverError} \
     "${WORK_DIR}/tutorials/reg/failing"
 log="${WORK_DIR}/log.skips"
-runAlltest "${log}" reg/full reg/partial reg/petsc reg/silent reg/noPassLine
+runAlltest "${log}" reg/full reg/partial reg/petsc reg/silent reg/bannerOnly
 checkStatus "the exit status is 0" 0 $?
 check "the regression summary counts the tests" "${log}" \
-    'regression tests: 3 passed, 2 skipped, 0 failed$'
+    'regression tests: 2 passed, 3 skipped, 0 failed$'
 check "the smoke summary counts the tests" "${log}" \
     'smoke tests: 3 passed, 2 skipped, 0 failed$'
 check "the summary lists the skipped tests" "${log}" \
