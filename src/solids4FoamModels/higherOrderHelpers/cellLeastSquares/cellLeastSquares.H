@@ -341,15 +341,6 @@ class cellLeastSquares
             const point& x
         ) const;
 
-        //- Exchange a field across a processor patch
-        template<class Type>
-        void exchangeProcessorPatchField
-        (
-            const processorFvPatch& procPatch,
-            const Field<Type>& sendField,
-            Field<Type>& receiveField
-        ) const;
-
         //- Calculate the first, second and third derivatives of a field at
         //  the local cell centres. The second and third derivatives are
         //  stored per field component, at index
