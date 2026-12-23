@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Independent time-domain solver of the linear swirl problem in the annulus B<=r<=c:
+"""Time-domain solver of the linear swirl problem in the annulus B<=r<=c:
    w_t = nu (w_rr + w_r/r - w/r^2),  w(B,t) = B omega(t),  mu (w_r - w/r) = 0 at r = c,  w(r,0)=0.
 Lifting w = r omega(t) + v (rigid rotation satisfies PDE and both BCs exactly):
    v_t = nu L v - r omega'(t),  v(B)=0,  v_r - v/r = 0 at c.

@@ -60,6 +60,18 @@ do
             ;;
     esac
 done
+if [[ "$checkReference" == "yes" ]]
+then
+    if [[ ${#configs[@]} -gt 0 || ${#meshes[@]} -gt 0 || "$analyseOnly" == "yes" ]]
+    then
+        echo "'reference' takes no option other than 'full'" >&2
+        exit 1
+    fi
+elif [[ ${#fullChecks[@]} -gt 0 ]]
+then
+    echo "'full' is an option of 'reference' only" >&2
+    exit 1
+fi
 [[ ${#configs[@]} -gt 0 ]] || configs=(torsion radial combined)
 [[ ${#meshes[@]} -gt 0 ]] || meshes=(M1)
 
@@ -73,9 +85,10 @@ fi
 # Check the reference solution only (see referenceChecks/README.md)
 if [[ "$checkReference" == "yes" ]]
 then
-    if ! python3 -c "import mpmath" > /dev/null 2>&1
+    if ! python3 -I -c "import numpy, scipy, mpmath" > /dev/null 2>&1
     then
-        echo "ERROR: the checks of the reference also need mpmath" >&2
+        echo "ERROR: python3 with numpy, scipy and mpmath is required, installed" \
+            "outside the user site directory, for the reference checks" >&2
         exit 2
     fi
     export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1

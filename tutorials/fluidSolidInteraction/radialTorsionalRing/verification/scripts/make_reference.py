@@ -7,7 +7,7 @@ rtol 1e-11, 20 solid and 32 fluid nodes) and stores, at every solver time step, 
 quantities of interest compared by analyse_case.py in CASE_DIR/reference.json.
 
 Besides spectral refinement and tolerance sensitivity, the reference has been
-checked against an independently coded coupled solver, symbolic derivations and
+checked against a separately coded coupled solver, symbolic derivations and
 limiting cases. verification/referenceChecks holds the checks of its time
 integration, its spatial resolution and its rigid-ring limit.
 

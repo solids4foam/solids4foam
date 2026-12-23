@@ -18,7 +18,8 @@ extended-precision matrices, which double precision cannot represent.
 
 The full mode adds the rows marked "full" below. Its round-off check needs an
 x86_64 platform, where `np.longdouble` is the x87 80-bit type, and is skipped
-elsewhere.
+elsewhere. The scripts print the differences without a pass or fail verdict:
+compare them with the tables below.
 
 ## What is Checked
 
