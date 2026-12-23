@@ -29,3 +29,7 @@ jobs:
         if: steps.check-regression-scripts.outcome == 'failure'
         run: |
           echo "::warning::Some tutorial cases are missing regressionTest.sh files. This check is advisory only."
+
+      # Needs neither OpenFOAM nor a build of solids4foam
+      - name: Test how Alltest reports passed, skipped and failed tests
+        run: ./applications/scripts/tests/testAlltestReport.sh

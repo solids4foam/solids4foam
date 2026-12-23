@@ -26,6 +26,12 @@
 #     which is run in place of Allrun on the modified case. The smoke test
 #     does not check results: it reports the runs whose logs contain errors.
 #
+#     A test that cannot run in this environment, e.g. because the case does
+#     not support this OpenFOAM version or a tool is missing, is reported as
+#     SKIP, not PASS, with its reason. Skips do not change the exit status,
+#     which is 1 only if a test fails. See classify_regression_test and
+#     classify_smoke_test for how a skip is recognised.
+#
 #     Both kinds of case run concurrently, up to the job limit (-j). The known
 #     slow regression cases start first, and a case that runs MPI processes
 #     occupies one job slot per process, so that the machine is not
@@ -417,21 +423,25 @@ run_regression_test()
         fi
 
         ./regressionTest.sh
-    ) > "${logFile}" 2>&1
-    status=$?
+    ) > "${logFile}" 2>&1 || status=$?
 
     echo "${status}" > "${statusFile}"
 }
 
 # run_smoke_test <unit>
 # Run the smoke test of the cases of a unit, separated by "|", one after
-# another, in the modified copy of the tutorials
+# another, in the modified copy of the tutorials. The output of the cases goes
+# to the log file of the unit, and the result of each case, from
+# classify_smoke_test, to its results file
 run_smoke_test()
 {
-    local unit="$1" caseName logFile
+    local unit="$1" caseName logFile resultsFile firstLine
     local -a cases
 
     logFile="${SMOKE_ROOT}/$(file_name "${unit%%|*}").log"
+    resultsFile="${logFile%.log}.results"
+    : > "${logFile}"
+    : > "${resultsFile}"
 
     IFS='|' read -r -a cases <<< "${unit}"
 
@@ -441,6 +451,7 @@ run_smoke_test()
     echo "------------------------------------------------------------"
 
     for caseName in "${cases[@]}"; do
+        firstLine=$(( $(wc -l < "${logFile}") + 1 ))
         (
             cd "${SMOKE_ROOT}/${caseName}" || exit 1
             if [ -f "./Alltest" ]; then
@@ -452,8 +463,165 @@ run_smoke_test()
                 echo; echo "execute Allrun in ${caseName}"
                 ./Allrun
             fi
-        )
-    done > "${logFile}" 2>&1
+        ) >> "${logFile}" 2>&1 || true
+        printf '%s\t%s\n' "${caseName}" "$(
+            tail -n "+${firstLine}" "${logFile}" \
+                | classify_smoke_test "${SMOKE_ROOT}/${caseName}"
+        )" >> "${resultsFile}"
+    done
+}
+
+# classify_smoke_test <caseDir>
+# Print the result of a smoke test whose output is on the standard input, as
+# "<PASS|SKIP|FAIL><tab><reason>". The exit status of Allrun is not used, as
+# many Allrun scripts do not return that of the solver (#447). The case is
+#   - failed if a log file of the case has an error;
+#   - skipped if the output has a declared skip message, see
+#     solids4Foam::skipReason;
+#   - failed if a command was not found without such a message, or if no
+#     application ran, as something is then missing;
+#   - otherwise passed
+classify_smoke_test()
+{
+    local caseDir="$1" output reason
+
+    output="$(cat)"
+
+    if [[ -n "$(find "${caseDir}" -type f -name 'log.*' \
+        -exec grep -lE 'FOAM FATAL|ERROR' {} +)" ]]
+    then
+        printf 'FAIL\ta log file has an error, see the failed runs above'
+    elif reason="$(solids4Foam::skipReason <<< "${output}")"; then
+        printf 'SKIP\t%s' "${reason}"
+    elif reason="$(grep -m 1 -E ': command not found$' <<< "${output}")"; then
+        printf 'FAIL\t%s' "${reason}"
+    elif ! grep -q '^Running ' <<< "${output}" \
+        && [[ -z "$(find "${caseDir}" -type f -name 'log.*')" ]]
+    then
+        printf 'FAIL\tno application ran, and no reason was given'
+    else
+        printf 'PASS\t'
+    fi
+}
+
+# classify_regression_test <case>
+# Print the result of a regression test that has finished, as
+# "<PASS|PART|SKIP|FAIL><tab><reason>". The regressionTest.sh scripts return 0
+# both when they pass and when they skip, so the two are told apart by their
+# output: they print a line starting with PASS for each check made, and one
+# starting with SKIP or Skipping for what they leave out. With exit status 0,
+# the test is
+#   - passed if nothing was left out;
+#   - passed in part (PART) if something was left out and a check was made;
+#   - skipped if something was left out and no check was made, or if there is
+#     no output at all.
+# The reason of a skipped test is the declared skip message of the tutorial,
+# if there is one, which may be only in the log.Allrun files of the test
+classify_regression_test()
+{
+    local testCase="$1"
+    local logFile statusFile skips reason nSkips file
+
+    logFile="${REG_ROOT}/$(file_name "${testCase}").log"
+    statusFile="${REG_ROOT}/$(file_name "${testCase}").status"
+
+    if [[ ! -f "${statusFile}" ]]; then
+        printf 'FAIL\tthe test did not finish'
+        return
+    elif [[ "$(cat "${statusFile}")" != "0" ]]; then
+        printf 'FAIL\texit status %s' "$(cat "${statusFile}")"
+        return
+    elif ! grep -q '[^[:space:]]' "${logFile}"; then
+        printf 'SKIP\tthe test printed nothing'
+        return
+    fi
+
+    skips="$(
+        {
+            solids4Foam::skipReason "${logFile}" || true
+            grep -E '^[[:space:]]*(SKIP|Skipping )|SKIPPED|checks skipped' \
+                "${logFile}" || true
+        } | sed -E -e 's/^[[:space:]]*(SKIP: *)?//' | awk '!seen[$0]++'
+    )"
+
+    if [[ -z "${skips}" ]]; then
+        printf 'PASS\t'
+        return
+    fi
+
+    reason="${skips%%$'\n'*}"
+    if grep -Eq '^[[:space:]]*PASS([^[:alnum:]]|$)' "${logFile}"; then
+        nSkips="$(wc -l <<< "${skips}" | tr -d ' ')"
+        (( nSkips > 1 )) && reason="${reason} (and $((nSkips - 1)) more)"
+        printf 'PART\t%s' "${reason}"
+        return
+    fi
+
+    while IFS= read -r file; do
+        if solids4Foam::skipReason "${file}" > /dev/null; then
+            reason="$(solids4Foam::skipReason "${file}")"
+            break
+        fi
+    done < <(
+        echo "${logFile}"
+        find "${REG_ROOT}/${testCase#../}" -type f -name 'log.Allrun*' | sort
+    )
+    printf 'SKIP\t%s' "${reason}"
+}
+
+# record_result <kind> <case> <PASS|PART|SKIP|FAIL> <reason>
+# Print the result of a test, and add it to RESULTS for the summary
+RESULTS=()
+record_result()
+{
+    local kind="$1" caseName="$2" result="$3" reason="$4"
+
+    RESULTS+=("${kind}"$'\t'"${result}"$'\t'"${caseName}: ${reason}")
+
+    case "${result}" in
+        PASS) echo "PASS: ${kind} test passed in ${caseName}" ;;
+        PART) echo "PASS: ${kind} test passed in ${caseName}, with some" \
+                   "checks skipped: ${reason}" ;;
+        SKIP) echo "SKIP: ${kind} test skipped in ${caseName}: ${reason}" ;;
+        *) echo "FAIL: ${kind} test failed in ${caseName}: ${reason}" ;;
+    esac
+}
+
+# n_results <kind> <result>
+# Print the number of tests of a kind with a given result
+n_results()
+{
+    printf '%s\n' "${RESULTS[@]}" | grep -c "^$1"$'\t'"$2"$'\t' || true
+}
+
+# print_summary <kind>
+# Print the numbers of passed, skipped and failed tests of a kind, and list
+# those that were not run in full
+print_summary()
+{
+    local kind="$1" result title n
+    local nPart
+
+    nPart="$(n_results "${kind}" PART)"
+
+    echo
+    echo "Summary of the ${kind} tests:" \
+         "$(( $(n_results "${kind}" PASS) + nPart )) passed," \
+         "$(n_results "${kind}" SKIP) skipped," \
+         "$(n_results "${kind}" FAIL) failed"
+
+    for result in FAIL SKIP PART; do
+        n="$(n_results "${kind}" "${result}")"
+        (( n > 0 )) || continue
+        case "${result}" in
+            FAIL) title="Failed" ;;
+            SKIP) title="Skipped, so not tested in this environment" ;;
+            PART) title="Passed, with some checks skipped" ;;
+        esac
+        echo "  ${title} (${n}):"
+        printf '%s\n' "${RESULTS[@]}" \
+            | sed -n "s/^${kind}"$'\t'"${result}"$'\t'"/    /p"
+    done
 }
 
 # find_smoke_cases <dir> <group>
@@ -651,7 +819,7 @@ prepare_smoke_tests()
 # Report the smoke tests, from the logs of the runs; return 1 if any failed
 report_smoke_tests()
 {
-    local application log unit
+    local application log unit caseName result reason nFailed
     local N_RUN_CASES N_FAILED_SOLVER N_FAILED_COMMANDS N_FAILED_OTHER
     local nSkipped notReached c
 
@@ -661,6 +829,17 @@ report_smoke_tests()
         echo "Smoke test: ${unit//|/, }"
         echo "------------------------------------------------------------"
         cat "${SMOKE_ROOT}/$(file_name "${unit%%|*}").log"
+
+        while IFS= read -r caseName; do
+            result="$(
+                awk -F '\t' -v c="${caseName}" \
+                    '$1 == c { print $2 "\t" $3 }' \
+                    "${SMOKE_ROOT}/$(file_name "${unit%%|*}").results"
+            )"
+            [[ -n "${result}" ]] || result=$'FAIL\tthe test did not finish'
+            reason="${result#*$'\t'}"
+            record_result smoke "${caseName}" "${result%%$'\t'*}" "${reason}"
+        done < <(tr '|' '\n' <<< "${unit}")
     done
 
     cd "${SMOKE_ROOT}" || exit 1
@@ -721,7 +900,9 @@ report_smoke_tests()
 
     cd "${ROOT_DIR}" || exit 1
 
-    if [[ $N_FAILED_SOLVER -gt 0 || $N_FAILED_OTHER -gt 0 ]]
+    nFailed="$(n_results smoke FAIL)"
+
+    if [[ $N_FAILED_SOLVER -gt 0 || $N_FAILED_OTHER -gt 0 || $nFailed -gt 0 ]]
     then
         if [[ $N_FAILED_SOLVER -gt 0 ]]
         then
@@ -741,48 +922,29 @@ report_smoke_tests()
         return 1
     fi
 
-    echo "All smoke tests passed: enjoy solids4foam."
+    echo "No smoke test failed: enjoy solids4foam."
     return 0
 }
 
 # Report the regression tests; return 1 if any failed
 report_regression_tests()
 {
-    local testCase logFile statusFile failedCase
-    local -a failedCases=()
+    local testCase result
 
     for testCase in "${REGRESSION_TESTS[@]}"; do
-        logFile="${REG_ROOT}/$(file_name "${testCase}").log"
-        statusFile="${REG_ROOT}/$(file_name "${testCase}").status"
-
         echo
         echo "------------------------------------------------------------"
         echo "Regression test: ${testCase}"
         echo "------------------------------------------------------------"
 
-        cat "${logFile}"
+        cat "${REG_ROOT}/$(file_name "${testCase}").log"
 
-        if [[ -f "${statusFile}" ]] && [[ "$(cat "${statusFile}")" == "0" ]]
-        then
-            echo "PASS: regression test passed in ${testCase}"
-        else
-            echo "FAIL: regression test failed in ${testCase}"
-            failedCases+=("${testCase}")
-        fi
+        result="$(classify_regression_test "${testCase}")"
+        record_result regression "${testCase}" "${result%%$'\t'*}" \
+            "${result#*$'\t'}"
     done
 
-    echo
-    if (( ${#failedCases[@]} > 0 )); then
-        echo "Regression tests FAILED (${#failedCases[@]} failing case(s))"
-        echo "Failing cases:"
-        for failedCase in "${failedCases[@]}"; do
-            echo "  ${failedCase}"
-        done
-        return 1
-    fi
-
-    echo "All regression tests PASSED"
-    return 0
+    (( $(n_results regression FAIL) == 0 ))
 }
 
 
@@ -896,6 +1058,11 @@ case "${MODE}" in
 esac
 echo "============================================================"
 
+# The skip helpers. Regression scripts rely on them too, for cases that do not
+# run in every OpenFOAM flavor
+source "${SOLIDS4FOAM_SCRIPTS}"
+export -f solids4Foam::regressionCaseSkipped solids4Foam::skipReason
+
 # The order in which the cases start: START_FIRST, then the smoke tests, then
 # the rest of the regression tests. Each entry is "<kind>:<unit>"
 RUN_ORDER=()
@@ -951,13 +1118,6 @@ if [[ "${RUN_REGRESSION}" == true ]]; then
             RUN_ORDER+=("regression:${testCase}")
         fi
     done
-
-    if [[ -f "${SOLIDS4FOAM_SCRIPTS}" ]]; then
-        # Regression scripts rely on the shared skip helper for cases that do
-        # not run in every OpenFOAM flavor.
-        source "${SOLIDS4FOAM_SCRIPTS}"
-        export -f solids4Foam::regressionCaseSkipped
-    fi
 
     rm -rf "${REG_ROOT}"
     mkdir -p "${REG_ROOT}"
@@ -1087,18 +1247,17 @@ echo "============================================================"
 echo "Total time: $(format_elapsed_time "${ELAPSED_TIME}")"
 
 if [[ "${RUN_REGRESSION}" == true ]]; then
-    if (( regressionStatus == 0 )); then
-        echo "All regression tests PASSED"
-    else
-        echo "Regression tests FAILED: see the failing cases above"
-    fi
+    print_summary regression
 fi
 if [[ "${RUN_SMOKE}" == true ]]; then
-    if (( smokeStatus == 0 )); then
-        echo "All smoke tests passed"
-    else
-        echo "Smoke tests FAILED: see the failed runs above"
-    fi
+    print_summary smoke
+fi
+
+echo
+if (( regressionStatus == 0 && smokeStatus == 0 )); then
+    echo "No test FAILED"
+else
+    echo "Some tests FAILED"
 fi
 
 if (( regressionStatus != 0 || smokeStatus != 0 )); then

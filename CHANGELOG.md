@@ -1356,6 +1356,11 @@ release. For complete commit-level details and contributor information, see the
   `tutorials/Alltest` and `tutorials/Alltest-regression` call it with
   `--smoke-tests` and `--regression-only`, and hold no list of their own. The
   CI regression jobs run `./Alltest` in one step.
+- `Alltest` reports a test that cannot run in the current environment as
+  `SKIP`, with its reason, and not as passed. The summary counts the passed,
+  skipped and failed tests, and lists the skipped and partly skipped ones. A
+  smoke test also fails if its `Allrun` calls a missing command without
+  declaring it, or runs no application. Only failures change the exit status.
 - `pimpleFluid` (OpenFOAM.com) `fluxConsistentPatches` also accepts
   fixed-pressure patches with a `fixedGradient` velocity condition, or one
   derived from it, such as `uniformFixedGradient`. There the boundary flux

@@ -1211,6 +1211,22 @@ function solids4Foam::downloadFile()
 
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# skipReason
+#     Print the first declared skip message in the output of a tutorial's
+#     Allrun, i.e. why the tutorial does not run in the current environment:
+#     it does not support the current OpenFOAM flavour, or a required
+#     dependency (PETSc, or a command such as cartesianMesh) is unavailable.
+#     Return 1 if there is none. A new message must match one of these patterns.
+# Arguments:
+#     1: LOG_FILE (default: the standard input)
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::skipReason()
+{
+    grep -m 1 -E "This case currently only runs in foam-extend|This case currently does not run with foam-extend|This case currently does not run with OpenFOAM.org|Skipping this case as it does not currently (working|run) with OpenFOAM.org|OpenFOAM-v[0-9]+ or a newer version is required|Skipping this case as PETSc is not installed|Skipping this case as PETSc is not built with hypre|command not found, which is required for this case|Gmsh is required to run this case" "${1:--}"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # regressionCaseSkipped
 #     Return success when an Allrun log contains a known case-skip message.
 #     Regression scripts use this to exit cleanly when a tutorial is not
@@ -1228,12 +1244,7 @@ function solids4Foam::regressionCaseSkipped()
         return 1
     fi
 
-    if grep -Eq "This case currently only runs in foam-extend|This case currently does not run with foam-extend|This case currently does not run with OpenFOAM.org|Skipping this case as it does not currently (working|run) with OpenFOAM.org|OpenFOAM-v[0-9]+ or a newer version is required|Skipping this case as PETSc is not installed|Skipping this case as PETSc is not built with hypre|command not found, which is required for this case" "${LOG_FILE}"
-    then
-        return 0
-    fi
-
-    return 1
+    solids4Foam::skipReason "${LOG_FILE}" > /dev/null
 }
 
 
