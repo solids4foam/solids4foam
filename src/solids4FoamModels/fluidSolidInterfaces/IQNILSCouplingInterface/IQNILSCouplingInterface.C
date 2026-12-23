@@ -947,6 +947,43 @@ void IQNILSCouplingInterface::filterCouplingModes(const label interfaceI)
 }
 
 
+void IQNILSCouplingInterface::solveUpperTriangular
+(
+    const RectangularMatrix<scalar>& R,
+    Field<scalar>& coeffs
+) const
+{
+    for (label j = coeffs.size() - 1; j >= 0; j--)
+    {
+        // The norm of secant column j is that of column j of R. The diagonal
+        // is compared with the norm of its own column: the newest secants
+        // are of the size of the current residual, so a common scale, set by
+        // the large secants of the first iterations, would drop them once
+        // the residual has fallen by qrSolveTolerance
+        scalar magSqrColumn = 0.0;
+
+        for (label i = 0; i <= j; i++)
+        {
+            magSqrColumn += sqr(R[i][j]);
+        }
+
+        if (mag(R[j][j]) > qrSolveTolerance_*Foam::sqrt(magSqrColumn))
+        {
+            coeffs[j] /= R[j][j];
+
+            for (label i = 0; i < j; i++)
+            {
+                coeffs[i] -= coeffs[j]*R[i][j];
+            }
+        }
+        else
+        {
+            coeffs[j] = 0.0;
+        }
+    }
+}
+
+
 void IQNILSCouplingInterface::updateResidualPreconditioning()
 {
     if (!residualSumPreconditioning_)
@@ -1377,7 +1414,6 @@ void IQNILSCouplingInterface::updateDisplacement()
             {
                 Field<scalar> coeffs(cols, 0.0);
                 RectangularMatrix<scalar> R(cols, cols, 0.0);
-                RectangularMatrix<scalar> Rcolsum(1, cols);
 
                 if (useCombinedPreciceStyleCouplingQR())
                 {
@@ -1401,7 +1437,11 @@ void IQNILSCouplingInterface::updateDisplacement()
                 }
                 else
                 {
-                    RectangularMatrix<scalar> C(cols, 1);
+                    // Subtract each projection from the residual before the
+                    // next one: with the modified Gram-Schmidt columns,
+                    // projecting the original residual is unstable for nearly
+                    // dependent columns
+                    vectorField remainder(solveResidual);
 
                     for (label i = 0; i < cols; i++)
                     {
@@ -1426,55 +1466,12 @@ void IQNILSCouplingInterface::updateDisplacement()
                             }
                         }
 
-                        C[i][0] = sum(solveQ[i] & solveResidual);
-                    }
-
-                    for (label i = 0; i < cols; i++)
-                    {
-                        coeffs[cols - 1 - i] = C[cols - 1 - i][0];
+                        coeffs[i] = sum(solveQ[i] & remainder);
+                        remainder -= coeffs[i]*solveQ[i];
                     }
                 }
 
-                for (label j = 0; j < cols; j++)
-                {
-                    Rcolsum[0][j] = 0.0;
-
-                    for (label i = 0; i < j + 1; i++)
-                    {
-                        Rcolsum[0][j] += cmptMag(R[i][j]);
-                    }
-                }
-
-                scalar epsilon = qrSolveTolerance_*max(Rcolsum);
-
-                for (label i = 0; i < cols; i++)
-                {
-                    if (cmptMag(R[i][i]) > epsilon)
-                    {
-                        for (label j = i + 1; j < cols; j++)
-                        {
-                            R[i][j] /= R[i][i];
-                        }
-
-                        coeffs[i] /= R[i][i];
-                        R[i][i] = 1.0;
-                    }
-                }
-
-                for (label j = cols - 1; j >= 0; j--)
-                {
-                    if (cmptMag(R[j][j]) > epsilon)
-                    {
-                        for (label i = 0; i < j; i++)
-                        {
-                            coeffs[i] -= coeffs[j]*R[i][j];
-                        }
-                    }
-                    else
-                    {
-                        coeffs[j] = 0.0;
-                    }
-                }
+                solveUpperTriangular(R, coeffs);
 
                 vectorField couplingCorrection
                 (
@@ -1655,7 +1652,6 @@ void IQNILSCouplingInterface::updateDisplacement()
             {
                 Field<scalar> coeffs(cols, 0.0);
                 RectangularMatrix<scalar> R(cols, cols, 0.0);
-                RectangularMatrix<scalar> Rcolsum(1, cols);
 
                 if (usePreciceStyleCouplingQR(interfaceI))
                 {
@@ -1679,7 +1675,11 @@ void IQNILSCouplingInterface::updateDisplacement()
                 }
                 else
                 {
-                    RectangularMatrix<scalar> C(cols, 1);
+                    // Subtract each projection from the residual before the
+                    // next one: with the modified Gram-Schmidt columns,
+                    // projecting the original residual is unstable for nearly
+                    // dependent columns
+                    vectorField remainder(solveResidual);
 
                     for (label i = 0; i < cols; i++)
                     {
@@ -1706,59 +1706,12 @@ void IQNILSCouplingInterface::updateDisplacement()
                             }
                         }
 
-                        C[i][0] = sum
-                            (
-                                solveQ[i]
-                              & solveResidual
-                            );
-                    }
-
-                    for (label i = 0; i < cols; i++)
-                    {
-                        coeffs[cols-1-i] = C[cols-1-i][0];
+                        coeffs[i] = sum(solveQ[i] & remainder);
+                        remainder -= coeffs[i]*solveQ[i];
                     }
                 }
 
-                for (label j = 0; j < cols; j++)
-                {
-                    Rcolsum[0][j] = 0.0;
-
-                    for (label i = 0; i < j+1; i++)
-                    {
-                        Rcolsum[0][j] += cmptMag(R[i][j]);
-                    }
-                }
-
-                scalar epsilon = qrSolveTolerance_*max(Rcolsum);
-
-                for (label i = 0; i < cols; i++)
-                {
-                    if (cmptMag(R[i][i]) > epsilon)
-                    {
-                        for (label j = i + 1; j < cols; j++)
-                        {
-                            R[i][j] /= R[i][i];
-                        }
-
-                        coeffs[i] /= R[i][i];
-                        R[i][i] = 1.0;
-                    }
-                }
-
-                for (label j = cols-1; j >= 0; j--)
-                {
-                    if (cmptMag(R[j][j]) > epsilon)
-                    {
-                        for (label i = 0; i < j; i++)
-                        {
-                            coeffs[i] -= coeffs[j]*R[i][j];
-                        }
-                    }
-                    else
-                    {
-                        coeffs[j] = 0.0;
-                    }
-                }
+                solveUpperTriangular(R, coeffs);
 
                 fluidZonesPointsDisplsPrev()[interfaceI] =
                     fluidZonesPointsDispls()[interfaceI];
