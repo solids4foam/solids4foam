@@ -197,7 +197,7 @@ release. For complete commit-level details and contributor information, see the
 - Quasi-monolithic (`NewtonQuasiMonolithic`) coupling for the
   `mokLidDrivenCavity` tutorial, now its default on OpenFOAM.com; the
   partitioned case is run with `./Allrun iqnils` and remains the default on
-  OpenFOAM.org and foam-extend. The membrane is the velocity-based
+  OpenFOAM.org. The membrane is the velocity-based
   total-Lagrangian solid, standard second-order by default and high-order with
   `./Allrun monolithic highOrder`, and the fluid mesh is moved by a hyperelastic
   solid solved for the total displacement. `displacementLaplacian`, which the
@@ -1388,9 +1388,7 @@ release. For complete commit-level details and contributor information, see the
 - `mokLidDrivenCavity`: the non-final PIMPLE outer correctors are now
   under-relaxed (p 0.3, U 0.7) and repeated, up to 30 times, until the
   residualControl tolerances are met (p 1e-4, U 1e-6); the final corrector is
-  not relaxed. foam-extend keeps the four unrelaxed outer correctors
-  (`fvSolution.unrelaxed`) until its `pimpleFluid` selects the `pFinal` and
-  `UFinal` factors (#795). Before, four unrelaxed outer correctors were used,
+  not relaxed. Before, four unrelaxed outer correctors were used,
   with which IQN-ILS stagnated above its tolerance in some time steps on
   several meshes of the verification study when `requireAllResidualMeasures`
   was set. The midpoint peak, trough and mean of the tutorial change by at
@@ -2142,8 +2140,10 @@ release. For complete commit-level details and contributor information, see the
   peak of the tutorial rises by 1.3% (to 0.292 m) and the mean by 0.7%, and
   the OpenFOAM.com and OpenFOAM.org references of `regressionTest.sh` are
   re-recorded.
-  `regressionTest.sh` also checks the drift. foam-extend keeps
-  `velocityLaplacian` with sliding side walls.
+  `regressionTest.sh` also checks the drift.
+- `mokLidDrivenCavity` no longer runs on foam-extend, whose results differ from
+  those of OpenFOAM.com and OpenFOAM.org by more than the regression tolerances
+  (#926); its foam-extend regression references are removed.
 - `linearGeometryTotalDisplacement` now refuses `solvePressure` with the
   high-order Jacobian, as the total-Lagrangian solver does: that Jacobian
   reconstructs the shear modulus from the implicit stiffness assuming
