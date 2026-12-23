@@ -62,11 +62,17 @@ do
 done
 if [[ "$checkReference" == "yes" ]]
 then
-    if [[ ${#configs[@]} -gt 0 || ${#meshes[@]} -gt 0 || "$analyseOnly" == "yes" ]]
-    then
-        echo "'reference' takes no option other than 'full'" >&2
-        exit 1
-    fi
+    for arg in "$@"
+    do
+        case "$arg" in
+            reference|full)
+                ;;
+            *)
+                echo "'reference' takes no option other than 'full'" >&2
+                exit 1
+                ;;
+        esac
+    done
 elif [[ ${#fullChecks[@]} -gt 0 ]]
 then
     echo "'full' is an option of 'reference' only" >&2

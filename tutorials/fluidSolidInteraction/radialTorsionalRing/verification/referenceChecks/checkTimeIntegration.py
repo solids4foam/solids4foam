@@ -27,7 +27,7 @@ DRIVES = {"torsion": ("0.1", "0"), "radial": ("0", "-3000"), "combined": ("0.1",
 DT = "0.0025"      # time step of the tutorial, at which the reference is stored
 STEPS = 802        # up to t = 2.005 s, as in make_reference.py
 NF = 32            # fluid nodes
-X87 = np.finfo(np.longdouble).eps < 1e-18
+X87 = np.finfo(np.longdouble).nmant == 63
 
 
 def params(drive):
