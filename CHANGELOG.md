@@ -2264,6 +2264,23 @@ release. For complete commit-level details and contributor information, see the
   grad(U)"; it now calculates the gradient itself when none is registered.
   Results with the solids4foam fluid models, which register `grad(U)`, are
   unchanged.
+- `linearElasticMisesPlastic` and `neoHookeanElasticMisesPlastic` return to
+  the right yield stress outside the range of a two-point hardening table
+  (#920). They used the slope of the table past its ends, so with
+  `outOfBounds clamp` or `warn` the stress was too high: by 20% in a check
+  with a slope of 10 GPa and a table that ends at a plastic strain of 0.01,
+  and by 30% in one large step. `outOfBounds error` did not stop the run in
+  the step that passed the end. Cases whose plastic strain stays within the
+  table are unchanged, except as in the next entry. The new test application
+  `Test-misesPlasticHardeningTable` checks both laws.
+- `neoHookeanElasticMisesPlastic` multiplies the slope of a two-point
+  hardening table by `J` in its closed-form return, as it does the yield
+  stress. Results change slightly for cases with a sloping two-point table
+  where `J` differs from 1: with a slope of 10 GPa, the stress in a check
+  changes by 0.02% at `J = 1.003` and by 0.12% at `J = 1.02`. Tables of three
+  or more points, and of constant yield stress, are not affected. The law
+  also warns when its plasticity Newton loop reaches `NewtonMaxIter`; the
+  warning was never printed.
 - The `tutorials/Alltest` smoke test also limits the solver settings in the
   variants of `fvSolution` and `solidProperties`, such as
   `solidProperties.segregated`. A case whose `Allrun` copied a variant over

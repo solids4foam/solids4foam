@@ -66,6 +66,16 @@ forward-difference derivative and stops when the correction, relative to the
 largest strain magnitude among this law's points, falls below `NewtonLoopTol`;
 a warning is printed if `NewtonMaxIter` is reached.
 
+Outside the range of the table the yield stress is as `outOfBounds` sets it:
+constant with `clamp` or `warn`. The closed form for two rows does not hold
+there, so a step whose end it does not describe is returned by the Newton
+iteration. For two rows, the iteration keeps an interval that holds the
+solution and takes its midpoint where a Newton step leaves the interval or is
+too large, so that a steep table does not make it cycle. With `repeat` and a
+softening table the yield stress jumps upwards at the end of the table, so a
+step can have no solution; the iteration then warns that it does not converge,
+and the stress lies off the yield surface.
+
 ### Model options
 
 | Entry | Required | Default | Description |

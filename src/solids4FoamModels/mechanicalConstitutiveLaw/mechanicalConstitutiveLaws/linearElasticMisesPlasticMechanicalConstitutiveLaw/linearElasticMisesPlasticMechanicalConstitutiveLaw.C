@@ -86,8 +86,29 @@ inline void Foam::linearElasticMisesPlasticMechanicalConstitutiveLaw::newtonLoop
     scalar f = yieldFunction(epsilonPEq0, qTrial, DLambda, muBar);
     scalar residual = 1.0;
 
+    // The largest DLambda known to leave the point outside the yield surface,
+    // and the smallest known to take it inside
+    scalar DLambdaMin = 0;
+    scalar DLambdaMax = GREAT;
+
+    // The sizes of the last step and of the one before
+    scalar magStep = GREAT;
+    scalar magStepOld = GREAT;
+
+    // Was the last step to the midpoint? It is not one to converge on
+    bool midpoint = false;
+
     do
     {
+        if (f > 0)
+        {
+            DLambdaMin = max(DLambdaMin, DLambda);
+        }
+        else
+        {
+            DLambdaMax = min(DLambdaMax, DLambda);
+        }
+
         const scalar fStep =
             yieldFunction(epsilonPEq0, qTrial, DLambda + finiteDiff_, muBar);
 
@@ -100,14 +121,41 @@ inline void Foam::linearElasticMisesPlasticMechanicalConstitutiveLaw::newtonLoop
                 << exit(FatalError);
         }
 
-        const scalar dLambda = f/dfdLambda;
+        scalar dLambda = f/dfdLambda;
+
+        // With a two-point table the iterations can cycle between the constant
+        // yield stresses past its ends, if it is steep. The midpoint of the
+        // interval that holds the solution is taken instead if the iterate is
+        // not strictly inside it, or if the step is not half the one before
+        // last, so that the interval keeps shrinking. A step within the
+        // tolerance is the last one and is left as it is
+        midpoint =
+        (
+            !nonLinearPlasticity_
+         && DLambdaMax < GREAT
+         && mag(dLambda) > loopTol_*(maxMagDEpsilon + SMALL)
+         && (
+                DLambda - dLambda <= DLambdaMin
+             || DLambda - dLambda >= DLambdaMax
+             || mag(dLambda) > 0.5*magStepOld
+            )
+        );
+
+        if (midpoint)
+        {
+            dLambda = DLambda - 0.5*(DLambdaMin + DLambdaMax);
+        }
+
         DLambda -= dLambda;
+
+        magStepOld = magStep;
+        magStep = mag(dLambda);
 
         residual = dLambda/(maxMagDEpsilon + SMALL);
 
         f = yieldFunction(epsilonPEq0, qTrial, DLambda, muBar);
 
-    } while (mag(residual) > loopTol_ && ++iter < maxNewtonIter_);
+    } while ((midpoint || mag(residual) > loopTol_) && ++iter < maxNewtonIter_);
 
     if (iter >= maxNewtonIter_)
     {
@@ -228,6 +276,26 @@ Foam::linearElasticMisesPlasticMechanicalConstitutiveLaw::radialReturn
         const scalar denom = 3.0*mu + Hp_;
         dLambda = fTrial/max(denom, SMALL);
         curSigmaY = sigmaYTrial + Hp_*dLambda;
+
+        // The closed form does not hold outside the range of the table, where
+        // the yield stress is as outOfBounds sets it. The table then gives
+        // another yield stress, and the Newton loop is used
+        if
+        (
+            mag(yieldStress(epsilonPEq0 + dLambda) - curSigmaY)
+          > 1e-10*max(sigmaYTrial, curSigmaY)
+        )
+        {
+            newtonLoop
+            (
+                dLambda,
+                curSigmaY,
+                epsilonPEq0,
+                qTrial,
+                mu,
+                maxMagDEpsilon
+            );
+        }
     }
 
     // Plastic flow, with dLambda the equivalent plastic strain increment:
