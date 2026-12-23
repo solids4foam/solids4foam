@@ -24,14 +24,18 @@ the law is that of the table:
    within the table, where the return is in closed form. The result is also
    compared with that of the Newton loop, for the same line written as three
    points.
-8. Single steps with a table steeper than the elastic response, clamped, and
-   with a repeated table, for a hundred strains. A plain Newton iteration can
-   cycle for the first.
+8. Single steps with three tables steeper than the elastic response, clamped,
+   and with a repeated table. A plain Newton iteration can cycle for the
+   first three.
+9. With a repeated softening table, whose yield stress jumps upwards at its
+   end, a step with no solution stops at the jump. The law warns there.
 
 `constant/boundedHardening` starts past zero and ends early;
 `constant/shortHardening` starts at zero, as `error` needs, and
 `constant/shortHardeningThreePoints` is the same line written as three points.
-`constant/steepHardening` is the steep table.
+`constant/steepHardening`, `constant/narrowHardening` and
+`constant/mediumHardening` are the steep tables, and
+`constant/softeningTable` the softening one.
 
 Run it with:
 

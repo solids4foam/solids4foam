@@ -91,6 +91,13 @@ inline void Foam::linearElasticMisesPlasticMechanicalConstitutiveLaw::newtonLoop
     scalar DLambdaMin = 0;
     scalar DLambdaMax = GREAT;
 
+    // The sizes of the last step and of the one before
+    scalar magStep = GREAT;
+    scalar magStepOld = GREAT;
+
+    // Was the last step to the midpoint? It is not one to converge on
+    bool midpoint = false;
+
     do
     {
         if (f > 0)
@@ -117,28 +124,38 @@ inline void Foam::linearElasticMisesPlasticMechanicalConstitutiveLaw::newtonLoop
         scalar dLambda = f/dfdLambda;
 
         // With a two-point table the iterations can cycle between the constant
-        // yield stresses past its ends, if it is steep. An iterate that leaves
-        // the interval that holds the solution is replaced by its midpoint
-        if
+        // yield stresses past its ends, if it is steep. The midpoint of the
+        // interval that holds the solution is taken instead if the iterate is
+        // not strictly inside it, or if the step is not half the one before
+        // last, so that the interval keeps shrinking. A step within the
+        // tolerance is the last one and is left as it is
+        midpoint =
         (
             !nonLinearPlasticity_
          && DLambdaMax < GREAT
+         && mag(dLambda) > loopTol_*(maxMagDEpsilon + SMALL)
          && (
-                DLambda - dLambda < DLambdaMin
-             || DLambda - dLambda > DLambdaMax
+                DLambda - dLambda <= DLambdaMin
+             || DLambda - dLambda >= DLambdaMax
+             || mag(dLambda) > 0.5*magStepOld
             )
-        )
+        );
+
+        if (midpoint)
         {
             dLambda = DLambda - 0.5*(DLambdaMin + DLambdaMax);
         }
 
         DLambda -= dLambda;
 
+        magStepOld = magStep;
+        magStep = mag(dLambda);
+
         residual = dLambda/(maxMagDEpsilon + SMALL);
 
         f = yieldFunction(epsilonPEq0, qTrial, DLambda, muBar);
 
-    } while (mag(residual) > loopTol_ && ++iter < maxNewtonIter_);
+    } while ((midpoint || mag(residual) > loopTol_) && ++iter < maxNewtonIter_);
 
     if (iter >= maxNewtonIter_)
     {

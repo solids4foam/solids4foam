@@ -93,6 +93,13 @@ Foam::neoHookeanElasticMisesPlasticMechanicalConstitutiveLaw::newtonLoop
     scalar dLambdaMin = 0;
     scalar dLambdaMax = GREAT;
 
+    // The sizes of the last step and of the one before
+    scalar magStep = GREAT;
+    scalar magStepOld = GREAT;
+
+    // Was the last step to the midpoint? It is not one to converge on
+    bool midpoint = false;
+
     do
     {
         if (f > 0)
@@ -117,22 +124,32 @@ Foam::neoHookeanElasticMisesPlasticMechanicalConstitutiveLaw::newtonLoop
         residual = f/fDeriv;
 
         // With a two-point table the iterations can cycle between the constant
-        // yield stresses past its ends, if it is steep. An iterate that leaves
-        // the interval that holds the solution is replaced by its midpoint
-        if
+        // yield stresses past its ends, if it is steep. The midpoint of the
+        // interval that holds the solution is taken instead if the iterate is
+        // not strictly inside it, or if the step is not half the one before
+        // last, so that the interval keeps shrinking. A step within the
+        // tolerance is the last one and is left as it is
+        midpoint =
         (
             !nonLinearPlasticity_
          && dLambdaMax < GREAT
+         && mag(residual) > loopTol_*maxMagDEpsilon
          && (
-                dLambda - residual < dLambdaMin
-             || dLambda - residual > dLambdaMax
+                dLambda - residual <= dLambdaMin
+             || dLambda - residual >= dLambdaMax
+             || mag(residual) > 0.5*magStepOld
             )
-        )
+        );
+
+        if (midpoint)
         {
             residual = dLambda - 0.5*(dLambdaMin + dLambdaMax);
         }
 
         dLambda -= residual;
+
+        magStepOld = magStep;
+        magStep = mag(residual);
 
         // Normalise with respect to the largest strain increment, so the
         // tolerance means the same thing at every integration point
@@ -140,7 +157,7 @@ Foam::neoHookeanElasticMisesPlasticMechanicalConstitutiveLaw::newtonLoop
 
         f = yieldFunction(epsilonPEqOld, magSTrial, dLambda, muBar, J);
     }
-    while ((mag(residual) > loopTol_) && ++i < maxNewtonIter_);
+    while ((midpoint || mag(residual) > loopTol_) && ++i < maxNewtonIter_);
 
     if (i >= maxNewtonIter_)
     {

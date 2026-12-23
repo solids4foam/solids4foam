@@ -706,59 +706,105 @@ int main(int argc, char *argv[])
         }
     }
 
-    // 8. Tables that make a plain Newton iteration cycle or jump: one steeper
+    // 8. Tables that make a plain Newton iteration cycle or jump: three steeper
     // than the elastic response, clamped, and one repeated, whose yield
-    // stress drops at each end. Single steps from the virgin state
+    // stress drops at each end. Single steps from the virgin state, at strains
+    // that end across each table
+    {
+        wordList steepTables(3);
+        steepTables[0] = "steepHardening";
+        steepTables[1] = "narrowHardening";
+        steepTables[2] = "mediumHardening";
+
+        const scalar ends[3] = {0.01, 0.0022, 0.003};
+        const scalar slopes[3] = {2000e9, 1000e9, 300e9};
+        const label nSteps = 2000;
+
+        forAll(laws, lawI)
+        {
+            forAll(steepTables, tableI)
+            {
+                const scalar end = ends[tableI];
+                const scalar slope = slopes[tableI];
+
+                // The elastic strains at the two yield stresses
+                const scalar eStart = 400e6/(3*mu) + 1e-4;
+                const scalar eEnd =
+                    1.2*(end + (400e6 + slope*(end - 0.002))/(3*mu));
+
+                // The Newton tolerance, relative to a strain measure of at
+                // most mag(I), as an error in the yield stress
+                const scalar tol =
+                    1e-8*Foam::sqrt(3.0)*(3*mu + slope)/400e6;
+
+                scalar err = 0;
+
+                for (label i = 0; i <= nSteps; ++i)
+                {
+                    plasticDriver driver
+                    (
+                        laws[lawI], steepTables[tableI], "clamp"
+                    );
+                    driver.step(eStart + (eEnd - eStart)*i/nSteps);
+
+                    const scalar r = min(max(driver.r(), 0.002), end);
+                    err = max(err, driver.error(400e6 + slope*(r - 0.002)));
+                }
+
+                check
+                (
+                    err <= tol,
+                    laws[lawI],
+                    "single steps return to the yield stress of the steep "
+                    "table " + steepTables[tableI],
+                    err, tol
+                );
+            }
+
+            scalar errRepeat = 0;
+
+            for (label i = 1; i <= 100; ++i)
+            {
+                plasticDriver driver(laws[lawI], "shortHardening", "repeat");
+                driver.step(0.0021 + 0.001*i);
+
+                const scalar r = driver.r();
+                errRepeat =
+                    max
+                    (
+                        errRepeat,
+                        driver.error(400e6 + H*(r - 0.01*::floor(r/0.01)))
+                    );
+            }
+
+            check
+            (
+                errRepeat <= 1e-8,
+                laws[lawI],
+                "with a repeated table, single steps across its ends return "
+                "to its yield stress",
+                errRepeat, 1e-8
+            );
+        }
+    }
+
+    // 9. A step with no solution: a softening table, repeated, whose yield
+    // stress jumps from 300 to 400 MPa at its end. The trial stress lies
+    // between the two there, and the Newton loop warns
     forAll(laws, lawI)
     {
-        scalar errSteep = 0;
-        scalar errRepeat = 0;
+        plasticDriver driver(laws[lawI], "softeningTable", "repeat");
+        driver.step(0.01 + 350e6/(3*mu));
 
-        for (label i = 1; i <= 100; ++i)
-        {
-            const scalar e = 0.0021 + 0.001*i;
-
-            plasticDriver steep(laws[lawI], "steepHardening", "clamp");
-            steep.step(e);
-            errSteep =
-                max
-                (
-                    errSteep,
-                    steep.error
-                    (
-                        400e6
-                      + 2000e9*(min(max(steep.r(), 0.002), 0.01) - 0.002)
-                    )
-                );
-
-            plasticDriver repeated(laws[lawI], "shortHardening", "repeat");
-            repeated.step(e);
-
-            const scalar r = repeated.r();
-            errRepeat =
-                max
-                (
-                    errRepeat,
-                    repeated.error(400e6 + H*(r - 0.01*::floor(r/0.01)))
-                );
-        }
+        const scalar r = driver.r();
 
         check
         (
-            errSteep <= 1e-8,
+            mag(r - 0.01) <= 1e-4 && driver.q() > 290e6 && driver.q() < 410e6,
             laws[lawI],
-            "with a table steeper than the elastic response, single steps "
-            "return to its yield stress",
-            errSteep, 1e-8
-        );
-
-        check
-        (
-            errRepeat <= 1e-8,
-            laws[lawI],
-            "with a repeated table, single steps across its ends return to "
-            "its yield stress",
-            errRepeat, 1e-8
+            "a step with no solution, at the jump of a repeated softening "
+            "table, stops at the jump",
+            mag(r - 0.01), 1e-4
         );
     }
 

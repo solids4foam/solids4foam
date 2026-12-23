@@ -84,11 +84,12 @@ Outside the range of the table the yield stress is as `outOfBounds` sets it:
 constant with `clamp` or `warn`. The closed form for two rows does not hold
 there, so a step whose end it does not describe is returned by the Newton
 iteration, with the correction taken relative to `mag(bEbarTrial)` at the
-point. For two rows, an iterate that leaves the interval known to hold
-the solution is replaced by the midpoint of the interval, so that a steep
-table does not make the iteration cycle. With `repeat` and a softening
-table the yield stress jumps upwards at the end of the table, so a step can
-have no solution; the stress returned there lies off the yield surface.
+point. For two rows, the iteration keeps an interval that holds the solution
+and takes its midpoint where a Newton step leaves the interval or is too
+large, so that a steep table does not make it cycle. With `repeat` and a
+softening table the yield stress jumps upwards at the end of the table, so a
+step can have no solution; the iteration then warns that it does not converge,
+and the stress lies off the yield surface.
 
 ### Model options
 
