@@ -115,14 +115,6 @@ class linearElasticMohrCoulombPlasticMechanicalConstitutiveLaw
         //  material constants, touching no fields
         void calculateStress(symmTensor& sigma, scalar& activeYield) const;
 
-        //- Principal stresses and their directions
-        void calculateEigens
-        (
-            vector& sigma_prin,
-            tensor& ev,
-            const symmTensor sigma
-        ) const;
-
         //- No copy construct
         linearElasticMohrCoulombPlasticMechanicalConstitutiveLaw
         (
