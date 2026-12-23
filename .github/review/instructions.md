@@ -112,8 +112,7 @@ The files committed in a tutorial's `verification` directory should be only the
 scripts and case files, the reference data they need, and a README with the main
 results and conclusions, including the figures it shows. Report a finding when a
 PR adds execution logs, other generated output, dated, historical or superseded
-results, detailed research records or large datasets there. This rule is
-settled: do not ask humans to decide it again.
+results, detailed research records or large datasets there.
 
 Review the changed lines in the supplied patches. CI results, linked evidence,
 and any source not supplied have not been independently inspected. In

@@ -161,8 +161,9 @@ see its local README for usage and resource requirements. Each
 cases and results.
 
 Commit only the scripts and case files, the reference data they need, and a
-README with the results and conclusions. Do not commit logs, other generated
-output, superseded results, research records or large datasets: see the
+README with the results, the figures it shows and the conclusions. Do not commit
+logs, other generated output, superseded results, research records or large
+datasets: see the
 [contribution guide](https://github.com/solids4foam/solids4foam/blob/development/CONTRIBUTING.md#step-2-make-your-changes).
 
 ---
