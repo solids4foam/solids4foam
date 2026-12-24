@@ -37,6 +37,9 @@ solidModel     nonLinearGeometryTotalLagrangianTotalDisplacement;
             // Required for convergence of both mixed-formulation arms
             type        diffStencilLaplacian;
             scaleFactor 100;
+
+            // Approximate momentum block in the preconditioner
+            scaleFactorJacobian 25;
         }
 
         pressure

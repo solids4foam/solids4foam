@@ -1204,6 +1204,7 @@ function solids4Foam::downloadFile()
     local URL=$1
     local FILE=$2
     local SHA256=$3
+    local TMP_FILE="${FILE}.$$"
     local sumCmd
 
     if command -v sha256sum > /dev/null 2>&1
@@ -1225,14 +1226,16 @@ function solids4Foam::downloadFile()
         return 0
     fi
 
+    # Download to a temporary file, as cases that run at the same time may
+    # share FILE
     mkdir -p "$(dirname "${FILE}")"
     echo "Downloading ${URL}"
     if command -v curl > /dev/null 2>&1
     then
-        curl -fsSL -o "${FILE}" "${URL}" || { rm -f "${FILE}"; return 1; }
+        curl -fsSL -o "${TMP_FILE}" "${URL}" || { rm -f "${TMP_FILE}"; return 1; }
     elif command -v wget > /dev/null 2>&1
     then
-        wget -q -O "${FILE}" "${URL}" || { rm -f "${FILE}"; return 1; }
+        wget -q -O "${TMP_FILE}" "${URL}" || { rm -f "${TMP_FILE}"; return 1; }
     else
         echo
         echo "curl: command not found, which is required for this case"
@@ -1240,14 +1243,14 @@ function solids4Foam::downloadFile()
         exit 0
     fi
 
-    if [[ "$(${sumCmd} "${FILE}" | cut -d' ' -f1)" != "${SHA256}" ]]
+    if [[ "$(${sumCmd} "${TMP_FILE}" | cut -d' ' -f1)" != "${SHA256}" ]]
     then
         echo "${FILE}: SHA-256 sum does not match, download rejected"
-        rm -f "${FILE}"
+        rm -f "${TMP_FILE}"
         return 1
     fi
 
-    return 0
+    mv -f "${TMP_FILE}" "${FILE}"
 }
 
 

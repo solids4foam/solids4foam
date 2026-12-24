@@ -113,6 +113,7 @@ REGRESSION_TESTS=(
     "solids/hyperelasticity/LandEtAl2015/problem2"
     "solids/hyperelasticity/LandEtAl2015/problem3"
     "solids/hyperelasticity/ArosticaEtAl2025/benchmark1"
+    "solids/hyperelasticity/ArosticaEtAl2025/benchmark2"
     "solids/hyperelasticity/ratCarotid"
     "solids/hyperelasticity/cantileverVibration"
     "solids/hyperelasticity/cooksMembrane"
