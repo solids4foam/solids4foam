@@ -1510,6 +1510,10 @@ release. For complete commit-level details and contributor information, see the
   its PETSc options are looked up (`fvSolutionLocation`), for a system that
   spans several regions: the quasi-monolithic coupling reads them from
   `system/fvSolution`.
+- The Aróstica benchmark tutorials write the displacements of p0, p1 and p2 at
+  the points themselves (`extrapolate yes`), not at the nearest mesh node, which
+  is up to 2.1 mm away. The reference values of their regression tests change
+  accordingly.
 - `foamPetscSnesHelper` is split into `petscSnesSystem` (the residual,
   Jacobian and solver hooks of a nonlinear system), `foamPetscSnesSolver`
   (the SNES object, vectors and options) and `foamPetscMeshAssembly` (the

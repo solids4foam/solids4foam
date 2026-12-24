@@ -41,7 +41,7 @@ END_TIME=0.25
 
 # Reference p0 x [m] at the check times, and the relative tolerance
 CHECK_TIMES=(0.05 0.25)
-P0X_REF=(3.5960e-4 -3.3893e-2)
+P0X_REF=(3.5917e-4 -3.3805e-2)
 REL_TOL=0.02
 
 ALLRUN_LOGFILE="log.Allrun"
