@@ -99,6 +99,11 @@ mesh in brackets:
 Three of the nine components are outside the range on the coarse mesh (p0 x,
 p1 x and p1 y) and two on the fine mesh (p0 x and p1 x), by at most 0.4 mm.
 
+These values come from runs of the full beat with OpenFOAM v2412 and the
+development version of solids4foam between v2.4 and v3.0, at commit `2ac2af911`.
+The regression test does not check them: it runs only the first 0.005 s, on the
+coarse mesh.
+
 ```note
 The results depend on the momentum stabilisation (`diffStencilLaplacian`,
 `scaleFactor` in `constant/solidProperties.pressure`): with too large a
