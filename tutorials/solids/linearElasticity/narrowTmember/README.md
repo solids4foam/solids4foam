@@ -2,7 +2,7 @@
 sort: 2
 ---
 
-# Tutorial: `narrowTmember`
+# Stress analysis of a narrow T-section component: `narrowTmember`
 
 Prepared by Philip Cardiff
 
@@ -61,8 +61,11 @@ solid model with PETSc SNES.
 
 The `segregated` variant uses the same `linearGeometryTotalDisplacement`
 solid model as `petscSnes`, but with `solutionAlgorithm implicitSegregated;`
-in `constant/solidProperties`. This variant is intended for comparison with the
-PETSc SNES path using the same geometry and boundary conditions.
+in `constant/solidProperties` and a conjugate gradient linear solver in
+`system/fvSolution`. This variant is intended for comparison with the PETSc SNES
+path using the same geometry and boundary conditions. `Allrun` links the
+`*.segregated` files in place of the default ones, and `Allclean` restores the
+default files.
 
 The case can then be run as before, i.e. `> blockMesh && solids4Foam`.
 

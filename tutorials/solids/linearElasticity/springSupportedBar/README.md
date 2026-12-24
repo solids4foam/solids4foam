@@ -1,4 +1,8 @@
-# springSupportedBar
+---
+sort: 16
+---
+
+# Bar on a spring support: `springSupportedBar`
 
 ## Aims
 

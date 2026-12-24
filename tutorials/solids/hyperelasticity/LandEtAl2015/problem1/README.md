@@ -41,7 +41,8 @@ pressure loading is specified in `constant/timeVsPressure`: it ramps from
 $$0$$ to $$4$$ Pa by $$t = 0.01$$ s and is then held constant for the default
 run.
 
-![Geometry](./images/heartTissueBeam-geometry.png)**Figure 1 - Beam reference configuration, with point A indicated**
+![Geometry](./images/heartTissueBeam-geometry.png)
+**Figure 1 - Beam reference configuration, with point A indicated**
 
 ```note
 The default approach is foam-extend-only because it uses the block-coupled
@@ -64,7 +65,8 @@ If `gnuplot` is installed, the `Allrun` script generates
 tip point as a function of time. The expected response is an oscillatory beam
 motion, as shown in Figure 2.
 
-![Tip displacement](./images/heartTissueBeam-tipDeflection.png)**Figure 2 - Displacement of the beam tip as a function of time, using the Euler
+![Tip displacement](./images/heartTissueBeam-tipDeflection.png)
+**Figure 2 - Displacement of the beam tip as a function of time, using the Euler
 temporal discretisation scheme [1]**
 
 The broader benchmark study in [1] also reports a steady-state pressure-loading

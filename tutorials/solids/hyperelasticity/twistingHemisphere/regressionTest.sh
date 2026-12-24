@@ -21,10 +21,10 @@ solids4Foam::requireGnuSed
 # (t = 4 to 6; angle = 20*(t - 4) degrees).
 #
 # The checks are made only at time steps whose momentum loop converged.
-# On the shipped coarse mesh, the increments from t = 3.8 to 5.7 (the end of
-# the indentation and the stick-to-slip transition at the start of the
-# twist) reach the 2000-corrector limit without meeting the tolerance, so
-# their values depend on the iteration path and are not used. The checks are:
+# Depending on the platform, some time steps at the start of the twist (the
+# stick-to-slip transition; t = 4.4 with the Linux build of the CI) reach the
+# 2000-corrector limit without meeting the tolerance, so their values depend
+# on the iteration path and are not used. The checks are:
 #   1. the vertical force at t = 3.5 (indentation) and the vertical force
 #      and twisting torque at t = 6 (40 degrees) against the values this
 #      test was calibrated with (regression check);
@@ -40,12 +40,10 @@ REGRESSION_ANGLE=40
 INDENTATION_CHECK_TIME=3.5
 
 # Calibrated with foam-extend-4.1 on the shipped coarse mesh, with the
-# material-aware gradient that two materials need on the constitutive law
-# framework (leastSquaresS4f; the removed legacy model ran extendedLeastSquares
-# and gave 1.01883, 1.23495 and 0.218597):
+# material-aware gradient that two materials need (leastSquaresS4f):
 #   vertical force = 1.02623 at t = 3.5
 #   vertical force = 1.27665 and twisting torque = 0.214728 at t = 6
-# The bands keep the widths they had: +/- 1%, 0.8% and 3%
+# The bands are +/- 1%, 0.8% and 3%
 INDENTATION_FORCE_MIN=1.016
 INDENTATION_FORCE_MAX=1.036
 FORCE_MIN=1.266
@@ -108,7 +106,8 @@ done
 if [ "$CHECK_ONLY" = false ]; then
     prepare_case
     ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
-    ( cd "${CASE_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 )
+    # The checks below report a failed run
+    ( cd "${CASE_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
 else
     echo "Running in check-only mode: skipping Allclean and Allrun"
 fi
@@ -126,7 +125,8 @@ if [[ ! -f "${CASE_DIR}/${SOLVER_LOGFILE}" ]]; then
 fi
 
 if grep -qE "FOAM FATAL|^ERROR$|stack trace" "${CASE_DIR}/${SOLVER_LOGFILE}"; then
-    echo "FAIL: ${SOLVER_LOGFILE} reports an error"
+    echo "FAIL: ${SOLVER_LOGFILE} reports an error; its last lines are:"
+    tail -n 30 "${CASE_DIR}/${SOLVER_LOGFILE}"
     failures=$((failures + 1))
 fi
 
@@ -217,6 +217,22 @@ reference_torque=$(reference_at "${SCRIPT_DIR}/${REFERENCE_TORQUE_FILE}" "${REGR
 # The force on the sphere-displacement patch points upwards (negative y)
 indentation_force=$(awk "BEGIN {print -(${indentation_force})}")
 force=$(awk "BEGIN {print -(${force})}")
+
+# Convergence of all time steps, for information: which steps do not converge
+# depends on the platform
+awk '
+    function endStep() {if (n && !ok) {missed = missed " " t}}
+    /^Time = / {endStep(); t = $3; n++; ok = 0}
+    /: Converged - / {
+        ok = 1; k++; c = $1 + 0
+        if (c > max) {max = c; tMax = t}
+    }
+    END {
+        endStep()
+        printf "INFO: the momentum loop converged in %d of %d time steps,", k, n
+        printf " in at most %d correctors (t = %s)\n", max, tMax
+        if (missed) {printf "INFO: it did not converge at t =%s\n", missed}
+    }' "${CASE_DIR}/${SOLVER_LOGFILE}"
 
 check_converged "${INDENTATION_CHECK_TIME}"
 check_converged "${REGRESSION_END_TIME}"

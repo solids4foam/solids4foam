@@ -2,7 +2,7 @@
 sort: 3
 ---
 
-# Tutorial: `cylinderCrush`
+# Crushing a rubber cylinder: `cylinderCrush`
 
 Prepared by Iago Lessa de Oliveira
 

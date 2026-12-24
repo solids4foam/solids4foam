@@ -62,7 +62,8 @@ domain, as shown in Figure 2.
 The reference pullout velocities range from $$2\cdot10^{-4}$$ to
 $$2\cdot10^{-1}$$ m/s.
 
-![Suction caisson mesh](./images/suctionCaission-mesh.png)**Figure 2 - Computational mesh for one quarter of the geometry**
+![Suction caisson mesh](./images/suctionCaission-mesh.png)
+**Figure 2 - Computational mesh for one quarter of the geometry**
 
 > Note: Tang et al. [2] is using an axisymmetric setup with a `wedge`
 > boundary condition. The current tutorial uses a quarter-domain mesh with

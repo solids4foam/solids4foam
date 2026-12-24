@@ -14,7 +14,7 @@ solids4Foam::caseDoesNotRunWithOpenFOAMOrg
 
 # Build the boundary condition and mesh motion libraries, and the utility
 # for initialising the solution
-(cd src && ./Allwmake)
+(cd src && ./Allwmake) || exit 1
 
 # Copy 0.orig to 0
 restore0Dir
