@@ -5,10 +5,14 @@ IFS=$'\n\t'
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
 
+source "${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
+
 # ============================================================
 # springSupportedBar regression test
 # Compares the spring-end and loaded-end displacements with the exact
-# solutions, for the linearGeometry, totalLagrangian and dashpot cases
+# solutions, for the linearGeometry, totalLagrangian and dashpot cases.
+# Also runs Test-solidModelMesh on the mesh of the linearGeometry case, to
+# check that a solid model deletes the mesh it creates
 # ============================================================
 
 # Relative tolerance against the exact solutions
@@ -68,6 +72,15 @@ for option in linearGeometry totalLagrangian dashpot; do
     fi
 done
 
+MESH_LOGFILE="${REGRESSION_ROOT}/log.Test-solidModelMesh"
+mesh_status=0
+solids4Foam::requireTestApp Test-solidModelMesh || mesh_status=$?
+
+if [[ "$CHECK_ONLY" = false && "${mesh_status}" -eq 0 ]]; then
+    ( cd "${REGRESSION_ROOT}/linearGeometry" \
+        && Test-solidModelMesh > "${MESH_LOGFILE}" 2>&1 ) || true
+fi
+
 # Average x displacement of a patch at the last time
 # (column 8 of the solidDisplacements file)
 extract_avg_dx() {
@@ -107,6 +120,17 @@ check "dashpot Dx(springEnd)" \
     "$(extract_avg_dx dashpot springEnd)" "${DP_SPRING_END}"
 check "dashpot Dx(loadedEnd)" \
     "$(extract_avg_dx dashpot loadedEnd)" "${DP_LOADED_END}"
+
+# A missing application fails in CI only (status 2)
+if [[ "${mesh_status}" -eq 0 ]]; then
+    grep -E "^(PASS|FAIL)" "${MESH_LOGFILE}" 2> /dev/null || true
+    if ! grep -q "^All checks passed" "${MESH_LOGFILE}" 2> /dev/null; then
+        echo "FAIL: Test-solidModelMesh did not pass (see ${MESH_LOGFILE})"
+        failures=$((failures + 1))
+    fi
+elif [[ "${mesh_status}" -ne 1 ]]; then
+    failures=$((failures + 1))
+fi
 
 # Clean cases again
 if [ "$CHECK_ONLY" = false ]; then

@@ -89,3 +89,5 @@ is column 8.
 `regressionTest.sh` runs the three cases and compares the mean x displacement
 of `springEnd` (all cases) and `loadedEnd` (linearGeometry and dashpot) with
 the exact values above, with a relative tolerance of 1e-6.
+It also runs `Test-solidModelMesh` on the mesh of the first case, which checks
+that a solid model deletes the mesh it creates, and leaves a shared mesh alone.
