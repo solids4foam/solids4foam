@@ -86,7 +86,7 @@ functions
     riserAxis
     {
         // The displacement of the 101 points on the axis of the riser, every
-        // 8 time-steps (0.125 time units), for plotRiserResponse.py
+        // 8 time-steps (0.125 time units), for plotRiserResponse.gnuplot
         type                solidPointDisplacementAlongLine;
         startPoint          (0 0 -50);
         endPoint            (0 0 0);
