@@ -7,7 +7,10 @@ w^(B) = B and mu (w' - w/r) = 0 at c. It is inverted with the fixed Talbot metho
 omega_A'(t) by Gauss-Legendre quadrature in u = sqrt(tau) (nu_pts points on each of a number of panels). The
 radial integral of the angular momentum H_f is exact: int x^2 I1(kx) = x^2 I2(kx)/k and
 int x^2 K1(kx) = -x^2 K2(kx)/k. M much above 30 loses accuracy to cancellation in float64."""
-import sys, os, numpy as np
+import os
+import sys
+
+import numpy as np
 from numpy.polynomial.legendre import leggauss
 from scipy.special import ive, kve
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
@@ -16,12 +19,15 @@ import rt_reference as rt
 
 def coeffs(p, s):
     nu, B, c = p.nu_f, p.B, p.c
-    k = np.sqrt(s / nu); a = k.real
-    m11 = ive(1, k * B) * np.exp(a * (B - c)); m12 = kve(1, k * B)
+    k = np.sqrt(s / nu)
+    a = k.real
+    m11 = ive(1, k * B) * np.exp(a * (B - c))
+    m12 = kve(1, k * B)
     m21 = k * ive(0, k * c) - 2 * ive(1, k * c) / c
     m22 = (-k * kve(0, k * c) - 2 * kve(1, k * c) / c) * np.exp(-k * (c - B))
     det = m11 * m22 - m12 * m21
-    At = B * m22 / det; Bt = -B * m21 / det
+    At = B * m22 / det
+    Bt = -B * m21 / det
     return k, a, At, Bt
 
 
@@ -35,7 +41,8 @@ def G_sig(p, s):
     k, a, At, Bt = coeffs(p, s)
     x = B
     W = Wfun(p, k, a, At, Bt, x)
-    dW = At * k * (ive(0, k * x) - ive(1, k * x) / (k * x)) * np.exp(a * (x - c)) + Bt * k * (-kve(0, k * x) - kve(1, k * x) / (k * x)) * np.exp(-k * (x - B))
+    dW = (At * k * (ive(0, k * x) - ive(1, k * x) / (k * x)) * np.exp(a * (x - c))
+          + Bt * k * (-kve(0, k * x) - kve(1, k * x) / (k * x)) * np.exp(-k * (x - B)))
     return mu * (dW - W / B)
 
 
@@ -63,16 +70,23 @@ def talbot_nodes(tau, M):
 def response(p, Gfun, t, nu_pts, panels, M):
     """q(t) = int_0^sqrt(t) 2u g(u^2) omega_A'(t-u^2) du, g = L^-1[G/s]"""
     gx, gw = leggauss(nu_pts)
-    umax = np.sqrt(t); edges = np.linspace(0, umax, panels + 1)
+    umax = np.sqrt(t)
+    edges = np.linspace(0, umax, panels + 1)
     us, ws = [], []
     for j in range(panels):
         h = edges[j + 1] - edges[j]
-        us.append(edges[j] + 0.5 * h * (gx + 1)); ws.append(0.5 * h * gw)
-    u = np.concatenate(us); w = np.concatenate(ws)
-    S = []; Wt = []
+        us.append(edges[j] + 0.5 * h * (gx + 1))
+        ws.append(0.5 * h * gw)
+    u = np.concatenate(us)
+    w = np.concatenate(ws)
+    S = []
+    Wt = []
     for ui in u:
-        s, wt = talbot_nodes(ui * ui, M); S.append(s); Wt.append(wt)
-    S = np.array(S); Wt = np.array(Wt)
+        s, wt = talbot_nodes(ui * ui, M)
+        S.append(s)
+        Wt.append(wt)
+    S = np.array(S)
+    Wt = np.array(Wt)
     F = Gfun(S) / S
     g = (Wt * F).real.sum(axis=1)
     aA = np.array([rt.rotation_drive(p, t - ui * ui)[2] for ui in u])

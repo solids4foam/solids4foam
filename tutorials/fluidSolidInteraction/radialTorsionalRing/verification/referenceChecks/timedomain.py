@@ -11,12 +11,19 @@ from scipy.integrate import quad
 
 
 def cheb(N):
-    k = np.arange(N + 1); x = np.cos(np.pi * k / N)
-    cc = np.ones(N + 1); cc[0] = cc[-1] = 2; cc *= (-1.0) ** k
-    X = np.tile(x, (N + 1, 1)).T; dX = X - X.T
-    D = np.outer(cc, 1 / cc) / (dX + np.eye(N + 1)); D -= np.diag(D.sum(1))
+    k = np.arange(N + 1)
+    x = np.cos(np.pi * k / N)
+    cc = np.ones(N + 1)
+    cc[0] = cc[-1] = 2
+    cc *= (-1.0) ** k
+    X = np.tile(x, (N + 1, 1)).T
+    dX = X - X.T
+    D = np.outer(cc, 1 / cc) / (dX + np.eye(N + 1))
+    D -= np.diag(D.sum(1))
     # Clenshaw-Curtis weights
-    th = np.pi * k / N; w = np.zeros(N + 1); v = np.ones(N - 1)
+    th = np.pi * k / N
+    w = np.zeros(N + 1)
+    v = np.ones(N - 1)
     if N % 2 == 0:
         w[0] = w[N] = 1 / (N**2 - 1)
         for kk in range(1, N // 2): v -= 2 * np.cos(2 * kk * th[1:-1]) / (4 * kk**2 - 1)
@@ -33,7 +40,9 @@ def solve_td(p, t, N, omega, omega_dot):
     B, c, nu, mu, rho = p.B, p.c, p.nu_f, p.mu_f, p.rho_f
     x, D, wcc = cheb(N)                   # x from +1 to -1
     r = 0.5 * (c - B) * (x + 1) + B       # r[0]=c, r[N]=B
-    D1 = D * 2 / (c - B); D2 = D1 @ D1; wr = wcc * 0.5 * (c - B)
+    D1 = D * 2 / (c - B)
+    D2 = D1 @ D1
+    wr = wcc * 0.5 * (c - B)
     Lop = D2 + np.diag(1 / r) @ D1 - np.diag(1 / r**2)
     # unknowns v[1..N-1]; v[N]=0 (r=B); v[0] from Robin row: D1[0].v - v0/c = 0
     I = np.arange(1, N)
@@ -42,18 +51,23 @@ def solve_td(p, t, N, omega, omega_dot):
     A = nu * (Lop[np.ix_(I, I)] + np.outer(Lop[I, 0], e))
     lam, V = np.linalg.eig(A)
     assert np.max(np.abs(lam.imag)) < 1e-8 * np.max(np.abs(lam)), "complex eigenvalues"
-    lam = lam.real; V = V.real
+    lam = lam.real
+    V = V.real
     beta = np.linalg.solve(V, -r[I])
-    sig = np.zeros(t.size); Hf = np.zeros(t.size)
+    sig = np.zeros(t.size)
+    Hf = np.zeros(t.size)
     for j, tt in enumerate(t):
         J = np.zeros(lam.size)
         for k, lk in enumerate(lam):
             pts = [tt - x_ for x_ in (1 / abs(lk), 5 / abs(lk), 20 / abs(lk)) if 0 < tt - x_ < tt]
             pts = sorted(set(pts + [min(1.0, tt)]))
             pts = [q for q in pts if 0 < q < tt]
-            J[k] = quad(lambda s: np.exp(lk * (tt - s)) * omega_dot(s), 0, tt, points=pts or None, limit=500, epsabs=1e-15, epsrel=1e-13)[0]
+            J[k] = quad(lambda s: np.exp(lk * (tt - s)) * omega_dot(s), 0, tt, points=pts or None,
+                        limit=500, epsabs=1e-15, epsrel=1e-13)[0]
         vI = V @ (beta * J)
-        v = np.zeros(N + 1); v[I] = vI; v[0] = e @ vI
+        v = np.zeros(N + 1)
+        v[I] = vI
+        v[0] = e @ vI
         w = r * omega(tt) + v
         sig[j] = mu * ((D1 @ w)[N] - w[N] / B)
         Hf[j] = rho * np.sum(wr * w * r * r)
