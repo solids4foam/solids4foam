@@ -202,10 +202,20 @@ else
 
     if ((${#pressure_stress[@]} == 2)); then
         echo "stress L2: ${pressure_stress[*]}"
-        change=$(awk -v a="${pressure_stress[0]}" -v b="${pressure_stress[1]}" \
-            'BEGIN {d = (b - a)/a; print (d < 0 ? -d : d)}')
-        check_tolerance "change of stress L2 with the time step" \
-            "$change" "$PRESSURE_DT_TOL" || failures=$((failures + 1))
+        # Two valid errors, whose relative difference is within the tolerance
+        if awk -v a="${pressure_stress[0]}" -v b="${pressure_stress[1]}" \
+            -v tol="$PRESSURE_DT_TOL" 'BEGIN {
+                if (!(a + 0 > 0 && b + 0 > 0)) exit 1
+                change = (b > a ? b - a : a - b)/a
+                printf "change with the time step: %.3g, at most %g\n", \
+                    change, tol
+                exit !(change <= tol)
+            }'; then
+            echo "PASS: the stress error does not depend on the time step"
+        else
+            echo "FAIL: the stress error depends on the time step, or is invalid"
+            failures=$((failures + 1))
+        fi
     fi
 fi
 
