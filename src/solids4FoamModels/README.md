@@ -114,7 +114,7 @@ the `thermoMechanicalLaw` wrapper. The thermoelasticity tutorials, e.g.
 New classes follow the usual OpenFOAM run-time selection pattern: derive from
 the relevant base class, add the `TypeName` and `addToRunTimeSelectionTable`
 entries, and add the source to the canonical list described below. Please also
-see [the contributing guide](https://www.solids4foam.com/documentation/under-the-hood/contributing.html).
+see [the contributing guide](../../CONTRIBUTING.md).
 
 ---
 

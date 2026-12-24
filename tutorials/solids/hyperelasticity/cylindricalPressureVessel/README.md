@@ -2,7 +2,7 @@
 sort: 2
 ---
 
-# Tutorial: `cylindricalPressureVessel`
+# Thick cylindrical vessel under inner pressure: `cylindricalPressureVessel`
 
 Prepared by Iago Lessa de Oliveira
 

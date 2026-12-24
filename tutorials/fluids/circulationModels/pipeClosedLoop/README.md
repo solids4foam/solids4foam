@@ -1,3 +1,7 @@
+---
+sort: 3
+---
+
 # CFD pipe in a closed circulation loop: `pipeClosedLoop`
 
 ---
