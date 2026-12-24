@@ -43,7 +43,9 @@ compare them with the tables below.
   rotation, the fluid swirl is a Stokes layer. It is solved in closed form
   (`closed_form.py`) and, separately, with eigenmodes in the time domain
   (`timedomain.py`). The reference is compared with both the rigid ring and the
-  eigenmode solution driven by the wall rotation of the reference itself.
+  eigenmode solution driven by the wall rotation of the reference itself. This
+  check runs the reference solver with 16 solid modes and a relative tolerance
+  of 1e-10; the reference of the tutorial uses 20 modes and 1e-11.
 
 ## Results
 

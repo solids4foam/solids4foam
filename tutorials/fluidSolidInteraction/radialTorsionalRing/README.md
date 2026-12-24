@@ -46,9 +46,10 @@ $$n = 0$$ branch). The reference solution
 Gauss-Lobatto-Legendre modes in the solid and Chebyshev collocation in the
 fluid. It has been checked against a separately coded coupled solver, symbolic
 derivations and several limiting cases, all by the same author and AI-assisted
-tooling. Its numerical evaluation error is estimated at about 3e-8 of the peak,
-set by its number of solid modes (`verification/referenceChecks/`). It is
-computed independently of solids4foam, and this error is far below the errors
+tooling; the coupled solver and the derivations are not in this repository. Its
+numerical evaluation error is estimated at about 3e-8 of the peak, set by its
+number of solid modes (`verification/referenceChecks/`). It is computed
+independently of solids4foam, and this error is far below the errors
 measured here. The reduction to the $$n = 0$$ branch is exact for this loading,
 but the stability of $$n \neq 0$$ modes has not been examined.
 
@@ -268,32 +269,41 @@ order, not an unsuitable quantity. Not verified: an error that is not small
 against the quantity. All entries rest on one time step and one partition per
 mesh.
 
+Some of the evidence below is not in this repository. The run-to-run variation
+and the run with half the time step come from separate runs, which
+`verification/Allverify` does not repeat. Their results, and the counts of the
+pressure solver, are in the files `rotational_*.csv` of the
+[data of the study][ring-data].
+
 - **Run-to-run variation.** Most steps were accepted on one relative residual
   measure (the legacy minimum test, tolerance 1e-6), and M3 ran on 4 ranks but
-  M1 and M2 serially. The variation was not measured for these runs. With an
-  earlier solids4foam version it was about 2.4e-4 of the peak for the
-  torque-type quantities in the torsion drive (repeated M3 runs, same
-  partition) and 1.3e-3 in the combined drive (serial against 4-rank M2). Under
-  the torsion value the torsion torque orders remain consistent with second
-  order (M2-M3 order uncertain by about -0.24/+0.27, excluding the partition
-  change); under the combined value no combined torque order can be
+  M1 and M2 serially. The variation was not measured for these runs. The values
+  used here are only indicative. They come from an earlier solids4foam version,
+  whose commit the data does not give, and whose moving-wall condition set the
+  wall-normal velocity gradient to zero. There, the variation was about 2.4e-4
+  of the peak for the torque-type quantities in the torsion drive (repeated M3
+  runs, same partition) and 1.3e-3 in the combined drive (serial against 4-rank
+  M2). Under the torsion value the torsion torque orders remain consistent with
+  second order (M2-M3 order uncertain by about -0.24/+0.27, excluding the
+  partition change); under the combined value no combined torque order can be
   established. The core label of the torsion torques is therefore conditional:
   it assumes that their variation, including the change of partition between M2
   and M3, is not larger than the torsion value. With the combined value their
   M2-M3 order would not be established either. For the combined rotation
   $$\alpha_B$$ the earlier variation was much smaller, about 6e-6 of the peak,
   which does not affect its order.
-- **Time step.** The time step was halved only for the combined drive on M2.
-  This changes $$\sigma_{rr}$$ and $$p_b$$ by 1.2e-3 of the peak, which is 30%
-  and 24% of their M3 errors, and $$T_B$$, $$\sigma_{r\theta}$$ and $$T_A$$ by
-  4-8e-4, which is 38-50% of theirs. The first-order convergence of
-  $$\sigma_{rr}$$ and $$p_b$$ therefore rests on the similar orders of both
-  mesh pairs, the self-convergence orders and the radial drive, and not on the
-  M3 errors alone. $$\alpha_B$$ changes by 2.37e-5 and $$H_f$$ by 1.45e-4. If
-  their M2 and M3 errors are uncertain by these amounts, their M2-M3 orders,
-  computed from the unrounded errors, lie in 1.23-1.30 and 1.27-1.55, still
-  below their M1-M2 orders of 1.69 and 1.84. This supports the fall of these
-  two orders, but neither the time step nor the partition was varied on M3.
+- **Time step.** The time step was halved only for the combined drive on M2, in
+  one run with OpenFOAM-v2512. This changes $$\sigma_{rr}$$ and $$p_b$$ by
+  1.2e-3 of the peak, which is 30% and 24% of their M3 errors, and $$T_B$$,
+  $$\sigma_{r\theta}$$ and $$T_A$$ by 4-8e-4, which is 38-50% of theirs. The
+  first-order convergence of $$\sigma_{rr}$$ and $$p_b$$ therefore rests on the
+  similar orders of both mesh pairs, the self-convergence orders and the radial
+  drive, and not on the M3 errors alone. $$\alpha_B$$ changes by 2.37e-5 and
+  $$H_f$$ by 1.45e-4. If their M2 and M3 errors are uncertain by these amounts,
+  their M2-M3 orders, computed from the unrounded errors, lie in 1.23-1.30 and
+  1.27-1.55, still below their M1-M2 orders of 1.69 and 1.84. This supports the
+  fall of these two orders, but neither the time step nor the partition was
+  varied on M3.
 - **Torsion viscous normal stress.** Its reference is at most 4.1 Pa, about
   1% of the wall shear stress. Its maximum error (10.3, 5.1 and 2.6 Pa on
   M1-M3) halves with each refinement but is still 63% of the reference on
@@ -307,3 +317,5 @@ mesh.
   radial M3 run at most), ending at residuals of at most 8.1e-12. Every step
   passed the coupling test, and the observed orders show no sign of these
   events, but their effect on the solution was not measured.
+
+[ring-data]: https://github.com/philipcardiff/paper-fsi-verification/tree/1a577f62a5b6eba7f4ef99cc8b39f5b165a83192/paper-data

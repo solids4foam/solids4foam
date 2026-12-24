@@ -4,6 +4,8 @@ This opt-in study runs the tutorial on up to three meshes (M1, M2, M3) and
 three drives (torsion, radial, combined) and compares the results with the
 semi-analytical reference. Nothing here is run by `tutorials/Alltest` or
 `tutorials/Alltest-regression`. It needs `python3` with numpy and scipy.
+`./Allverify reference` also needs mpmath, and all three modules must then be
+installed outside the user site directory, for example in a virtual environment.
 
 ```bash
 ./Allverify                         # M1, all three drives
