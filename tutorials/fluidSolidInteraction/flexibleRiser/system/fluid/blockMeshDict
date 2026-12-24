@@ -34,7 +34,7 @@ zBot    -51;
 // set, which is the O-grid ring and a box around the near wake (see
 // setSet.batch). The solid and fluid meshes conform at the interface, so
 // nCirc must be half the nCirc of the solid blockMeshDict; it is also passed
-// to projectRingPoints.py in Allrun
+// to projectRingPoints in Allrun
 nCirc   12;    // around the riser, per quadrant
 nRad    24;    // across the O-grid ring
 nUp     12;    // from the inlet to the ring

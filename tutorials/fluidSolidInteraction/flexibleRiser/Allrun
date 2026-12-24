@@ -13,14 +13,11 @@ solids4Foam::caseDoesNotRunWithOpenFOAMOrg
 # PETSc is required for the solid solver
 solids4Foam::requirePetscOrExitSilently
 
-# python3 is required to create the fluid mesh
-if ! command -v python3 >/dev/null 2>&1; then
-    echo "ERROR: python3 is required to create the fluid mesh." >&2
-    exit 2
-fi
-
 # Check case version is correct
 solids4Foam::convertCaseFormat .
+
+# Build the utility that moves the refined ring points onto the circles
+wmake -s src || exit 1
 
 # Create the solid mesh
 solids4Foam::runApplication -s solid blockMesh -region solid
@@ -33,8 +30,7 @@ solids4Foam::runApplication -s solid blockMesh -region solid
 solids4Foam::runApplication -s fluid blockMesh -region fluid
 solids4Foam::runApplication -s fluid setSet -batch setSet.batch -region fluid
 solids4Foam::runApplication -s fluid refineMesh -region fluid -overwrite
-solids4Foam::runApplication -s fluid python3 projectRingPoints.py \
-    constant/fluid/polyMesh/points 12 1.5
+solids4Foam::runApplication -s fluid projectRingPoints -region fluid 12 1.5
 solids4Foam::runApplication -s fluid extrudeMesh -region fluid \
     -dict system/fluid/extrudeMeshDict
 
