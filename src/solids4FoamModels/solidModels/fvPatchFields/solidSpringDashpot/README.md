@@ -94,7 +94,10 @@ stiffness, including `2μ` when `solvePressure` is used.
   benchmark. Extrapolating both time levels keeps the dashpot velocity
   consistent. The Robin closure takes `D_old` from the same extrapolation, so
   the patch value agrees with the imposed traction; the old-time patch value
-  would not, after a load applied to the patch at the start.
+  would not, after a load applied to the patch at the start. This holds for
+  the implicit segregated and PETSc SNES algorithms. The explicit algorithm
+  evaluates the patch value before the traction, so it still uses the old-time
+  patch value; the imposed traction is not affected.
 - **Least-squares gradient:** the `leastSquaresS4f` gradient scheme
   extrapolates to the faces of this condition, as it does for
   `solidTraction`, instead of using the boundary value. The boundary value

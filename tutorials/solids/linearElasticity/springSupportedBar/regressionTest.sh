@@ -25,8 +25,8 @@ TL_SPRING_END=2e-4
 DP_SPRING_END=6.144567105705e-5
 DP_LOADED_END=1.357313853428e-4
 # dashpotTraction: the dashpot case with an additional traction of 0.5 kPa
-# along x on springEnd, so the support carries 1.5 kPa. After the first step and at
-# the end
+# along x on springEnd, so the support carries 1.5 kPa. After the first step
+# and at the end
 DT_SPRING_END_STEP1=1.363636363636e-5
 DT_SPRING_END=9.216850658558e-5
 DT_LOADED_END=1.664542208713e-4
@@ -84,10 +84,10 @@ if [ "$CHECK_ONLY" = false ]; then
     (
         cd "${REGRESSION_ROOT}/${TL_TRACTION}"
         cp -a caseOptions/totalLagrangian/constant \
-            caseOptions/dashpotTraction/
-        cp -a caseOptions/totalLagrangian/system/fvSolution \
-            caseOptions/dashpotTraction/system/
-        ./Allrun dashpotTraction > "${ALLRUN_LOGFILE}" 2>&1
+            caseOptions/dashpotTraction/ \
+            && cp -a caseOptions/totalLagrangian/system/fvSolution \
+                caseOptions/dashpotTraction/system/ \
+            && ./Allrun dashpotTraction > "${ALLRUN_LOGFILE}" 2>&1
     ) || true
 fi
 
@@ -138,6 +138,15 @@ for case_name in dashpotTraction "${TL_TRACTION}"; do
     check "${case_name} Dx(springEnd)" \
         "$(extract_avg_dx "${case_name}" springEnd)" "${DT_SPRING_END}"
 done
+# Both models have the same exact values, so check which one ran
+if grep -q "solidModel nonLinearGeometryTotalLagrangianTotalDisplacement" \
+    "${REGRESSION_ROOT}/${TL_TRACTION}/log.solids4Foam" 2>/dev/null
+then
+    echo "PASS: ${TL_TRACTION} used the total Lagrangian model"
+else
+    echo "FAIL: ${TL_TRACTION} did not use the total Lagrangian model"
+    failures=$((failures + 1))
+fi
 check "dashpotTraction Dx(loadedEnd)" \
     "$(extract_avg_dx dashpotTraction loadedEnd)" "${DT_LOADED_END}"
 
