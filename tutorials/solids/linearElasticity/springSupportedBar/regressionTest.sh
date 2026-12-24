@@ -78,7 +78,9 @@ solids4Foam::requireTestApp Test-solidModelMesh || mesh_status=$?
 
 if [[ "$CHECK_ONLY" = false && "${mesh_status}" -eq 0 ]]; then
     ( cd "${REGRESSION_ROOT}/linearGeometry" \
-        && Test-solidModelMesh > "${MESH_LOGFILE}" 2>&1 ) || true
+        && Test-solidModelMesh > "${MESH_LOGFILE}" 2>&1 ) \
+        || echo "FAIL: Test-solidModelMesh exited with an error" \
+            >> "${MESH_LOGFILE}"
 fi
 
 # Average x displacement of a patch at the last time
@@ -124,7 +126,9 @@ check "dashpot Dx(loadedEnd)" \
 # A missing application fails in CI only (status 2)
 if [[ "${mesh_status}" -eq 0 ]]; then
     grep -E "^(PASS|FAIL)" "${MESH_LOGFILE}" 2> /dev/null || true
-    if ! grep -q "^All checks passed" "${MESH_LOGFILE}" 2> /dev/null; then
+    if ! grep -q "^All checks passed" "${MESH_LOGFILE}" 2> /dev/null \
+        || grep -q "^FAIL" "${MESH_LOGFILE}"
+    then
         echo "FAIL: Test-solidModelMesh did not pass (see ${MESH_LOGFILE})"
         failures=$((failures + 1))
     fi

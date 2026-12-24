@@ -2052,12 +2052,6 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
-- `solidModel` deletes the mesh it creates; the fault is also in v2.3 and
-  v2.4. The mesh stayed in memory, and registered, after the model was
-  deleted, so a program that creates more than one solid model in a run, one
-  after the other, got the old mesh again. A mesh that the model shares, such
-  as the fluid mesh used by the `solids4foamSolidModel` mesh motion solver, is
-  left to its owner, as before.
 - `newtonIcoFluid`: the `physics` preconditioner (`pc_type physics`) leaves the
   convection term out with `convection no`, as the residual does. In a Stokes
   run at a Courant number of about 3, this halves the number of Krylov
@@ -2456,6 +2450,12 @@ release. For complete commit-level details and contributor information, see the
   leaves the solution unchanged, so the step norm was zero and passed as
   converged, and the run ended normally with wrong results (#469). The
   fluid-solid and thermal coupling residuals are checked too.
+- `solidModel` deletes the mesh it creates; the fault is also in v2.3 and
+  v2.4. The mesh stayed in memory, and registered, after the model was
+  deleted, so a program that creates more than one solid model in a run, one
+  after the other, got the old mesh again. A mesh that the model shares, such
+  as the fluid mesh used by the `solids4foamSolidModel` mesh motion solver, is
+  left to its owner, as before.
 - `fixedDisplacementZeroShear` converges at finite strain with PETSc SNES in
   `nonLinearGeometryUpdatedLagrangian`: the residual updates the boundary
   conditions again after the stress, as the other models do (#386).
