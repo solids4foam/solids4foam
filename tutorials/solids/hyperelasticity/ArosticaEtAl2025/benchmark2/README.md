@@ -92,13 +92,12 @@ mesh in brackets:
 | p1 x | 13.7 (10.6 to 13.3) | 13.3 (11.4 to 13.0) |
 | p1 y | -1.4 (-1.2 to -0.7) | -1.2 (-1.2 to -0.8) |
 | p1 z | 3.0 (1.8 to 4.0) | 3.6 (2.9 to 4.0) |
-| p2 x | 14.9 (13.3 to 16.0) | 15.9 (14.8 to 16.9) |
+| p2 x | 14.8 (13.3 to 16.0) | 15.9 (14.8 to 16.9) |
 | p2 y | 0.8 (-0.3 to 1.2) | 0.1 (0.0 to 0.7) |
 | p2 z | -5.7 (-6.3 to -4.8) | -6.3 (-6.5 to -5.9) |
 
 Three of the nine components are outside the range on the coarse mesh (p0 x,
-p1 x and p1 y), by at most 0.4 mm, and two on the fine mesh (p0 x and p1 x), by
-at most 0.35 mm.
+p1 x and p1 y) and two on the fine mesh (p0 x and p1 x), by at most 0.4 mm.
 
 ```note
 The results depend on the momentum stabilisation (`diffStencilLaplacian`,
