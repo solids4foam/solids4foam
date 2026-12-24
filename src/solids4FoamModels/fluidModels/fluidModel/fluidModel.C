@@ -1397,7 +1397,7 @@ bool Foam::fluidModel::read()
 
 void Foam::fluidModel::end()
 {
-    this->rename(this->IOobject::name()+".withDefaultValues");
+    this->rename(this->IOobject::name() + ".withDefaultValues");
     this->regIOobject::write();
 }
 // ************************************************************************* //
