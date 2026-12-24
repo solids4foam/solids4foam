@@ -187,6 +187,34 @@ order, or use `kExactLeastSquares` or `pointLeastSquares`.
 This tutorial cannot show the difference, as on its mesh every scheme's error
 is set by the second-order faceted representation of the circular interface.
 
+In serial, the high-order variant preconditions its Krylov solver with an LU
+factorisation of the compact Jacobian (`pc_type bjacobi` with `sub_pc_type lu`,
+which on one processor is a full LU). In parallel, block Jacobi factorises only
+each processor's block, so it weakens as processors are added, and the Krylov
+iterations grow from about 20 to over a thousand. Where PETSc is built with
+hypre, `./Allrun parallel` therefore preconditions the high-order variant with
+hypre BoomerAMG: it copies `system/fvSolution.highOrderParallel` over
+`system/fvSolution` for the run, and copies `system/fvSolution.highOrder` back
+afterwards. It does so only when `system/fvSolution` is the unedited
+`system/fvSolution.highOrder`. Where PETSc has no hypre, the `Allrun` says so
+and keeps block Jacobi; `./Allrun parallel blockJacobi` keeps it by choice.
+
+The table gives the wall times of the high-order variant (`kExactLeastSquares`,
+one loading step) on meshes refined from this case, on an Apple M1 Ultra Mac
+Studio (20 cores, 64 GB, macOS) with OpenFOAM v2512, PETSc 3.22 and hypre 2.31.
+The parallel runs use four processors and the `scotch` decomposition.
+
+| Cells | Processors | Block Jacobi with LU | BoomerAMG |
+| --- | --- | --- | --- |
+| 24 000 | 1 | 3.3 s (19 iterations) | 5.6 s (70 iterations) |
+| 96 000 | 1 | 10.2 s (19 iterations) | 19.7 s (70 iterations) |
+| 96 000 | 4 | 80.8 s (1543 iterations) | 7.6 s (67 iterations) |
+
+So in serial use LU, and in parallel use BoomerAMG. `movingLeastSquares`
+gives the same picture (on 96 000 cells, 13.2 s against 20.0 s in serial, and
+64.2 s against 7.7 s on four processors), and the displacements of the two
+preconditioners agree to within 1e-6 of the largest displacement.
+
 ```note
 For multi-material cases, solids4foam expects to find a cellZone for each
 material defined in constant/mechanicalProperties, where the cellZone name is
