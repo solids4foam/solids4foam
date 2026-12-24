@@ -338,9 +338,11 @@ any factor, even `1`, also slows down the displacement components that a patch
 leaves free when it fixes only some of them, such as a symmetry plane or
 `fixedDisplacementZeroShear`. OpenFOAM's `fvMatrix::relax` adds the largest of
 the boundary coefficients to all components of the diagonal and removes only
-the smallest. In the `stripFooting` tutorial, a `D` equation factor of `0.999`
-or `1` increases the number of outer iterations by a factor of about twenty. The
-converged solution is the same. foam-extend does not show this slowdown.
+the smallest. The slowdown grows as the mesh is refined. In the first time step
+of the `stripFooting` tutorial with OpenFOAM v2606, a `D` equation factor of `1`
+needs 16 times as many outer iterations as no `equations` entry on a mesh of
+50 x 40 cells, 29 times on 100 x 80 and 53 times on 200 x 160. The converged
+solution is the same. foam-extend does not show this slowdown.
 
 ```note
 Most solid models in solids4foam are discretised using the cell-centred finite

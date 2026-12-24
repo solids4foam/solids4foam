@@ -203,10 +203,14 @@ criteria; section 6 applies only when making changes.
     validation, analytical and plotting scripts; optional plotting may skip
     when a module is missing, but required calculations must fail clearly;
   - avoid other third-party modules; document any justified exception.
+- In a tutorial's `verification/` directory, commit only the scripts and case
+  files, the reference data they need, and a `README.md` with the results, the
+  figures it shows and the conclusions; no logs, other generated output,
+  superseded results, research records or large datasets.
 - Markdown must pass `markdownlint` and should be concise and
   repository-specific.
 - Record significant user-facing changes under `## [Unreleased]` in
-  `CHANGELOG.md`.
+  `CHANGELOG.md`, in the middle of the list, to avoid merge conflicts.
 
 ## 5) Scope of changes
 

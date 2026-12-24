@@ -71,6 +71,16 @@ We welcome ideas for new features! To suggest a feature:
   `regressionTest.sh`. In case files and scripts only, an exception is
   allowed for a strong reason stated in the comment, such as pointing to the
   issue that documents a current limitation of the case.
+- In a tutorial's `verification` directory, commit what a reader needs to
+  repeat the study and understand its result: the scripts and case files, the
+  reference data they need, and a `README.md` with the main results and
+  conclusions, including the figures it shows. Do not commit execution logs,
+  other generated output, dated, historical or superseded results, detailed
+  research records or large datasets. Keep those with the paper or in a data
+  repository.
+- Describe user-facing changes under `[Unreleased]` in `CHANGELOG.md`. Put a
+  new entry in the middle of its list, not at the top or the end, so that it
+  does not conflict with the entries of other pull requests.
 - Before submitting, check the code using available linters or style checkers
   ([shellcheck](https://www.shellcheck.net/#),
   [markdownlint](https://dlaa.me/markdownlint/)).
