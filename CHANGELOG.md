@@ -1106,6 +1106,10 @@ release. For complete commit-level details and contributor information, see the
 
 ### Changed
 
+- The Aróstica benchmark tutorials write the displacements of p0, p1 and p2 at
+  the points themselves (`extrapolate yes`), not at the nearest mesh node, which
+  is up to 2.1 mm away. The reference values of their regression tests change
+  accordingly.
 - The mixed displacement-pressure formulation of Aróstica benchmark 2 can
   run in parallel. The tutorial uses matrix-free FGMRES, Eisenstat–Walker
   forcing and a Schur split with BoomerAMG for displacement.

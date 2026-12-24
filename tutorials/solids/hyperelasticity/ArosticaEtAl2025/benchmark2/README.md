@@ -59,7 +59,10 @@ Table 8 (σ0 = 1.5·10⁵ Pa, t_sys = 0.163 s, t_dias = 0.5 s; τ_max ≈ 120.1 
 β = 5·10³ Pa s/m; `epi` normal spring-dashpot α = 10⁸ Pa/m, β = 5·10³ Pa s/m.
 
 **Output**: displacement at p0 = (0.025, 0.03, 0), p1 = (0, 0.03, 0) and
-p2 = (0.025, 0, 0.072) m.
+p2 = (0.025, 0, 0.072) m. The `solidPointDisplacement` function objects
+evaluate it at the point itself (`extrapolate yes`), from the nearest cell
+centre with the displacement gradient. No mesh node lies there: the nearest one
+is up to 1.3 mm away on the coarse mesh and 1.1 mm on the fine one.
 
 **Formulation and solver.** The default is the mixed displacement-pressure
 formulation. Both formulations use PETSc SNES and BDF2 with Δt = 1 ms over
@@ -76,6 +79,26 @@ component, over the beat. At t = 0.5 s (end of contraction), their median
 displacements are about 8 mm (p0 x), 13 mm (p1 x) and 15 mm (p2 x).
 If `gnuplot` is available, `Allrun` plots the displacements of p0, p1 and p2
 against all the participants' solutions in `verification/<mesh>.pdf`.
+
+At t = 0.5 s, the default (pressure) formulation gives the following
+displacements in mm, with the range of the participants' solutions on the same
+mesh in brackets:
+
+| Component | Coarse mesh | Fine mesh |
+| --- | --- | --- |
+| p0 x | 9.1 (7.2 to 8.9) | 8.7 (7.3 to 8.5) |
+| p0 y | -4.2 (-4.3 to -3.9) | -4.2 (-4.3 to -4.0) |
+| p0 z | 1.9 (0.3 to 2.1) | 1.6 (0.8 to 1.7) |
+| p1 x | 13.7 (10.6 to 13.3) | 13.3 (11.4 to 13.0) |
+| p1 y | -1.4 (-1.2 to -0.7) | -1.2 (-1.2 to -0.8) |
+| p1 z | 3.0 (1.8 to 4.0) | 3.6 (2.9 to 4.0) |
+| p2 x | 14.9 (13.3 to 16.0) | 15.9 (14.8 to 16.9) |
+| p2 y | 0.8 (-0.3 to 1.2) | 0.1 (0.0 to 0.7) |
+| p2 z | -5.7 (-6.3 to -4.8) | -6.3 (-6.5 to -5.9) |
+
+Three of the nine components are outside the range on the coarse mesh (p0 x,
+p1 x and p1 y), by at most 0.4 mm, and two on the fine mesh (p0 x and p1 x), by
+at most 0.35 mm.
 
 ```note
 The results depend on the momentum stabilisation (`diffStencilLaplacian`,
