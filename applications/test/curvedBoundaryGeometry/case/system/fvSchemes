@@ -12,29 +12,39 @@ FoamFile
     version     2.0;
     format      ascii;
     class       dictionary;
-    location    "constant";
-    object      curvedBoundaryDict;
+    location    "system";
+    object      fvSchemes;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// The true geometry of the curved patches. The faces of the mesh walls are
-// flat, with their vertices on the cylinders. Patches not listed here are
-// flat. The radii must match taylorCouetteProperties and blockMeshDict
-
-inner
+ddtSchemes
 {
-    type        cylinder;
-    origin      (0 0 0);
-    axis        (0 0 1);
-    radius      0.5;
+    default         Euler;
 }
 
-outer
+gradSchemes
 {
-    type        cylinder;
-    origin      (0 0 0);
-    axis        (0 0 1);
-    radius      1;
+    default         Gauss linear;
+}
+
+divSchemes
+{
+    default         Gauss linear;
+}
+
+laplacianSchemes
+{
+    default         Gauss linear corrected;
+}
+
+interpolationSchemes
+{
+    default         linear;
+}
+
+snGradSchemes
+{
+    default         corrected;
 }
 
 // ************************************************************************* //

@@ -20,7 +20,12 @@ License
 #include "analyticCurvedPatchGeometry.H"
 #include "addToRunTimeSelectionTable.H"
 #include "polyMesh.H"
-#include "Time.H"
+#include "PstreamReduceOps.H"
+#ifdef FOAMEXTEND
+    #include "foamTime.H"
+#else
+    #include "Time.H"
+#endif
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -45,17 +50,21 @@ scalar analyticCurvedPatchGeometry::differenceStep(const polyPatch& patch)
     const edgeList& edges = patch.edges();
     const pointField& points = patch.localPoints();
 
-    // A patch without faces on this processor has no point to project
-    if (edges.empty())
-    {
-        return 0;
-    }
-
     scalar minEdgeLength = GREAT;
 
     forAll(edges, edgeI)
     {
         minEdgeLength = min(minEdgeLength, edges[edgeI].mag(points));
+    }
+
+    // The shortest edge of the whole patch, so that the step, and with it
+    // the area scale, does not depend on the decomposition
+    reduce(minEdgeLength, minOp<scalar>());
+
+    // A patch without faces has no point to project
+    if (minEdgeLength > 0.5*GREAT)
+    {
+        return 0;
     }
 
     return 1e-3*minEdgeLength;

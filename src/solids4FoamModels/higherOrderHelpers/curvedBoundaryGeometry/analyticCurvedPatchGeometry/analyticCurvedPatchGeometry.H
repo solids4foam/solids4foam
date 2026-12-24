@@ -27,7 +27,10 @@ Description
     not the area scale, which is found here by differentiating the projection
     in the plane of the face, with central differences. The step is small
     against the shortest edge of the patch, as the faces must resolve the
-    curvature of the surface.
+    curvature of the surface. It is found from the whole patch, on all
+    processors, so that the area scale does not depend on the decomposition.
+    In parallel, the geometry must therefore be constructed on every
+    processor.
 
     Example of the dictionary, where the entries after "surface" are those of
     the searchableSurface:
@@ -82,7 +85,7 @@ class analyticCurvedPatchGeometry
     // Private Member Functions
 
         //- Return the step of the central differences, which is small
-        //  against the shortest edge of the patch
+        //  against the shortest edge of the patch on all processors
         static scalar differenceStep(const polyPatch& patch);
 
 

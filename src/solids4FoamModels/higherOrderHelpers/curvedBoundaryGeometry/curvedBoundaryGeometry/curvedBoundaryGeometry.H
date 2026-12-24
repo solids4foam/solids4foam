@@ -41,7 +41,9 @@ Description
 
     A geometry that is fixed in space, e.g. a cylinder, describes its patch
     only where the patch was when the geometry was set. It is an error if the
-    points of such a patch move.
+    points of such a patch move. The geometry is set when this object is
+    created and again after a change of the mesh topology, so a motion of the
+    patch before either of these is not detected.
 
 SourceFiles
     curvedBoundaryGeometry.C

@@ -13,11 +13,10 @@ fi
 
 # ============================================================
 # taylorCouetteFlow regression test
-# Checks that the tutorial converges, the unit tests of the curved boundary
-# geometry on its mesh, that the k = 3 residual reproduces the rigid rotation
-# to round-off, and the k = 3 Taylor-Couette L2 errors on 160 and 640 cells.
-# These two meshes are not yet in the asymptotic range, so the errors are
-# compared with references rather than orders
+# Checks that the tutorial converges, that the k = 3 residual reproduces the
+# rigid rotation to round-off, and the k = 3 Taylor-Couette L2 errors on 160
+# and 640 cells. These two meshes are not yet in the asymptotic range, so the
+# errors are compared with references rather than orders
 # ============================================================
 
 # Relative tolerance of the Taylor-Couette L2 errors
@@ -91,34 +90,6 @@ else
     echo "FAIL: the Newton solve did not converge; see ${SOLVER_LOGFILE}"
     failures=$((failures + 1))
 fi
-
-# ------------------------------------------------------------
-# Unit tests of the curved boundary geometry, on the mesh of the tutorial
-# ------------------------------------------------------------
-
-run_unit_test() {
-    local test_app="$1"
-    local log_file="${CASE_DIR}/log.${test_app}"
-
-    if ! command -v "${test_app}" > /dev/null 2>&1; then
-        echo "SKIP: ${test_app} is not available"
-        return 0
-    fi
-
-    if [ "$CHECK_ONLY" = false ]; then
-        ( cd "${CASE_DIR}" && "${test_app}" > "${log_file}" 2>&1 ) || true
-    fi
-
-    if grep -q "^${test_app} PASSED" "${log_file}" 2>/dev/null; then
-        echo "PASS: ${test_app}"
-    else
-        echo "FAIL: ${test_app}; see ${log_file}"
-        failures=$((failures + 1))
-    fi
-}
-
-run_unit_test Test-curvedPatchGeometry
-run_unit_test Test-curvedBoundaryGeometry
 
 # ------------------------------------------------------------
 # Verification checks, which need python3

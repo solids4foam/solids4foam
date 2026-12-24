@@ -87,11 +87,6 @@ normal pointing out of the domain. The high-order residual takes the
 boundary pressure from the owner cell reconstruction and does not use them;
 the second-order residual does.
 
-`constant/curvedBoundaryDict` gives the two cylinders as the true geometry of
-the walls. The solver does not use it yet: it is read by the unit tests
-`Test-curvedPatchGeometry` and `Test-curvedBoundaryGeometry`, which the
-regression test of this tutorial runs.
-
 The [`immersedTaylorCouette`](../immersedBoundary/immersedTaylorCouette/README.md)
 tutorial solves the same flow with immersed boundaries on a Cartesian mesh.
 

@@ -53,7 +53,7 @@ the axis, the area scale is $$\cos\theta \, R/\rho$$, where $$\theta$$ is the
 angle between the normal of the face and the radius. A `searchableSurface`
 gives no area scale, so the `analytic` geometry differentiates the projection
 in the plane of the face, with a step of one thousandth of the shortest edge
-of the patch.
+of the whole patch.
 
 ## How it is used
 
@@ -72,9 +72,13 @@ The `cylinder` and `analytic` geometries are fixed in space, so they describe
 a patch only where it was when the geometry was read. It is an error if the
 points of such a patch move. The other patches of the mesh can move.
 
+The geometry is read when it is first needed, and again after a change of the
+mesh topology. A motion of the patch before either of these is not detected.
+
 ## Tests
 
 `Test-curvedPatchGeometry` and `Test-curvedBoundaryGeometry`, in
 `applications/test`, run in a case with a `constant/curvedBoundaryDict` whose
-curved patches are full circular cylinders. The regression test of the
-`taylorCouetteFlow` tutorial runs both.
+`cylinder` patches are full circular cylinders.
+`applications/test/curvedBoundaryGeometry/case/regressionTest.sh` runs both on
+the mesh of an annulus.

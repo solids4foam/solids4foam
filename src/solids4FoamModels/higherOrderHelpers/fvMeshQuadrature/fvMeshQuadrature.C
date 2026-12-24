@@ -1652,6 +1652,7 @@ const CompactListList<scalar>& fvMeshQuadrature::faceQuadWeights() const
     return autoPtrRef(faceQuadWeightsPtr_);
 }
 
+
 const CompactListList<point>&
 fvMeshQuadrature::curvedBoundaryQuadPoints() const
 {

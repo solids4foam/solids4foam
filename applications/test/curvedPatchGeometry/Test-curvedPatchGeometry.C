@@ -27,8 +27,9 @@ Description
     normal of the face and an area scale of one.
 
     The cylinder geometry is tested on the listed patches of that type, each
-    of which must be a full circular cylinder, as the walls of the
-    taylorCouetteFlow tutorial are. It passes if, to round-off,
+    of which must be a full circular cylinder, as the walls of the annulus
+    in applications/test/curvedBoundaryGeometry/case are. It passes if, to
+    round-off,
       - the surface point lies on the cylinder, on the radius through x and
         at the same position along the axis,
       - the surface normal is a unit vector along that radius and points out
