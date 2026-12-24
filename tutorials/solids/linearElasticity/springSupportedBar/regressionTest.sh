@@ -8,7 +8,8 @@ REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
 # ============================================================
 # springSupportedBar regression test
 # Compares the spring-end and loaded-end displacements with the exact
-# solutions, for the linearGeometry, totalLagrangian and dashpot cases
+# solutions, for the linearGeometry, totalLagrangian and dashpot cases, and
+# for the dashpot case with an additional traction on the support
 # ============================================================
 
 # Relative tolerance against the exact solutions
@@ -23,6 +24,12 @@ TL_SPRING_END=2e-4
 # dashpot: linearGeometry with c = 1e7 Pa s/m, 10 steps of 0.1 s
 DP_SPRING_END=6.144567105705e-5
 DP_LOADED_END=1.357313853428e-4
+# dashpotTraction: the dashpot case with an additional traction of 0.5 kPa
+# along x on springEnd, so the support carries 1.5 kPa. After the first step and at
+# the end
+DT_SPRING_END_STEP1=1.363636363636e-5
+DT_SPRING_END=9.216850658558e-5
+DT_LOADED_END=1.664542208713e-4
 
 ALLRUN_LOGFILE="log.Allrun"
 
@@ -60,7 +67,7 @@ for arg in "$@"; do
     esac
 done
 
-for option in linearGeometry totalLagrangian dashpot; do
+for option in linearGeometry totalLagrangian dashpot dashpotTraction; do
     if [ "$CHECK_ONLY" = false ]; then
         prepare_case "${REGRESSION_ROOT}/${option}"
         ( cd "${REGRESSION_ROOT}/${option}" \
@@ -68,12 +75,29 @@ for option in linearGeometry totalLagrangian dashpot; do
     fi
 done
 
-# Average x displacement of a patch at the last time
+# dashpotTraction also runs with the total Lagrangian model. The sides are
+# symmetry planes, so the area of the spring face does not change and its exact
+# displacement is the same
+TL_TRACTION=dashpotTractionTotalLagrangian
+if [ "$CHECK_ONLY" = false ]; then
+    prepare_case "${REGRESSION_ROOT}/${TL_TRACTION}"
+    (
+        cd "${REGRESSION_ROOT}/${TL_TRACTION}"
+        cp -a caseOptions/totalLagrangian/constant \
+            caseOptions/dashpotTraction/
+        cp -a caseOptions/totalLagrangian/system/fvSolution \
+            caseOptions/dashpotTraction/system/
+        ./Allrun dashpotTraction > "${ALLRUN_LOGFILE}" 2>&1
+    ) || true
+fi
+
+# Average x displacement of a patch at the last time, or at the time $3
 # (column 8 of the solidDisplacements file)
 extract_avg_dx() {
     local file="${REGRESSION_ROOT}/$1/postProcessing/0/solidDisplacements$2.dat"
     if [[ -f "${file}" ]]; then
-        grep -v "^#" "${file}" | tail -n 1 | awk '{print $8}'
+        awk -v t="${3:-}" \
+            '!/^#/ && (t == "" || $1 == t) {v = $8} END {print v}' "${file}"
     fi
 }
 
@@ -107,10 +131,21 @@ check "dashpot Dx(springEnd)" \
     "$(extract_avg_dx dashpot springEnd)" "${DP_SPRING_END}"
 check "dashpot Dx(loadedEnd)" \
     "$(extract_avg_dx dashpot loadedEnd)" "${DP_LOADED_END}"
+for case_name in dashpotTraction "${TL_TRACTION}"; do
+    check "${case_name} Dx(springEnd) at 0.1 s" \
+        "$(extract_avg_dx "${case_name}" springEnd 0.1)" \
+        "${DT_SPRING_END_STEP1}"
+    check "${case_name} Dx(springEnd)" \
+        "$(extract_avg_dx "${case_name}" springEnd)" "${DT_SPRING_END}"
+done
+check "dashpotTraction Dx(loadedEnd)" \
+    "$(extract_avg_dx dashpotTraction loadedEnd)" "${DT_LOADED_END}"
 
 # Clean cases again
 if [ "$CHECK_ONLY" = false ]; then
-    for option in linearGeometry totalLagrangian dashpot; do
+    for option in linearGeometry totalLagrangian dashpot dashpotTraction \
+        "${TL_TRACTION}"
+    do
         ( cd "${REGRESSION_ROOT}/${option}" && ./Allclean > /dev/null 2>&1 ) \
             || true
     done

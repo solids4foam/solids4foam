@@ -92,7 +92,9 @@ stiffness, including `2μ` when `solvePressure` is used.
   function of the unknowns alone and the matrix-free Jacobian fails: Newton
   diverged on the first step of the total Lagrangian `ArosticaEtAl2025`
   benchmark. Extrapolating both time levels keeps the dashpot velocity
-  consistent.
+  consistent. The Robin closure takes `D_old` from the same extrapolation, so
+  the patch value agrees with the imposed traction; the old-time patch value
+  would not, after a load applied to the patch at the start.
 - **Least-squares gradient:** the `leastSquaresS4f` gradient scheme
   extrapolates to the faces of this condition, as it does for
   `solidTraction`, instead of using the boundary value. The boundary value
@@ -211,6 +213,9 @@ v2512:
   condition): inner radial displacement errors 1.7e-3, 4.0e-4 and 9.8e-5 on
   10×20, 20×40 and 40×80 cells, with 51–64 outer iterations on all meshes
   and k = 1e5 … 1e8 Pa/m.
+- **Dashpot with a `traction` applied from the start** (linear geometry and
+  total Lagrangian): spring-face displacement exact to 1e-6 from the first
+  time step.
 - **Refusals:** `secondOrder yes`, an unsupported solid model and the
   high-order SNES residual or Jacobian stop with a fatal error; a dashpot in
   a `steadyState` run prints the warning.
