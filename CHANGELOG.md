@@ -271,7 +271,10 @@ release. For complete commit-level details and contributor information, see the
   ring in a viscous annulus, driven in torsion at its inner surface and by a
   pressure ramp at the outer fluid boundary, with a semi-analytical
   finite-amplitude reference solution, a regression test and an opt-in
-  `verification/` mesh and drive study.
+  `verification/` mesh and drive study. The README gives the verification
+  status of each quantity and drive, with its limitations, and
+  `verification/Allverify reference` checks the time integration, round-off,
+  spatial resolution and rigid-ring limit of the reference solution.
 - The quasi-monolithic Newton fluid-solid coupling
   (`fluidSolidInterface NewtonQuasiMonolithic`, OpenFOAM.com with PETSc),
   which solves the fluid velocity and pressure (`newtonIcoFluid`, with

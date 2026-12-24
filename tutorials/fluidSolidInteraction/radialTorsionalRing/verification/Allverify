@@ -11,6 +11,8 @@
 #   ./Allverify combined M3 np=8        # M3 runs in parallel (default 4 ranks)
 #   ./Allverify combined M1 endTime=0.5 # shortened run
 #   ./Allverify analyse                 # only analyse the cases in work/
+#   ./Allverify reference               # check the reference solution (no CFD)
+#   ./Allverify reference full          # the same with the longer checks
 #
 # M1 and M2 run in serial, M3 in parallel. Indicative wall times per drive on
 # a desktop: M1 about 4 min, M2 about 15 min; M3 on 4 ranks 45-70 min.
@@ -24,6 +26,8 @@ endTime=2
 configs=()
 meshes=()
 analyseOnly=no
+checkReference=no
+fullChecks=()
 failed=0
 
 for arg in "$@"
@@ -44,12 +48,36 @@ do
         analyse)
             analyseOnly=yes
             ;;
+        reference)
+            checkReference=yes
+            ;;
+        full)
+            fullChecks=(--full)
+            ;;
         *)
             echo "Unknown option: $arg" >&2
             exit 1
             ;;
     esac
 done
+if [[ "$checkReference" == "yes" ]]
+then
+    for arg in "$@"
+    do
+        case "$arg" in
+            reference|full)
+                ;;
+            *)
+                echo "'reference' takes no option other than 'full'" >&2
+                exit 1
+                ;;
+        esac
+    done
+elif [[ ${#fullChecks[@]} -gt 0 ]]
+then
+    echo "'full' is an option of 'reference' only" >&2
+    exit 1
+fi
 [[ ${#configs[@]} -gt 0 ]] || configs=(torsion radial combined)
 [[ ${#meshes[@]} -gt 0 ]] || meshes=(M1)
 
@@ -58,6 +86,25 @@ if ! command -v python3 > /dev/null 2>&1 \
 then
     echo "ERROR: python3 with numpy and scipy is required" >&2
     exit 2
+fi
+
+# Check the reference solution only (see referenceChecks/README.md)
+if [[ "$checkReference" == "yes" ]]
+then
+    if ! python3 -I -c "import numpy, scipy, mpmath" > /dev/null 2>&1
+    then
+        echo "ERROR: python3 with numpy, scipy and mpmath is required, installed" \
+            "outside the user site directory, for the reference checks" >&2
+        exit 2
+    fi
+    export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
+    for check in checkTimeIntegration checkStokesLayer
+    do
+        python3 -B -I "${SCRIPT_DIR}/referenceChecks/${check}.py" \
+            ${fullChecks[@]+"${fullChecks[@]}"}
+        echo
+    done
+    exit 0
 fi
 
 if [[ "$analyseOnly" == "no" ]]

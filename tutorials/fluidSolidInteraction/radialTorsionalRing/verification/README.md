@@ -4,12 +4,15 @@ This opt-in study runs the tutorial on up to three meshes (M1, M2, M3) and
 three drives (torsion, radial, combined) and compares the results with the
 semi-analytical reference. Nothing here is run by `tutorials/Alltest` or
 `tutorials/Alltest-regression`. It needs `python3` with numpy and scipy.
+`./Allverify reference` also needs mpmath, and all three modules must then be
+installed outside the user site directory, for example in a virtual environment.
 
 ```bash
 ./Allverify                         # M1, all three drives
 ./Allverify torsion M1 M2 M3        # torsion mesh study
 ./Allverify combined M3 np=8        # M3 runs in parallel (default 4 ranks)
 ./Allverify analyse                 # analyse the existing cases in work/
+./Allverify reference               # check the reference solution (no CFD)
 ./Allclean                          # remove work/
 ```
 
@@ -63,6 +66,10 @@ geometric correction, $$O(n_\theta^{-2})$$.
 
 Errors are $$E = \max_t |q - q_{ref}| / \max_t |q_{ref}|$$ over
 $$t > 2\Delta t$$, and observed orders $$\log_2(E_1/E_2)$$ are reported only
-when the errors decrease monotonically. The full study (numerical acceptance
-driver, thresholds, time-step and strict-coupling checks, and the independent
-checks of the reference) is kept with the verification paper.
+when the errors decrease monotonically.
+
+## Checks of the reference
+
+`./Allverify reference` runs the scripts in `referenceChecks/`, which check how
+accurately `rt_reference.py` solves its own equations. See
+[referenceChecks/README.md](referenceChecks/README.md) for the results.
