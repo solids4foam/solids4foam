@@ -8,6 +8,23 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- The high-order Jacobian (`highOrderJacobian true`) with more than one
+  material: on an internal material interface face both sides' reconstruction
+  coefficients are assembled, each with its own cell's stiffness, weighted
+  like the interface traction in the residual, with the stabilisation of the
+  interface faces, internal and processor, scaled by
+  `interfaceStabilisationScaleFactor` as in the residual. A processor
+  interface face is assembled from each processor's own side, with its own
+  material and weight. `movingLeastSquares` and `cellLeastSquares` (so
+  `kExactLeastSquares` and `pointLeastSquares`) provide the neighbour-side
+  stencil and coefficients. On `layeredPipe` the high-order Jacobian takes the
+  linear iterations of the solve from about 20 to 1 (`movingLeastSquares`)
+  and 4 (`kExactLeastSquares`, `pointLeastSquares`), with the same answer;
+  with every interface face on a processor boundary it takes 40 and 46,
+  against 46 and 90 with the compact Jacobian. With more than one material,
+  `highOrderJacobian true` needs `highOrderResidual true` and a
+  reconstruction scheme with the neighbour-side coefficients, and stops
+  otherwise.
 - `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
   with the RBF mesh motion solver and its default boundary error blending. On
   the coarse mesh it runs to t = 1 s with a valid mesh, while without the
@@ -361,24 +378,24 @@ release. For complete commit-level details and contributor information, see the
   the new scheme as `highOrder-pointLeastSquares`.
 - More than one material with the high-order face-quadrature discretisation,
   in `linearGeometryTotalDisplacement` and
-  `nonLinearGeometryTotalLagrangianTotalDisplacement` (other solid models,
-  and `highOrderJacobian`, still refuse it). The least-squares stencils
-  (`movingLeastSquares`, `kExactLeastSquares` and `pointLeastSquares`) keep
-  to one connected region of one material. Each material interface face is
-  evaluated from both sides: each side has its own reconstruction, its own
-  law and history and, at finite strain, its own F and J. The face traction
-  is the weighted mean of the two sides' tractions, chosen by
-  `interfaceTractionWeighting` in `highOrderCoeffs`: `average` (default),
-  `harmonic`, `stiffnessWeighted`, `stiffer` or `softer`. The momentum
-  stabilisation holds the two sides together, with the series stiffness of
-  the two materials and its own scale factor,
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` (other solid models
+  still refuse it). The least-squares stencils (`movingLeastSquares`,
+  `kExactLeastSquares` and `pointLeastSquares`) keep to one connected region
+  of one material.
+  Each material interface face is evaluated from both sides: each side has its
+  own reconstruction, its own law and history and, at finite strain, its own F
+  and J. The face traction is the weighted mean of the two sides' tractions,
+  chosen by `interfaceTractionWeighting` in `highOrderCoeffs`: `average`
+  (default), `harmonic`, `stiffnessWeighted`, `stiffer` or `softer`. The
+  momentum stabilisation holds the two sides together, with the series
+  stiffness of the two materials and its own scale factor,
   `interfaceStabilisationScaleFactor` in `highOrderCoeffs` (default 1); a
   weaker penalty can stall the Krylov solver; the `multiple` momentum
   stabilisation is refused. The result does not depend on the order of the
-  materials, and an interface on a processor boundary gives the serial
-  result; interfaces on cyclic and processorCyclic patches are still refused.
-  In parallel, a stencil's cells are collected by walking through neighbours
-  of its own material region across processor faces as well, so a parallel
+  materials, and an interface on a processor boundary gives the serial result;
+  interfaces on cyclic and processorCyclic patches are still refused. In
+  parallel, a stencil's cells are collected by walking through neighbours of
+  its own material region across processor faces as well, so a parallel
   stencil is the serial one even beside a thin region of another material.
   `kExactLeastSquares` or `pointLeastSquares` is recommended: at a material
   interface the one-sided `movingLeastSquares` fit can be rank-deficient,

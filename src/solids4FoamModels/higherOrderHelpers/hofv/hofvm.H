@@ -112,7 +112,12 @@ namespace hofvm
         const bool createMat = true
     );
 
-    // Add coefficients to the PETSc matrix for the Laplacian
+    // Add coefficients to the PETSc matrix for the Laplacian.
+    //  interfaceOwnerWeight, required with more than one material, is the
+    //  owner side's weight of each face between two materials (on a
+    //  processor face, this processor's side), as the residual combines the
+    //  two sides' tractions; the same applies to the transpose and trace
+    //  below
     void laplacianIntoPETScMatrix
     (
         Mat jac,
@@ -120,6 +125,7 @@ namespace hofvm
         const leastSquaresScheme& reconstruction,
         const volVectorField& D,
         const volScalarField& diffusivity,
+        const surfaceScalarField* interfaceOwnerWeight = nullptr,
         const label rowOffset = 0,
         const label colOffset = 0
      );
@@ -132,6 +138,7 @@ namespace hofvm
         const leastSquaresScheme& reconstruction,
         const volVectorField& D,
         const volScalarField& diffusivity,
+        const surfaceScalarField* interfaceOwnerWeight = nullptr,
         const label rowOffset = 0,
         const label colOffset = 0
     );
@@ -164,12 +171,16 @@ namespace hofvm
         const leastSquaresScheme& reconstruction,
         const volVectorField& D,
         const volScalarField& diffusivity,
+        const surfaceScalarField* interfaceOwnerWeight = nullptr,
         const label rowOffset = 0,
         const label colOffset = 0
     );
 
-    //- Add the high-order alpha-stabilisation derivative to the PETSc matrix
-    //  Serial implementation; for now no contribution is inserted in parallel
+    //- Add the high-order alpha-stabilisation derivative to the PETSc matrix,
+    //  on internal and processor faces.
+    //  interfaceStabMultiplier, required with more than one material, is the
+    //  factor by which the residual scales the stabilisation of each face
+    //  between two materials, internal and processor
     void insertAlphaStabIntoPETScMatrix
     (
         Mat jac,
@@ -178,6 +189,7 @@ namespace hofvm
         const volVectorField& D,
         const surfaceScalarField& diffusivity,
         const scalar scaleFactor,
+        const surfaceScalarField* interfaceStabMultiplier = nullptr,
         const label rowOffset = 0,
         const label colOffset = 0
     );

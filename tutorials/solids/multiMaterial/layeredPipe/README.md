@@ -171,6 +171,39 @@ decomposition: each processor then evaluates its own side, and the two sides'
 tractions are exchanged, giving the serial answer. A material interface on a
 cyclic patch is not supported, nor is the `multiple` momentum stabilisation.
 
+With `highOrderJacobian true` the Krylov solver is preconditioned with the
+high-order Jacobian, which assembles each side of an interface face with its
+own stencil and stiffness, weighted as the two sides' tractions are, and scales
+the stabilisation of the interface faces as the residual does. On a processor
+face each processor assembles its own side only, with its own material and
+weight, so in parallel the Jacobian is approximate there; it is a
+preconditioner, so the answer does not change.
+`regressionTest.sh` runs it with the three schemes, in serial and with the
+`interface` decomposition.
+
+Whether it is worth using depends on how much of the run the Krylov solver
+takes. Measured on this case with OpenFOAM.com v2512 (two ranks with block
+Jacobi in parallel), the linear iterations of the whole solve are:
+
+| Scheme | Jacobian | serial | `interface` | `simple` |
+| --- | --- | --- | --- | --- |
+| `movingLeastSquares` | compact | 22 | 46 | 248 |
+| `movingLeastSquares` | high-order | 1 | 40 | 192 |
+| `kExactLeastSquares` | compact | 20 | 90 | 260 |
+| `kExactLeastSquares` | high-order | 4 | 46 | 225 |
+| `pointLeastSquares` | compact | 20 | 90 | 254 |
+| `pointLeastSquares` | high-order | 4 | 46 | 165 |
+
+In serial the high-order Jacobian removes most of the iterations; in parallel
+it removes between a tenth and a half of them, as block Jacobi drops the
+coupling between the ranks and a processor face is assembled from one side
+only. Assembling it costs more than the compact Jacobian, and on this small
+case, with one load step, the run took longer with it in every
+configuration, by about 1.1 to 1.7 times in serial and 1.3 to 2 times in
+parallel. It pays off in serial when the compact Jacobian needs many
+iterations, as it does more and more as the stiffness contrast grows. In
+parallel the compact Jacobian is the better default.
+
 The high-order variant uses `kExactLeastSquares`, and `pointLeastSquares` works
 equally well with more than one material. `movingLeastSquares` also runs, but
 can converge more slowly at a material interface: on a manufactured solution
