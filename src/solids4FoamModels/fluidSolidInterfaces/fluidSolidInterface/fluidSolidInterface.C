@@ -3010,7 +3010,7 @@ void Foam::fluidSolidInterface::writeFields(const Time& runTime)
 
 void Foam::fluidSolidInterface::end()
 {
-    this->IOobject::rename(this->IOobject::name()+".withDefaultValues");
+    this->rename(this->IOobject::name()+".withDefaultValues");
     this->regIOobject::write();
     solid().end();
     fluid().end();
