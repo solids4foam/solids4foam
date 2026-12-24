@@ -78,6 +78,7 @@ The following `solidModel` options are particularly relevant here:
 | `stabilisation` | auto-created if absent | Has `momentum` and `pressure` |
 | `cellDisplacements` | optional | Internal-cell displacement constraints |
 | `solvePressure` | `false` | Pressure unknown, only with `PETScSNES` |
+| `timeStepIndependentPressureStabilisation` | `false` | See below |
 | `tractionPatchSurfaceGradient` | `false` | Traction-face area, see below |
 
 `jacobian colouredFiniteDifference` replaces the compact approximate Jacobian
@@ -146,6 +147,41 @@ Jacobian blocks recognise only that patch type: a mesh with any other coupled
 patch (`cyclic`, `cyclicAMI`, `cyclicACMI`, or the `processorCyclic` patches
 that decomposing a cyclic mesh creates) stops in the first Jacobian assembly,
 in serial or parallel.
+
+### Time-step dependence of the pressure stabilisation
+
+The face coefficient of the pressure stabilisation is the reciprocal of A, the
+diagonal of the approximate momentum equation
+`laplacian(impK, D) - rho*d2dt2(D)`. A contains the inertia, `c*rho/dt^2`, so
+the coefficient falls as the time step falls, and with it the stabilisation:
+once `dt` is well below `h*sqrt(rho/impK)`, it is proportional to `dt^2`. On a
+fixed mesh, the solution then converges in time to that of the scheme without
+pressure stabilisation, and refining the time step changes the spatial error.
+
+```text
+timeStepIndependentPressureStabilisation yes;
+```
+
+leaves the inertia out of A (default `no`). The coefficient is then that of a
+static analysis, bounded by about `h^2/impK`, in the residual and in the
+approximate Jacobian. The term adds a compressibility at the mesh scale to the
+constraint between `p` and the volume change. It adds no damping to the
+resolved modes, because that constraint has no time derivative.
+
+The option requires `solvePressure`. The solid models without this formulation
+stop with an error if it is set.
+
+```warning
+Check the stability for time steps much smaller than the time a shear wave
+takes to cross a cell, `dt < 0.3*h*sqrt(rho/mu)`. Near the boundaries, the
+discrete operators are not symmetric, which makes some grid-scale modes grow.
+The default coefficient keeps these modes at high frequencies, where
+`backward` damps them. With the option on they have lower frequencies, and
+`backward` may not damp them. In a 2-D cantilever with a Poisson's ratio of
+0.4999, the `RhieChow` pressure stabilisation was unstable below this limit.
+The `JamesonSchmidtTurkel` model has a slower growth and a lower limit, and a
+larger momentum stabilisation lowers it further.
+```
 
 ### Mixed system scaling
 

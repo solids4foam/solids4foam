@@ -1597,6 +1597,8 @@ kirchhoffPlateSolid::kirchhoffPlateSolid
         ).lookupOrDefault<scalar>("deltaT", runTime.deltaT().value())
     )
 {
+    refuseTimeStepIndependentPressureStabilisation();
+
     // A Kirchhoff plate has one thickness and one bending stiffness, so one
     // isotropic linear elastic material is what its formulation is written
     // for

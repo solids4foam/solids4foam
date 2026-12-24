@@ -94,6 +94,8 @@ poroLinGeomSolid::poroLinGeomSolid
         /dimensionedScalar("atmosphericPressure", dimPressure, 1e+05)
     )
 {
+    refuseTimeStepIndependentPressureStabilisation();
+
     // Store old time of p
     p_.oldTime();
 

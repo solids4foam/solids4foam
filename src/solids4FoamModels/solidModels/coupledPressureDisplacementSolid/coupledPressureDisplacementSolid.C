@@ -727,6 +727,8 @@ coupledPressureDisplacementSolid::coupledPressureDisplacementSolid
     interpDfPtr_(NULL),
     interpUfPtr_(NULL)
 {
+    refuseTimeStepIndependentPressureStabilisation();
+
     DDisRequired();
     // DisRequired();
 

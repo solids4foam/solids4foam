@@ -26,6 +26,13 @@ STEADY_HIGH_ORDER_STRESS_TOL=1e3
 DYNAMIC_HIGH_ORDER_DISP_TOL=2.5e-4
 DYNAMIC_HIGH_ORDER_STRESS_TOL=1.1e3
 
+# Mixed displacement-pressure approach, nearly incompressible, dynamic mode: a
+# four times smaller time step changes the stress L2 error by at most this
+# fraction. With timeStepIndependentPressureStabilisation the change is 0.033
+# on OpenFOAM.com v2512 and 0.015 on OpenFOAM.org 9 and foam-extend 4.1.
+# Without it, the change is 0.27 and 0.16
+PRESSURE_DT_TOL=0.1
+
 APPROACHES=(
     segregated
     petscSnes
@@ -86,6 +93,23 @@ check_tolerance()
     fi
 }
 
+# Copy the tutorial, without results, to a new directory
+copy_case()
+{
+    local case_dir="$1"
+
+    rm -rf "$case_dir"
+    mkdir -p "$case_dir"
+    for item in "$SCRIPT_DIR"/*; do
+        name=$(basename "$item")
+        case "$name" in
+            regressionTests|verification|docs|postProcessing|processor*|log.*|[1-9]*) continue ;;
+        esac
+        cp -a "$item" "$case_dir/"
+    done
+    rm -rf "$case_dir/src/lnInclude" "$case_dir/constant/polyMesh"
+}
+
 failures=0
 for mode in "${MODES[@]}"; do
     for approach in "${APPROACHES[@]}"; do
@@ -97,16 +121,7 @@ for mode in "${MODES[@]}"; do
         CASE_DIR="$SCRIPT_DIR/regressionTests/$mode-$approach"
 
         if [[ "$CHECK_ONLY" == false ]]; then
-            rm -rf "$CASE_DIR"
-            mkdir -p "$CASE_DIR"
-            for item in "$SCRIPT_DIR"/*; do
-                name=$(basename "$item")
-                case "$name" in
-                    regressionTests|verification|docs|postProcessing|processor*|log.*|[1-9]*) continue ;;
-                esac
-                cp -a "$item" "$CASE_DIR/"
-            done
-            rm -rf "$CASE_DIR/src/lnInclude" "$CASE_DIR/constant/polyMesh"
+            copy_case "$CASE_DIR"
             (cd "$CASE_DIR" && ./Allclean > /dev/null 2>&1 \
                 && ./Allrun "$mode" "$approach" > log.Allrun 2>&1)
         fi
@@ -151,6 +166,48 @@ for mode in "${MODES[@]}"; do
         check_tolerance "stress L2" "$stress_l2" "$stress_tol" || failures=$((failures + 1))
     done
 done
+
+# The pressure stabilisation of the mixed approach must not depend on the time
+# step (timeStepIndependentPressureStabilisation)
+if [[ -z "${PETSC_DIR:-}" ]]; then
+    echo "SKIP: petscSnesPressure requires PETSc"
+else
+    echo
+    echo "Checking dynamic (petscSnesPressure) with two time steps"
+    pressure_stress=()
+    for delta_t in 0.0025 0.000625; do
+        CASE_DIR="$SCRIPT_DIR/regressionTests/dynamic-petscSnesPressure-$delta_t"
+        if [[ "$CHECK_ONLY" == false ]]; then
+            copy_case "$CASE_DIR"
+            # Nearly incompressible, at small strain
+            sed -i.bak \
+                -e 's/^nu .*;/nu              0.49;/' \
+                -e 's/^a .*;/a               (0.004 0.003 0.002);/' \
+                "$CASE_DIR/constant/neoHookeanManufacturedSolutionProperties.dynamic"
+            sed -i.bak "s/^deltaT .*;/deltaT          $delta_t;/" \
+                "$CASE_DIR/system/controlDict.dynamic"
+            (cd "$CASE_DIR" && ./Allclean > /dev/null 2>&1 \
+                && ./Allrun dynamic petscSnesPressure > log.Allrun 2>&1) || true
+        fi
+
+        SOLVER_LOG="$CASE_DIR/log.solids4Foam"
+        if [[ ! -f "$SOLVER_LOG" ]] || ! grep -q '^End' "$SOLVER_LOG" \
+            || grep -q 'DIVERGED_' "$SOLVER_LOG"; then
+            echo "FAIL: incomplete or unconverged solver log: $SOLVER_LOG"
+            failures=$((failures + 1))
+            continue
+        fi
+        pressure_stress+=("$(extract_norm "Writing sigmaDifference field" 3)")
+    done
+
+    if ((${#pressure_stress[@]} == 2)); then
+        echo "stress L2: ${pressure_stress[*]}"
+        change=$(awk -v a="${pressure_stress[0]}" -v b="${pressure_stress[1]}" \
+            'BEGIN {d = (b - a)/a; print (d < 0 ? -d : d)}')
+        check_tolerance "change of stress L2 with the time step" \
+            "$change" "$PRESSURE_DT_TOL" || failures=$((failures + 1))
+    fi
+fi
 
 if ((failures)); then
     echo "Regression test FAILED ($failures checks)"

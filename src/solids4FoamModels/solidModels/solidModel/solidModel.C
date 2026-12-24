@@ -170,6 +170,47 @@ Foam::surfaceScalarField& Foam::solidModel::rAUf()
 }
 
 
+void Foam::solidModel::updateRAUf
+(
+    const surfaceScalarField& impKf,
+    const volVectorField& D,
+    const word& laplacianName
+)
+{
+    // Dimensional consistency factor
+    const dimensionedScalar one
+    (
+        "one", dimensionSet(-2, 4, 4, 0, 0, 0, 0), 1.0
+    );
+
+    fvVectorMatrix approxMomJ(fvm::laplacian(impKf, D, laplacianName));
+
+    if (!timeStepIndependentPressureStabilisation_)
+    {
+        approxMomJ -= rho()*fvm::d2dt2(D);
+    }
+
+    approxMomJ.relax();
+
+    rAUf() = -1.0/(fvc::interpolate(approxMomJ.A())*one);
+}
+
+
+void Foam::solidModel::refuseTimeStepIndependentPressureStabilisation() const
+{
+    if (timeStepIndependentPressureStabilisation_)
+    {
+        FatalErrorInFunction
+            << "timeStepIndependentPressureStabilisation is not supported by "
+            << "the " << type() << " solid model." << nl
+            << "    It applies to the pressure stabilisation of the mixed "
+            << "displacement-pressure formulation (solvePressure) of the "
+            << "total displacement solid models."
+            << exit(FatalError);
+    }
+}
+
+
 void Foam::solidModel::checkWedges() const
 {
     const fvMesh& mesh = this->mesh();
@@ -1550,6 +1591,13 @@ Foam::solidModel::solidModel
     momentumStabilisationPtr_(),
     pressureStabilisationPtr_(),
     rAUfPtr_(),
+    timeStepIndependentPressureStabilisation_
+    (
+        solidModelDict().lookupOrDefault<Switch>
+        (
+            "timeStepIndependentPressureStabilisation", false
+        )
+    ),
     mixedPressureScale_(1.0),
     infoFrequency_
     (
@@ -1882,6 +1930,22 @@ Foam::solidModel::solidModel
 
     // Print out the relaxation factor
     Info<< "    under-relaxation method: " << relaxationMethod_ << endl;
+
+    if (timeStepIndependentPressureStabilisation_)
+    {
+        if (!solvePressure_)
+        {
+            FatalErrorInFunction
+                << "timeStepIndependentPressureStabilisation requires the "
+                << "mixed displacement-pressure formulation. Set "
+                << "solvePressure in the " << type << " coefficients, or "
+                << "remove timeStepIndependentPressureStabilisation."
+                << exit(FatalError);
+        }
+
+        Info<< "    The pressure stabilisation does not depend on the time "
+            << "step" << endl;
+    }
 
     // Create momentum and pressure stabilisation
     resetMomentumStabilisation(dimless);
