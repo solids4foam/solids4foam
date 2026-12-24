@@ -1,0 +1,189 @@
+#!/bin/bash
+# A left ventricle with a prescribed moving wall, its mitral and aortic valve
+# planes coupled to a closed-loop circulation (implicit coupling of order 4,
+# BDF 4). Runs on the numberOfSubdomains ranks of system/decomposeParDict.
+#
+#   ./Allrun              the coarse mesh (10,431 cells), one cardiac cycle
+#                         with deltaT 2e-4 on 4 ranks, about 12 min;
+#                         solids4Foam (pimpleFluid), second-order convection
+#                         with the backflow stabilisation of the valve planes
+#   ./Allrun medium       mesh M3 (86,048 cells), three cardiac cycles with
+#                         deltaT 1e-4 on 8 ranks: 30,000 steps, many hours
+#   ./Allrun fine         mesh M5 (192,223 cells), otherwise as medium
+#   NPROCS=32 ./Allrun medium   medium (or fine) on another number of ranks
+#   ./Allrun pimpleFoam   the ventricle solved by stock pimpleFoam
+#   ./Allrun upwind       first-order upwind convection, without the backflow
+#                         stabilisation
+#   The options combine, e.g. ./Allrun medium pimpleFoam upwind
+cd "$(dirname "$0")" || exit 1
+: "${WM_PROJECT_DIR:?OpenFOAM environment not sourced}"
+
+solver=solids4Foam
+convection=secondOrder
+mesh=
+
+print_usage()
+{
+    cat <<'USAGE'
+Usage:
+  ./Allrun              # default: coarse mesh, one cardiac cycle, solids4Foam
+                        # (pimpleFluid), second-order convection with the
+                        # backflow stabilisation
+  ./Allrun medium       # mesh M3, three cardiac cycles (many hours)
+  ./Allrun fine         # mesh M5, three cardiac cycles (many hours)
+  NPROCS=32 ./Allrun medium   # medium (or fine) on another number of ranks
+  ./Allrun solids4Foam  # the same as ./Allrun
+  ./Allrun pimpleFoam   # the ventricle solved by stock pimpleFoam
+  ./Allrun upwind       # first-order upwind convection, without the backflow
+                        # stabilisation
+  ./Allrun medium pimpleFoam upwind
+USAGE
+}
+
+for arg in "$@"
+do
+    case "$arg" in
+        pimpleFoam|solids4Foam)
+            solver=$arg
+            ;;
+        upwind)
+            convection=upwind
+            ;;
+        medium|fine)
+            mesh=$arg
+            ;;
+        help|-h|--help)
+            print_usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg"
+            print_usage
+            exit 1
+            ;;
+    esac
+done
+
+# Source solids4Foam scripts (on macOS, this keeps the OpenFOAM libraries findable)
+source solids4FoamScripts.sh
+
+# The circulation models are currently only built for OpenFOAM.com
+solids4Foam::caseDoesNotRunWithFoamExtend
+solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+
+if ! command -v cartesianMesh &> /dev/null
+then
+    echo
+    echo "cartesianMesh command not found, which is required for this case"
+    echo
+    exit 0
+fi
+
+# set_entry <file> <entry> <value>: every "<entry> <value>;" line of a file
+set_entry()
+{
+    sed -i.bak -e "s/^\( *$2  *\)[^ ].*;/\1$3;/" "$1" && rm -f "$1.bak"
+}
+
+# The medium and fine set-ups: a mesh of the table in system/meshDict, and the
+# time step, duration, outer tolerance and number of ranks for it. Without
+# either option the files are used as they are: the coarse default, or the
+# set-up of the last run until ./Allclean restores the default
+if [ -n "$mesh" ]
+then
+    ranks=${NPROCS:-8}
+    if [ "$mesh" = fine ]
+    then
+        maxCellSize=1.0e-3
+        firstLayer=1.5e-4
+    else
+        maxCellSize=1.4e-3
+        firstLayer=2.1e-4
+    fi
+    set_entry system/meshDict maxCellSize "$maxCellSize"
+    set_entry system/meshDict maxFirstLayerThickness "$firstLayer"
+    set_entry system/meshDict nLayers 7
+    set_entry system/controlDict deltaT 1e-4
+    set_entry system/controlDict endTime 3
+    set_entry system/fvSolution outerTolerance 1e-8
+    set_entry system/decomposeParDict numberOfSubdomains "$ranks"
+fi
+grep -hE "^(maxCellSize|deltaT|endTime|outerTolerance|numberOfSubdomains) " \
+    system/meshDict system/controlDict system/fvSolution \
+    system/decomposeParDict | tr -s ' '
+
+# The convection scheme of system/fvSchemes and the backflow stabilisation of
+# the valve planes in 0/p. The files keep the set-up of the last run;
+# ./Allclean restores the default
+if [ "$convection" = upwind ]
+then
+    divScheme="bounded Gauss upwind"
+    inflowTotalPressure=no
+else
+    divScheme="bounded Gauss linearUpwind grad(U)"
+    inflowTotalPressure=yes
+fi
+sed -i.bak -e "s/^\( *div(phi,U) *\).*;/\1${divScheme};/" system/fvSchemes \
+    && rm -f system/fvSchemes.bak
+sed -i.bak -e "s/^\( *inflowTotalPressure *\).*;/\1${inflowTotalPressure};/" 0/p \
+    && rm -f 0/p.bak
+echo "div(phi,U) ${divScheme}; inflowTotalPressure ${inflowTotalPressure}"
+
+np=$(solids4Foam::getNumberOfProcessors system/decomposeParDict)
+
+solids4Foam::runApplication cartesianMesh || exit 1
+solids4Foam::runApplication checkMesh || exit 1
+grep -E "^\s+cells:|Total volume" log.checkMesh
+
+echo "--- ${solver} on $np rank(s) (progress: tail -f log.${solver}) ---"
+if [ "$np" -gt 1 ]; then
+    solids4Foam::runApplication decomposePar || exit 1
+    solids4Foam::runParallel "${solver}" || exit 1
+else
+    solids4Foam::runApplication "${solver}" || exit 1
+fi
+echo "done: postProcessing/circulationCoupling/0/coupling.dat"
+
+# Volume conservation: the change in the ventricle volume (the mesh volume
+# the movingVentricle motion solver reaches at each step, from the log)
+# against the change in the volume stored in the circulation, the sum of its
+# compliance and chamber volumes (from the coupling record), both from the
+# first step, in mL. The circuit exchanges volume only with the ventricle, so
+# dV_LV = -dV_0D.
+awk '
+    FNR == NR {
+        if ($1 == "Time" && $2 == "=") t = sprintf("%.10g", $3)
+        if ($1 == "Converged:" && $2 == "volume") V[t] = $4
+        next
+    }
+    $1 == "#" && $2 == "time" {
+        n = split("SAS.C.V SAT.C.V SVN.C.V PAS.C.V PAT.C.V PVN.C.V RA.V RV.V LA.V", s, " ")
+        for (i = 3; i <= NF; i++) for (k = 1; k <= n; k++) if ($i == s[k]) c[k] = i - 1
+        for (k = 1; k <= n; k++) if (!(k in c)) { print "no column " s[k] > "/dev/stderr"; exit 1 }
+        print "# time dV_LV(mL) -dV_0D(mL) dV_LV+dV_0D(mL)"
+        next
+    }
+    /^#/ || NF == 0 { next }
+    {
+        t = sprintf("%.10g", $1)
+        if (!(t in V)) next
+        V0D = 0
+        for (k = 1; k <= n; k++) V0D += $c[k]
+        if (!started) { VLV1 = V[t]; V0D1 = V0D; started = 1 }
+        dLV = 1e6*(V[t] - VLV1)
+        d0D = 1e6*(V0D - V0D1)
+        printf "%s %.10e %.10e %.6e\n", $1, dLV, -d0D, dLV + d0D
+    }
+' "log.${solver}" postProcessing/circulationCoupling/0/coupling.dat \
+    > volumeConservation.dat || exit 1
+awk '!/^#/ { s = $4 < 0 ? -$4 : $4; if (s > m) m = s }
+     END { printf "max |dV_LV + dV_0D| = %.3g mL\n", m }' volumeConservation.dat
+
+# Plot the results
+if command -v gnuplot &> /dev/null
+then
+    echo "Generating interface.png and volumeConservation.png using gnuplot"
+    gnuplot plot.gnuplot 2> /dev/null
+else
+    echo "Please install gnuplot if you would like to generate the plots"
+fi

@@ -190,6 +190,7 @@ REGRESSION_TESTS=(
     "fluidSolidInteraction/womersleyTube"
     "fluids/circulationModels/pipeWindkessel"
     "fluids/circulationModels/healthyHuman"
+    "fluids/circulationModels/leftVentricle"
     # Not tutorials: test applications' cases, run the same way
     "../applications/test/mechanicalConstitutiveLawChecks/case"
     "../applications/test/logStrainMechanicalConstitutiveLaw/case"
@@ -216,11 +217,14 @@ REGRESSION_TESTS=(
 # noted alongside; update it when a case becomes much slower or faster. It is
 # slowest first, except that sphericalCavity, which takes two job slots,
 # comes third: after three one-slot cases, it would wait for a free pair of
-# slots while one core idled, for 5 to 11 minutes on the 4-core runners
+# slots while one core idled, for 5 to 11 minutes on the 4-core runners.
+# leftVentricle, also two slots, follows it and takes the pair that
+# sphericalCavity frees
 START_FIRST=(
     "fluidSolidInteraction/channelLeaflet"                # 1073
     "fluids/immersedBoundary/immersedHronTurekFsi2"       # 490
     "solids/linearElasticity/sphericalCavity"             # 328, 2 slots
+    "fluids/circulationModels/leftVentricle"              # ~420, 2 slots
     "solids/hyperelasticity/LandEtAl2015/problem3"        # 392
     "fluidSolidInteraction/fillingElasticContainer"       # 314
     "solids/hyperelasticity/manufacturedSolution"         # 309
