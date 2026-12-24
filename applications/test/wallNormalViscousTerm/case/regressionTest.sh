@@ -674,6 +674,8 @@ then
     compareFaces "2-D convex corner parallel" "${ROOT}/corner-n20/faceTerms.dat" \
         "${ROOT}/corner-n20/faceTerms.parallel.dat" 1e-8
     # Split between the two columns of the bevel
+    grep -q '(2 1 1)' "${SCRIPT_DIR}/system/decomposeParDict" \
+        || failed "3-D bevel parallel: no (2 1 1) in decomposeParDict"
     sed 's/(2 1 1)/(1 2 1)/' "${SCRIPT_DIR}/system/decomposeParDict" \
         > "${ROOT}/bevel-n16/system/decomposeParDict"
     compareParallel "3-D bevel parallel" "${LINEBEVEL}" \
