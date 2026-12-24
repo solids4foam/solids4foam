@@ -2270,6 +2270,10 @@ release. For complete commit-level details and contributor information, see the
   with `polynomialOrder 2` the `blockPunch` punch displacement at t = 1 s
   moves from 0.3770 to 0.3809, against 0.3793 with
   `nonLinearGeometryTotalLagrangianTotalDisplacement`.
+- solids4foam compiles again on macOS disks that ignore capitals in file names,
+  the default there (#959). `coupledPressureDisplacementSolid/correctPhi.H`,
+  which nothing used, was found in place of OpenFOAM's `CorrectPhi.H`, and is
+  removed.
 - `nonLinearGeometryUpdatedLagrangian` with the implicit segregated algorithm
   updates the `DD` boundary conditions at the start of each time step, as the
   total displacement models do. The first corrector of a step used the
