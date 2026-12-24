@@ -269,7 +269,7 @@ the same cycle:
 | Peak mitral flow (mL/s) | 365 | 368 | 368 |
 | Peak aortic flow (mL/s) | 415 | 418 | 419 |
 | Stroke volume (mL) | 56.1 | 57.9 | 58.1 |
-| Peak pressure, mitral plane (mmHg) | 108.2 | 103.2 | 99.0 |
+| Peak pressure, mitral plane (mmHg) | 108.2 | 103.2 | 98.8 |
 | Peak pressure, aortic plane (mmHg) | 93.3 | 88.7 | 88.9 |
 | Largest volume imbalance (mL) | 1.2e-5 | 1.2e-5 | 7e-7 |
 
@@ -291,7 +291,7 @@ Use the coarse case to learn the set-up, not for quantitative results.
 On mesh M3, over the third cycle the ventricle fills through the mitral plane
 in two waves, rapid filling (peak 368 mL/s) and atrial contraction, then ejects
 through the aortic plane (peak 419 mL/s). The stroke volume is 58.1 mL and the
-peak pressures are 99.0 mmHg at the mitral plane and 88.9 mmHg at the aortic
+peak pressures are 98.8 mmHg at the mitral plane and 88.9 mmHg at the aortic
 plane (100.3 mmHg at the mitral plane with `upwind`; the other values agree to
 within 0.2 %). Where the prescribed wall flux is zero (0.3 to 0.5 s of each
 cycle) both valves are shut: blood leaks back through both, from the aortic
@@ -306,9 +306,10 @@ planes, so the change in the ventricle volume (the mesh) must be balanced by
 the opposite change in the volume the circulation stores (its compliances and
 chambers). The two are computed independently and agree to within 7e-7 mL over
 three cycles on mesh M3, about 1e-8 of the stroke volume, with either
-convection scheme (3.1e-5 mL with the implicit coupling of order 2). The
-difference is periodic, does not accumulate, and falls at the order of the
-coupling as the time step is reduced.
+convection scheme (3.1e-5 mL with the implicit coupling of order 2). Between
+short spikes, the difference creeps up by about 3e-8 mL a cycle, 5e-10 of the
+stroke volume. It falls at the order of the coupling as the time step is
+reduced.
 
 ### Fine mesh (`./Allrun fine`)
 
