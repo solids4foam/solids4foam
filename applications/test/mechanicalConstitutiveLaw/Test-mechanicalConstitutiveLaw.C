@@ -73,7 +73,8 @@ Description
 
     electroMechanicalLaw is also built from inline dictionaries, to check its
     defaults: the Ta field is required when no activeTension is given, the
-    constant is used unramped when only activeTension is given, the field
+    constant is used unramped when only activeTension is given and ramped up
+    to rampTime and constant after it when that is given too, the field
     replaces a given constant when activeTensionFromField is on, and a law
     with neither a constant nor the field, or a negative rampTime, is refused.
 
@@ -352,14 +353,23 @@ void checkElectroMechanicalLawOptions()
             mechanicalConstitutiveLaw::New(emDict(extra))
         );
 
-        const scalar sxxRamped = activeStress(rampedPtr(), 0.5, nullptr);
+        // Start, middle and end of the ramp, and after it
+        const scalar times[4] = {0, 0.5, 1, 2};
 
-        report
-        (
-            "with rampTime 1 the constant is halved at t = 0.5",
-            mag(sxxRamped - 0.5*Ta0.value()) < 1e-9*Ta0.value(),
-            "sigma_xx " + Foam::name(sxxRamped)
-        );
+        for (label i = 0; i < 4; ++i)
+        {
+            const scalar fraction = min(times[i], scalar(1));
+            const scalar sxxRamped =
+                activeStress(rampedPtr(), times[i], nullptr);
+
+            report
+            (
+                "with rampTime 1 the constant is scaled by "
+              + Foam::name(fraction) + " at t = " + Foam::name(times[i]),
+                mag(sxxRamped - fraction*Ta0.value()) < 1e-9*Ta0.value(),
+                "sigma_xx " + Foam::name(sxxRamped)
+            );
+        }
     }
 
     // A constant with the field on, as the cardiacFoam cases give it: the
