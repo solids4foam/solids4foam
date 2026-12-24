@@ -8,13 +8,6 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
-- The `flexibleRiser` fluid-solid interaction tutorial: vortex-induced
-  vibration of a tensioned riser, 50 diameters long, in a uniform current at
-  Re = 4000, after Section 7.4.3 of Jaiman and Joshi (2021). The tension is
-  applied as a prestress, the fluid and solid meshes conform at the riser,
-  and the coupling starts once the flow has developed (`couplingStartTime`).
-  `plotRiserResponse.gnuplot` plots the response of the riser axis, written
-  by `solidPointDisplacementAlongLine`, after Figs. 7.24 to 7.26 of the book.
 - `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
   with the RBF mesh motion solver and its default boundary error blending. On
   the coarse mesh it runs to t = 1 s with a valid mesh, while without the
@@ -494,6 +487,13 @@ release. For complete commit-level details and contributor information, see the
 - The `compressedSpheres` and `twistingHemisphere` READMEs now point to the
   finer meshes of the original benchmarks in the solids4foam website archive,
   instead of the solid-benchmarks repository.
+- The `flexibleRiser` fluid-solid interaction tutorial: vortex-induced
+  vibration of a tensioned riser, 50 diameters long, in a uniform current at
+  Re = 4000, after Section 7.4.3 of Jaiman and Joshi (2021). The tension is
+  applied as a prestress, the fluid and solid meshes conform at the riser,
+  and the coupling starts once the flow has developed (`couplingStartTime`).
+  `plotRiserResponse.gnuplot` plots the response of the riser axis, written
+  by `solidPointDisplacementAlongLine`, after Figs. 7.24 to 7.26 of the book.
 - The fluid-solid interface passes the interface motion to the fluid mesh
   motion solver through a runtime-selectable *fluid mesh motion coupler*,
   selected from the motion solver or with an optional `fluidMeshMotion`

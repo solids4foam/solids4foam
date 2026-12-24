@@ -70,7 +70,7 @@ fluidSolidInterface    IQNILS;
 
     // Optional (only for IQNILS): re-use modes from previous time-steps.
     // The number of time-steps whose modes are re-used is specified; this
-    // reduces the number of coupling iterations per time step (#587)
+    // reduces the number of coupling iterations per time step
     // Defaults to 0
     couplingReuse 5;
     minSignificant 1e-12;

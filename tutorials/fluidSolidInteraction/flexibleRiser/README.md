@@ -278,7 +278,7 @@ $$t = 165$$
 
 ---
 
-### References
+## References
 
 [1] [R. K. Jaiman and V. Joshi, Computational Mechanics of Fluid-Structure
 Interaction: Computational Methods for Coupled Fluid-Structure Analysis.
