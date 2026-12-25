@@ -2830,6 +2830,22 @@ newtonQuasiMonolithicCouplingInterface::newtonQuasiMonolithicCouplingInterface
         Info<< "The fluid interface forces are transferred to the solid "
             << "conservatively" << endl;
 
+        // The conservative transfer is the transpose of the velocity
+        // transfer. The transpose of a high-order velocity transfer is a
+        // conservative but inconsistent (first-order) load transfer, so it is
+        // not offered with the high-order mapping, whose own fluid-to-solid
+        // transfer is high order and conservative
+        if (interfaceToInterfaceList()[0].type() == "highOrderAMI")
+        {
+            FatalErrorInFunction
+                << "conservativeTractionTransfer is not supported with "
+                << "interfaceTransferMethod highOrderAMI: the transpose of a "
+                << "high-order velocity transfer is not a consistent load "
+                << "transfer. Remove conservativeTractionTransfer; the "
+                << "highOrderAMI fluid-to-solid transfer is conservative"
+                << exit(FatalError);
+        }
+
         // The transferred forces are divided by the undeformed solid face
         // areas, so a nonlinear-geometry solid must apply the traction on
         // these areas

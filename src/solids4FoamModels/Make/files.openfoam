@@ -53,6 +53,7 @@ $(fluidMeshMotionCouplers)/solidModelFluidMeshMotionCoupler/solidModelFluidMeshM
 interfaceToInterface = fluidSolidInterfaces/fluidSolidInterface/interfaceToInterfaceMapping
 $(interfaceToInterface)/interfaceToInterfaceMapping/interfaceToInterfaceMapping.C
 $(interfaceToInterface)/amiInterfaceToInterfaceMapping/amiInterfaceToInterfaceMapping.C
+$(interfaceToInterface)/highOrderAMIInterfaceToInterfaceMapping/highOrderAMIInterfaceToInterfaceMapping.C
 $(interfaceToInterface)/ggiInterfaceToInterfaceMapping/ggiInterfaceToInterfaceMapping.C
 $(interfaceToInterface)/directMapInterfaceToInterfaceMapping/directMapInterfaceToInterfaceMapping.C
 $(interfaceToInterface)/rbfInterfaceToInterfaceMapping/rbfInterfaceToInterfaceMapping.C
@@ -235,6 +236,7 @@ numerics/foamPetscSnesHelper/petscErrorHandling.C
 numerics/fvc/fvcCellLimitedGrad.C
 numerics/globalPointIndices/globalPointIndices.C
 numerics/globalPolyPatch/globalPolyPatch.C
+numerics/highOrderPatchRemap/highOrderPatchRemap.C
 numerics/interpolationTable/tableReaders/tableReaders.C
 numerics/interpolationTable/tableReaders/openFoam/openFoamTableReaders.C
 numerics/interpolationTable/tableReaders/csv/csvTableReaders.C
