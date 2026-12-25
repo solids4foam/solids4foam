@@ -478,7 +478,17 @@ void solidSpringDashpotFvPatchVectorField::updateCoeffs()
     // Old-time patch displacement
     const volVectorField& Dold =
         db().lookupObject<volVectorField>(internalFieldName(*this)).oldTime();
-    const vectorField& DoldP = Dold.boundaryField()[patch().index()];
+    vectorField DoldP(Dold.boundaryField()[patch().index()]);
+
+    // Use the old-time displacement of the imposed traction, once
+    // springDashpotTraction has calculated it for this time step, so that this
+    // boundary value agrees with that traction. The old-time patch value
+    // differs from it if it was set under a load that the cells had not yet
+    // responded to, such as a traction applied at the start
+    if (DoldExtrapTimeIndex_ == db().time().timeIndex())
+    {
+        DoldP = DoldExtrap_;
+    }
 
     // Explicit part of the dashpot traction, with dD/dt = (D - Dold)/dt
     const vectorField tractionExp
