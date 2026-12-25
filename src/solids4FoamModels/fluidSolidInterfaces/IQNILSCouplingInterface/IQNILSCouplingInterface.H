@@ -73,8 +73,8 @@ class IQNILSCouplingInterface
         //- Normalize IQN-ILS secant columns before the QR solve
         const bool normalizeCouplingColumns_;
 
-        //- Relative tolerance used to drop nearly singular directions in the
-        //  QR back-substitution
+        //- Tolerance used to drop nearly singular directions in the QR
+        //  back-substitution, relative to the norm of each secant column
         const scalar qrSolveTolerance_;
 
         //- Relative QR-stage filter tolerance used to ignore weak older secant
@@ -259,6 +259,15 @@ class IQNILSCouplingInterface
 
         //- Filter near-dependent modes using a relative QR2-style criterion
         void filterRelativeCouplingModes(const label interfaceI);
+
+        //- Solve R*x = coeffs in place, where R is the upper triangular factor
+        //  of the secant columns, dropping (x = 0) the columns with a
+        //  diagonal below qrSolveTolerance times their norm
+        void solveUpperTriangular
+        (
+            const RectangularMatrix<scalar>& R,
+            Field<scalar>& coeffs
+        ) const;
 
         //- Update per-point residual scaling factors for preconditioning
         void updateResidualPreconditioning();

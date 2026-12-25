@@ -58,6 +58,8 @@ Foam::velocityFluidMeshMotionCoupler::velocityFluidMeshMotionCoupler
         )
     )
 {
+    checkDiffusivity(mesh);
+
     forAll(patchIDs, i)
     {
         if

@@ -31,6 +31,8 @@ License
 #endif
 #ifdef OPENFOAM_COM
     #include "meshMotionSolidModelFvMotionSolver.H"
+    #include "motionDiffusivity.H"
+    #include "surfaceFields.H"
 #endif
 
 // * * * * * * * * * * * * * * Static Data Members * * * * * * * * * * * * * //
@@ -162,6 +164,77 @@ Foam::word Foam::fluidMeshMotionCoupler::autoSelectType
         << exit(FatalError);
 
     return word::null;
+}
+
+
+void Foam::fluidMeshMotionCoupler::checkDiffusivity(const dynamicFvMesh& mesh)
+{
+    // In OpenFOAM.org and foam-extend, the inverseDistance diffusivity takes
+    // the distance of the adjacent cell on the faces of its patches
+#ifdef OPENFOAM_COM
+    const motionSolver* motionPtr = lookupMotionSolver(mesh);
+
+    if (!motionPtr || !motionPtr->coeffDict().found("diffusivity"))
+    {
+        return;
+    }
+
+    const autoPtr<motionDiffusivity> diffusivityPtr
+    (
+        motionDiffusivity::New
+        (
+            mesh, motionPtr->coeffDict().lookup("diffusivity")
+        )
+    );
+    const surfaceScalarField diffusivity(diffusivityPtr()());
+
+    // The processor patches, which come last, are inside the mesh. They differ
+    // between the processors, so they must not be included in the loop over
+    // the reductions below
+    const label nPatches = mesh.boundaryMesh().nNonProcessor();
+
+    scalar maxInternal = max(scalar(0), max(diffusivity.primitiveField()));
+
+    for (label patchI = nPatches; patchI < mesh.boundaryMesh().size(); patchI++)
+    {
+        maxInternal =
+            max(maxInternal, max(diffusivity.boundaryField()[patchI]));
+    }
+
+    reduce(maxInternal, maxOp<scalar>());
+
+    if (maxInternal < VSMALL)
+    {
+        return;
+    }
+
+    for (label patchI = 0; patchI < nPatches; patchI++)
+    {
+        const scalar maxPatch = gMax(diffusivity.boundaryField()[patchI]);
+
+        if (maxPatch > 1e6*maxInternal)
+        {
+            WarningInFunction
+                << "The mesh motion diffusivity is " << maxPatch
+                << " on patch " << mesh.boundaryMesh()[patchI].name()
+                << ", but at most " << maxInternal << " inside the mesh."
+                << nl
+                << "If the motion of this patch is prescribed, its faces "
+                << "can dominate the normalisation of the linear solver "
+                << "residual, so that the mesh motion solver stops too early, "
+                << "often after one iteration, and the interior fluid mesh "
+                << "lags the interface. This slows the fluid-solid coupling, "
+                << "or prevents it from converging." << nl
+                << "If the diffusivity is inverseDistance, use "
+                << "inverseFaceDistance instead, which takes the distance of "
+                << "the adjacent cell on these faces, e.g." << nl
+                << "    diffusivity quadratic inverseFaceDistance ("
+                << mesh.boundaryMesh()[patchI].name() << ");" << endl;
+
+            return;
+        }
+    }
+#endif
 }
 
 

@@ -64,7 +64,7 @@ IQNILSCoeffs
     relMinSignificant 1e-2;
 
     // Regularise the least-squares update: drop the directions whose QR
-    // diagonal is below 1e-3 of the largest column sum, and re-orthogonalise
+    // diagonal is below 1e-3 of the norm of their column, and re-orthogonalise
     // the QR factorisation. Without this an occasional near-singular update
     // moves the interface far enough to tangle the fluid mesh
     qrSolveTolerance 1e-3;

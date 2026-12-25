@@ -2073,6 +2073,23 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
+- `IQNILS`: `qrSolveTolerance` is relative to the norm of each secant column
+  instead of the largest one. With the tolerance raised, e.g. to the `1e-3` of
+  the `collapsibleChannel` tutorial, the newest secants were dropped once the
+  residual had fallen by about that factor, and the iterations stalled there.
+  A case that sets `qrSolveTolerance` now drops fewer secants for the same
+  value, so its number of coupling iterations and, slightly, its results can
+  change (by 0.1% of the peak displacement in `collapsibleChannel`). The default
+  stays `1e-10`, for which the ring and Turek-Hron FSI1 cases need about as
+  many iterations as before. The least-squares solution is also stable for
+  nearly dependent secants, whose update could invert cells. The
+  `manufacturedSolutionFSI` tutorial gains an `./Allrun iqnils` option, which
+  its regression test runs to check this.
+- With OpenFOAM.com, the coupled mesh motion warns about a mesh motion
+  diffusivity such as `inverseDistance`, which is so large on the interface
+  that the mesh motion solver stops too early, usually after one iteration, so
+  that the fluid mesh lags the interface and the coupling needs more
+  iterations or does not converge. Use `inverseFaceDistance` instead.
 - `newtonIcoFluid`: the `physics` preconditioner (`pc_type physics`) leaves the
   convection term out with `convection no`, as the residual does. In a Stokes
   run at a Courant number of about 3, this halves the number of Krylov
