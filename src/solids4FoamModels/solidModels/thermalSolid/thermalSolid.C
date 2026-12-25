@@ -42,111 +42,6 @@ defineTypeNameAndDebug(thermalSolid, 0);
 addToRunTimeSelectionTable(solidModel, thermalSolid, dictionary);
 
 
-// * * * * * * * * * * *  Private Member Functions * * * * * * * * * * * * * //
-
-bool thermalSolid::converged
-(
-    const int iCorr,
-#ifdef OPENFOAM_NOT_EXTEND
-    const SolverPerformance<scalar>& solverPerfT,
-#else
-    const lduSolverPerformance& solverPerfT,
-#endif
-    const volScalarField& T
-)
-{
-    // We will check a number of different residuals for convergence
-    bool converged = false;
-
-     // Calculate relative residuals
-    const scalar absResidualT =
-        gMax
-        (
-#ifdef OPENFOAM_NOT_EXTEND
-            DimensionedField<double, volMesh>
-            (
-                mag(T.internalField() - T.prevIter().internalField())
-            )
-#else
-            mag(T.internalField() - T.prevIter().internalField())
-#endif
-        );
-    const scalar residualT =
-        absResidualT
-       /max
-        (
-            gMax
-            (
-#ifdef OPENFOAM_NOT_EXTEND
-                DimensionedField<double, volMesh>
-                (
-                    mag(T.internalField() - T.oldTime().internalField())
-                )
-#else
-                    mag(T.internalField() - T.oldTime().internalField())
-#endif
-            ),
-            SMALL
-        );
-
-    // If one of the residuals has converged to an order of magnitude
-    // less than the tolerance then consider the solution converged
-    // force at leaast 1 outer iteration and the material law must be converged
-    if (iCorr > 1)
-    {
-        bool convergedT = false;
-
-        if
-        (
-            (
-                solverPerfT.initialResidual() < solutionTol()
-             && residualT < solutionTol()
-            )
-         || solverPerfT.initialResidual() < alternativeTol()
-         || residualT < alternativeTol()
-         || absResidualT < absTTol_
-        )
-        {
-            convergedT = true;
-        }
-
-
-        if (convergedT)
-        {
-            Info<< "    The residuals have converged" << endl;
-            converged = true;
-        }
-    }
-
-    // Print residual information
-    if (iCorr == 0)
-    {
-        Info<< "    Corr, res (T), relRes (T), iters (T)"
-            << endl;
-    }
-    else if (iCorr % infoFrequency() == 0 || converged)
-    {
-        Info<< "    " << iCorr
-            << ", " << solverPerfT.initialResidual()
-            << ", " << residualT
-            << ", " << solverPerfT.nIterations() << endl;
-
-        if (converged)
-        {
-            Info<< endl;
-        }
-    }
-    else if (iCorr == nCorr() - 1)
-    {
-        maxIterReached()++;
-        Warning
-            << "Max iterations reached within the enery loop" << endl;
-    }
-
-    return converged;
-}
-
-
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
 thermalSolid::thermalSolid
@@ -167,7 +62,7 @@ thermalSolid::thermalSolid
             IOobject::READ_IF_PRESENT,
             IOobject::NO_WRITE
         ),
-        thermal_.C()*mechanical().rho()
+        thermal_.C()*initialRho()
     ),
     k_(thermal_.k()),
     T_
@@ -194,16 +89,28 @@ thermalSolid::thermalSolid
         ),
         mesh(),
         dimensionedVector("0", dimTemperature/dimLength, vector::zero)
-    ),
-    absTTol_
-    (
-        solidModelDict().lookupOrDefault<scalar>
-        (
-            "absoluteTemperatureTolerance",
-            1e-06
-        )
     )
 {
+    // Stop rather than silently run with the default tolerances
+    if
+    (
+        solidModelDict().found("solutionTolerance")
+     || solidModelDict().found("alternativeTolerance")
+     || solidModelDict().found("absoluteTemperatureTolerance")
+    )
+    {
+        FatalIOErrorInFunction(solidModelDict())
+            << "solutionTolerance, alternativeTolerance and "
+            << "absoluteTemperatureTolerance are no longer used by "
+            << typeName << "." << nl
+            << "Set the convergence tolerances with rTol, aTol and sTol "
+            << "instead, for example:" << nl << nl
+            << "    rTol    1e-06;" << nl
+            << "    aTol    1e-50;" << nl
+            << "    sTol    1e-10;" << nl
+            << exit(FatalIOError);
+    }
+
     // Store T old time
     T_.oldTime();
 }
@@ -217,11 +124,15 @@ bool thermalSolid::evolve()
     Info<< "Evolving thermal solid solver" << endl;
 
     int iCorr = 0;
+    scalar currentResidualNorm = 0;
+    scalar initialResidualNorm = 0;
+    scalar deltaXNorm = 0;
+    scalar xNorm = 0;
+    const convergenceParameters convParam =
+        readConvergenceParameters(solidModelDict());
 #ifdef OPENFOAM_NOT_EXTEND
-    SolverPerformance<scalar> solverPerfT;
     SolverPerformance<scalar>::debug = 0;
 #else
-    lduSolverPerformance solverPerfT;
     blockLduMatrix::debug = 0;
 #endif
 
@@ -244,8 +155,40 @@ bool thermalSolid::evolve()
         // Under-relaxation the linear system
         TEqn.relax();
 
-        // Solve the linear system
-        solverPerfT = TEqn.solve();
+        // Solve the linear system and store the residual
+        currentResidualNorm = mag(TEqn.solve().initialResidual());
+
+        // Norm of the solution correction
+        deltaXNorm =
+            sqrt
+            (
+                gSum
+                (
+                    magSqr
+                    (
+#ifdef OPENFOAM_NOT_EXTEND
+                        T_.primitiveField() - T_.prevIter().primitiveField()
+#else
+                        T_.internalField() - T_.prevIter().internalField()
+#endif
+                    )
+                )
+            );
+
+        // Norm of the solution
+#ifdef OPENFOAM_NOT_EXTEND
+        xNorm = sqrt(gSum(magSqr(T_.primitiveField())));
+#else
+        xNorm = sqrt(gSum(magSqr(T_.internalField())));
+#endif
+
+        // Store the initial residual
+        if (iCorr == 0)
+        {
+            initialResidualNorm = currentResidualNorm;
+            Info<< "Initial Residual Norm = " << initialResidualNorm << nl
+                << "Initial Solution Norm = " << xNorm << endl;
+        }
 
         // Under-relax the field
         T_.relax();
@@ -255,20 +198,23 @@ bool thermalSolid::evolve()
 
         // Hack to avoid expensive copy of residuals
 #ifdef OPENFOAM_COM
-    #if (OPENFOAM >= 2312)
         const_cast<dictionary&>
         (
             T_.mesh().data().solverPerformanceDict()
         ).clear();
-    #else
-        const_cast<dictionary&>(T_.mesh().solverPerformanceDict()).clear();
-    #endif
 #endif
     }
     while
     (
-        !converged(iCorr, solverPerfT, T_)
-     && ++iCorr < nCorr()
+        !checkConvergence
+        (
+            currentResidualNorm,
+            initialResidualNorm,
+            deltaXNorm,
+            xNorm,
+            ++iCorr,
+            convParam
+        )
     );
 
 #ifdef OPENFOAM_NOT_EXTEND

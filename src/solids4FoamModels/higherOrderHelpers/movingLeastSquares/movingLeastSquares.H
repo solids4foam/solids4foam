@@ -53,6 +53,7 @@ SourceFiles
 #ifndef movingLeastSquares_H
 #define movingLeastSquares_H
 
+#include "leastSquaresScheme.H"
 #include "fvMesh.H"
 #include "CompactListList.H"
 #include "globalIndex.H"
@@ -62,13 +63,14 @@ SourceFiles
 #include "weightFunction.H"
 #include "fvMeshQuadrature.H"
 #include "compatibilityFunctions.H"
-#include "movingLeastSquaresStencil.H"
+#include "leastSquaresStencil.H"
 #include "volFields.H"
 
-#include "fixedDisplacementFvPatchVectorField.H"
 #include "processorPolyPatch.H"
 #include "symmetryPolyPatch.H"
-#include "symmetryPlanePolyPatch.H"
+#ifndef FOAMEXTEND
+    #include "symmetryPlanePolyPatch.H"
+#endif
 #include "emptyPolyPatch.H"
 
 namespace Foam
@@ -79,15 +81,14 @@ namespace Foam
 \*---------------------------------------------------------------------------*/
 
 class movingLeastSquares
+:
+    public leastSquaresScheme
 {
 private:
     // Private data
 
-        //- Const reference to the mesh
-        const fvMesh& mesh_;
-
         //- Cell and face stencil pointer
-        mutable autoPtr<movingLeastSquaresStencil> stencilPtr_;
+        mutable autoPtr<leastSquaresStencil> stencilPtr_;
 
         //- Quadrature points and weights pointer
         mutable autoPtr<fvMeshQuadrature> quadraturePtr_;
@@ -106,6 +107,9 @@ private:
 
         //- Halo depth scaling used when building the stencil
         const scalar haloDepthScale_;
+
+        //- Scheme dictionary, from which the stencil reads its settings
+        const dictionary dict_;
 
         //- Weight function coefficients dictionary
         const dictionary weightFunctionCoeffs_;
@@ -135,6 +139,12 @@ private:
 
         //- QR Gradient face Gauss points coefficients
         mutable autoPtr<List<CompactListList<vector>>> faceGradCoeffsPtr_;
+
+        //- Gradient coefficients at the face quadrature points of the
+        //  neighbour side of the material interfaces, over
+        //  stencil().interfaceNeighbourFacesStencil(); empty for other faces
+        mutable autoPtr<List<CompactListList<vector>>>
+            interfaceNeighbourFaceGradCoeffsPtr_;
 
         //- Cell condition number field of the least squares system
         mutable autoPtr<volScalarField> cellConditionNumberPtr_;
@@ -232,15 +242,35 @@ private:
         //- Calculate interpolation coefficients for the faces quadrature points
         void calcFaceCoeffs() const;
 
+        //- Calculate the gradient coefficients at the face quadrature points
+        //  of the neighbour side of the material interfaces
+        void calcInterfaceNeighbourFaceCoeffs() const;
+
+        //- Calculate the gradient coefficients at the quadrature points of
+        //  every face with a non-empty stencil in faceStencils, optionally
+        //  writing the face condition number
+        void calcFaceGradCoeffs
+        (
+            const CompactListList<label>& faceStencils,
+            List<CompactListList<vector>>& faceGradCoeffs,
+            const bool conditionNumber
+        ) const;
+
+        //- Calculate value coefficients for one cell at a specified point
+        //  Stencil-cell coefficients are followed by the owner coefficient
+        virtual void cellValueCoeffsAtPoint
+        (
+            const label cellI,
+            const point& x,
+            UList<scalar>& coeffs
+        ) const;
+
         //- Solve using QR decomposition (Householder Method)
         QRSolution QRSolve
         (
             const Eigen::MatrixXd& Q,
             const Eigen::DiagonalMatrix<double, Eigen::Dynamic>& W
         ) const;
-
-        //- Return the cell and face stencil
-        const movingLeastSquaresStencil& stencil() const;
 
         //- Return the cell centre interpolation coefficients
         const CompactListList<scalar>& cellInterpCoeffs() const;
@@ -254,9 +284,6 @@ private:
         //- Return the cell centre  third derivative coefficients
         const CompactListList<symmTensor3rdOrder>& cellThirdGradCoeffs() const;
 
-        //- Return the face quadrature points  gradient coefficients
-        const List<CompactListList<vector>>& faceGradCoeffs() const;
-
         //- For global index return field value. Index can refer either to local
         //  or remote field.
         template<class Type, class GlobalCells>
@@ -267,6 +294,15 @@ private:
             const Map<FixedList<label, 2>>& remoteLocation,
             const UList<Type>& localField,
             const List<Field<Type>>& remoteField
+        ) const;
+
+        //- Evaluate a field using the reconstruction associated with one cell
+        template<class Type>
+        Type evaluateAtPoint
+        (
+            const GeometricField<Type, fvPatchField, volMesh>& vf,
+            const label cellID,
+            const point& x
         ) const;
 
         //- Disallow default bitwise copy construct
@@ -290,24 +326,23 @@ private:
             const dictionary& dict
         );
 
-    // Destructor
-
-        virtual ~movingLeastSquares();
+    //- Destructor
+    virtual ~movingLeastSquares();
 
 
     // Member Functions
 
-        //- Return reference to mesh
-        const fvMesh& mesh() const
-        {
-            return mesh_;
-        }
-
         //- Return polynomial order of the local reconstruction
-        label polynomialOrder() const
+        virtual label polynomialOrder() const
         {
             return polynomialOrder_;
         };
+
+        //- The stored cell values are point values at the cell centres
+        virtual bool cellAverageUnknowns() const
+        {
+            return false;
+        }
 
         //- Const access to the weight function
         const weightFunction& weightFunc() const
@@ -317,36 +352,75 @@ private:
                 makeWeightFunction();
             }
 
-            return *weightFuncPtr_;
+            return autoPtrRef(weightFuncPtr_);
         }
 
         //- Const access to the quadrature data
-        const fvMeshQuadrature& quadrature() const
+        virtual const fvMeshQuadrature& quadrature() const
         {
             if (quadraturePtr_.empty())
             {
                 makeQuadrature();
             }
 
-            return *quadraturePtr_;
+            return autoPtrRef(quadraturePtr_);
         }
 
-        //- Read-only access to the MLS stencil data
-        const movingLeastSquaresStencil& stencilData() const
+        //- Return the cell and face stencil
+        virtual const leastSquaresStencil& stencil() const;
+
+        //- Return addressing associated with face-gradient coefficients
+        virtual const CompactListList<label>& faceGradStencil() const;
+
+        //- Return the face quadrature points gradient coefficients
+        virtual const List<CompactListList<vector>>& faceGradCoeffs() const;
+
+        // Read-only access to the cell-centre coefficient tables. These allow
+        // a solver to assemble its own high-order operators directly, rather
+        // than going through the evaluation functions below. Row cellI is
+        // indexed by stencil().cellsStencil()[cellI], and carries one
+        // extra trailing entry, at index cellsStencil()[cellI].size(),
+        // holding the coefficient of the cell itself.
+
+        //- Read-only access to cell-centre gradient coefficients
+        const CompactListList<vector>& cellGradCoeffsData() const
         {
-            return stencil();
+            return cellGradCoeffs();
         }
 
-        //- Read-only access to face-gradient interpolation coefficients
-        const List<CompactListList<vector>>& faceGradCoeffsData() const
+        //- Read-only access to cell-centre second derivative coefficients
+        const CompactListList<symmTensor>& cellSecondGradCoeffsData() const
         {
-            return faceGradCoeffs();
+            return cellSecondGradCoeffs();
+        }
+
+        //- Read-only access to cell-centre third derivative coefficients
+        const CompactListList<symmTensor3rdOrder>&
+        cellThirdGradCoeffsData() const
+        {
+            return cellThirdGradCoeffs();
         }
 
         //- Clear owned MLS data and cached coefficient data
-        void clear() const;
+        virtual void clear() const;
 
     // Evaluation
+
+        //- Evaluate a scalar field reconstructed from a cell at a point
+        virtual scalar valueAtPoint
+        (
+            const volScalarField& vf,
+            const label cellID,
+            const point& x
+        ) const;
+
+        //- Evaluate a vector field reconstructed from a cell at a point
+        virtual vector valueAtPoint
+        (
+            const volVectorField& vf,
+            const label cellID,
+            const point& x
+        ) const;
 
         //- Gradient of field at face quadrature points
         template<class Type>
@@ -364,16 +438,48 @@ private:
             CompactListList<typename outerProduct<vector, Type>::type>& result
         ) const;
 
-        //- Get patch face quadrature values
+        //- Gradient of scalar field at face quadrature points
+        virtual void fGrad
+        (
+            const volScalarField& vf,
+            CompactListList<vector>& result
+        ) const;
+
+        //- Gradient of vector field at face quadrature points
+        virtual void fGrad
+        (
+            const volVectorField& vf,
+            CompactListList<tensor>& result
+        ) const;
+
+        //- Gradient of field at the face quadrature points of the neighbour
+        //  side of the material interfaces. result has a row per face, sized
+        //  as the face's quadrature points for a face between two materials
+        //  and empty otherwise
         template<class Type>
-        autoPtr<CompactListList<Type>> patchFaceQuadValues
+        void fGradInterfaceNeighbour
         (
             const GeometricField<Type, fvPatchField, volMesh>& vf,
+            CompactListList<typename outerProduct<vector, Type>::type>& result
+        ) const;
+
+        //- Gradient of vector field at the face quadrature points of the
+        //  neighbour side of the material interfaces
+        virtual void fGradInterfaceNeighbour
+        (
+            const volVectorField& vf,
+            CompactListList<tensor>& result
+        ) const;
+
+        //- Get patch face quadrature values for scalar field
+        virtual autoPtr<CompactListList<scalar>> patchFaceQuadValues
+        (
+            const volScalarField& vf,
             const label patchI
         ) const;
 
         //- Get patch face quadrature values for vector field
-        autoPtr<CompactListList<vector>> patchFaceQuadValues
+        virtual autoPtr<CompactListList<vector>> patchFaceQuadValues
         (
             const GeometricField<vector, fvPatchField, volMesh>& vf,
             const label patchI
@@ -390,13 +496,22 @@ private:
             const GeometricField<Type, fvPatchField, volMesh>& vf
         ) const;
 
+        //- Cell centre gradient of scalar field
+        virtual tmp<volVectorField> grad(const volScalarField& vf) const;
+
+        //- Cell centre gradient of vector field
+        virtual tmp<volTensorField> grad(const volVectorField& vf) const;
+
         //- Calculate the second grad at the cell centres for the given scalar
         //  field. For vector fields we apply this per component.
-        tmp<volSymmTensorField> secondGrad(const volScalarField& s) const;
+        virtual tmp<volSymmTensorField> secondGrad
+        (
+            const volScalarField& s
+        ) const;
 
         //- Calculate the third grad at the cell centres for the given scalar
         //  field. For vector fields we apply this per component.
-        autoPtr<List<symmTensor3rdOrder>>
+        virtual autoPtr<List<symmTensor3rdOrder>>
         thirdGrad(const volScalarField& s) const;
 };
 

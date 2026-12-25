@@ -43,8 +43,9 @@ the standard OpenFOAM ones or a solver specific to solids4foam; see
 [fluid models](https://www.solids4foam.com/documentation/fluid-models/).
 
 A **fluid-solid interface** owns one fluid model and one solid model and
-implements the partitioned coupling algorithm between them, for example fixed
-relaxation, Aitken or IQN-ILS. See
+implements the coupling algorithm between them. The partitioned algorithms
+include fixed relaxation, Aitken and IQN-ILS; the quasi-monolithic algorithm
+solves the fluid and solid equations together. See
 [fluid-solid interfaces](https://www.solids4foam.com/documentation/fluid-solid-interfaces/).
 
 ### Material behaviour
@@ -52,14 +53,43 @@ relaxation, Aitken or IQN-ILS. See
 The constitutive behaviour of a solid is separate from the solid model that
 uses it, so the two can be varied independently:
 
-- `materialModels/mechanicalModel` reads `constant/mechanicalProperties` and
-  creates the mechanical laws. A `mechanicalLaw` returns the stress for a
-  given deformation; the laws are grouped into `linearGeometryLaws` and
-  `nonLinearGeometryLaws`. Multiple materials are supported, each region
-  taking its own law, with corrections at bi-material interfaces to keep the
-  stress continuous without oscillations.
-- `materialModels/thermalModel` does the same for thermal properties, reading
-  `constant/thermalProperties` and creating `thermalLaw` objects.
+- `mechanicalConstitutiveLaw` reads `constant/mechanicalProperties` and
+  creates the mechanical constitutive laws. A `mechanicalConstitutiveLaw`
+  returns the stress, and on request its tangent, for a given deformation, at
+  small or finite strain. Multiple materials are supported, each cellZone
+  taking its own law.
+- `thermalModel` does the same for thermal properties, reading
+  `constant/thermalProperties` and creating `thermalLaw` objects; see
+  [thermal properties](#thermal-properties) below.
+
+The mechanical laws, the `constant/mechanicalProperties` dictionary and
+multi-material cases are described on the
+[material models](mechanicalConstitutiveLaw/mechanicalConstitutiveLaws/README.md)
+page.
+
+### Thermal properties
+
+Solid models that solve the heat equation, such as `thermalSolid` and
+`thermalLinearGeometry`, also create a `thermalModel`. It reads
+`constant/thermalProperties`, whose `thermal` sub-dictionary selects a
+`thermalLaw` by its `type`:
+
+```text
+thermal
+{
+    type            constant;
+    C               C [0 2 -2 -1 0 0 0] 486;
+    k               k [1 1 -3 -1 0 0 0] 20;
+}
+```
+
+`constant` is the only law: it gives a uniform specific heat capacity `C` and
+thermal conductivity `k`. The density that multiplies `C` in the heat
+equation comes from the mechanical law in `constant/mechanicalProperties`,
+not from `thermalProperties`, so a thermal case needs both dictionaries. The
+thermal expansion of the solid belongs to the mechanical model as well, through
+the `thermoMechanicalLaw` wrapper. The thermoelasticity tutorials, e.g.
+`solids/thermoelasticity/hotSphere`, show complete cases.
 
 ### Supporting components
 
@@ -70,8 +100,9 @@ uses it, so the two can be varied independently:
 - `numerics`: discretisation and linear algebra support, including gradient
   schemes, stabilisation models, interpolation, additional tensor types and
   PETSc helpers;
-- `higherOrderHelpers`: higher-order finite volume support, including moving
-  least squares, quadrature and the associated operators;
+- `higherOrderHelpers`: higher-order finite
+  volume support, including moving least squares, quadrature and the associated
+  operators;
 - `dynamicFvMesh`: meshes which change topology, such as `crackerFvMesh` for
   crack propagation;
 - `functionObjects`: run-time post-processing, and the analytical solutions
@@ -83,7 +114,7 @@ uses it, so the two can be varied independently:
 New classes follow the usual OpenFOAM run-time selection pattern: derive from
 the relevant base class, add the `TypeName` and `addToRunTimeSelectionTable`
 entries, and add the source to the canonical list described below. Please also
-see [the contributing guide](https://www.solids4foam.com/documentation/under-the-hood/contributing.html).
+see [the contributing guide](../../CONTRIBUTING.md).
 
 ---
 

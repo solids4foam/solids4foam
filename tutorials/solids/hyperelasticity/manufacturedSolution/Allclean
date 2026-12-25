@@ -1,0 +1,32 @@
+#!/bin/bash
+
+. "$WM_PROJECT_DIR/bin/tools/CleanFunctions"
+source solids4FoamScripts.sh
+
+wclean lib src
+wclean src/initialiseNeoHookeanManufacturedSolution
+rm -rf src/lnInclude
+cleanCase
+# Fields written by initialiseNeoHookeanManufacturedSolution
+rm -f 0/D_0* 0/Newmark*
+# Schemes written by Allrun for the BDF time schemes
+rm -f system/fvSchemes.BDF[0-9]
+rm -rf 0.tmp gmsh/*.msh
+solids4Foam::restoreCaseFormat .
+
+for file in system/controlDict.steady \
+            constant/neoHookeanManufacturedSolutionProperties.steady \
+            constant/solidProperties.segregated \
+            system/fvSolution.segregated \
+            system/fvSchemes.steady
+do
+    ln -vnsf "${file##*/}" "${file%.*}"
+done
+
+# Remove the regression test cases, and the verification study cases and
+# results, too with ./Allclean all
+if [ "${1:-}" = "all" ]
+then
+    rm -rf regressionTests
+    (cd verification && ./Allclean)
+fi

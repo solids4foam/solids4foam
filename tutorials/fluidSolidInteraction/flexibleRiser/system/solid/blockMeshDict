@@ -1,0 +1,141 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      blockMeshDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Lengths are in riser diameters, D = 1: the riser is a solid cylinder of
+// radius 0.5D along the z axis, meshed with a central square block and four
+// surrounding blocks. The size of the central block, the curvature of its
+// sides and nRad are chosen so that the cells of the cross-section are of
+// similar size
+
+scale 1;
+
+// Bottom of the riser; the top is at z = 0
+zMin    -50;
+
+// Number of cells. The solid and fluid meshes conform at the interface, so
+// nCirc must be twice the nCirc of the fluid blockMeshDict, which is doubled
+// by refineMesh, and nZ must be equal to nLayers in the fluid extrudeMeshDict
+nCirc   24;    // around the riser, per quadrant
+nRad    4;     // from the central block to the surface
+nZ      100;   // along the riser
+
+vertices
+(
+    (-0.3 0.3 0)                       // 0
+    (-0.3 -0.3 0)                      // 1
+    (0.3 -0.3 0)                       // 2
+    (0.3 0.3 0)                        // 3
+    (-0.3 0.3 $zMin)                   // 4
+    (-0.3 -0.3 $zMin)                  // 5
+    (0.3 -0.3 $zMin)                   // 6
+    (0.3 0.3 $zMin)                    // 7
+    (-0.35355339 -0.35355339 0)        // 8
+    (-0.35355339 0.35355339 0)         // 9
+    (-0.35355339 0.35355339 $zMin)     // 10
+    (-0.35355339 -0.35355339 $zMin)    // 11
+    (0.35355339 0.35355339 0)          // 12
+    (0.35355339 0.35355339 $zMin)      // 13
+    (0.35355339 -0.35355339 0)         // 14
+    (0.35355339 -0.35355339 $zMin)     // 15
+);
+
+blocks
+(
+    // Central block: block 1
+    hex (0 3 2 1 4 7 6 5) ($nCirc $nCirc $nZ) simpleGrading (1 1 1)
+
+    // Surrounding blocks: blocks 2 to 5
+    hex (8 9 0 1 11 10 4 5) ($nCirc $nRad $nZ) simpleGrading (1 1 1)
+    hex (0 9 12 3 4 10 13 7) ($nRad $nCirc $nZ) simpleGrading (1 1 1)
+    hex (2 3 12 14 6 7 13 15) ($nCirc $nRad $nZ) simpleGrading (1 1 1)
+    hex (8 1 2 14 11 5 6 15) ($nRad $nCirc $nZ) simpleGrading (1 1 1)
+);
+
+edges
+(
+    arc 8 9 (-0.5 0 0)
+    arc 11 10 (-0.5 0 $zMin)
+
+    arc 9 12 (0 0.5 0)
+    arc 10 13 (0 0.5 $zMin)
+
+    arc 14 12 (0.5 0 0)
+    arc 15 13 (0.5 0 $zMin)
+
+    arc 8 14 (0 -0.5 0)
+    arc 11 15 (0 -0.5 $zMin)
+
+    arc 0 3 (0 0.36 0)
+    arc 4 7 (0 0.36 $zMin)
+
+    arc 3 2 (0.36 0 0)
+    arc 7 6 (0.36 0 $zMin)
+
+    arc 0 1 (-0.36 0 0)
+    arc 4 5 (-0.36 0 $zMin)
+
+    arc 1 2 (0 -0.36 0)
+    arc 5 6 (0 -0.36 $zMin)
+);
+
+boundary
+(
+    riser-solid
+    {
+        type patch;
+        faces
+        (
+            (9 10 11 8)
+            (9 10 13 12)
+            (12 13 15 14)
+            (11 15 14 8)
+        );
+    }
+
+    top
+    {
+        type patch;
+        faces
+        (
+            (0 3 2 1)
+            (9 0 1 8)
+            (9 12 3 0)
+            (3 2 14 12)
+            (8 1 2 14)
+        );
+    }
+
+    bottom
+    {
+        type patch;
+        faces
+        (
+            (4 7 6 5)
+            (10 4 5 11)
+            (10 13 7 4)
+            (7 6 15 13)
+            (5 6 15 11)
+        );
+    }
+);
+
+mergePatchPairs
+(
+);
+
+// ************************************************************************* //

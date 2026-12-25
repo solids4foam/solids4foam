@@ -13,12 +13,10 @@ Prepared by Philip Cardiff and Ivan Batistić
 ## Tutorial Aims
 
 - Demonstrate how to perform a 3D linear-static stress analysis in solids4foam
-- Compare the performance of three variants of the same tutorial case:
+- Compare the performance of two variants of the same tutorial case:
   `petscSnes`, which uses the `linearGeometryTotalDisplacement` solid model
-  with a PETSc SNES solution algorithm; `segregated`, which uses the same
-  solid model with an implicit segregated solution algorithm; and
-  `unsCoupled`, which uses the original
-  `coupledUnsLinearGeometryLinearElastic` solid model.
+  with a PETSc SNES solution algorithm; and `segregated`, which uses the same
+  solid model with an implicit segregated solution algorithm.
 - Demonstrates using the solids4foam solid solver based on the PETSc SNES
   nonlinear solver.
 
@@ -86,16 +84,19 @@ second image is from [2], and the third is generated using finite elements with
 Abaqus [3].**
 
 The wall-clock times and memory requirements for each run are given in Table 1,
-where the results for the `unsCoupled` and `segregated` variants are compared.
-The `unsCoupled` solver used a bi-conjugate gradient stabilised linear solver
+where the results of a block-coupled solver and the `segregated` variant are
+compared. The block-coupled results were obtained with the
+`coupledUnsLinearGeometryLinearElastic` solid model, which was available on
+foam-extend only and was removed in solids4foam v3.0. The block-coupled solver
+used a bi-conjugate gradient stabilised linear solver
 with ILU(0) preconditioner, while the `segregated` variant used an implicit
 segregated solve with the same convergence tolerance of
-$$1 \times 10^{-6}$$. In this case, the `unsCoupled` variant is faster than the
+$$1 \times 10^{-6}$$. In this case, the block-coupled solver is faster than the
 `segregated` method by a factor of 2.5–6. As expected, its memory requirements
 are greater, by approximately 4.5 times in the largest mesh case. Interestingly,
-when compared to the FE solution, `unsCoupled` is faster and considerably more
-memory efficient in all cases; in the finest mesh case, `unsCoupled` is almost
-6 times faster and uses 8 times less memory.
+when compared to the FE solution, the block-coupled solver is faster and
+considerably more memory efficient in all cases; in the finest mesh case, it is
+almost 6 times faster and uses 8 times less memory.
 
 ```note
 The wall-clock times given in Table 1 were recorded in 2015 using one core of a
@@ -105,19 +106,13 @@ machine.
 
 **Table 1: Wall-clock time (in s) and maximum memory usage (in MB) [2].**
 
-| Mesh | unsCoupled | segregated | Abaqus |
+| Mesh | block-coupled | segregated | Abaqus |
 | --- | --- | --- | --- |
 | 500 | 0.08 s, 11 MB | 58 s, 20 MB | 3 s, 40 MB |
 | 4 500 | 0.5 s, 50 MB | 384 s, 27 MB | 4 s, 113 MB |
 | 12 500 | 1.4 s, 140 MB | 1 387 s, 43 MB | 5 s, 197 MB |
 | 50 000 | 6 s, 570 MB | 4 737 s, 112 MB | 16 s, 881 MB |
 | 200 000 | 36 s, 2 500 MB | -, - | 73 s, 1800 MB |
-
-```warning
-The `coupledUnsLinearGeometryLinearElastic` solid model currently does not run
-in parallel. For a coupled solid model that *does* run in parallel, use the
-`vertexCentredLinGeomSolid` solid model.
-```
 
 ## Running the Case
 
@@ -129,7 +124,6 @@ argument that specifies the solution approach:
 ```bash
 ./Allrun                # Defaults to the petscSnes variant
 ./Allrun segregated     # Segregated variant
-./Allrun unsCoupled     # Original foam-extend-only variant
 ```
 
 The `Allrun` script starts by updating the files in the case to match the
@@ -139,12 +133,7 @@ Subsequently, the mesh is created with `blockMesh`, followed by running the
 solver `solids4Foam`.
 
 The default `petscSnes` variant uses the `linearGeometryTotalDisplacement`
-solid model with PETSc SNES. The original `unsCoupled` variant is also
-provided through the `.unsCoupled` file suffixes, and uses the
-`coupledUnsLinearGeometryLinearElastic` solid model together with the original
-`block*` boundary conditions and coupled discretisation settings. The
-`unsCoupled` variant can currently only be run using solids4foam built on
-foam-extend.
+solid model with PETSc SNES.
 
 The `segregated` variant uses the same `linearGeometryTotalDisplacement`
 solid model as `petscSnes`, but with `solutionAlgorithm implicitSegregated;`
@@ -160,6 +149,24 @@ replaces those edges with `spline` edges sampled from the ellipses using the
 helper script located in `system/makeBlockMeshDict.py`. The `Allrun` script
 links the appropriate `blockMeshDict` for the loaded OpenFOAM variant.
 ```
+
+## Verification and Convergence Study
+
+The opt-in [`verification/`](verification/) directory holds a mesh convergence
+study. It refines the tutorial `blockMesh` through the mesh family of Demirdžić
+et al. [2], samples the equivalent (von Mises) stress along the line $$r =
+2.1$$ m, $$z = 0.3$$ m, and compares it with the published curve:
+
+```bash
+cd verification
+./Allverify
+```
+
+On the finest 294 912-cell mesh the sampled profile agrees with [2] to 2.5%
+RMS and 1.0% at the peak stress, and the change in the profile between the two
+finest meshes gives an observed order of 1.98. The study is separate from
+`regressionTest.sh` and is not run by the normal tutorial test suites. See the
+verification README for the mesh levels, options, and acceptance criteria.
 
 ---
 

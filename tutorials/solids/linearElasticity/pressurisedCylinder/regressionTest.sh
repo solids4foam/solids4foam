@@ -12,6 +12,9 @@ if [[ -f "${SOLIDS4FOAM_SCRIPTS}" ]]; then
     source "${SOLIDS4FOAM_SCRIPTS}"
 fi
 
+# GNU sed, for the in-place edits below
+solids4Foam::requireGnuSed
+
 # ============================================================
 # pressurisedCylinder regression test
 # Checks selected solution approaches against the expected solution bounds
@@ -33,7 +36,9 @@ ALLRUN_LOGFILE="log.Allrun"
 APPROACHES=(
     segregated
     petscSnes
-    highOrder
+    highOrder-movingLeastSquares
+    highOrder-kExactLeastSquares
+    highOrder-pointLeastSquares
 )
 
 echo "============================================================"
@@ -58,7 +63,7 @@ prepare_case() {
     # The regression copy lives deeper than the source tutorial, so the
     # relative SOLIDS4FOAM_ROOT in this local library build no longer points to
     # the repository root.
-    sed -i.bak \
+    "${SOLIDS4FOAM_SED}" -i.bak \
         "s|^SOLIDS4FOAM_ROOT := .*|SOLIDS4FOAM_ROOT := ${SOLIDS4FOAM_ROOT_ABS}|" \
         "${CASE_DIR}/src/Make/options"
 
@@ -100,6 +105,24 @@ extract_max_sigma() {
     grep "Max sigmaEq (von Mises stress)" "${CASE_DIR}/${SOLVER_LOGFILE}" 2>/dev/null \
         | tail -n 1 \
         | awk '{print $NF}' || true
+}
+
+select_run_approach() {
+    local requested="$1"
+
+    case "${requested}" in
+        highOrder-movingLeastSquares|highOrder-kExactLeastSquares|highOrder-pointLeastSquares)
+            local least_squares_type="${requested#highOrder-}"
+            sed -E -i.bak \
+                "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type ${least_squares_type};/" \
+                "${CASE_DIR}/constant/solidProperties.highOrder"
+            rm -f "${CASE_DIR}/constant/solidProperties.highOrder.bak"
+            RUN_APPROACH=highOrder
+            ;;
+        *)
+            RUN_APPROACH="${requested}"
+            ;;
+    esac
 }
 
 check_solver_extrema() {
@@ -146,8 +169,9 @@ if [ "$CHECK_ONLY" = false ]; then
         echo "Testing approach: ${approach}"
         echo "------------------------------------------------------------"
 
+        select_run_approach "${approach}"
         ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
-        ( cd "${CASE_DIR}" && ./Allrun "${approach}" > "${ALLRUN_LOGFILE}" 2>&1 )
+        ( cd "${CASE_DIR}" && ./Allrun "${RUN_APPROACH}" > "${ALLRUN_LOGFILE}" 2>&1 )
 
         if solids4Foam::regressionCaseSkipped "${CASE_DIR}/${ALLRUN_LOGFILE}"; then
             echo "Skipping ${approach} because it is unavailable in this environment"

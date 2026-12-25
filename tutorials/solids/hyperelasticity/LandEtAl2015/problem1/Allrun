@@ -1,0 +1,109 @@
+#!/bin/bash
+#
+# Problem 1 of Land et al. (2015): a cantilever beam bent by a pressure on its
+# bottom face.
+#
+#   ./Allrun                            coupled pressure-displacement
+#                                       (foam-extend)
+#   ./Allrun parallel                   the same, in parallel
+#   ./Allrun petscPressureQuasiStatic   mixed displacement-pressure, PETSc
+#                                       SNES (OpenFOAM.com/.org), one
+#                                       quasi-static step, in serial only
+#
+. $WM_PROJECT_DIR/bin/tools/RunFunctions
+
+# Source solids4Foam scripts
+source solids4FoamScripts.sh
+
+APPROACH=coupled
+PARALLEL=false
+for arg in "$@"
+do
+    case "$arg" in
+        petscPressureQuasiStatic) APPROACH=petscPressureQuasiStatic ;;
+        parallel) PARALLEL=true ;;
+        *)
+            echo "Unknown argument '$arg': use petscPressureQuasiStatic or" \
+                "parallel" >&2
+            exit 1
+            ;;
+    esac
+done
+
+if [[ "$APPROACH" == "petscPressureQuasiStatic" && "$PARALLEL" == true ]]
+then
+    echo "petscPressureQuasiStatic runs in serial only" >&2
+    exit 1
+fi
+
+if [[ "$APPROACH" == "petscPressureQuasiStatic" ]]
+then
+    solids4Foam::caseDoesNotRunWithFoamExtend
+    solids4Foam::requirePetscOrExitSilently
+else
+    solids4Foam::caseOnlyRunsWithFoamExtend
+fi
+
+set -e
+
+# Select the files of the approach
+for file in $(find ./constant ./system -name "*.$APPROACH")
+do
+    ln -vnsf "${file##*/}" "${file%.*}"
+done
+
+# Check case version is correct, after the selection: the conversion edits the
+# dictionaries in place, e.g. system/fvSolution
+solids4Foam::convertCaseFormat .
+
+# reset
+rm -rf 0
+if [[ "$APPROACH" == "petscPressureQuasiStatic" ]]
+then
+    cp -rf 0.orig.petscPressureQuasiStatic 0
+else
+    cp -rf 0.orig 0
+fi
+
+# paraview file
+touch case.foam
+
+# mesh
+runApplication blockMesh
+
+# Run solver
+if [[ "$PARALLEL" == true ]]
+then
+    runApplication decomposePar
+    solids4Foam::runParallel solids4Foam
+    runApplication reconstructPar
+else
+    runApplication solids4Foam
+fi
+
+if [[ "$APPROACH" == "petscPressureQuasiStatic" ]]
+then
+    # Deformed z (mm) of the material point (10, 0.5, 1) mm, from the final
+    # Dz (m) of the solidPointDisplacement file, against the range of the 23
+    # solutions reported by Land et al. (2015)
+    tipZ=$(awk 'END {printf "%.4f", 1 + 1000*$4}' \
+        postProcessing/0/solidPointDisplacement_tipPointDisp-1.dat)
+    echo "Deformed tip z = $tipZ mm (Land et al. (2015): 4.025 to 4.189 mm," \
+        "median 4.168 mm)"
+    if command -v gnuplot &> /dev/null
+    then
+        echo "Generating tipZ.png using gnuplot"
+        gnuplot -e "tipZ = $tipZ" tipZ.gplt &> /dev/null \
+            || echo "gnuplot failed; the result above is unaffected"
+    fi
+    exit 0
+fi
+
+# Plot tip displacement history
+if command -v gnuplot &> /dev/null
+then
+    echo "Generating tipPointDisplacement.png using gnuplot"
+    gnuplot tipPointDisplacement.gplt &> /dev/null
+else
+    echo "Please install gnuplot if you would like to generate the plots"
+fi

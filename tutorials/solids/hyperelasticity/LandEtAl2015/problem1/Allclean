@@ -1,0 +1,30 @@
+#!/bin/bash
+
+# Source tutorial clean functions
+. $WM_PROJECT_DIR/bin/tools/CleanFunctions
+
+# Source solids4Foam scripts
+source solids4FoamScripts.sh
+
+cleanCase
+
+rm -rf 0
+
+# Restore the stored case format, before relinking: on foam-extend Allrun
+# moves system/blockMeshDict into constant/polyMesh
+solids4Foam::restoreCaseFormat .
+rm -rf constant/polyMesh
+
+# Link files back to the default (coupled) settings
+for file in $(find ./constant ./system -name '*.coupled')
+do
+    ln -nsf "${file##*/}" "${file%.*}"
+done
+rm -rf postProcessing
+rm -rf 'history'
+
+rm -f *.log
+rm -f *.foam
+rm -f *.eps
+rm -f *.dat
+rm -f *.png

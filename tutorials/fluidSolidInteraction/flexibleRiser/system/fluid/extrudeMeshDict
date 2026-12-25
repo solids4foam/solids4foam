@@ -1,0 +1,51 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      extrudeMeshDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Extrude the top patch of the refined slab along the riser, from its bottom
+// at z = -50 up to z = 0. The slab is removed and the faces that this
+// exposes become the bottom patch
+constructFrom   patch;
+
+sourceCase      "$FOAM_CASE";
+
+sourcePatches   (top);
+
+exposedPatchName bottom;
+
+flipNormals     false;
+
+extrudeModel    linearNormal;
+
+// Number of cells along the riser: this must be equal to nZ in the solid
+// blockMeshDict for the meshes to conform at the interface
+nLayers         100;
+
+expansionRatio  1.0;
+
+linearNormalCoeffs
+{
+    // Length of the riser
+    thickness       50;
+}
+
+mergeFaces      false;
+
+// Do not collapse the short edges next to the riser
+mergeTol        0;
+
+// ************************************************************************* //

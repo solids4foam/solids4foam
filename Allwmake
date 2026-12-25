@@ -10,12 +10,18 @@ then
     echo "Please source the OpenFOAM/FOAM bashrc first!"
     exit 1
 else
-    allowed_ver=(
-        "v2606" "v2512" "v2506" "v2412" "v2406" "v2312" "v2306" "v2212" "v2206" "v2112"
-        "v2012" "v2106" "4.1" "9"
-    )
-    if ! [[ " ${allowed_ver[*]} " == *" $WM_PROJECT_VERSION "* ]]; then
-        echo "Unsupported OpenFOAM version sourced!"
+    # The June (v**06) releases of OpenFOAM.com that the CI does not test are
+    # accepted but not tested
+    tested_ver=("v2612" "v2606" "v2512" "v2412" "v2312" "4.1" "9")
+    untested_ver=("v2506" "v2406")
+    if [[ " ${untested_ver[*]} " == *" $WM_PROJECT_VERSION "* ]]; then
+        echo "Note: solids4foam is not tested with OpenFOAM-$WM_PROJECT_VERSION"
+        echo "The tested versions are: ${tested_ver[*]}"
+    elif ! [[ " ${tested_ver[*]} " == *" $WM_PROJECT_VERSION "* ]]; then
+        echo "Unsupported OpenFOAM version sourced: $WM_PROJECT_VERSION"
+        echo "The supported versions are: ${tested_ver[*]}"
+        echo "Accepted but not tested: ${untested_ver[*]}"
+        exit 1
     fi
 fi
 
@@ -61,8 +67,8 @@ then
 else
     echo "There were no build errors: enjoy solids4foam!"; echo
     echo "To test the installation:"
-    echo "    > cd tutorials && ./Alltest            # quick 'smoke test'"
-    echo "    > cd tutorials && ./Alltest-regression # comprehensive (can be slow)"
+    echo "    > ./Alltest --smoke-tests  # quick 'smoke test' of every tutorial"
+    echo "    > ./Alltest                # regression tests too (can be slow)"
 fi
 echo
 

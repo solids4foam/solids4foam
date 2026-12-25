@@ -24,13 +24,18 @@ d2dt2Schemes
 ddtSchemes
 {
     default            none;
-    ddt(p)             Euler;
+    ddt(porePressure)             Euler;
     ddt(D)             Euler;
 }
 
 gradSchemes
 {
-    default            pointCellsLeastSquares;
+    // leastSquaresS4f needs a list of the patches whose face values enter
+    // the least-squares stencils, which the solid models register for D but
+    // not for the scalar fields
+    default            leastSquares;
+    grad(D)            leastSquaresS4f;
+    snGradCorr(D)      leastSquaresS4f;
 }
 
 divSchemes
@@ -43,7 +48,7 @@ laplacianSchemes
     default            none;
     laplacian(DD,D)    Gauss linear corrected;
     laplacian(DDD,DD)  Gauss linear corrected;
-    laplacian(p)       Gauss linear corrected;
+    laplacian(porePressure)       Gauss linear corrected;
 }
 
 snGradSchemes

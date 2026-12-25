@@ -12,11 +12,18 @@ on:
         required: true
         type: choice
         options:
+          - openfoam-v2612
+          - openfoam-v2606
           - openfoam-v2512
           - openfoam-v2412
           - openfoam-v2312
           - openfoam-9
           - foam-extend-4.1
+
+# The GITHUB_TOKEN is only needed to read the repository; Docker Hub uses its
+# own secrets
+permissions:
+  contents: read
 
 jobs:
   promote:

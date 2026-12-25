@@ -79,8 +79,8 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
     ```
 
 - **Tutorial case in which it is used:**
-  `fluidSolidInteraction/heatTransfer/flowOverHeatedPlate`
-  `fluidSolidInteraction/heatTransfer/thermalCavity`
+  `thermoFluidSolidInteraction/flowOverHeatedPlate`
+  `thermoFluidSolidInteraction/thermalCavity`
 
 ---
 
@@ -243,7 +243,7 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
 
   where $$\mathbf{n}_f$$ is outward unit normal vector, $$\boldsymbol{\sigma}$$
   is Cauchy stress and $$N_f$$ is number of faces on specified patch. Subscript
-  $f$ is used to denote face centre value. In the case of TL formulation, the
+  $$f$$ is used to denote face centre value. In the case of TL formulation, the
   current boundary unit normal vector $$\mathbf{n}_f$$ is calculated using total
   deformation gradient and its Jacobian
   $$J \: \mathbf{F}_{inv}^T \cdot \mathbf{n}_f$$.
@@ -287,20 +287,13 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
       ```
 
 - **Tutorial case in which it is used:**
-  `solids/linearElasticity/punch`
-  `solids/linearElasticity/plateHole`
-  `solids/elastoplasticity/pipeCrush`
-  `solids/elastoplasticity/uniaxialTension`
-  `solids/elastoplasticity/impactBar`
-  `solids/elastoplasticity/simpleShear`
-  `solids/elastoplasticity/perforatedPlate`
   `solids/elastoplasticity/cylinderCrush`
-  `solids/abaqusUMATs/plateHoleTotalDispUMAT`
-  `solids/hyperelasticity/plateHoleTotalLag`
+  `solids/elastoplasticity/impactBar`
+  `solids/elastoplasticity/neckingBar`
+  `solids/elastoplasticity/upsetBillet`
   `solids/hyperelasticity/cylinderCrush`
+  `solids/hyperelasticity/twistingHemisphere`
   `fluidSolidInteraction/3dTube`
-  `fluidSolidInteraction/3dTubeRobin`
-  `fluidSolidInteraction-preCICE/3dTube`
 
 ## `solidForcesDisplacements`
 
@@ -317,7 +310,7 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
   $$
 
   where $$\mathbf{n}_f$$ is outward unit normal vector, $$\boldsymbol{\sigma}$$
-  is Cauchy stress, $\mathbf{u}$ is displacement vector and $$N_f$$ is number of
+  is Cauchy stress, $$\mathbf{u}$$ is displacement vector and $$N_f$$ is number of
   faces on specified patch. Subscript $$f$$ is used to denote face centre value.
   In the case of TL formulation, the current boundary unit normal vector
   $$\mathbf{n}_f$$ is calculated using total deformation gradient and its
@@ -366,16 +359,15 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
   `solids/linearElasticity/plateHole`
   `solids/elastoplasticity/pipeCrush`
   `solids/elastoplasticity/perforatedPlate`
-  `solids/elastoplasticity/cylinderCrush`
-  `solids/abaqusUMATs/plateHoleTotalDispUMAT`
-  `solids/hyperelasticity/plateHoleTotalLag`
+  `solids/elastoplasticity/neckingBar`
+  `solids/elastoplasticity/notchedBar`
 
 ---
 
 ## `solidKineticEnergy`
 
 - **Function object purpose**
-  Reports the kinetic energy $E_k$ of a solid:
+  Reports the kinetic energy $$E_k$$ of a solid:
 
   $$
   E_k = \displaystyle{\frac{1}{2} \sum_{N_P} \rho_P \;( \mathbf{v}_P
@@ -522,33 +514,33 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
 - **Tutorial case in which it is used:**
   `solids/hyperelasticity/cylinderCrush`
   `solids/hyperelasticity/cylindricalPressureVessel`
-  `solids/abaqusUMATs/plateHoleTotalDispUMAT`
   `solids/elastoplasticity/perforatedPlate`
   `solids/elastoplasticity/cooksMembrane`
   `solids/viscoelasticity/viscoTube`
   `solids/linearElasticity/cooksMembrane`
-  `solids/abaqusUMATs/plateHoleTotalDispUMAT`
   `solids/linearElasticity/wobblyNewton`
   `solids/linearElasticity/plateHole`
   `fluidSolidInteraction/beamInCrossFlow`
-  `fluidSolidInteraction/HronTurekFsi3`
-  `fluidSolidInteraction/3dTubeRobin`
+  `fluidSolidInteraction/TurekHron2006`
+  `fluidSolidInteraction/3dTube`
 
 ---
 
 ## `solidPointDisplacementAlongLine`
 
 - **Function object purpose**
-  Reports reports displacement value along a line specified by the user. The
-  displacement field (defined at cell centres) is interpolated to mesh points
-  using the least squares interpolation.
+  Reports the point displacement field `pointD` at the mesh points on a line
+  specified by the user, sorted by their distance from the start point, as
+  one row per write: every time-step, unless `writeControl` and
+  `writeInterval` are set. Works in serial and in parallel; a point shared by
+  processors is reported once.
 
 - **Example of usage**
 
   ```c++
   functions
   {
-      pointStress
+      lineDisp
       {
           type    solidPointDisplacementAlongLine;
           startPoint   (0 0 0);
@@ -557,13 +549,13 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
           // Optional
           minDist  1e-5;
           region  "solid";
+
+          // Optional, OpenFOAM.com and OpenFOAM.org: every 10 time-steps
+          writeControl  timeStep;
+          writeInterval 10;
       }
   }
   ```
-
-```warning
-This function object is currently only implemented for serial run!
-```
 
 - **Arguments**
 
@@ -572,27 +564,40 @@ This function object is currently only implemented for serial run!
 
 - **Optional arguments**
 
-  - `minDist` maximum distance at which mesh point will be included in line
-    plot;
+  - `minDist` maximum distance from the line of the mesh points that are
+    reported, default `1e-6`;
   - `region` name; in the case of structural analysis, the default value is set
     to `solid` otherwise it is `region0`.
 
 - **Outputs**
 
   - Output file:
-    `postProcessing/0/solidPointDisplacementAlongLine<functionObjectName>.dat` ;
+    `postProcessing/<startTime>/solidPointDisplacementAlongLine_<functionObjectName>.dat`;
 
-  - Output file format:
+  - Output file format: the point coordinates in the header, then the time
+    and `Dx Dy Dz` at each point in turn:
 
       ```c++
-      # PointID PointCoord Dx Dy Dz mag
-      152 (0.2 0.3 0.5) 0.1 0.2 0.1 0.2449
-      258 (0.4 0.3 0.5) 0.1 0.2 0.2 0.3
+      # Mesh points on the line from (0 0 0) to (2 0 0),
+      # sorted by distance from the start point
+      # Point x y z
+      # 0 0 0 0
+      # 1 0.5 0 0
       ...
+      # Time, then Dx Dy Dz at each point in turn
+      1 0 0 0 0.01 0.002 0 ...
+      2 0 0 0 0.011 0.002 0 ...
       ```
 
+  - With OpenFOAM.org the file also has a row at the start time, because
+    OpenFOAM.org runs function objects at the start time.
+
+  - In solids4foam v2.4 and earlier the function object ran only in serial
+    and wrote `PointID PointCoord Dx Dy Dz magD`, one line per point and no
+    time.
+
 - **Tutorial case in which it is used:**
-  None.
+  `fluidSolidInteraction/flexibleRiser`
 
 ## `solidPointStress`
 
@@ -731,7 +736,7 @@ This function object is currently only implemented for serial run!
   - `referencePoint` is a coordinate at which the potential energy is zero.
 
   ```note
-  The value for the uniform gravity field $g$ is specified at `constant/g`!
+  The value for the uniform gravity field $$g$$ is specified at `constant/g`!
   ```
 
 - **Optional arguments**

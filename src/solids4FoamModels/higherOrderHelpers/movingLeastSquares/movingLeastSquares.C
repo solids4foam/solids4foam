@@ -18,17 +18,19 @@ License
 \*---------------------------------------------------------------------------*/
 
 #include "movingLeastSquares.H"
+#include "addToRunTimeSelectionTable.H"
 #include "volFields.H"
 #include "surfaceFields.H"
 #include "compatibilityFunctions.H"
 #include "emptyPolyPatch.H"
 #include "processorPolyPatch.H"
 #include "symmetryPolyPatch.H"
-#include "symmetryPlanePolyPatch.H"
+#ifndef FOAMEXTEND
+    #include "symmetryPlanePolyPatch.H"
+#endif
 
 #include "solidTractionFvPatchVectorField.H"
-#include "fixedDisplacementFvPatchVectorField.H"
-#include "fixedRotationFvPatchVectorField.H"
+#include "patchQuadratureValues.H"
 #include "fixedGradientFvPatchFields.H"
 
 
@@ -37,17 +39,23 @@ namespace Foam
 // * * * * * * * * * * * * * * Static Data Members * * * * * * * * * * * * * //
 
 defineTypeNameAndDebug(movingLeastSquares, 0);
+addToRunTimeSelectionTable
+(
+    leastSquaresScheme,
+    movingLeastSquares,
+    dictionary
+);
 
 // * * * * * * * * * * *  Private Member Functions * * * * * * * * * * * * * //
 
-const movingLeastSquaresStencil& movingLeastSquares::stencil() const
+const leastSquaresStencil& movingLeastSquares::stencil() const
 {
     if (stencilPtr_.empty())
     {
         makeStencils();
     }
 
-    return *stencilPtr_;
+    return autoPtrRef(stencilPtr_);
 }
 
 const CompactListList<scalar>& movingLeastSquares::cellInterpCoeffs() const
@@ -96,6 +104,12 @@ movingLeastSquares::cellThirdGradCoeffs() const
 }
 
 
+const CompactListList<label>& movingLeastSquares::faceGradStencil() const
+{
+    return stencil().facesStencil();
+}
+
+
 const List<CompactListList<vector>>&
 movingLeastSquares::faceGradCoeffs() const
 {
@@ -105,6 +119,67 @@ movingLeastSquares::faceGradCoeffs() const
     }
 
     return autoPtrRef(faceGradCoeffsPtr_);
+}
+
+
+void movingLeastSquares::cellValueCoeffsAtPoint
+(
+    const label cellI,
+    const point& x,
+    UList<scalar>& coeffs
+) const
+{
+    auto& cellsStencil =
+        compactListListCRef(stencil().cellsStencil());
+    auto& gradCoeffsTable =
+        compactListListCRef(cellGradCoeffs());
+    const UList<label>& cellStencil = cellsStencil[cellI];
+
+    if (coeffs.size() != cellStencil.size() + 1)
+    {
+        FatalErrorInFunction
+            << "Coefficient list size " << coeffs.size()
+            << " does not match stencil plus owner size "
+            << cellStencil.size() + 1 << " for cell " << cellI
+            << abort(FatalError);
+    }
+
+    const vector r = x - mesh_.C()[cellI];
+    const UList<vector>& gradCoeffs = gradCoeffsTable[cellI];
+    auto* secondDerivativeCoeffsPtr =
+        polynomialOrder() >= 2
+      ? &compactListListCRef(cellSecondGradCoeffs())
+      : nullptr;
+    auto* thirdDerivativeCoeffsPtr =
+        polynomialOrder() >= 3
+      ? &compactListListCRef(cellThirdGradCoeffs())
+      : nullptr;
+
+    forAll(coeffs, coeffI)
+    {
+        coeffs[coeffI] = r & gradCoeffs[coeffI];
+
+        if (secondDerivativeCoeffsPtr)
+        {
+            const symmTensor& secondDerivativeCoeff =
+                (*secondDerivativeCoeffsPtr)[cellI][coeffI];
+
+            coeffs[coeffI] +=
+                0.5*(r & (secondDerivativeCoeff & r));
+        }
+        if (thirdDerivativeCoeffsPtr)
+        {
+            const symmTensor3rdOrder& thirdDerivativeCoeff =
+                (*thirdDerivativeCoeffsPtr)[cellI][coeffI];
+
+            coeffs[coeffI] +=
+                (1.0/6.0)*cubicForm(thirdDerivativeCoeff, r);
+        }
+    }
+
+    // The final coefficient belongs to the central cell. Add the original
+    // cell-centre value from the Taylor expansion.
+    coeffs[cellStencil.size()] += 1.0;
 }
 
 
@@ -199,9 +274,10 @@ void movingLeastSquares::makeStencils() const
 
     stencilPtr_.set
     (
-        new movingLeastSquaresStencil
+        new leastSquaresStencil
         (
             mesh_,
+            dict_,
             haloDepthScale_,
             faceNn,
             cellNn
@@ -284,7 +360,7 @@ void movingLeastSquares::generateExponents
     exponents.setCapacity(estimatedSize);
 
     // Add the constant term first
-    exponents.append(FixedList<label, 3>{0, 0, 0});
+    exponents.append(FixedList<label, 3>(0));
 
     // 2D and 3D cases have different number of exponents in Taylor series
     if (mesh_.nGeometricD() == 2)
@@ -294,7 +370,10 @@ void movingLeastSquares::generateExponents
             for (label i = n; i >= 0; --i)
             {
                 const label j = n - i;
-                FixedList<label, 3> exponent  = {i, j, 1};
+                FixedList<label, 3> exponent(0);
+                exponent[0] = i;
+                exponent[1] = j;
+                exponent[2] = 1;
                 exponents.append(exponent);
             }
         }
@@ -313,7 +392,10 @@ void movingLeastSquares::generateExponents
                         // Skip the constant term as it's already added
                         continue;
                     }
-                    FixedList<label, 3> exponent = {i, j, k};
+                    FixedList<label, 3> exponent(0);
+                    exponent[0] = i;
+                    exponent[1] = j;
+                    exponent[2] = k;
                     exponents.append(exponent);
                 }
             }
@@ -435,7 +517,7 @@ movingLeastSquares::QRSolution movingLeastSquares::QRSolve
 
      result.A = Rbar.colPivHouseholderQr().solve(QbarBhat);
 
-     if(calcConditionNumber_)
+     if (calcConditionNumber_)
      {
          Eigen::JacobiSVD<Eigen::MatrixXd> svd
          (
@@ -458,7 +540,7 @@ void movingLeastSquares::calcCellCoeffs() const
 {
     if (debug)
     {
-        InfoInFunction << "start" << endl;
+        InfoInFunction<< "start" << endl;
     }
 
     if
@@ -478,7 +560,8 @@ void movingLeastSquares::calcCellCoeffs() const
     const bool twoD = mesh.nGeometricD() == 2;
     const globalIndex& globalCells = stencil().globalCells();
     const vectorField& CI = mesh.C().internalField();
-    const CompactListList<label>& stencils = stencil().cellsStencil();
+    auto& stencils =
+        compactListListCRef(stencil().cellsStencil());
 
     // Allocate CompactListList, size is stencil plus cell centre
     labelList rowSizes(mesh.nCells());
@@ -489,11 +572,13 @@ void movingLeastSquares::calcCellCoeffs() const
 
     // Allocate CompactListList for interpolation coefficients
     cellInterpCoeffsPtr_.set(new CompactListList<scalar>(rowSizes));
-    CompactListList<scalar>& cellInterpCoeffs = *cellInterpCoeffsPtr_;
+    CompactListList<scalar>& cellInterpCoeffs =
+        autoPtrRef(cellInterpCoeffsPtr_);
 
     // Allocate CompactListList for gradient interpolation coefficients
     cellGradCoeffsPtr_.set(new CompactListList<vector>(rowSizes));
-    CompactListList<vector>& cellGradCoeffs = *cellGradCoeffsPtr_;
+    CompactListList<vector>& cellGradCoeffs =
+        autoPtrRef(cellGradCoeffsPtr_);
 
     if (polynomialOrder() >= 2)
     {
@@ -524,6 +609,9 @@ void movingLeastSquares::calcCellCoeffs() const
     {
         factorials[n] = factorials[n - 1]*n;
     }
+
+    // Integer powers of the normalised offset, up to the polynomial order
+    FixedList<scalarList, 3> dxPow(scalarList(polynomialOrder_ + 1));
 
     // Reference to remote centres
     const Map<vector>& remoteCI = stencil().remoteCentresMap();
@@ -582,6 +670,7 @@ void movingLeastSquares::calcCellCoeffs() const
 
             // Normalise dx to improve conditioning
             dx /= h;
+            componentPowers(dx, dxPow);
 
             // Compute monomial values for each exponent
             for (label p = 0; p < Np; ++p)
@@ -598,14 +687,13 @@ void movingLeastSquares::calcCellCoeffs() const
                 // Compute monomial values for each exponent
                 if (twoD)
                 {
-                    Q(p, cI) =
-                        pow(dx.x(), i)*pow(dx.y(), j)/factorialDenominator;
+                    Q(p, cI) = dxPow[0][i]*dxPow[1][j]/factorialDenominator;
                 }
                 else
                 {
                     Q(p, cI) =
-                        pow(dx.x(), i)*pow(dx.y(), j)*pow(dx.z(), k)
-                        /factorialDenominator;
+                        dxPow[0][i]*dxPow[1][j]*dxPow[2][k]
+                       /factorialDenominator;
                 }
             }
         }
@@ -673,10 +761,10 @@ void movingLeastSquares::calcCellCoeffs() const
                 Eigen::RowVectorXd::Zero(A.cols())
                 : (A.row(dRows.iyz) * invh2).eval();
 
-            // Store Hessian tensor
+            // Store second-derivative tensor
             for (label i = 0; i < A.cols(); ++i)
             {
-                (*cellSecondGradCoeffsPtr_)[cellI][i] =
+                autoPtrRef(cellSecondGradCoeffsPtr_)[cellI][i] =
                     symmTensor
                     (
                         cxxRow(i),
@@ -737,7 +825,7 @@ void movingLeastSquares::calcCellCoeffs() const
                     cyzzRow(i),
                     czzzRow(i)
                 );
-                (*cellThirdGradCoeffsPtr_)[cellI][i] = t;
+                autoPtrRef(cellThirdGradCoeffsPtr_)[cellI][i] = t;
             }
         }
     }
@@ -750,7 +838,7 @@ void movingLeastSquares::calcCellCoeffs() const
     }
     if (debug)
     {
-        InfoInFunction << "end" << endl;
+        InfoInFunction<< "end" << endl;
     }
 }
 
@@ -759,7 +847,7 @@ void movingLeastSquares::calcFaceCoeffs() const
 {
     if (debug)
     {
-        InfoInFunction << "start" << endl;
+        InfoInFunction<< "start" << endl;
     }
 
     if (faceGradCoeffsPtr_.valid())
@@ -768,6 +856,54 @@ void movingLeastSquares::calcFaceCoeffs() const
             << "Pointer already set!" << abort(FatalError);
     }
 
+    faceGradCoeffsPtr_.set
+    (
+        new List<CompactListList<vector>>(mesh_.nFaces())
+    );
+
+    calcFaceGradCoeffs
+    (
+        faceGradStencil(),
+        autoPtrRef(faceGradCoeffsPtr_),
+        calcConditionNumber_
+    );
+
+    if (debug)
+    {
+        InfoInFunction<< "end" << endl;
+    }
+}
+
+
+void movingLeastSquares::calcInterfaceNeighbourFaceCoeffs() const
+{
+    if (interfaceNeighbourFaceGradCoeffsPtr_.valid())
+    {
+        FatalErrorInFunction
+            << "Pointer already set!" << abort(FatalError);
+    }
+
+    interfaceNeighbourFaceGradCoeffsPtr_.set
+    (
+        new List<CompactListList<vector>>(mesh_.nFaces())
+    );
+
+    calcFaceGradCoeffs
+    (
+        stencil().interfaceNeighbourFacesStencil(),
+        autoPtrRef(interfaceNeighbourFaceGradCoeffsPtr_),
+        false
+    );
+}
+
+
+void movingLeastSquares::calcFaceGradCoeffs
+(
+    const CompactListList<label>& faceStencils,
+    List<CompactListList<vector>>& faceGradCoeffs,
+    const bool conditionNumber
+) const
+{
     // References for brevity
     const fvMesh& mesh = mesh_;
     const bool twoD = mesh.nGeometricD() == 2;
@@ -775,12 +911,6 @@ void movingLeastSquares::calcFaceCoeffs() const
     const vectorField& Cf = mesh.faceCentres();
     const surfaceVectorField& Sf = mesh.Sf();
     const globalIndex& globalCells = stencil().globalCells();
-
-    faceGradCoeffsPtr_.set
-    (
-        new List<CompactListList<vector>>(mesh.nFaces())
-    );
-    List<CompactListList<vector>>& faceGradCoeffs = *faceGradCoeffsPtr_;
 
     // Calculate Taylor series exponents, exponents differs for 2D and 3D case
     DynamicList<FixedList<label, 3>> exponents;
@@ -794,9 +924,13 @@ void movingLeastSquares::calcFaceCoeffs() const
         factorials[n] = factorials[n - 1]*n;
     }
 
+    // Integer powers of the normalised offset, up to the polynomial order
+    FixedList<scalarList, 3> dxPow(scalarList(polynomialOrder_ + 1));
+
     // Reference to face stencils, quadrature points and remote centres
-    const CompactListList<label>& stencils = stencil().facesStencil();
-    const CompactListList<point>& faceQuadPts = quadrature().faceQuadPoints();
+    auto& stencils = compactListListCRef(faceStencils);
+    auto& faceQuadPts =
+        compactListListCRef(quadrature().faceQuadPoints());
 
     const Map<vector>& remoteCI = stencil().remoteCentresMap();
 
@@ -812,10 +946,17 @@ void movingLeastSquares::calcFaceCoeffs() const
         return remoteCI[globalCellID];
     };
 
-    // Loop over all faces
+    // Loop over all faces. A face without a stencil - one of an empty
+    // patch, or not on a material interface for the neighbour-side
+    // stencils - has no coefficients
     forAll(stencils, faceI)
     {
         const UList<label>& stencil = stencils[faceI];
+
+        if (stencil.empty())
+        {
+            continue;
+        }
 
         // Centre of current face
         const vector& faceCentre = Cf[faceI];
@@ -860,7 +1001,9 @@ void movingLeastSquares::calcFaceCoeffs() const
             if
             (
                 isA<symmetryPolyPatch>(mesh.boundaryMesh()[patchID])
+#ifndef FOAMEXTEND
              || isA<symmetryPlanePolyPatch>(mesh.boundaryMesh()[patchID])
+#endif
             )
             {
                 symmetryFace = true;
@@ -948,6 +1091,7 @@ void movingLeastSquares::calcFaceCoeffs() const
 
                 // Normalise dx to improve conditioning
                 dx /= h;
+                componentPowers(dx, dxPow);
 
                 // Compute monomial values for each exponent
                 for (label p = 0; p < Np; ++p)
@@ -963,15 +1107,13 @@ void movingLeastSquares::calcFaceCoeffs() const
                     if (twoD)
                     {
                         Q(p, cI) =
-                            pow(dx.x(), i)*pow(dx.y(), j)/factorialDenominator;
+                            dxPow[0][i]*dxPow[1][j]/factorialDenominator;
                     }
                     else
                     {
                         Q(p, cI) =
-                            pow(dx.x(), i)
-                          * pow(dx.y(), j)
-                          * pow(dx.z(), k)
-                          / factorialDenominator;
+                            dxPow[0][i]*dxPow[1][j]*dxPow[2][k]
+                           /factorialDenominator;
                     }
                 }
             }
@@ -1005,7 +1147,7 @@ void movingLeastSquares::calcFaceCoeffs() const
 
             const Eigen::MatrixXd& A = qrs.A;
 
-            if (calcConditionNumber_)
+            if (conditionNumber)
             {
                 avgCond += qrs.cond*(1/scalar(nbOfQuadPts));
             }
@@ -1024,7 +1166,7 @@ void movingLeastSquares::calcFaceCoeffs() const
 
         }
 
-        if (calcConditionNumber_)
+        if (conditionNumber)
         {
             // Store face average condition number
             if (faceI < mesh_.nInternalFaces())
@@ -1037,13 +1179,13 @@ void movingLeastSquares::calcFaceCoeffs() const
                 const polyPatch& pp = mesh_.boundaryMesh()[patchID];
                 const label localFaceI = faceI - pp.start();
 
-                faceConditionNumber().boundaryFieldRef()[patchID][localFaceI]
+                boundaryFieldRef(faceConditionNumber())[patchID][localFaceI]
                     = avgCond;
             }
         }
     }
 
-    if (calcConditionNumber_)
+    if (conditionNumber)
     {
         Info<< "Writing " << faceConditionNumber().name() << " to time = "
             << mesh.time().value() << endl;
@@ -1052,7 +1194,7 @@ void movingLeastSquares::calcFaceCoeffs() const
 
     if (debug)
     {
-        InfoInFunction << "end" << endl;
+        InfoInFunction<< "end" << endl;
     }
 }
 
@@ -1066,7 +1208,7 @@ movingLeastSquares::movingLeastSquares
     const dictionary& dict
 )
 :
-    mesh_(mesh),
+    leastSquaresScheme(mesh),
     stencilPtr_(),
     quadraturePtr_(),
     weightFuncPtr_(),
@@ -1082,6 +1224,7 @@ movingLeastSquares::movingLeastSquares
     (
         dict.lookupOrDefault<scalar>("haloDepthScale", polynomialOrder_*2.5)
     ),
+    dict_(dict),
     weightFunctionCoeffs_(dict.subDict("weightFunctionCoeffs")),
     includePatchInStencils_(includePatchInStencils),
     calcConditionNumber_
@@ -1093,6 +1236,7 @@ movingLeastSquares::movingLeastSquares
     cellSecondGradCoeffsPtr_(),
     cellThirdGradCoeffsPtr_(),
     faceGradCoeffsPtr_(),
+    interfaceNeighbourFaceGradCoeffsPtr_(),
     cellConditionNumberPtr_(),
     faceConditionNumberPtr_()
 {
@@ -1132,19 +1276,6 @@ movingLeastSquares::movingLeastSquares
             << "Check 'faceStencilExtraCells' entry in the dictionary."
             << endl;
     }
-
-    if (mesh_.nGeometricD() == 2)
-    {
-        const Vector<label>& solD = mesh_.solutionD();
-
-        if (solD[vector::Z] != -1)
-        {
-            FatalErrorInFunction
-                << "Empty direction should be vector::Z. "
-                << "Please change mesh orientation!"
-                << abort(FatalError);
-        }
-    }
 }
 
 
@@ -1160,16 +1291,85 @@ movingLeastSquares::~movingLeastSquares()
 
 void Foam::movingLeastSquares::clear() const
 {
+    clearValueCoeffs();
     stencilPtr_.clear();
-    quadraturePtr_.clear();
+
+    // Keep the quadrature object, which holds the face triangulation, so that
+    // the face quadrature points keep their positions relative to the face
+    // vertices when the mesh moves. A topology change deletes this scheme
+    if (quadraturePtr_.valid())
+    {
+        quadraturePtr_->clear();
+    }
+
     weightFuncPtr_.clear();
     cellInterpCoeffsPtr_.clear();
     cellGradCoeffsPtr_.clear();
     cellSecondGradCoeffsPtr_.clear();
     cellThirdGradCoeffsPtr_.clear();
     faceGradCoeffsPtr_.clear();
+    interfaceNeighbourFaceGradCoeffsPtr_.clear();
     cellConditionNumberPtr_.clear();
     faceConditionNumberPtr_.clear();
+}
+
+
+void movingLeastSquares::fGrad
+(
+    const volScalarField& vf,
+    CompactListList<vector>& result
+) const
+{
+    this->fGrad<scalar>(vf, result);
+}
+
+
+void movingLeastSquares::fGrad
+(
+    const volVectorField& vf,
+    CompactListList<tensor>& result
+) const
+{
+    this->fGrad<vector>(vf, result);
+}
+
+
+void movingLeastSquares::fGradInterfaceNeighbour
+(
+    const volVectorField& vf,
+    CompactListList<tensor>& result
+) const
+{
+    this->fGradInterfaceNeighbour<vector>(vf, result);
+}
+
+
+tmp<volVectorField> movingLeastSquares::grad
+(
+    const volScalarField& vf
+) const
+{
+    return this->grad<scalar>(vf);
+}
+
+
+tmp<volTensorField> movingLeastSquares::grad
+(
+    const volVectorField& vf
+) const
+{
+    return this->grad<vector>(vf);
+}
+
+
+autoPtr<CompactListList<scalar>>
+movingLeastSquares::patchFaceQuadValues
+(
+    const volScalarField& vf,
+    const label patchI
+) const
+{
+    return patchQuadratureValues(vf.boundaryField()[patchI], quadrature());
 }
 
 
@@ -1180,33 +1380,29 @@ movingLeastSquares::patchFaceQuadValues
     const label patchI
 ) const
 {
-    const fvPatchField<vector>& pf = vf.boundaryField()[patchI];
+    return patchQuadratureValues(vf.boundaryField()[patchI], quadrature());
+}
 
-    // The problem is that evaluateQuadrature is not pure virtual function,
-    // so we need to handle in this way
-    if (isA<fixedDisplacementFvPatchVectorField>(pf))
-    {
-        const fixedDisplacementFvPatchVectorField& patchField =
-            refCast<const fixedDisplacementFvPatchVectorField>(pf);
 
-        return patchField.evaluateQuadrature();
-    }
-    else if (isA<fixedRotationFvPatchVectorField>(pf))
-    {
-        const fixedRotationFvPatchVectorField& patchField =
-            refCast<const fixedRotationFvPatchVectorField>(pf);
+scalar movingLeastSquares::valueAtPoint
+(
+    const volScalarField& vf,
+    const label cellID,
+    const point& x
+) const
+{
+    return this->evaluateAtPoint<scalar>(vf, cellID, x);
+}
 
-        return patchField.evaluateQuadrature();
-    }
 
-    FatalErrorInFunction
-        << "Patch " << patchI << " fixes value, but quadrature-point "
-        << "evaluation is only implemented for "
-        << fixedDisplacementFvPatchVectorField::typeName << " and "
-        << fixedRotationFvPatchVectorField::typeName
-        << abort(FatalError);
-
-    return autoPtr<CompactListList<vector>>();
+vector movingLeastSquares::valueAtPoint
+(
+    const volVectorField& vf,
+    const label cellID,
+    const point& x
+) const
+{
+    return this->evaluateAtPoint<vector>(vf, cellID, x);
 }
 
 
@@ -1219,9 +1415,10 @@ tmp<volSymmTensorField> movingLeastSquares::secondGrad
     const globalIndex& globalCells = stencil().globalCells();
     const Map<FixedList<label, 2>>& remoteLoc = stencil().remoteCellLocation();
 
-    const CompactListList<label>& stencils = stencil().cellsStencil();
-    const CompactListList<symmTensor>& secondGradCoeffs =
-        this->cellSecondGradCoeffs();
+    auto& stencils =
+        compactListListCRef(stencil().cellsStencil());
+    auto& secondGradCoeffs =
+        compactListListCRef(this->cellSecondGradCoeffs());
 
     const scalarField& sI = s.internalField();
     const List<Field<scalar>> remoteField = stencil().remoteFieldPerProc(sI);
@@ -1249,7 +1446,7 @@ tmp<volSymmTensorField> movingLeastSquares::secondGrad
         )
     );
 
-    volSymmTensorField& secondGrad = tSecondGrad.ref();
+    volSymmTensorField& secondGrad = tmpRef(tSecondGrad);
 
     forAll(stencils, cellI)
     {
@@ -1290,9 +1487,10 @@ autoPtr<List<symmTensor3rdOrder>> movingLeastSquares::thirdGrad
     const globalIndex& globalCells = stencil().globalCells();
     const Map<FixedList<label, 2>>& remoteLoc = stencil().remoteCellLocation();
 
-    const CompactListList<label>& stencils = stencil().cellsStencil();
-    const CompactListList<symmTensor3rdOrder>& thirdGradCoeffs =
-        cellThirdGradCoeffs();
+    auto& stencils =
+        compactListListCRef(stencil().cellsStencil());
+    auto& thirdGradCoeffs =
+        compactListListCRef(cellThirdGradCoeffs());
 
     const scalarField& sI = s.internalField();
     const List<Field<scalar>> remoteField = stencil().remoteFieldPerProc(sI);
@@ -1329,6 +1527,7 @@ autoPtr<List<symmTensor3rdOrder>> movingLeastSquares::thirdGrad
 
     return tThirdGrad;
 }
+
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 

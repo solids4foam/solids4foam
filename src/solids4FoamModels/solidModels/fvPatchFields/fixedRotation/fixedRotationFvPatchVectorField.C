@@ -27,6 +27,7 @@ License
 #include "patchCorrectionVectors.H"
 #include "lookupSolidModel.H"
 #include "compatibilityFunctions.H"
+#include "patchQuadratureValues.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -128,14 +129,10 @@ fixedRotationFvPatchVectorField::fixedRotationFvPatchVectorField
         rotationOrigin_ = vector(dict.lookup("rotationOrigin"));
     }
 
-    if (dict.found("value"))
-    {
-        fvPatchField<vector>::operator==
-        (
-            vectorField("value", dict, p.size())
-        );
-    }
-    else
+    // The value, when present, has been read by the base class: reading it
+    // again fails for a nonuniform value with OpenFOAM.com, whose compound
+    // tokens can be read only once, so a written time could not be read back
+    if (!dict.found("value"))
     {
         fvPatchField<vector>::operator==
         (
@@ -143,16 +140,22 @@ fixedRotationFvPatchVectorField::fixedRotationFvPatchVectorField
         );
     }
 
-    if
-    (
+    // On restart, the old-time fields, e.g. D_0, are read with this condition
 #ifdef OPENFOAM_NOT_EXTEND
-        internalField().name() != "D"
-     && internalField().name() != "DD"
+    word fieldName = internalField().name();
 #else
-        dimensionedInternalField().name() != "D"
-     && dimensionedInternalField().name() != "DD"
+    word fieldName = dimensionedInternalField().name();
 #endif
+    while
+    (
+        fieldName.size() > 2
+     && fieldName.substr(fieldName.size() - 2) == "_0"
     )
+    {
+        fieldName.resize(fieldName.size() - 2);
+    }
+
+    if (fieldName != "D" && fieldName != "DD")
     {
         FatalErrorIn
         (
@@ -255,10 +258,11 @@ void fixedRotationFvPatchVectorField::updateCoeffs()
     // Rotation tensor
     const tensor rotMat = RodriguesRotation(rotationAxis_, rotationAngle_);
 
-    vectorField newFaceCentres
-    (
-        (rotMat & (origFaceCentres_ - rotationOrigin_)) + rotationOrigin_
-    );
+    // Named operand: a tmp field would be reused as the storage of the inner
+    // product, which aliases an input of the loop and gives wrong results
+    // with some -O3 builds (see pimpleFluid::patchViscousForce)
+    const vectorField relFaceCentres(origFaceCentres_ - rotationOrigin_);
+    vectorField newFaceCentres((rotMat & relFaceCentres) + rotationOrigin_);
 
     vectorField disp(newFaceCentres - origFaceCentres_);
 
@@ -326,10 +330,14 @@ void fixedRotationFvPatchVectorField::updateCoeffs()
                     boundaryFieldRef(pointDField)[patch().index()]
                 );
 
+            // Named operand: see above
+            const vectorField relPatchPoints
+            (
+                origPatchPoints_ - rotationOrigin_
+            );
             const vectorField newPatchPoints
             (
-                (rotMat & (origPatchPoints_ - rotationOrigin_))
-              + rotationOrigin_
+                (rotMat & relPatchPoints) + rotationOrigin_
             );
 
             vectorField pointDisp(newPatchPoints - origPatchPoints_);
@@ -398,7 +406,6 @@ gradientBoundaryCoeffs() const
 }
 
 
-#ifndef FOAMEXTEND
 autoPtr<CompactListList<vector>>
 fixedRotationFvPatchVectorField::evaluateQuadrature() const
 {
@@ -406,7 +413,7 @@ fixedRotationFvPatchVectorField::evaluateQuadrature() const
     // already been moved by the accumulated displacement, so the quadrature
     // points lie in the configuration at the start of the time step and only
     // the increment of the rigid rotation is applied below
-    const bool incremental = (internalField().name() == "DD");
+    const bool incremental = (internalFieldName(*this) == "DD");
 
     if (incremental && (!angleSeries_.size() || originSeries_.size()))
     {
@@ -423,11 +430,13 @@ fixedRotationFvPatchVectorField::evaluateQuadrature() const
     const solidModel& solMod = lookupSolidModel(mesh);
 
     // faceQuadPoints is a list for the whole mesh
-    const CompactListList<point>& faceQuadPoints =
-        solMod.displacementMLS().quadrature().faceQuadPoints();
+    auto& faceQuadPoints = compactListListCRef
+    (
+        solMod.displacementLeastSquares().quadrature().faceQuadPoints()
+    );
 
     labelList nQpPerFace(this->size(), 0);
-    const label start = this->patch().start();
+    const label start = this->patch().patch().start();
     forAll(nQpPerFace, faceI)
     {
         const label globalFaceID = faceI + start;
@@ -440,7 +449,7 @@ fixedRotationFvPatchVectorField::evaluateQuadrature() const
     );
 
     // Get a reference to the actual data for easier access
-    CompactListList<vector>& quadPointsValue = tQuadPointsValue();
+    CompactListList<vector>& quadPointsValue = autoPtrRef(tQuadPointsValue);
 
     // Rotation angle applied to the current quadrature point positions
     // Note: rotationAngle_ and rotationOrigin_ are updated by updateCoeffs
@@ -495,12 +504,34 @@ fixedRotationFvPatchVectorField::evaluateQuadrature() const
 
     return tQuadPointsValue;
 }
-#endif
+
+
+autoPtr<CompactListList<vector>>
+fixedRotationFvPatchVectorField::quadratureValues
+(
+    const fvMeshQuadrature& quad
+) const
+{
+    // evaluateQuadrature() uses the quadrature of the displacement
+    // least-squares scheme of the solid model
+    const solidModel& solMod =
+        lookupSolidModel(patch().boundaryMesh().mesh());
+
+    checkSameQuadraturePoints
+    (
+        *this, quad, solMod.displacementLeastSquares().quadrature()
+    );
+
+    return evaluateQuadrature();
+}
 
 
 void fixedRotationFvPatchVectorField::write(Ostream& os) const
 {
     fixedValueFvPatchVectorField::write(os);
+
+    os.writeKeyword("nonOrthogonalCorrections")
+        << nonOrthogonalCorrections_ << token::END_STATEMENT << nl;
 
     if (angleSeries_.size())
     {

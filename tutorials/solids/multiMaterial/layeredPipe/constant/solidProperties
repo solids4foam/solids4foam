@@ -19,21 +19,11 @@ FoamFile
 
 // linearGeometry: assumes small strains and rotations
 solidModel     linearGeometryTotalDisplacement;
-//solidModel     unsLinearGeometry;
 
-"linearGeometryTotalDisplacementCoeffs|unsLinearGeometryCoeffs"
+linearGeometryTotalDisplacementCoeffs
 {
     // Maximum number of momentum correctors
     //nCorrectors     10000;
-
-    // Solution tolerance for displacement
-    solutionTolerance 1e-11;
-
-    // Alternative solution tolerance for displacement
-    alternativeTolerance 1e-11;
-
-    // Material law solution tolerance
-    // materialTolerance 1e-05;
 
     // Write frequency for the residuals
     // infoFrequency   100;

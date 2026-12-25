@@ -165,7 +165,7 @@ Foam::interfaceToInterfaceMapping::New
 {
     Info<< "Selecting interfaceToInterfaceMapping " << modelType << endl;
 
-#if (OPENFOAM >= 2112)
+#ifdef OPENFOAM_COM
     auto* ctorPtr = dictionaryConstructorTable(modelType);
 
     if (!ctorPtr)
@@ -240,6 +240,22 @@ void Foam::interfaceToInterfaceMapping::checkFieldSizes
             << ", toZone size: " << toZoneSize
             << abort(FatalError);
     }
+}
+
+
+void Foam::interfaceToInterfaceMapping::zoneToZoneFaceWeights
+(
+    const standAlonePatch& fromZone,
+    const standAlonePatch& toZone,
+    labelListList& addressing,
+    scalarListList& weights
+) const
+{
+    FatalErrorInFunction
+        << "The face transfer weights are not available for the "
+        << type() << " interface-to-interface mapping" << nl
+        << "Use directMap for a conformal interface or AMI for a "
+        << "non-conformal interface" << abort(FatalError);
 }
 
 

@@ -72,6 +72,7 @@ where $$r=\sqrt{x^2+y^2}$$ and $$\theta=\tan^{-1}(y/x)$$ are the
 usual polar co-ordinates.
 $$R$$ is the hole radius.
 Stresses in cylindrical coordinates:
+
 $$
 \sigma_r = \frac{T}{2}\left( 1-\frac{a^2}{r^2}\right)
 + \frac{T}{2} \left( 1+\frac{3a^4}{r^4} - \frac{4a^2}{r^2} \right)cos(2\theta),
@@ -88,6 +89,7 @@ $$
 $$
 
 Displacement field in cartesian coordinates:
+
 $$
 u_x = \frac{Ta}{8\mu}\left( \frac{r}{a}(\kappa+1)\cos\theta+\frac{2a}{r}
 \left((1+\kappa)\cos(\theta)+\cos (3\theta)\right)
@@ -198,6 +200,14 @@ for example:
 ./Allrun highOrder parallel
 ```
 
+`regressionTest.sh` also runs the high-order approach on three processors
+whose processor patches are in a cyclic order: each processor borders the other
+two, and after `decomposePar` the two processor patches of a processor are
+swapped where needed, so that processor 0 lists processor 1 first, processor 1
+lists processor 2 first and processor 2 lists processor 0 first. The run is
+bounded in time, so that an exchange between processors that deadlocks with
+this order fails the test instead of blocking it.
+
 The script also supports pressure-displacement solution options (foam-extend
 only):
 
@@ -213,6 +223,33 @@ These pressure-displacement options use `coupledPressureDisplacementSolid` with
 `neoHookeanElastic` because that law provides the pressure-displacement stress
 form, but with `nonLinear false` the case remains a linear-geometry
 linear-elastic plate-hole benchmark.
+
+---
+
+## Verification and Convergence Study
+
+The opt-in [`verification/`](verification/) directory holds a mesh study. It
+provides both a structured `blockMesh` family, from 250 to 64 000 cells, and an
+unstructured triangular-prism Gmsh family. The available
+formulations include the cell-centred approaches above and the legacy
+`vertexCentredLinearGeometry` approach. The driver reads the error norms that
+the `plateHoleAnalyticalSolution` function object prints against the analytical
+solution:
+
+```bash
+cd verification
+./Allverify                              # structured, segregated (default)
+./Allverify --mesh triangular            # unstructured triangular prisms
+./Allverify --variants vertexCentred      # vertex-centred formulation
+```
+
+Because the reference is an exact analytical solution, the study checks the
+observed order of accuracy directly. On the default `segregated` sweep the
+displacement L2 error falls from 2.97e-08 m to 3.20e-10 m, a net order of 1.63
+that approaches the expected second order, 1.92, between the two finest meshes;
+the stress L2 error gives a net order of 1.38. The study is separate from
+`regressionTest.sh` and is not run by the normal tutorial test suites. See the
+verification README for the mesh levels, options, and acceptance criteria.
 
 ---
 

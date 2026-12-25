@@ -23,15 +23,15 @@ Prepared by Philip Cardiff and Ivan Batistić
 
 ## Case Overview
 
-This classic 3-D problem consists of a spherical cavity with radius $a = 0.2$ m
- (Figure 1) in an infinite, isotropic linear elastic solid ($E = 200$ GPa,
- $\nu = 0.3$). Far from the cavity, the solid is subjected to a tensile stress
- $\sigma_{zz} = T = 1$ MPa, with all other stress components zero. The analytical
+This classic 3-D problem consists of a spherical cavity with radius $$a = 0.2$$ m
+ (Figure 1) in an infinite, isotropic linear elastic solid ($$E = 200$$ GPa,
+ $$\nu = 0.3$$). Far from the cavity, the solid is subjected to a tensile stress
+ $$\sigma_{zz} = T = 1$$ MPa, with all other stress components zero. The analytical
  expressions for stress are derived by Southwell and Gough [1], while expressions
  for displacement are derived by Goodier [2]. The problem is characterised by a
  localised stress concentration near the cavity on the plane perpendicular to the
  loading, which drops off rapidly away from the cavity. The computational
- solution domain is taken as one-eighth of a $1 \times 1 \times 1$ m cube aligned
+ solution domain is taken as one-eighth of a $$1 \times 1 \times 1$$ m cube aligned
  with the Cartesian axes, with one corner at the sphere's centre. The problem is
  axisymmetric but is analysed here using a 3-D domain. The analytical tractions
  are applied at the far boundaries of the domain to mitigate the effects of
@@ -97,12 +97,13 @@ $$
 \right].
 $$
 
-where $a$ is the hole radius, $T$ is the distant stress applied in the $z$
- direction, $\nu$ is the Poisson's ratio, $r^2 = x^2 + y^2$ is the cylinderical
- radial coordinate, $R^2 = r^2 + z^2$ is the spherical radial coodinate, and
- $x$, $y$, $z$ are the Cartesian coordinates.
+where $$a$$ is the hole radius, $$T$$ is the distant stress applied in the $$z$$
+ direction, $$\nu$$ is the Poisson's ratio, $$r^2 = x^2 + y^2$$ is the cylinderical
+ radial coordinate, $$R^2 = r^2 + z^2$$ is the spherical radial coodinate, and
+ $$x$$, $$y$$, $$z$$ are the Cartesian coordinates.
 
 The displacement distributions were later derived by Goodier [2]:
+
 $$
 u_r = -\frac{A}{r^2} - \frac{3B}{r^4}
 + \left[
@@ -111,17 +112,18 @@ u_r = -\frac{A}{r^2} - \frac{3B}{r^4}
 $$
 
 $$
-\\
 u_{\theta} = - \left[ \frac{2C}{r^2} + 6\frac{B}{r^4}  \right]\sin(2\theta),
 $$
 
-where the constants $A$, $B$ and $C$ are defined as follows:
+where the constants $$A$$, $$B$$ and $$C$$ are defined as follows:
+
 $$
 \frac{A}{a^3} = -\frac{T}{8\mu}\frac{13-10\nu}{7-5\nu}, \qquad
 \frac{B}{a^5} = -\frac{T}{8\mu}\frac{1}{7-5\nu}, \qquad
 \frac{C}{a^3} = -\frac{T}{8\mu}\frac{5(1-2\nu)}{7-5\nu}.
 $$
-and $\mu$ is the shear modulus.
+
+and $$\mu$$ is the shear modulus.
 
 The analytical solution is generated alongside solution fields using the
 function object `sphericalCavityAnalyticalSolution` located in the
@@ -150,12 +152,12 @@ The function object writes the analytical displacement and stress fields
 `analyticalD` and `analyticalCellStress`, and the difference fields
 `DDifference` and `cellStressDifference`, in the time directories.
 
-The distribution of $zz$-component of stress field (`sigma[ZZ]`) is shown in
+The distribution of $$zz$$-component of stress field (`sigma[ZZ]`) is shown in
  Figure 2.
 
 ![-](images/sphericalCavity-axialStress.png)
 
-**Figure 2:  $\sigma_{zz}$ stress distribution.**
+**Figure 2:  $$\sigma_{zz}$$ stress distribution.**
 
 ---
 
@@ -200,6 +202,35 @@ representation using the OpenFOAM `polyDualMesh` utility:
 
     solids4Foam::runApplication changeDictionary
 ```
+
+## Gradient check in parallel
+
+On OpenFOAM.com, `regressionTest.sh` also checks that the `leastSquaresS4f`
+gradient does not depend on the domain decomposition. The scheme widens the
+stencil of a tetrahedral cell to the cells of the same material that share a
+point with it, including those on other processors. `Test-leastSquaresS4fGrad`
+is run on a coarse mesh in serial and on two processors, and the gradients of a
+quadratic field must agree to rounding error for:
+
+- one material;
+- two materials, with the interface on the processor boundary;
+- two materials, with the interface crossing the processor boundary;
+- the same, with the points moved after the stencil has been built;
+- two materials, with all the cells on one of the processors.
+
+The stencil is not extended to other processors when the mesh has a coupled
+patch that is not a standard processor patch, such as a cyclic patch. The
+gradient in the cells that use the wide stencil then depends on the
+decomposition, and a parallel run prints a warning, once. The same limitation
+applies to OpenFOAM.org and foam-extend, where no warning is printed.
+
+## Verification and convergence study
+
+The opt-in [`verification/`](verification/) directory contains tetrahedral and
+polyhedral mesh-convergence studies. They check displacement and stress error
+norms directly against the analytical solution and are not run by normal
+regression testing. See the verification README for commands, acceptance
+criteria, and resource requirements.
 
 ```warning
 The case is currently only works with the COM version of OpenFOAM!
