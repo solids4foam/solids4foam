@@ -68,8 +68,8 @@ release. For complete commit-level details and contributor information, see the
   of the coefficient of the pressure stabilisation of the mixed
   displacement-pressure formulation (`solvePressure`), so that the
   stabilisation does not weaken as the time step falls. It is off by default.
-  The READMEs of the two solid models give the stability limit for small time
-  steps. The `manufacturedSolution` tutorial for finite strains uses it in its
+  The READMEs of the two solid models give its limits in stability and
+  accuracy. The `manufacturedSolution` tutorial for finite strains uses it in its
   new `petscSnesPressure` approach.
 - `solids4Foam::requirePetscWithHypreOrExitSilently` in
   `solids4FoamScripts.sh` skips a case, as `requirePetscOrExitSilently` does

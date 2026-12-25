@@ -153,6 +153,14 @@ approximate Jacobian. The term adds a compressibility at the mesh scale to the
 constraint between `p` and the volume change. It adds no damping to the
 resolved modes, because that constraint has no time derivative.
 
+At small time steps, the stabilisation is then larger than the default. It
+reduces the grid-scale oscillations of `p`, but it can increase the spatial
+error where the inertia dominates the motion, as in a soft material that moves
+fast. In a dynamic manufactured solution of this kind, the displacement error
+was about 2.8 times that of the default with the `RhieChow` model and
+`scaleFactor 1`, and 1.2 to 1.3 times with `scaleFactor 0.1`. Reduce the
+pressure `scaleFactor` in such cases.
+
 The option requires `solvePressure`. The solid models without this formulation
 stop with an error if it is set.
 
