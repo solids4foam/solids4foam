@@ -2375,8 +2375,9 @@ release. For complete commit-level details and contributor information, see the
   OpenFOAM.com, whose results are unchanged. On foam-extend, the vectors are
   also constructed again after a change of the mesh topology: they kept the
   size of the old mesh, which gave wrong gradients or stopped the run.
-  `Test-leastSquaresS4fGrad` checks two fields with different settings, and
-  the `ellipticPlate` regression test runs it on every version.
+  `Test-leastSquaresS4fGrad` checks two fields with different settings, also
+  after removing cells (`-removeCells`), and the `ellipticPlate` regression
+  test runs it on every version.
 - Two-dimensional cases in parallel where a processor holds no cells of a
   region, e.g. of the solid in a coupled fluid-solid decomposition: the 2-D
   point correction of the solid models, the fluid-solid interface and the

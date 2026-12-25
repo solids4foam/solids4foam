@@ -35,6 +35,9 @@ GRADIENT_REL_TOL=8e-1
 GRADIENT_ABS_TOL=1e-10
 GRADIENT_SERIAL_LOGFILE="log.Test-leastSquaresS4fGrad.serial"
 GRADIENT_PARALLEL_LOGFILE="log.Test-leastSquaresS4fGrad.parallel"
+# The gradients after some cells have been removed from the mesh
+GRADIENT_TOPO_LOGFILE="log.Test-leastSquaresS4fGrad.removeCells"
+GRADIENT_TOPO_PARALLEL_LOGFILE="log.Test-leastSquaresS4fGrad.removeCellsParallel"
 
 echo "============================================================"
 echo "ellipticPlate regression test"
@@ -71,7 +74,7 @@ done
 
 if [ "$CHECK_ONLY" = false ]; then
     prepare_case
-    rm -f "${CASE_DIR}/${GRADIENT_SERIAL_LOGFILE}" "${CASE_DIR}/${GRADIENT_PARALLEL_LOGFILE}"
+    rm -f "${CASE_DIR}"/log.Test-leastSquaresS4fGrad.*
 else
     echo "Running in check-only mode: skipping Allclean and Allrun"
 fi
@@ -134,14 +137,8 @@ check_gradient_log() {
         return 1
     fi
 
-    # Two linear fields, one that uses the boundary face values and one that
-    # does not: each must have its own least-squares vectors
-    check_gradient_reference_field "${logfile}" "${mode}" \
-        phi_linear_faceValues 0 0 0 0 \
-        || failures=$((failures + 1))
-    check_gradient_reference_field "${logfile}" "${mode}" \
-        phi_linear_noFaceValues 0 0 0 0 \
-        || failures=$((failures + 1))
+    check_gradient_two_fields "${logfile}" "${mode}" \
+        || failures=$((failures + $?))
     check_gradient_reference_field "${logfile}" "${mode}" phi_x 0 0 0 0 \
         || failures=$((failures + 1))
     check_gradient_reference_field "${logfile}" "${mode}" phi_linear 0 0 0 0 \
@@ -156,6 +153,22 @@ check_gradient_log() {
     check_gradient_reference_field "${logfile}" "${mode}" \
         phi_trigonometric 1.56111 5.49017 1.86558 5.49017 \
         || failures=$((failures + 1))
+
+    return "${failures}"
+}
+
+# Two linear fields, one that uses the boundary face values and one that does
+# not: each must have its own least-squares vectors
+check_gradient_two_fields() {
+    local logfile="$1"
+    local mode="$2"
+    local failures=0
+    local field
+
+    for field in phi_linear_faceValues phi_linear_noFaceValues; do
+        check_gradient_reference_field "${logfile}" "${mode}" \
+            "${field}" 0 0 0 0 || failures=$((failures + 1))
+    done
 
     return "${failures}"
 }
@@ -275,6 +288,23 @@ run_gradient_tests() {
             failures=$((failures + 1))
         fi
 
+        # The vectors must be built again for the new mesh
+        if ! solids4Foam::runApplication -o -s removeCells \
+            Test-leastSquaresS4fGrad -removeCells >/dev/null 2>&1; then
+            echo "FAIL: serial Test-leastSquaresS4fGrad -removeCells run failed"
+            failures=$((failures + 1))
+        fi
+
+        if ! (
+            set +u
+            solids4Foam::runParallel -o -s removeCellsParallel -n 2 \
+                Test-leastSquaresS4fGrad -removeCells
+        ) >/dev/null 2>&1
+        then
+            echo "FAIL: parallel Test-leastSquaresS4fGrad -removeCells run failed"
+            failures=$((failures + 1))
+        fi
+
         exit "${failures}"
     )
 }
@@ -312,6 +342,10 @@ if [ "$CHECK_ONLY" = false ]; then
     if ! check_gradient_log "${CASE_DIR}/${GRADIENT_PARALLEL_LOGFILE}" parallel; then
         failures=$((failures + 1))
     fi
+    check_gradient_two_fields "${CASE_DIR}/${GRADIENT_TOPO_LOGFILE}" \
+        "serial, cells removed" || failures=$((failures + $?))
+    check_gradient_two_fields "${CASE_DIR}/${GRADIENT_TOPO_PARALLEL_LOGFILE}" \
+        "parallel, cells removed" || failures=$((failures + $?))
 else
     if case_skipped "${CASE_DIR}/${ALLRUN_LOGFILE}" "${CASE_DIR}/${SOLVER_LOGFILE}"; then
         echo "Skipping regression checks because the tutorial skipped in this environment"
@@ -327,6 +361,10 @@ else
     if ! check_gradient_log "${CASE_DIR}/${GRADIENT_PARALLEL_LOGFILE}" parallel; then
         failures=$((failures + 1))
     fi
+    check_gradient_two_fields "${CASE_DIR}/${GRADIENT_TOPO_LOGFILE}" \
+        "serial, cells removed" || failures=$((failures + $?))
+    check_gradient_two_fields "${CASE_DIR}/${GRADIENT_TOPO_PARALLEL_LOGFILE}" \
+        "parallel, cells removed" || failures=$((failures + $?))
 fi
 
 if [ "$CHECK_ONLY" = false ]; then

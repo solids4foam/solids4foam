@@ -34,6 +34,10 @@ Description
     phi_linear_noFaceValues. Both are exact only if each field has its own
     least-squares vectors.
 
+    With -removeCells, a few cells are removed after these two gradients have
+    been calculated once, and all gradients are then calculated on the new
+    mesh. This tests the vectors after a change of the mesh topology.
+
 Author
     Ivan Batistic, UCD
     Philip Cardiff, UCD.
@@ -47,7 +51,14 @@ Author
 #include "fixedDisplacementFvPatchVectorField.H"
 #include "fixedValueFvPatchFields.H"
 #include "IOmanip.H"
+#include "mapPolyMesh.H"
 #include "processorFvPatch.H"
+#include "removeCells.H"
+#ifdef OPENFOAM_NOT_EXTEND
+    #include "polyTopoChange.H"
+#else
+    #include "directTopoChange.H"
+#endif
 #include "compatibilityFunctions.H"
 
 #include <string>
@@ -491,6 +502,39 @@ void movePoints(fvMesh& mesh)
 }
 
 
+// Remove five cells. The faces that this exposes go into the first patch
+void removeSomeCells(fvMesh& mesh)
+{
+#ifdef OPENFOAM_NOT_EXTEND
+    polyTopoChange meshMod(mesh);
+    const removeCells remover(mesh, true);
+#else
+    directTopoChange meshMod(mesh);
+    const removeCells remover(mesh);
+#endif
+
+    const label nRemove = 5;
+    labelList cellsToRemove(nRemove);
+    forAll(cellsToRemove, i)
+    {
+        cellsToRemove[i] = i*(mesh.nCells()/nRemove);
+    }
+
+    const labelList exposedFaces(remover.getExposedFaces(cellsToRemove));
+
+    remover.setRefinement
+    (
+        cellsToRemove,
+        exposedFaces,
+        labelList(exposedFaces.size(), 0),
+        meshMod
+    );
+
+    autoPtr<mapPolyMesh> map = meshMod.changeMesh(mesh, false);
+    mesh.updateMesh(map());
+}
+
+
 errorStats testGrad
 (
     const scalarGradTest& test,
@@ -568,13 +612,13 @@ errorStats testGrad
 
 // The gradient errors of two linear fields that use the boundary face values
 // on all patches and on none. Both gradients are calculated before either
-// error, and, if the mesh moves, again afterwards
+// error, and, if the mesh moves or cells are removed, again afterwards
 void testTwoFields
 (
     fvMesh& mesh,
     const Time& runTime,
-    const boolList& isBoundaryCell,
     const bool moveMesh,
+    const bool changeTopology,
     errorStats& faceValuesStats,
     errorStats& noFaceValuesStats
 )
@@ -615,6 +659,13 @@ void testTwoFields
     {
         movePoints(mesh);
     }
+
+    if (changeTopology)
+    {
+        removeSomeCells(mesh);
+    }
+
+    const boolList isBoundaryCell(boundaryOwnerCells(mesh));
 
     for (label testI = 0; testI < 2; testI++)
     {
@@ -670,10 +721,16 @@ int main(int argc, char *argv[])
         "moveMesh",
         "Move the points after calculating each gradient once"
     );
+    argList::addBoolOption
+    (
+        "removeCells",
+        "Remove a few cells after calculating the first two gradients once"
+    );
     #include "setRootCase.H"
 
     const bool writeFields = optionFound(args, "writeFields");
     const bool moveMesh = optionFound(args, "moveMesh");
+    const bool changeTopology = optionFound(args, "removeCells");
 
     #include "createTime.H"
     #include "createMesh.H"
@@ -690,8 +747,6 @@ int main(int argc, char *argv[])
         ),
         mesh
     );
-
-    const boolList isBoundaryCell(boundaryOwnerCells(mesh));
 
     const scalarGradTest tests[] =
     {
@@ -724,8 +779,8 @@ int main(int argc, char *argv[])
     (
         mesh,
         runTime,
-        isBoundaryCell,
         moveMesh,
+        changeTopology,
         faceValuesStats,
         noFaceValuesStats
     );
@@ -737,6 +792,9 @@ int main(int argc, char *argv[])
     (
         "phi_linear_noFaceValues", noFaceValuesStats, fieldWidth, valueWidth
     );
+
+    // After testTwoFields, which can change the number of cells
+    const boolList isBoundaryCell(boundaryOwnerCells(mesh));
 
     for (label testI = 0; testI < nTests; testI++)
     {
