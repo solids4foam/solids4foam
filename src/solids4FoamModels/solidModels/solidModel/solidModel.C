@@ -196,21 +196,6 @@ void Foam::solidModel::updateRAUf
 }
 
 
-void Foam::solidModel::refuseTimeStepIndependentPressureStabilisation() const
-{
-    if (timeStepIndependentPressureStabilisation_)
-    {
-        FatalErrorInFunction
-            << "timeStepIndependentPressureStabilisation is not supported by "
-            << "the " << type() << " solid model." << nl
-            << "    It applies to the pressure stabilisation of the mixed "
-            << "displacement-pressure formulation (solvePressure) of the "
-            << "total displacement solid models."
-            << exit(FatalError);
-    }
-}
-
-
 void Foam::solidModel::checkWedges() const
 {
     const fvMesh& mesh = this->mesh();
@@ -1930,22 +1915,6 @@ Foam::solidModel::solidModel
 
     // Print out the relaxation factor
     Info<< "    under-relaxation method: " << relaxationMethod_ << endl;
-
-    if (timeStepIndependentPressureStabilisation_)
-    {
-        if (!solvePressure_)
-        {
-            FatalErrorInFunction
-                << "timeStepIndependentPressureStabilisation requires the "
-                << "mixed displacement-pressure formulation. Set "
-                << "solvePressure in the " << type << " coefficients, or "
-                << "remove timeStepIndependentPressureStabilisation."
-                << exit(FatalError);
-        }
-
-        Info<< "    The pressure stabilisation does not depend on the time "
-            << "step" << endl;
-    }
 
     // Create momentum and pressure stabilisation
     resetMomentumStabilisation(dimless);
@@ -4386,6 +4355,38 @@ Foam::autoPtr<Foam::solidModel> Foam::solidModel::New
 #endif
 
     autoPtr<solidModel> modelPtr(ctorPtr(runTime, runRegion));
+
+    // Asked here, once the model is fully constructed and its override can be
+    // seen, so that a solid model which cannot do this refuses the option
+    // rather than silently ignoring it
+    if (modelPtr->timeStepIndependentPressureStabilisation_)
+    {
+        if (!modelPtr->supportsTimeStepIndependentPressureStabilisation())
+        {
+            FatalErrorIn("solidModel::New(Time&, const word&)")
+                << "timeStepIndependentPressureStabilisation is set in the "
+                << modelType << " coefficients, and this solid model does "
+                << "not support it." << nl
+                << "    It is supported by the total Lagrangian and linear "
+                << "geometry total displacement models, with solvePressure. "
+                << "Remove timeStepIndependentPressureStabilisation, or use "
+                << "one of those."
+                << exit(FatalError);
+        }
+
+        if (!modelPtr->solvePressure())
+        {
+            FatalErrorIn("solidModel::New(Time&, const word&)")
+                << "timeStepIndependentPressureStabilisation requires the "
+                << "mixed displacement-pressure formulation. Set "
+                << "solvePressure in the " << modelType << " coefficients, "
+                << "or remove timeStepIndependentPressureStabilisation."
+                << exit(FatalError);
+        }
+
+        Info<< "    The pressure stabilisation does not depend on the time "
+            << "step" << endl;
+    }
 
     // Asked here, once the model is fully constructed and its override can be
     // seen, so that a solid model which cannot smooth the hydrostatic stress

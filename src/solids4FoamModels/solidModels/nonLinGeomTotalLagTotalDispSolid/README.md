@@ -176,7 +176,7 @@ was about 2.8 times that of the default with the `RhieChow` model and
 `scaleFactor 1`, and 1.2 to 1.3 times with `scaleFactor 0.1`. Reduce the
 pressure `scaleFactor` in such cases.
 
-The option requires `solvePressure`. The solid models without this formulation
+The option requires `solvePressure`. The solid models that do not support it
 stop with an error if it is set.
 
 ```warning

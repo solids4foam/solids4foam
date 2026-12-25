@@ -93,8 +93,6 @@ thermalLinGeomSolid::thermalLinGeomSolid
     impKf_(makeImpKf()),
     rImpK_(1.0/impK_)
 {
-    refuseTimeStepIndependentPressureStabilisation();
-
     DisRequired();
 
     // A multi-material run needs a material-aware gradient

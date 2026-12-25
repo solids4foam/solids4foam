@@ -110,6 +110,20 @@ copy_case()
     rm -rf "$case_dir/src/lnInclude" "$case_dir/constant/polyMesh"
 }
 
+# Replace the value of a top-level dictionary entry, which must be there once
+set_entry()
+{
+    local file="$1"
+    local key="$2"
+    local value="$3"
+
+    sed -i.bak "s/^$key[[:space:]].*;/$key $value;/" "$file"
+    if [[ "$(grep -cFx "$key $value;" "$file")" != 1 ]]; then
+        echo "FAIL: could not set $key to $value in $file"
+        return 1
+    fi
+}
+
 failures=0
 for mode in "${MODES[@]}"; do
     for approach in "${APPROACHES[@]}"; do
@@ -179,13 +193,17 @@ else
         CASE_DIR="$SCRIPT_DIR/regressionTests/dynamic-petscSnesPressure-$delta_t"
         if [[ "$CHECK_ONLY" == false ]]; then
             copy_case "$CASE_DIR"
-            # Nearly incompressible, at small strain
-            sed -i.bak \
-                -e 's/^nu .*;/nu              0.49;/' \
-                -e 's/^a .*;/a               (0.004 0.003 0.002);/' \
-                "$CASE_DIR/constant/neoHookeanManufacturedSolutionProperties.dynamic"
-            sed -i.bak "s/^deltaT .*;/deltaT          $delta_t;/" \
-                "$CASE_DIR/system/controlDict.dynamic"
+            properties="$CASE_DIR/constant/neoHookeanManufacturedSolutionProperties.dynamic"
+            # Nearly incompressible, at small strain. A case without these
+            # entries would test something else
+            if ! set_entry "$properties" nu 0.49 \
+                || ! set_entry "$properties" a "(0.004 0.003 0.002)" \
+                || ! set_entry "$CASE_DIR/system/controlDict.dynamic" \
+                    deltaT "$delta_t"
+            then
+                failures=$((failures + 1))
+                continue
+            fi
             (cd "$CASE_DIR" && ./Allclean > /dev/null 2>&1 \
                 && ./Allrun dynamic petscSnesPressure > log.Allrun 2>&1) || true
         fi

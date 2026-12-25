@@ -720,6 +720,19 @@ protected:
             return false;
         }
 
+        //- Can this solid model leave the inertia out of the coefficient of
+        //  its pressure stabilisation?
+        //
+        //  No unless the model says otherwise. Only one that solves for the
+        //  pressure (solvePressure) and sets the coefficient with
+        //  updateRAUf() can. Checked by New(), so that a model which cannot
+        //  refuses timeStepIndependentPressureStabilisation rather than
+        //  ignoring it
+        virtual bool supportsTimeStepIndependentPressureStabilisation() const
+        {
+            return false;
+        }
+
         //- Solve each implicit-gradient field a law reads,
         //
         //      phi - div(l^2 grad(phi)) = source,
@@ -924,10 +937,6 @@ protected:
             const volVectorField& D,
             const word& laplacianName
         );
-
-        //- Stop if timeStepIndependentPressureStabilisation is on. Called by
-        //  the solid models without a pressure stabilisation
-        void refuseTimeStepIndependentPressureStabilisation() const;
 
         //- Make rhoD2dt2D
         void makeRhoD2dt2D() const;

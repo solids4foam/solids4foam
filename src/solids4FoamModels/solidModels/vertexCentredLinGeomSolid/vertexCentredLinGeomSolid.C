@@ -1083,8 +1083,6 @@ vertexCentredLinGeomSolid::vertexCentredLinGeomSolid
     pointVolInterp_(pMesh(), mesh())
 #endif
 {
-    refuseTimeStepIndependentPressureStabilisation();
-
     if (solvePressure())
     {
         notImplemented("Not implemented when solvePressure is active");

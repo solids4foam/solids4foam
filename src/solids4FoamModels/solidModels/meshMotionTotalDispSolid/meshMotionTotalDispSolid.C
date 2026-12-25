@@ -525,8 +525,6 @@ meshMotionTotalDispSolid::meshMotionTotalDispSolid
     ),
     blockSize_(solidModel::twoD() ? 2 : 3)
 {
-    refuseTimeStepIndependentPressureStabilisation();
-
     if (!sharedMesh())
     {
         FatalErrorInFunction

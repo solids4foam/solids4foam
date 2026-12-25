@@ -162,6 +162,13 @@ class linGeomTotalDispSolid
             return true;
         }
 
+        //- The inertia can be left out of the coefficient of the pressure
+        //  stabilisation
+        virtual bool supportsTimeStepIndependentPressureStabilisation() const
+        {
+            return true;
+        }
+
         //- Return the material tangent at mesh faces, indexed by face, for
         //  the high-order Jacobian
         const List<mat66>& faceMaterialTangent

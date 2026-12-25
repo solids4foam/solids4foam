@@ -91,8 +91,6 @@ thermalSolid::thermalSolid
         dimensionedVector("0", dimTemperature/dimLength, vector::zero)
     )
 {
-    refuseTimeStepIndependentPressureStabilisation();
-
     // Stop rather than silently run with the default tolerances
     if
     (
