@@ -165,12 +165,16 @@ and generates `constant/activeStress` and `constant/timeVsPressure` from its
 ## Running the Case
 
 ```bash
-./Allrun                              # step 1, mesh 2
-./Allrun step0A                       # any step
-MESH_NUMBER=3 ./Allrun step2B         # pressure formulation: serial only
-./Allrun step1 displacement parallel  # displacement formulation runs in parallel
+./Allrun                                # step 1, mesh 2
+./Allrun step0A                         # any step
+MESH_NUMBER=3 ./Allrun step2B parallel  # finer mesh, in parallel
+./Allrun step1 displacement parallel    # displacement formulation
 ./Allclean
 ```
+
+Both formulations run in serial and in parallel. On mesh 1, step 1 with the
+pressure formulation gives the same displacements of p0 and p1 on 1 and 4
+processes to within 2e-5 mm over the beat.
 
 If `gnuplot` is available, `Allrun` finishes by plotting the displacements of
 p0 and p1 against all the participants' solutions, in the style of Fig. 8–10
@@ -181,14 +185,56 @@ solutions distributed with the cardiac-benchmark-toolkit (MIT licence) [2].
 
 ## Expected Results
 
-The participants' solutions in [1] agree to within about 0.5 mm. For step 1
-the x-displacement of p0 reaches about −35 mm at t ≈ 0.48 s and that of p1
-about −27 mm (Fig. 10 of [1]).
+In the participants' solutions of step 1, the x-displacement of p0 reaches −34
+to −36 mm at t ≈ 0.48 s and that of p1 −26 to −28 mm (Fig. 10 of [1]). At
+t = 0.48 s, the pressure formulation of this case gives −36.6, −38.4 and
+−41.1 mm for p0 and −28.9, −30.5 and −32.7 mm for p1 on meshes 1, 2 and 3. The
+table and the note below explain the difference.
 
 The twist of p1 about the long axis is the most sensitive output: it is held
 only by the soft base springs, and in step 1 it is the small difference
 between the large passive rotation of step 0B (about 16 mm) and the active
 counter-rotation.
+
+**The results depend strongly on the mesh.** The table gives step 1 at
+t = 0.25 s, in mm. The displacements are those at the points themselves, which
+needs the entry `extrapolate yes` in both `solidPointDisplacement` function
+objects of `system/controlDict`. Without this entry, the displacement written is
+that of the nearest mesh node. On mesh 1 this changes p0 x by about 0.1 mm and
+p1 x by about 0.5 mm.
+
+| Formulation | Cells | p0 x | p1 x | p1 z |
+| --- | --- | --- | --- | --- |
+| pressure | 1 920 | −33.8 | −27.4 | 0.2 |
+| pressure | 12 800 | −36.8 | −29.8 | −0.4 |
+| pressure | 102 400 | −39.1 | −31.8 | −0.9 |
+| pressure | 819 200 | −39.5 | −32.3 | −1.0 |
+| displacement | 1 920 | −28.8 | −23.9 | −0.8 |
+| displacement | 12 800 | −35.4 | −28.7 | −0.8 |
+| displacement | 102 400 | −37.9 | −30.6 | −1.0 |
+| displacement | 819 200 | −39.1 | −31.8 | −1.1 |
+| axisymmetric reference | | −38.7 | −31.7 | −0.9 |
+| participants in [1] | | −30.8 to −28.1 | −23.6 to −21.3 | 1.3 to 1.6 |
+
+The geometry, the fibres, the loads and the supports are symmetric about the
+long axis, so the solution can also be computed in the meridian plane, with
+three displacement components. The reference is such a solution, with P2 and
+P3 finite elements and up to 16 elements through the wall; its two finest
+meshes agree to 0.05 mm. The scripts of this solution are not part of the
+tutorial and will be published separately. On mesh 4, both formulations are
+within 1 mm of it. Compared with this reference, the published results appear
+to contain significant mesh errors, so agreement with them does not measure the
+accuracy.
+
+```note
+Step 1 has no mesh-converged solution after about t = 0.28 s. The
+endocardium near the apex then folds onto itself, and the model has no
+contact. Fine meshes stop there: at t = 0.29 s for the pressure formulation
+on mesh 4, and between t = 0.28 and 0.33 s for the finer axisymmetric
+solutions. Coarser meshes do not resolve the fold and complete the beat, but
+their results then depend on the mesh: p0 x at t = 0.5 s is −35.3, −37.3 and
+−39.9 mm on meshes 1, 2 and 3.
+```
 
 ```note
 The results depend on the finite-volume stabilisation: the momentum
@@ -204,18 +250,14 @@ t = 0.05 s (filling, 0.360 mm; participants 0.370 to 0.504 mm) and
 t = 0.25 s (contraction, −33.9 mm; participants −28.1 to −30.8 mm) to 2 %.
 These are mesh-1 values of this case, not the benchmark answer.
 
+The test then repeats the first 20 time steps on 2 processes and compares p0
+with the serial run.
+
 ```note
 Other differences to expect from the discretisation: a cell-centred
 finite-volume method instead of P1/P2 finite elements, BDF2 instead of
 generalised-α time stepping (which damps the oscillations after t = 0.55 s
 differently), and a first-order Ė in the viscous term.
-```
-
-```note
-The mixed (pressure) formulation runs in serial only: the pressure-displacement
-coupling of its Jacobian is not implemented on processor boundaries
-(`foamPetscSnesHelper::InsertFvmDivUIntoPETScMatrix`), and `Allrun` refuses
-the combination.
 ```
 
 ## References

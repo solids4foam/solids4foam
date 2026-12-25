@@ -23,7 +23,8 @@
 # MESH_NUMBER=4.
 #
 # The time series of the active stress and the cavity pressure are tabulated
-# by the makeArosticaTimeSeries utility. e.g.
+# by the makeArosticaTimeSeries utility. Both formulations run in serial and in
+# parallel. e.g.
 #     MESH_NUMBER=3 ./Allrun step1 displacement parallel
 #
 # Created by Claude Opus 5.5, supervised by Chanikya Valeti, UCD.
@@ -132,16 +133,6 @@ fi
 # linked into place, as in LandEtAl2015/problem3
 echo "Formulation: $FORMULATION"
 
-# The mixed formulation's Jacobian has no processor-boundary (coupled patch)
-# coupling of the pressure to the displacement
-# (foamPetscSnesHelper::InsertFvmDivUIntoPETScMatrix: "patch.coupled(): D-in-p
-# not implemented"), so it only runs in serial
-if [[ "$FORMULATION" == "pressure" && "$PARALLEL" == "yes" ]]
-then
-    echo "The pressure formulation cannot currently run in parallel:"
-    echo "run it in serial, or use the displacement formulation in parallel."
-    exit 1
-fi
 for file in system/fvSolution.$FORMULATION constant/solidProperties.$FORMULATION
 do
     ln -vnsf "${file##*/}" "${file%.*}"
