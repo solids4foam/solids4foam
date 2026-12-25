@@ -2388,6 +2388,11 @@ release. For complete commit-level details and contributor information, see the
   temporary, which intermittently gave NaN or wrong values and stopped the
   run at start-up with a floating-point exception (seen with Clang on
   macOS) (#765).
+- `solids4Foam` no longer reads freed memory at exit. The properties
+  dictionaries, such as `solidProperties`, were renamed before they were
+  written as `*.withDefaultValues`, but `Time` kept their old names, and so
+  referred to them after they were deleted. The run could crash after `End`;
+  its results were not affected (#849).
 - `womersleyTube`: `Allrun` now exits with the failing step's status when
   meshing, decomposition, the solver or reconstruction fails. It returned 0
   before, because the final optional plotting step set the status.
