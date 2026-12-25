@@ -185,19 +185,23 @@ solutions distributed with the cardiac-benchmark-toolkit (MIT licence) [2].
 
 ## Expected Results
 
-The participants' solutions in [1] agree to within about 0.5 mm. For step 1
-the x-displacement of p0 reaches about −35 mm at t ≈ 0.48 s and that of p1
-about −27 mm (Fig. 10 of [1]).
+In the participants' solutions of step 1, the x-displacement of p0 reaches −34
+to −36 mm at t ≈ 0.48 s and that of p1 −26 to −28 mm (Fig. 10 of [1]). At
+t = 0.48 s, the pressure formulation of this case gives −36.6, −38.4 and
+−41.1 mm for p0 and −28.9, −30.5 and −32.7 mm for p1 on meshes 1, 2 and 3. The
+table and the note below explain the difference.
 
 The twist of p1 about the long axis is the most sensitive output: it is held
 only by the soft base springs, and in step 1 it is the small difference
 between the large passive rotation of step 0B (about 16 mm) and the active
 counter-rotation.
 
-**The results depend strongly on the mesh.** For step 1 at t = 0.25 s, with the
-displacement evaluated at the points themselves (`extrapolate yes` in the
-`solidPointDisplacement` function objects of `system/controlDict`; without it,
-the displacement is that of the nearest mesh node), in mm:
+**The results depend strongly on the mesh.** The table gives step 1 at
+t = 0.25 s, in mm. The displacements are those at the points themselves, which
+needs the entry `extrapolate yes` in both `solidPointDisplacement` function
+objects of `system/controlDict`. Without this entry, the displacement written is
+that of the nearest mesh node. On mesh 1 this changes p0 x by about 0.1 mm and
+p1 x by about 0.5 mm.
 
 | Formulation | Cells | p0 x | p1 x | p1 z |
 | --- | --- | --- | --- | --- |
@@ -245,6 +249,9 @@ past the onset of the active stress at t = 0.1645 s, and checks p0 x at
 t = 0.05 s (filling, 0.360 mm; participants 0.370 to 0.504 mm) and
 t = 0.25 s (contraction, −33.9 mm; participants −28.1 to −30.8 mm) to 2 %.
 These are mesh-1 values of this case, not the benchmark answer.
+
+The test then repeats the first 20 time steps on 2 processes and compares p0
+with the serial run.
 
 ```note
 Other differences to expect from the discretisation: a cell-centred
