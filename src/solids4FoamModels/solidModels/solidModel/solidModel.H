@@ -270,6 +270,10 @@ private:
         //  analogous to rAUf in pressure-velocity coupling
         mutable autoPtr<surfaceScalarField> rAUfPtr_;
 
+        //- Leave the inertia out of rAUf, so that the pressure stabilisation
+        //  does not depend on the time step
+        const Switch timeStepIndependentPressureStabilisation_;
+
         //- Scale of the pressure unknown and pressure rows of the mixed
         //  PETSc system (setMixedPressureScale)
         scalar mixedPressureScale_;
@@ -716,6 +720,19 @@ protected:
             return false;
         }
 
+        //- Can this solid model leave the inertia out of the coefficient of
+        //  its pressure stabilisation?
+        //
+        //  No unless the model says otherwise. Only one that solves for the
+        //  pressure (solvePressure) and sets the coefficient with
+        //  updateRAUf() can. Checked by New(), so that a model which cannot
+        //  refuses timeStepIndependentPressureStabilisation rather than
+        //  ignoring it
+        virtual bool supportsTimeStepIndependentPressureStabilisation() const
+        {
+            return false;
+        }
+
         //- Solve each implicit-gradient field a law reads,
         //
         //      phi - div(l^2 grad(phi)) = source,
@@ -909,6 +926,17 @@ protected:
 
         //- Return non-const access to rAUf (lazy construction)
         surfaceScalarField& rAUf();
+
+        //- Set rAUf to the face-interpolated reciprocal of the diagonal of
+        //  the approximate momentum equation for the primary displacement
+        //  field (D, or DD for incremental models). The equation contains the
+        //  inertia unless timeStepIndependentPressureStabilisation is on
+        void updateRAUf
+        (
+            const surfaceScalarField& impKf,
+            const volVectorField& D,
+            const word& laplacianName
+        );
 
         //- Make rhoD2dt2D
         void makeRhoD2dt2D() const;

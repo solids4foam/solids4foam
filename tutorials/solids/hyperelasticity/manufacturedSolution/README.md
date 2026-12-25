@@ -127,6 +127,7 @@ for the dynamic mode, the time scheme:
 ./Allrun dynamic
 ./Allrun dynamic segregated hex Euler
 ./Allrun dynamic petscSnes hex NewmarkBeta
+./Allrun dynamic petscSnesPressure
 ./Allrun dynamic highOrder-kExactLeastSquares hex backward
 ./Allrun dynamic highOrder-pointLeastSquares hex BDF4
 ```
@@ -135,15 +136,20 @@ The time schemes are `backward` (default), `Euler`, `NewmarkBeta`, and
 `BDF2`, `BDF3`, and `BDF4`, for which `Allrun` writes `system/fvSchemes.BDF<k>`
 from `system/fvSchemes.BDF`.
 
-The `petscSnes` and high-order approaches require a PETSc-enabled solids4foam
-build. The high-order approaches use a cubic displacement reconstruction with
-face quadrature; the manufactured body force is then integrated over each
-cell with the cell quadrature, the boundary condition evaluates the exact
-displacement at the face quadrature points, and, because `kExactLeastSquares`
-stores cell averages, its displacement error is measured against the cell
-average of the exact solution. The `distHex` mesh perturbs the hexahedral
-mesh with `perturbMeshPoints`, and the `structTet` and `unstructTet`
-tetrahedral meshes require Gmsh; both read their cell size from
+The `petscSnesPressure` approach uses the mixed displacement-pressure
+formulation (`solvePressure yes`) with
+`timeStepIndependentPressureStabilisation yes`, so that its spatial error does
+not depend on the time step.
+
+The `petscSnes`, `petscSnesPressure`, and high-order approaches require a
+PETSc-enabled solids4foam build. The high-order approaches use a cubic
+displacement reconstruction with face quadrature; the manufactured body force
+is then integrated over each cell with the cell quadrature, the boundary
+condition evaluates the exact displacement at the face quadrature points, and,
+because `kExactLeastSquares` stores cell averages, its displacement error is
+measured against the cell average of the exact solution. The `distHex` mesh
+perturbs the hexahedral mesh with `perturbMeshPoints`, and the `structTet` and
+`unstructTet` tetrahedral meshes require Gmsh; both read their cell size from
 `gmsh/meshSpacing.geo`. The tutorial supports OpenFOAM.com, OpenFOAM.org, and
 foam-extend.
 
@@ -297,7 +303,9 @@ number of cells per side in `system/blockMeshDict` and
 
 The regression test, which `tutorials/Alltest-regression` also runs, runs the
 default coarse case in both modes with the segregated and PETSc SNES
-approaches and checks the final displacement and stress L2 errors:
+approaches and checks the final displacement and stress L2 errors. It also runs
+`petscSnesPressure` in the dynamic mode with a Poisson's ratio of 0.49 and two
+time steps, and checks that the stress error does not depend on the time step:
 
 ```bash
 ./regressionTest.sh

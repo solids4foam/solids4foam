@@ -1317,15 +1317,7 @@ label nonLinGeomUpdatedLagSolid::formResidual
         // Compute the positive face-interpolated reciprocal of the approximate
         // momentum equation diagonal. This is the solid analogue of rAUf in
         // pressure-velocity coupling and has units of [Pa].
-        {
-            fvVectorMatrix approxMomJ
-            (
-                fvm::laplacian(impKf_, DD, "laplacian(DDD,DD)")
-              - rho()*fvm::d2dt2(DD)
-            );
-            approxMomJ.relax();
-            rAUf() = -1.0/(fvc::interpolate(approxMomJ.A())*one);
-        }
+        updateRAUf(impKf_, DD, "laplacian(DDD,DD)");
 
         // Calculate pressure equation residual
         scalarField pressureResidual
@@ -1495,15 +1487,7 @@ label nonLinGeomUpdatedLagSolid::formJacobian
             // Compute the positive face-interpolated reciprocal of the
             // approximate momentum equation diagonal (solid analogue of
             // rAUf), [Pa]
-            {
-                fvVectorMatrix approxMomJ
-                (
-                    fvm::laplacian(impKf_, DD, "laplacian(DDD,DD)")
-                  - rho()*fvm::d2dt2(DD)
-                );
-                approxMomJ.relax();
-                rAUf() = -1.0/(fvc::interpolate(approxMomJ.A())*one);
-            }
+            updateRAUf(impKf_, DD, "laplacian(DDD,DD)");
 
             fvScalarMatrix approxPressureJ
             (

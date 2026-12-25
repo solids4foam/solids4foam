@@ -69,6 +69,7 @@ The following `solidModel` options are particularly relevant here:
 | `stabilisation` | auto-created if absent | `momentum` always used |
 | `cellDisplacements` | optional | Internal-cell displacement constraints |
 | `solvePressure` | `false` | Pressure unknown, only with `PETScSNES` |
+| `timeStepIndependentPressureStabilisation` | `false` | See below |
 
 `jacobian colouredFiniteDifference` replaces the compact approximate Jacobian
 of the PETSc SNES path by a coloured finite-difference Jacobian of the
@@ -131,6 +132,49 @@ ignored.
 
 In other words, `solvePressure true` is not a general option for the
 segregated or explicit paths.
+
+### Time-step dependence of the pressure stabilisation
+
+The face coefficient of the pressure stabilisation is the reciprocal of A, the
+diagonal of the approximate momentum equation
+`laplacian(impK, D) - rho*d2dt2(D)`. A contains the inertia, `c*rho/dt^2`, so
+the coefficient falls as the time step falls, and with it the stabilisation:
+once `dt` is well below `h*sqrt(rho/impK)`, it is proportional to `dt^2`. On a
+fixed mesh, the solution then converges in time to that of the scheme without
+pressure stabilisation, and refining the time step changes the spatial error.
+
+```text
+timeStepIndependentPressureStabilisation yes;
+```
+
+leaves the inertia out of A (default `no`). The coefficient is then that of a
+static analysis, bounded by about `h^2/impK`, in the residual and in the
+approximate Jacobian. The term adds a compressibility at the mesh scale to the
+constraint between `p` and the volume change. It adds no damping to the
+resolved modes, because that constraint has no time derivative.
+
+At small time steps, the stabilisation is then larger than the default. It
+reduces the grid-scale oscillations of `p`, but it can increase the spatial
+error where the inertia dominates the motion, as in a soft material that moves
+fast. In a dynamic manufactured solution of this kind, the displacement error
+was about 2.8 times that of the default with the `RhieChow` model and
+`scaleFactor 1`, and 1.2 to 1.3 times with `scaleFactor 0.1`. Reduce the
+pressure `scaleFactor` in such cases.
+
+The option requires `solvePressure`. The solid models that do not support it
+stop with an error if it is set.
+
+```warning
+Check the stability for time steps much smaller than the time a shear wave
+takes to cross a cell, `dt < 0.3*h*sqrt(rho/mu)`. Near the boundaries, the
+discrete operators are not symmetric, which makes some grid-scale modes grow.
+The default coefficient keeps these modes at high frequencies, where
+`backward` damps them. With the option on they have lower frequencies, and
+`backward` may not damp them. In a 2-D cantilever with a Poisson's ratio of
+0.4999, the `RhieChow` pressure stabilisation was unstable below this limit.
+The `JamesonSchmidtTurkel` model has a slower growth and a lower limit, and a
+larger momentum stabilisation lowers it further.
+```
 
 ### Mixed system scaling
 

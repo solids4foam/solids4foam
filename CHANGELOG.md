@@ -62,6 +62,15 @@ release. For complete commit-level details and contributor information, see the
   tutorial's `taylorCouetteVelocity` condition gives either velocity, also at
   the face quadrature points, and its `regressionTest.sh` checks the
   convergence, the rigid rotation and the k = 3 errors on two meshes.
+- `timeStepIndependentPressureStabilisation yes;` in the coefficients of
+  `linearGeometryTotalDisplacement` and
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` leaves the inertia out
+  of the coefficient of the pressure stabilisation of the mixed
+  displacement-pressure formulation (`solvePressure`), so that the
+  stabilisation does not weaken as the time step falls. It is off by default.
+  The READMEs of the two solid models give its limits in stability and
+  accuracy. The `manufacturedSolution` tutorial for finite strains uses it in its
+  new `petscSnesPressure` approach.
 - `solids4Foam::requirePetscWithHypreOrExitSilently` in
   `solids4FoamScripts.sh` skips a case, as `requirePetscOrExitSilently` does
   without PETSc, when PETSc is built without hypre. The `kovasznayFlow`,
