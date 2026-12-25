@@ -30,7 +30,9 @@ Description
     curvature of the surface. It is found from the whole patch, on all
     processors, so that the area scale does not depend on the decomposition.
     In parallel, the geometry must therefore be constructed on every
-    processor.
+    processor. The round-off error of the area scale is about the machine
+    precision times the size of the coordinates over the step, so it grows on
+    a patch with edges that are many orders shorter than the domain.
 
     Example of the dictionary, where the entries after "surface" are those of
     the searchableSurface:

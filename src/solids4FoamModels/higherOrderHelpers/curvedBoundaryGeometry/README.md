@@ -53,7 +53,9 @@ the axis, the area scale is $$\cos\theta \, R/\rho$$, where $$\theta$$ is the
 angle between the normal of the face and the radius. A `searchableSurface`
 gives no area scale, so the `analytic` geometry differentiates the projection
 in the plane of the face, with a step of one thousandth of the shortest edge
-of the whole patch.
+of the whole patch. The round-off error of J is about the machine precision
+times the size of the coordinates over the step, so J loses accuracy on a
+patch with edges that are many orders shorter than the domain.
 
 ## How it is used
 

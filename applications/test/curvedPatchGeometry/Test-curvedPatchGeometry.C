@@ -151,7 +151,7 @@ int main(int argc, char *argv[])
 
             forAll(quadPoints[faceI], qpI)
             {
-                const point& x = quadPoints[faceI][qpI];
+                const point x = quadPoints[faceI][qpI];
 
                 point o(point::zero);
                 vector n(vector::zero);
@@ -242,7 +242,7 @@ int main(int argc, char *argv[])
 
             forAll(quadPoints[faceI], qpI)
             {
-                const point& x = quadPoints[faceI][qpI];
+                const point x = quadPoints[faceI][qpI];
                 const scalar w = quadWeights[faceI][qpI];
 
                 point o(point::zero);

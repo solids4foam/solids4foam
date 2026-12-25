@@ -250,12 +250,14 @@ public:
             const CompactListList<point>& curvedBoundaryQuadPoints() const;
 
             //- Return the unit normals of the true boundary, out of the
-            //  domain, at curvedBoundaryQuadPoints()
+            //  domain, at curvedBoundaryQuadPoints(). In parallel, every
+            //  rank must make the first call
             const CompactListList<vector>& curvedBoundaryQuadNormals() const;
 
             //- Return the quadrature weights of the true boundary at
             //  curvedBoundaryQuadPoints(), which are the weights of the flat
-            //  faces times the area scale of the geometry
+            //  faces times the area scale of the geometry. In parallel,
+            //  every rank must make the first call
             const CompactListList<scalar>& curvedBoundaryQuadWeights() const;
 
             //- Return the cell quadrature weights
