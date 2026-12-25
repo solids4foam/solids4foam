@@ -33,6 +33,7 @@ Description
             isotropic       yes;    // optional, default no
             linear          yes;    // optional, default no; small strain
             referenceChecks no;     // optional, default yes: checks 1-3
+            referenceStress (0 0 0 0 0 6e4);    // optional: check 1
             yieldBounds     (243e6 600e6);  // optional: check 6
             mohrCoulomb     yes;    // optional, default no: check 7
             fields          { T T [0 0 0 1 0 0 0] 0; }  // optional
@@ -41,10 +42,12 @@ Description
 
     and builds a fresh manager for each, from a mechanicalProperties with that
     one law. The fields are registered for the laws that read coupling inputs,
-    at the values that make the reference state stress free.
+    at the values of the reference state.
 
     The following are checked, for each law:
-      1. The reference state is stress free: F = I, or no strain.
+      1. The reference state, F = I or no strain, is stress free, or has the
+         stress given as referenceStress, which is checked whatever
+         referenceChecks is.
       2. The tangent at the reference state, by central differences of the
          stress, has major symmetry. Every law here is elastic about its
          reference state, hyperelastic or linear, and so derives from an
@@ -464,8 +467,21 @@ int main(int argc, char *argv[])
             );
         }
 
-        // 1. The reference state is stress free
-        if (referenceChecks)
+        // 1. The reference state is stress free, or has the given stress
+        if (spec.found("referenceStress"))
+        {
+            const symmTensor expected(spec.lookup("referenceStress"));
+            const scalar err =
+                mag(probe.stress(tensor::zero) - expected)
+               /max(mag(expected), VSMALL);
+
+            check
+            (
+                err <= 1e-9,
+                name, "reference state has the given stress", err, 1e-9
+            );
+        }
+        else if (referenceChecks)
         {
             const symmTensor sigma0(probe.stress(tensor::zero));
 
