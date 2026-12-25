@@ -120,6 +120,18 @@ private:
         //- Processor-face points and weights use the same order on both sides
         mutable bool processorFaceQuadratureSynchronised_;
 
+        //- Points on the true boundary that match the quadrature points of
+        //  the boundary faces, with a row for each boundary face
+        mutable autoPtr<CompactListList<point>> curvedBoundaryQuadPointsPtr_;
+
+        //- Unit normals of the true boundary at these points
+        mutable autoPtr<CompactListList<vector>>
+            curvedBoundaryQuadNormalsPtr_;
+
+        //- Quadrature weights of the true boundary at these points
+        mutable autoPtr<CompactListList<scalar>>
+            curvedBoundaryQuadWeightsPtr_;
+
         //- Cell quadrature points
         mutable autoPtr<CompactListList<point>> cellQuadPointsPtr_;
 
@@ -168,6 +180,10 @@ private:
         //- Use the lower processor rank's point and weight order on both
         //  sides. Collective: every rank must call it
         void synchroniseProcessorFaceQuadrature() const;
+
+        //- Calculate the points, normals and weights of the true boundary
+        //  for the quadrature points of the boundary faces
+        void calcCurvedBoundaryQuadrature() const;
 
         //- Calculate volume-normalised first-order cell moments
         void calcFirstOrderCellMoments() const;
@@ -224,6 +240,25 @@ public:
             //  call synchronises the processor-face quadrature collectively,
             //  so every rank must make it
             const CompactListList<point>& faceQuadPoints() const;
+
+            //- Return the points on the true boundary that match the
+            //  quadrature points of the boundary faces. Row i is for the
+            //  face i + mesh.nInternalFaces(). On a patch that has no
+            //  geometry in curvedBoundaryGeometry, these are the quadrature
+            //  points of its flat faces. In parallel, every rank must make
+            //  the first call, as for faceQuadPoints()
+            const CompactListList<point>& curvedBoundaryQuadPoints() const;
+
+            //- Return the unit normals of the true boundary, out of the
+            //  domain, at curvedBoundaryQuadPoints(). In parallel, every
+            //  rank must make the first call
+            const CompactListList<vector>& curvedBoundaryQuadNormals() const;
+
+            //- Return the quadrature weights of the true boundary at
+            //  curvedBoundaryQuadPoints(), which are the weights of the flat
+            //  faces times the area scale of the geometry. In parallel,
+            //  every rank must make the first call
+            const CompactListList<scalar>& curvedBoundaryQuadWeights() const;
 
             //- Return the cell quadrature weights
             const CompactListList<scalar>& cellQuadWeights() const;
