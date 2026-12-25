@@ -656,10 +656,8 @@ of the face-cell vector `d` for non-coupled patches, so `leastSquares`,
 for `grad(p)`, which does not read its value; with another scheme the solver
 stops at start-up (`leastSquares` reads the value at the projected point, which
 is inconsistent and makes the residual depend on the previous iterate). The
-recipe has been verified on OpenFOAM.com; on the other forks
-`leastSquaresS4f` shares one set of least-squares vectors between fields
-(their boundary masks differ for `U` and `p`), which needs fixing first, so
-there `momentumBalanceWallPressure yes` stops the run at start-up.
+recipe has been verified on OpenFOAM.com only; on the other forks
+`momentumBalanceWallPressure yes` stops the run at start-up.
 
 On a manufactured FSI solution whose interface tilts by up to 13°, the recipe
 makes the fluid's interface traction second order (fluid alone with

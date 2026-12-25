@@ -28,6 +28,12 @@ Description
     calculated once, and the gradient is then calculated and compared on the
     moved mesh. This tests the update of the stored least-squares vectors.
 
+    The first two rows are gradients of the same linear field with different
+    useBoundaryFaceValues lists: the face values of all patches enter the
+    stencil of phi_linear_faceValues, and those of no patch the stencil of
+    phi_linear_noFaceValues. Both are exact only if each field has its own
+    least-squares vectors.
+
 Author
     Ivan Batistic, UCD
     Philip Cardiff, UCD.
@@ -560,6 +566,96 @@ errorStats testGrad
 }
 
 
+// The gradient errors of two linear fields that use the boundary face values
+// on all patches and on none. Both gradients are calculated before either
+// error, and, if the mesh moves, again afterwards
+void testTwoFields
+(
+    fvMesh& mesh,
+    const Time& runTime,
+    const boolList& isBoundaryCell,
+    const bool moveMesh,
+    errorStats& faceValuesStats,
+    errorStats& noFaceValuesStats
+)
+{
+    const scalarGradTest tests[] =
+    {
+        {"phi_linear_faceValues", phiLinearValue, phiLinearGrad},
+        {"phi_linear_noFaceValues", phiLinearValue, phiLinearGrad}
+    };
+
+    PtrList<boolIOList> useBoundaryFaceValues(2);
+    forAll(useBoundaryFaceValues, testI)
+    {
+        useBoundaryFaceValues.set
+        (
+            testI,
+            new boolIOList
+            (
+                IOobject
+                (
+                    "useBoundaryFaceValues_" + tests[testI].name,
+                    runTime.constant(),
+                    mesh,
+                    IOobject::NO_READ,
+                    IOobject::NO_WRITE
+                ),
+                boolList(mesh.boundary().size(), testI == 0)
+            )
+        );
+    }
+
+    for (label testI = 0; testI < 2; testI++)
+    {
+        fvc::grad(makeField(tests[testI], mesh, runTime));
+    }
+
+    if (moveMesh)
+    {
+        movePoints(mesh);
+    }
+
+    for (label testI = 0; testI < 2; testI++)
+    {
+        const volScalarField field(makeField(tests[testI], mesh, runTime));
+        const volVectorField exactGrad
+        (
+            makeExactGradField(tests[testI], mesh, runTime)
+        );
+
+        (testI == 0 ? faceValuesStats : noFaceValuesStats) = calcErrorStats
+        (
+            mag(fvc::grad(field) - exactGrad)(),
+            isBoundaryCell
+        );
+    }
+}
+
+
+void printErrorStats
+(
+    const word& fieldName,
+    const errorStats& stats,
+    const label fieldWidth,
+    const label valueWidth
+)
+{
+    const string fieldPadding
+    (
+        paddingString(max(fieldWidth - label(fieldName.size()), label(1)))
+    );
+
+    Info<< fieldName
+        << fieldPadding.c_str()
+        << setw(valueWidth) << stats.L2
+        << setw(valueWidth) << stats.LInf
+        << setw(valueWidth) << stats.boundaryL2
+        << setw(valueWidth) << stats.boundaryLInf
+        << nl;
+}
+
+
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 int main(int argc, char *argv[])
@@ -621,6 +717,27 @@ int main(int argc, char *argv[])
         << setw(valueWidth) << "boundaryLInf"
         << nl;
 
+    // First, so that no vectors have been stored yet
+    errorStats faceValuesStats;
+    errorStats noFaceValuesStats;
+    testTwoFields
+    (
+        mesh,
+        runTime,
+        isBoundaryCell,
+        moveMesh,
+        faceValuesStats,
+        noFaceValuesStats
+    );
+    printErrorStats
+    (
+        "phi_linear_faceValues", faceValuesStats, fieldWidth, valueWidth
+    );
+    printErrorStats
+    (
+        "phi_linear_noFaceValues", noFaceValuesStats, fieldWidth, valueWidth
+    );
+
     for (label testI = 0; testI < nTests; testI++)
     {
         const errorStats stats =
@@ -635,19 +752,7 @@ int main(int argc, char *argv[])
                 moveMesh
             );
 
-        const word& fieldName = tests[testI].name;
-        const string fieldPadding
-        (
-            paddingString(max(fieldWidth - label(fieldName.size()), label(1)))
-        );
-
-        Info<< fieldName
-            << fieldPadding.c_str()
-            << setw(valueWidth) << stats.L2
-            << setw(valueWidth) << stats.LInf
-            << setw(valueWidth) << stats.boundaryL2
-            << setw(valueWidth) << stats.boundaryLInf
-            << nl;
+        printErrorStats(tests[testI].name, stats, fieldWidth, valueWidth);
     }
 
     Info<< nl << "End" << nl;

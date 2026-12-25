@@ -2365,6 +2365,18 @@ release. For complete commit-level details and contributor information, see the
   `decomposePar -regions '(fluid solid)' -copyUniform -time <time>`. The
   `perforatedPlate` regression test checks that a serial or parallel restart
   without the time state is refused.
+- `leastSquaresS4f` on OpenFOAM.org and foam-extend: each field now has its
+  own least-squares vectors, as on OpenFOAM.com (#634). There was one set per
+  mesh, built for the first field whose gradient was taken. A second field
+  with other boundary conditions, such as `p` after `D` in the mixed
+  displacement-pressure solid models, used the wrong vectors in the cells
+  next to the boundary, where even the gradient of a linear field was wrong.
+  Results of such cases change on these two versions and agree better with
+  OpenFOAM.com, whose results are unchanged. On foam-extend, the vectors are
+  also constructed again after a change of the mesh topology: they kept the
+  size of the old mesh, which gave wrong gradients or stopped the run.
+  `Test-leastSquaresS4fGrad` checks two fields with different settings, and
+  the `ellipticPlate` regression test runs it on every version.
 - Two-dimensional cases in parallel where a processor holds no cells of a
   region, e.g. of the solid in a coupled fluid-solid decomposition: the 2-D
   point correction of the solid models, the fluid-solid interface and the

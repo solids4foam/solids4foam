@@ -134,6 +134,14 @@ check_gradient_log() {
         return 1
     fi
 
+    # Two linear fields, one that uses the boundary face values and one that
+    # does not: each must have its own least-squares vectors
+    check_gradient_reference_field "${logfile}" "${mode}" \
+        phi_linear_faceValues 0 0 0 0 \
+        || failures=$((failures + 1))
+    check_gradient_reference_field "${logfile}" "${mode}" \
+        phi_linear_noFaceValues 0 0 0 0 \
+        || failures=$((failures + 1))
     check_gradient_reference_field "${logfile}" "${mode}" phi_x 0 0 0 0 \
         || failures=$((failures + 1))
     check_gradient_reference_field "${logfile}" "${mode}" phi_linear 0 0 0 0 \

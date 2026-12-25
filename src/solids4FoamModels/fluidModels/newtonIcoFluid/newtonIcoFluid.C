@@ -1436,15 +1436,12 @@ newtonIcoFluid::newtonIcoFluid
     }
 
 #ifndef OPENFOAM_COM
-    // On the other forks leastSquaresS4f shares one set of least-squares
-    // vectors between U and p, whose boundary masks differ, so the wall
-    // pressure gradient would not be that of the verified recipe
+    // The momentum-balance wall pressure has been verified on OpenFOAM.com only
     if (momentumBalanceWallPressure_)
     {
         FatalErrorInFunction
-            << "momentumBalanceWallPressure is only supported on OpenFOAM.com:"
-            << " on this fork leastSquaresS4f shares one set of least-squares"
-            << " vectors between U and p" << exit(FatalError);
+            << "momentumBalanceWallPressure is only supported on OpenFOAM.com,"
+            << " where it has been verified" << abort(FatalError);
     }
 #endif
 

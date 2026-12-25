@@ -315,52 +315,6 @@ namespace
 
 Foam::leastSquaresS4fVectors::leastSquaresS4fVectors
 (
-    const fvMesh& mesh,
-    const boolList& useBoundaryFaceValues_
-)
-:
-#ifdef OPENFOAM_NOT_EXTEND
-    MeshObject<fvMesh, Foam::MoveableMeshObject, leastSquaresS4fVectors>(mesh),
-#else
-    MeshObject<fvMesh, leastSquaresS4fVectors>(mesh),
-#endif
-    useBoundaryFaceValues_(useBoundaryFaceValues_),
-    pVectors_
-    (
-        IOobject
-        (
-            "LeastSquaresP",
-            mesh.pointsInstance(),
-            mesh,
-            IOobject::NO_READ,
-            IOobject::NO_WRITE,
-            false
-        ),
-        mesh,
-        dimensionedVector("0", dimless/dimLength, vector::zero)
-    ),
-    nVectors_
-    (
-        IOobject
-        (
-            "LeastSquaresN",
-            mesh.pointsInstance(),
-            mesh,
-            IOobject::NO_READ,
-            IOobject::NO_WRITE,
-            false
-        ),
-        mesh,
-        dimensionedVector("0", dimless/dimLength, vector::zero)
-    ),
-    nRankDeficientWarned_(0)
-{
-    calcLeastSquaresVectors();
-}
-
-
-Foam::leastSquaresS4fVectors::leastSquaresS4fVectors
-(
     const word& objName,
     const fvMesh& mesh,
     const boolList& useBoundaryFaceValues_
@@ -372,9 +326,14 @@ Foam::leastSquaresS4fVectors::leastSquaresS4fVectors
         objName, mesh
     ),
 #elif defined(OPENFOAM_ORG)
-    MeshObject<fvMesh, Foam::MoveableMeshObject, leastSquaresS4fVectors>(mesh),
+    MoveableMeshObject<fvMesh>(objName, mesh.thisDb()),
+    mesh_(mesh),
 #else
-    MeshObject<fvMesh, leastSquaresS4fVectors>(mesh),
+    regIOobject
+    (
+        IOobject(objName, mesh.thisDb().instance(), mesh.thisDb())
+    ),
+    mesh_(mesh),
 #endif
     useBoundaryFaceValues_(useBoundaryFaceValues_),
     pVectors_
@@ -411,10 +370,43 @@ Foam::leastSquaresS4fVectors::leastSquaresS4fVectors
 }
 
 
+// * * * * * * * * * * * * * * * * Selectors * * * * * * * * * * * * * * * * //
+
+#ifndef OPENFOAM_COM
+
+const Foam::leastSquaresS4fVectors& Foam::leastSquaresS4fVectors::New
+(
+    const word& objName,
+    const fvMesh& mesh,
+    const boolList& useBoundaryFaceValues
+)
+{
+    const objectRegistry& db = mesh.thisDb();
+
+    if (!db.foundObject<leastSquaresS4fVectors>(objName))
+    {
+        leastSquaresS4fVectors* objectPtr =
+            new leastSquaresS4fVectors(objName, mesh, useBoundaryFaceValues);
+
+        // The registry owns the object
+        objectPtr->store();
+    }
+
+    return db.lookupObject<leastSquaresS4fVectors>(objName);
+}
+
+#endif
+
+
 // * * * * * * * * * * * * * * * * Destructor * * * * * * * * * * * * * * * //
 
 Foam::leastSquaresS4fVectors::~leastSquaresS4fVectors()
-{}
+{
+#ifndef OPENFOAM_COM
+    // As in the destructor of MeshObject
+    release();
+#endif
+}
 
 
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //
@@ -1364,8 +1356,16 @@ bool Foam::leastSquaresS4fVectors::movePoints() const
 
 bool Foam::leastSquaresS4fVectors::updateMesh(const mapPolyMesh&) const
 {
-    calcLeastSquaresVectors();
-    return true;
+    // The fields of vectors have the size of the old mesh
+    return deleteObject();
+}
+
+bool Foam::leastSquaresS4fVectors::deleteObject() const
+{
+    return mesh().thisDb().checkOut
+    (
+        const_cast<leastSquaresS4fVectors&>(*this)
+    );
 }
 
 #endif // ifdef OPENFOAM_NOT_EXTEND
