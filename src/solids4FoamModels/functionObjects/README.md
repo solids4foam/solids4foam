@@ -597,7 +597,7 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
     time.
 
 - **Tutorial case in which it is used:**
-  None.
+  `fluidSolidInteraction/flexibleRiser`
 
 ## `solidPointStress`
 
