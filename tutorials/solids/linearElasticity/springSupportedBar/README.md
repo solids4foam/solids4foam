@@ -11,6 +11,7 @@ sort: 16
 - Show the condition with linear geometry and with a total Lagrangian
   formulation at large strain.
 - Verify the dashpot term with a spring-dashpot (Kelvin-Voigt) support.
+- Verify the condition with the high-order residual.
 
 ## Case overview
 
@@ -73,12 +74,73 @@ giving $$D_x(0) = 6.144567 \times 10^{-5}\ \mathrm{m}$$ and
 $$D_x(L) = D_x(0) + t L/M = 1.357314 \times 10^{-4}\ \mathrm{m}$$ at the end time
 of 1 s.
 
+### totalLagrangianHighOrder
+
+- The totalLagrangian bar with the high-order residual of the PETSc SNES
+  algorithm: `kExactLeastSquares` reconstruction, polynomial order 2.
+- `springEnd` also has a dashpot: cNormal = 1e8 Pa·s/m and
+  cTangential = 1e2 Pa·s/m, so c/k = 1 s in the normal direction.
+- `loadedEnd`: traction 20 kPa along x per unit undeformed area, which is the
+  same total force F = 0.18 N, held for 10 time steps of Δt = 0.1 s.
+
+The spring and dashpot act per unit reference area, so the mean displacement
+of the spring face follows the recurrence of the dashpot case, at large strain
+too:
+
+$$
+\bar{D}_x(0) = \frac{F}{k_N A_0}\left[1 - r^n\right],\qquad
+r = \frac{10}{11}
+$$
+
+giving $$1.818182 \times 10^{-5}\ \mathrm{m}$$ after the first step and
+$$1.228913 \times 10^{-4}\ \mathrm{m}$$ at the end time of 1 s.
+
+### totalLagrangianHighOrderNonuniform
+
+The high-order residual where the support moves in all three directions and by
+a different amount at every point. The case is constructed from the linear
+displacement field $$\mathbf{D} = \mathbf{a} + \mathbf{H}\mathbf{X}$$, with
+
+$$
+\mathbf{a} = \begin{pmatrix} 1 \\ 2 \\ -1.5 \end{pmatrix}
+\times 10^{-4}\ \mathrm{m},\qquad
+\mathbf{H} = \begin{pmatrix}
+0.05 & 0.02 & -0.01 \\
+0.04 & -0.01 & 0.015 \\
+-0.03 & 0.01 & -0.02
+\end{pmatrix}
+$$
+
+- The first Piola-Kirchhoff stress P of this field is uniform, so it is in
+  equilibrium. `loadedEnd` and the four sides (`yMin`, `yMax`, `zMin` and
+  `zMax`) carry the traction P N per unit undeformed area.
+- `springEnd` has different normal and tangential coefficients:
+  kNormal = 1e8 Pa/m, kTangential = 2e7 Pa/m, cNormal = 1e7 Pa·s/m and
+  cTangential = 3e6 Pa·s/m. Its additional `traction` t balances the spring,
+  the dashpot and the stress on each face, with the displacement at the face
+  centre and the current-to-reference area ratio of the face:
+
+$$
+\mathbf{t}\,|\mathrm{cof}(\mathbf{F})\,\mathbf{N}| =
+\mathbf{P}\mathbf{N}
++ \left(\mathbf{K} + \frac{\mathbf{C}}{\Delta t}\right)\mathbf{D}
+$$
+
+- The case takes one time step of 0.1 s from rest.
+
+The displacement varies linearly over each face, so its integral over the face
+is exact with the value at the face centre, and the reconstruction reproduces
+the linear field.
+
 ## Running
 
 ```bash
 ./Allrun                    # linearGeometry
 ./Allrun totalLagrangian
 ./Allrun dashpot
+# The next two need OpenFOAM.com or OpenFOAM.org, with PETSc
+./Allrun totalLagrangianHighOrder
+./Allrun totalLagrangianHighOrderNonuniform
 ```
 
 `Allrun` copies the files of the chosen `caseOptions/` entry into the case,
@@ -90,6 +152,9 @@ is column 8.
 
 ## Regression test
 
-`regressionTest.sh` runs the three cases and compares the mean x displacement
+`regressionTest.sh` runs the five cases and compares the mean x displacement
 of `springEnd` (all cases) and `loadedEnd` (linearGeometry and dashpot) with
-the exact values above, with a relative tolerance of 1e-6.
+the exact values above, with a relative tolerance of 1e-6. For
+totalLagrangianHighOrderNonuniform it compares the minimum, maximum and mean
+of all three components on `springEnd`. It also runs the two high-order cases
+on 2 processors, which share the spring face.

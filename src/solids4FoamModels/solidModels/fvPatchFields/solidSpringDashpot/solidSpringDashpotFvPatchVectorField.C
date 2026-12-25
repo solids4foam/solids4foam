@@ -28,6 +28,7 @@ License
 #include "IStringStream.H"
 #include "patchCorrectionVectors.H"
 #include "fvcGrad.H"
+#include "leastSquaresScheme.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -76,7 +77,9 @@ solidSpringDashpotFvPatchVectorField::solidSpringDashpotFvPatchVectorField
     traction_(p.size(), vector::zero),
     pressure_(p.size(), 0.0),
     DoldExtrap_(),
-    DoldExtrapTimeIndex_(-1)
+    DoldExtrapTimeIndex_(-1),
+    DoldQuadPtr_(),
+    DoldQuadTimeIndex_(-1)
 {}
 
 
@@ -95,7 +98,9 @@ solidSpringDashpotFvPatchVectorField::solidSpringDashpotFvPatchVectorField
     traction_(p.size(), vector::zero),
     pressure_(p.size(), 0.0),
     DoldExtrap_(),
-    DoldExtrapTimeIndex_(-1)
+    DoldExtrapTimeIndex_(-1),
+    DoldQuadPtr_(),
+    DoldQuadTimeIndex_(-1)
 {
     Info<< "Creating " << type() << " boundary condition" << endl;
 
@@ -237,7 +242,9 @@ solidSpringDashpotFvPatchVectorField::solidSpringDashpotFvPatchVectorField
     traction_(mapper(pvf.traction_)),
     pressure_(mapper(pvf.pressure_)),
     DoldExtrap_(),
-    DoldExtrapTimeIndex_(-1)
+    DoldExtrapTimeIndex_(-1),
+    DoldQuadPtr_(),
+    DoldQuadTimeIndex_(-1)
 #else
     kNormal_(pvf.kNormal_, mapper),
     kTangential_(pvf.kTangential_, mapper),
@@ -246,7 +253,9 @@ solidSpringDashpotFvPatchVectorField::solidSpringDashpotFvPatchVectorField
     traction_(pvf.traction_, mapper),
     pressure_(pvf.pressure_, mapper),
     DoldExtrap_(),
-    DoldExtrapTimeIndex_(-1)
+    DoldExtrapTimeIndex_(-1),
+    DoldQuadPtr_(),
+    DoldQuadTimeIndex_(-1)
 #endif
 {}
 
@@ -265,7 +274,9 @@ solidSpringDashpotFvPatchVectorField::solidSpringDashpotFvPatchVectorField
     traction_(pvf.traction_),
     pressure_(pvf.pressure_),
     DoldExtrap_(),
-    DoldExtrapTimeIndex_(-1)
+    DoldExtrapTimeIndex_(-1),
+    DoldQuadPtr_(),
+    DoldQuadTimeIndex_(-1)
 {}
 
 
@@ -370,6 +381,73 @@ tmp<vectorField> solidSpringDashpotFvPatchVectorField::springDashpotTraction
 }
 
 
+autoPtr<CompactListList<vector>>
+solidSpringDashpotFvPatchVectorField::springDashpotTractionQuadrature() const
+{
+    const solidModel& solMod = lookupSolidModel(patch().boundaryMesh().mesh());
+    const leastSquaresScheme& scheme = solMod.displacementLeastSquares();
+    const label patchID = patch().index();
+
+    const volVectorField& D =
+        db().lookupObject<volVectorField>(internalFieldName(*this));
+
+    // Both time levels are evaluated from the cell polynomials, so the
+    // traction is a function of the cell unknowns only and the dashpot
+    // velocity compares like with like, as in springDashpotTraction
+    autoPtr<CompactListList<vector>> DQuadPtr
+    (
+        scheme.extrapolatedPatchFaceQuadValues(D, patchID)
+    );
+
+    // The pointer is also checked, as copying an autoPtr takes the values from
+    // the original: a cloned patch field would leave this one without them
+    if
+    (
+        !DoldQuadPtr_.valid()
+     || DoldQuadTimeIndex_ != db().time().timeIndex()
+    )
+    {
+        DoldQuadPtr_ =
+            scheme.extrapolatedPatchFaceQuadValues(D.oldTime(), patchID);
+        DoldQuadTimeIndex_ = db().time().timeIndex();
+    }
+
+    auto& DoldQuad = compactListListCRef(DoldQuadPtr_());
+
+    // Overwrite the displacements with the traction
+    CompactListList<vector>& result = DQuadPtr();
+
+    // Reference unit normal (mesh is not moved)
+    const vectorField n(patch().nf());
+    const scalar rDeltaT = 1.0/db().time().deltaTValue();
+
+    forAll(n, faceI)
+    {
+        const vector& normal = n[faceI];
+
+        forAll(DoldQuad[faceI], pointI)
+        {
+            const vector displacement = result[faceI][pointI];
+            const vector velocity =
+                rDeltaT*(displacement - DoldQuad[faceI][pointI]);
+
+            const vector normalD = (normal & displacement)*normal;
+            const vector normalU = (normal & velocity)*normal;
+            const vector spring =
+                kNormal_[faceI]*normalD
+              + kTangential_[faceI]*(displacement - normalD);
+            const vector dashpot =
+                cNormal_[faceI]*normalU
+              + cTangential_[faceI]*(velocity - normalU);
+
+            result[faceI][pointI] = -(spring + dashpot);
+        }
+    }
+
+    return DQuadPtr;
+}
+
+
 void solidSpringDashpotFvPatchVectorField::autoMap
 (
     const fvPatchFieldMapper& m
@@ -394,6 +472,8 @@ void solidSpringDashpotFvPatchVectorField::autoMap
 #endif
 
     DoldExtrapTimeIndex_ = -1;
+    DoldQuadPtr_.clear();
+    DoldQuadTimeIndex_ = -1;
 }
 
 
@@ -416,6 +496,8 @@ void solidSpringDashpotFvPatchVectorField::rmap
     pressure_.rmap(rpvf.pressure_, addr);
 
     DoldExtrapTimeIndex_ = -1;
+    DoldQuadPtr_.clear();
+    DoldQuadTimeIndex_ = -1;
 }
 
 
@@ -445,14 +527,29 @@ void solidSpringDashpotFvPatchVectorField::updateCoeffs()
             << patch().name() << ")" << exit(FatalError);
     }
 
-    // The high-order residual has no quadrature treatment of this condition,
-    // and the high-order Jacobian assembles it as a fixed-value patch
+    // The high-order Jacobian assembles this condition as a fixed-value patch
     // (directionMixed::fixesValue() is true)
-    if (solMod.highOrderResidual() || solMod.highOrderJacobian())
+    if (solMod.highOrderJacobian())
     {
         FatalErrorIn("solidSpringDashpotFvPatchVectorField::updateCoeffs()")
-            << "solidSpringDashpot does not support the high-order residual "
-            << "or Jacobian of the PETSc SNES algorithm (patch "
+            << "solidSpringDashpot does not support the high-order Jacobian "
+            << "of the PETSc SNES algorithm (patch "
+            << patch().name() << ")" << exit(FatalError);
+    }
+
+    // Only the total Lagrangian model integrates the traction at the face
+    // quadrature points (springDashpotTractionQuadrature)
+    if
+    (
+        solMod.highOrderResidual()
+     && !isA<solidModels::nonLinGeomTotalLagTotalDispSolid>(solMod)
+    )
+    {
+        FatalErrorIn("solidSpringDashpotFvPatchVectorField::updateCoeffs()")
+            << "solidSpringDashpot supports the high-order residual of the "
+            << "PETSc SNES algorithm only with the "
+            << solidModels::nonLinGeomTotalLagTotalDispSolid::typeName
+            << " solid model, not with " << solMod.type() << " (patch "
             << patch().name() << ")" << exit(FatalError);
     }
 
@@ -478,7 +575,43 @@ void solidSpringDashpotFvPatchVectorField::updateCoeffs()
     // Old-time patch displacement
     const volVectorField& Dold =
         db().lookupObject<volVectorField>(internalFieldName(*this)).oldTime();
-    const vectorField& DoldP = Dold.boundaryField()[patch().index()];
+    vectorField DoldP(Dold.boundaryField()[patch().index()]);
+
+    // With the high-order residual, use the face averages of the old-time
+    // values that the residual uses, so that this boundary value agrees with
+    // the imposed traction. The old-time patch value differs from them if it
+    // was set under a load that the cells had not yet responded to, such as a
+    // traction applied at the start
+    if
+    (
+        solMod.highOrderResidual()
+     && DoldQuadPtr_.valid()
+     && DoldQuadTimeIndex_ == db().time().timeIndex()
+    )
+    {
+        auto& DoldQuad = compactListListCRef(DoldQuadPtr_());
+        auto& weights = compactListListCRef
+        (
+            solMod.displacementLeastSquares().quadrature().faceQuadWeights()
+        );
+        const label start = patch().patch().start();
+
+        forAll(DoldP, faceI)
+        {
+            vector sum = vector::zero;
+            scalar sumWeights = 0;
+
+            forAll(DoldQuad[faceI], pointI)
+            {
+                const scalar weight = weights[start + faceI][pointI];
+
+                sum += weight*DoldQuad[faceI][pointI];
+                sumWeights += weight;
+            }
+
+            DoldP[faceI] = sum/sumWeights;
+        }
+    }
 
     // Explicit part of the dashpot traction, with dD/dt = (D - Dold)/dt
     const vectorField tractionExp

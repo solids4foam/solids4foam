@@ -476,8 +476,16 @@ namespace
 
         forAll(includePatchInStencils, patchI)
         {
+            // solidSpringDashpot reports that it fixes the value, but it is a
+            // Robin condition: its value uses the stress of the previous
+            // evaluation. Extrapolating to it, as to a traction patch, keeps
+            // the high-order residual a function of the cell unknowns only
             includePatchInStencils[patchI] =
-                field.boundaryField()[patchI].fixesValue();
+                field.boundaryField()[patchI].fixesValue()
+             && !Foam::isA<Foam::solidSpringDashpotFvPatchVectorField>
+                (
+                    field.boundaryField()[patchI]
+                );
         }
 
         return includePatchInStencils;

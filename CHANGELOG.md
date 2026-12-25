@@ -707,6 +707,13 @@ release. For complete commit-level details and contributor information, see the
   relative-reduction measure can be unattainable near a steady state. It is
   disabled by default. The log also notes when the legacy minimum test is
   passed by one residual measure only (#552).
+- `solidSpringDashpot` supports the high-order residual of the PETSc SNES
+  algorithm with the total Lagrangian model: the spring and dashpot tractions
+  are integrated over the face quadrature points, for any of the least-squares
+  reconstructions. The high-order Jacobian, and the high-order residual with
+  linear geometry, are still refused. The `springSupportedBar` tutorial gains
+  `totalLagrangianHighOrder` and `totalLagrangianHighOrderNonuniform` cases,
+  checked against exact solutions in serial and on 2 processors.
 - `solidSpringDashpot`, a spring-dashpot (Robin) displacement boundary
   condition for elastic supports such as the pericardium or perivascular
   tissue: the traction is proportional to the displacement and the velocity,
