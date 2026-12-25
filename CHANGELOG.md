@@ -2278,7 +2278,12 @@ release. For complete commit-level details and contributor information, see the
   -1.0% (from 1.7% and 1.5% above the IQN-ILS values to 0.9% and 0.4% above
   them), and the `blobInTreacle` quasi-monolithic end displacement and force
   by -0.6% (from 0.11% and 0.75% to 0.46% and 1.4% from the partitioned
-  values, whose zero-gradient interface pressure is first-order accurate).
+  values, whose zero-gradient interface pressure is first-order accurate). The
+  gradient is not first-order accurate on faces whose neighbours do not
+  determine a quadratic fit, e.g. on a bevel two cells wide between sharp
+  edges: they take a filtered fit with bounded coefficients, also where the
+  value was extrapolated linearly from the points of the face. The debug switch
+  `wallNormalMomentumFitGeometry` prints the number of these faces.
 - `nonLinearGeometryUpdatedLagrangian` with `highOrderResidual` applies the
   pressure of a `solidTraction` boundary along the deformed face normal. It
   applied it along the normal at the start of the time step, so the load
