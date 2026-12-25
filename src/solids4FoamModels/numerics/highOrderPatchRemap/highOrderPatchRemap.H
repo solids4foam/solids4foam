@@ -79,6 +79,8 @@ SourceFiles
 
 \*---------------------------------------------------------------------------*/
 
+#ifdef OPENFOAM_COM
+
 #ifndef highOrderPatchRemap_H
 #define highOrderPatchRemap_H
 
@@ -248,5 +250,7 @@ public:
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 #endif
+
+#endif // end of #ifdef OPENFOAM_COM
 
 // ************************************************************************* //

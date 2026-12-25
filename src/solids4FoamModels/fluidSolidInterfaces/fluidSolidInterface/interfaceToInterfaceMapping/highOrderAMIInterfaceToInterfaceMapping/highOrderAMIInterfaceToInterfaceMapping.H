@@ -53,7 +53,7 @@ SourceFiles
 
 \*---------------------------------------------------------------------------*/
 
-#ifdef OPENFOAM_NOT_EXTEND
+#ifdef OPENFOAM_COM
 
 #ifndef highOrderAMIInterfaceToInterfaceMapping_H
 #define highOrderAMIInterfaceToInterfaceMapping_H
@@ -171,6 +171,6 @@ public:
 
 #endif
 
-#endif // end of #ifdef OPENFOAM_NOT_EXTEND
+#endif // end of #ifdef OPENFOAM_COM
 
 // ************************************************************************* //

@@ -17,6 +17,8 @@ License
 
 \*---------------------------------------------------------------------------*/
 
+#ifdef OPENFOAM_COM
+
 #include "highOrderPatchRemap.H"
 #include "SVD.H"
 #include "Map.H"
@@ -1038,5 +1040,7 @@ void Foam::highOrderPatchRemap::writeDiagnostics(Ostream& os) const
         << ", largest gap/h " << diag_.maxGap << endl;
 }
 
+
+#endif // end of #ifdef OPENFOAM_COM
 
 // ************************************************************************* //

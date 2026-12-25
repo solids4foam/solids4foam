@@ -579,6 +579,25 @@ release. For complete commit-level details and contributor information, see the
   `tractionPatchSurfaceGradient` (#756) and the outlet
   `fluxConsistentPatches` entry (#776). The coarse case is part of
   `tutorials/Alltest-regression`.
+- `interfaceTransferMethod highOrderAMI` (opt-in, OpenFOAM.com): a high-order
+  conservative face transfer for non-matching fluid-solid interfaces. On each
+  source face it fits a degree-k polynomial (`highOrderAMICoeffs { order 3; }`
+  by default) that keeps the face average exactly, by weighted least squares
+  over the averages of nearby faces, and integrates it over the common
+  refinement with the target faces. The transfer reproduces polynomials of
+  degree k, conserves the integral when the source faces are covered, and its
+  face-average error falls as h^(k+1) on planar interfaces, where the
+  face-area weights of AMI are first order on non-nested faces. It replaces
+  the AMI face transfers (fluid tractions and pressure in the partitioned
+  couplings, and the face weights of the quasi-monolithic residual and
+  Jacobian); the point transfer of the interface
+  displacement is still that of AMI. Incomplete coverage, faces with different
+  normals and gaps are fatal by default (`incompleteCoverage warn` reports
+  them instead), faces whose stencil cannot support degree k are reported, and
+  weights are never renormalised. It is for planar or nearly planar
+  interfaces; the quasi-monolithic `conservativeTractionTransfer` cannot be
+  combined with it. `applications/test/highOrderPatchRemap`, run by `Alltest`,
+  tests reproduction, conservation, convergence, partial coverage and corners.
 - `solids/poroelasticity/terzaghiConsolidation` tutorial: one-dimensional
   consolidation of a soil layer with `poroLinearGeometry`. Its regression test
   compares the pore pressure and the displacement with Terzaghi's exact
