@@ -195,7 +195,9 @@ between the large passive rotation of step 0B (about 16 mm) and the active
 counter-rotation.
 
 **The results depend strongly on the mesh.** For step 1 at t = 0.25 s, with the
-displacement evaluated at the points themselves, in mm:
+displacement evaluated at the points themselves (`extrapolate yes` in the
+`solidPointDisplacement` function objects of `system/controlDict`; without it,
+the displacement is that of the nearest mesh node), in mm:
 
 | Formulation | Cells | p0 x | p1 x | p1 z |
 | --- | --- | --- | --- | --- |
@@ -214,9 +216,11 @@ The geometry, the fibres, the loads and the supports are symmetric about the
 long axis, so the solution can also be computed in the meridian plane, with
 three displacement components. The reference is such a solution, with P2 and
 P3 finite elements and up to 16 elements through the wall; its two finest
-meshes agree to 0.05 mm. On mesh 4, both formulations are within 1 mm of it.
-Compared with this reference, the published results appear to contain
-significant mesh errors, so agreement with them does not measure the accuracy.
+meshes agree to 0.05 mm. The scripts of this solution are not part of the
+tutorial and will be published separately. On mesh 4, both formulations are
+within 1 mm of it. Compared with this reference, the published results appear
+to contain significant mesh errors, so agreement with them does not measure the
+accuracy.
 
 ```note
 Step 1 has no mesh-converged solution after about t = 0.28 s. The
