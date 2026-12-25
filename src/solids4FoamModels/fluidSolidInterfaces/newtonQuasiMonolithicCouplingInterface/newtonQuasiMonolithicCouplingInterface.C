@@ -25,6 +25,7 @@ License
 #include "newtonQuasiMonolithicCouplingInterface.H"
 #include "addToRunTimeSelectionTable.H"
 #include "interfaceToInterfaceMapping.H"
+#include "highOrderAMIInterfaceToInterfaceMapping.H"
 #include "fixedValueFvPatchFields.H"
 #include "fixedGradientFvPatchFields.H"
 #include "fixedDisplacementFvPatchVectorField.H"
@@ -2835,7 +2836,12 @@ newtonQuasiMonolithicCouplingInterface::newtonQuasiMonolithicCouplingInterface
         // conservative but inconsistent (first-order) load transfer, so it is
         // not offered with the high-order mapping, whose own fluid-to-solid
         // transfer is high order and conservative
-        if (interfaceToInterfaceList()[0].type() == "highOrderAMI")
+        if
+        (
+            interfaceToInterfaceList()[0].type()
+         == interfaceToInterfaceMappings::
+                highOrderAMIInterfaceToInterfaceMapping::typeName
+        )
         {
             FatalErrorInFunction
                 << "conservativeTractionTransfer is not supported with "

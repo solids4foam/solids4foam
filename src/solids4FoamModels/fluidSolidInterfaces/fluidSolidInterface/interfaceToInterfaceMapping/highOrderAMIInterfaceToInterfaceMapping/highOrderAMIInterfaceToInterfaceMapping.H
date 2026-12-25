@@ -69,7 +69,8 @@ namespace Foam
 namespace interfaceToInterfaceMappings
 {
 
-/*---------------------------------------------------------------------------*            Class highOrderAMIInterfaceToInterfaceMapping Declaration
+/*---------------------------------------------------------------------------*\
+            Class highOrderAMIInterfaceToInterfaceMapping Declaration
 \*---------------------------------------------------------------------------*/
 
 class highOrderAMIInterfaceToInterfaceMapping

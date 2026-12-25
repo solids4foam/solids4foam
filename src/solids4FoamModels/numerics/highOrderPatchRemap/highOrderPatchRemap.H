@@ -44,16 +44,23 @@ Description
 
     The patches must be planar or nearly planar on the scale of a stencil:
     the faces are intersected after projection onto the plane of the "to"
-    face. Curved interfaces need the true-surface geometry of the
-    curved-boundary infrastructure and are not treated here; the normal angle
-    within each stencil is reported.
+    face, and the integrals are taken over the "to" face. Polynomial
+    reproduction and conservation are exact for coplanar faces; between faces
+    whose normals differ by an angle theta they hold to a relative error of
+    order 1 - cos(theta). Curved interfaces need the true-surface geometry of
+    the curved-boundary infrastructure and are not treated here. Neighbours
+    whose normal differs by more than normalTolerance from that of a face
+    (faces across a corner of the interface) are excluded from its stencil.
 
-    Policy: a face of the "to" patch that is not fully covered, or a pair of
+    Policy: a face of the "to" patch that is not fully covered, a pair of
     intersecting faces whose normals are not opposite or equal within the
-    tolerance, is a fatal error unless "incompleteCoverage warn" is set. The
+    tolerance, or a normal gap between intersecting faces larger than
+    gapTolerance times the face size, is a fatal error unless
+    "incompleteCoverage warn" is set. The
     weights are never renormalised to hide missing coverage. A face whose
     stencil cannot support degree k uses the highest degree it supports; the
-    number of such faces and their minimum degree are reported.
+    number of such faces and their minimum degree are reported, with a
+    warning.
 
     Dictionary entries (all optional):
     \verbatim
@@ -62,6 +69,7 @@ Description
         stencilFactor       2.0;    // stencil size / number of coefficients
         coverageTolerance   1e-8;   // relative uncovered area allowed
         normalTolerance     10;     // degrees
+        gapTolerance        0.1;    // normal gap / face size
         incompleteCoverage  fatal;  // fatal | warn
     \endverbatim
 
@@ -140,6 +148,10 @@ private:
 
         //- Normal tolerance (degrees)
         const scalar normalTol_;
+
+        //- Largest normal gap between intersecting faces, relative to the
+        //  size of the "to" face
+        const scalar gapTol_;
 
         //- Report incomplete coverage as a warning instead of an error
         const bool warnOnly_;

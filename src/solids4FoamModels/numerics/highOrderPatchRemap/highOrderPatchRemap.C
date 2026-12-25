@@ -432,11 +432,29 @@ void Foam::highOrderPatchRemap::calcWeights()
             }
             else
             {
-                F.t1 = p[1] - p[0];
+                // First tangent along the longest edge
+                F.t1 = Zero;
+                forAll(p, i)
+                {
+                    const vector edge = p[(i + 1) % p.size()] - p[i];
+                    if (magSqr(edge) > magSqr(F.t1))
+                    {
+                        F.t1 = edge;
+                    }
+                }
                 F.t1 -= (F.t1 & F.n)*F.n;
                 F.t1 /= max(mag(F.t1), VSMALL);
                 F.t2 = F.n ^ F.t1;
                 F.h = Foam::sqrt(area[faceI]);
+            }
+
+            if (F.h < SMALL*Foam::sqrt(area[faceI]) || mag(F.t1) < 0.5)
+            {
+                FatalErrorInFunction
+                    << "Cannot build the tangent frame of face " << faceI
+                    << " at " << F.c << " with normal " << F.n
+                    << (twoD ? ": the emptyDirection is not tangential" : "")
+                    << exit(FatalError);
             }
         }
     };
@@ -493,7 +511,11 @@ void Foam::highOrderPatchRemap::calcWeights()
             min
             (
                 nFrom,
-                max(label(e.size()), label(std::ceil(stencilFactor_*(e.size() - 1))))
+                max
+                (
+                    label(e.size()),
+                    label(std::ceil(stencilFactor_*(e.size() - 1)))
+                )
               + 1
             );
     }
@@ -506,11 +528,29 @@ void Foam::highOrderPatchRemap::calcWeights()
         // nNeed centroids, enlarged by 1% so that ties at the cut-off are
         // included
         scalar r = F.h;
-        while (tree.findSphere(F.c, sqr(r)).size() < nNeed)
+        const scalar cosTol = Foam::cos(normalTol_*degToRad);
+        auto coplanar = [&](const labelList& all)
         {
+            DynamicList<label> keep(all.size());
+            forAll(all, i)
+            {
+                if ((frFrom[all[i]].n & F.n) >= cosTol)
+                {
+                    keep.append(all[i]);
+                }
+            }
+            return labelList(keep);
+        };
+        while (true)
+        {
+            const labelList all(tree.findSphere(F.c, sqr(r)));
+            if (coplanar(all).size() >= nNeed || all.size() >= nFrom)
+            {
+                break;
+            }
             r *= 2;
         }
-        const labelList cand(tree.findSphere(F.c, sqr(1.01*r)));
+        const labelList cand(coplanar(tree.findSphere(F.c, sqr(1.01*r))));
         const label nCand = cand.size();
 
         // Candidates sorted by centroid distance
@@ -651,7 +691,7 @@ void Foam::highOrderPatchRemap::calcWeights()
     forAll(boxFrom, faceI)
     {
         boxFrom[faceI] = boundBox(pointField(polyFrom[faceI]), false);
-        boxFrom[faceI].inflate(1e-6);
+        boxFrom[faceI].grow(0.5*gapTol_*frFrom[faceI].h + SMALL);
     }
 
     // Common refinement and weights
@@ -667,7 +707,7 @@ void Foam::highOrderPatchRemap::calcWeights()
     {
         const faceFrame& T = frTo[sI];
         boundBox boxS(pointField(polyTo[sI]), false);
-        boxS.inflate(1e-6);
+        boxS.grow(0.5*gapTol_*T.h + SMALL);
 
         auto to2 = [&](const point& p)
         {
@@ -737,7 +777,11 @@ void Foam::highOrderPatchRemap::calcWeights()
                         const pt2& b = poly[v];
                         const pt2& c = poly[v + 1];
                         const scalar ar =
-                            0.5*((b.x - a.x)*(c.y - a.y) - (c.x - a.x)*(b.y - a.y));
+                            0.5
+                           *(
+                                (b.x - a.x)*(c.y - a.y)
+                              - (c.x - a.x)*(b.y - a.y)
+                            );
                         if (mag(ar) < VSMALL)
                         {
                             continue;
@@ -794,6 +838,26 @@ void Foam::highOrderPatchRemap::calcWeights()
                 }
             }
 
+            const scalar gap = mag((F.c - T.c) & T.n)/T.h;
+            if (gap > gapTol_)
+            {
+                if (warnOnly_)
+                {
+                    WarningInFunction
+                        << "Faces " << fI << " and " << sI << " intersect "
+                        << "with a normal gap of " << gap << " face sizes"
+                        << endl;
+                }
+                else
+                {
+                    FatalErrorInFunction
+                        << "Faces " << fI << " (from) and " << sI << " (to) "
+                        << "intersect with a normal gap of " << gap
+                        << " face sizes, above gapTolerance " << gapTol_
+                        << exit(FatalError);
+                }
+            }
+
             covTo[sI] += overlap;
             covFrom[fI] += overlap;
 
@@ -830,6 +894,17 @@ void Foam::highOrderPatchRemap::calcWeights()
             ++diag_.nReducedOrder;
         }
     }
+    if (diag_.nReducedOrder > 0)
+    {
+        WarningInFunction
+            << diag_.nReducedOrder << " of " << nFrom << " faces use a "
+            << "polynomial of lower degree than " << order_ << " (minimum "
+            << diag_.minOrderUsed << "): their stencils cannot support degree "
+            << order_ << ". Check the face shapes, the stencilFactor and, for "
+            << "a 2-D case, that it is detected (or set emptyDirection)"
+            << endl;
+    }
+
     diag_.maxStencil = 0;
     diag_.maxAbsWeight = 0;
     forAll(weights_, sI)
@@ -865,7 +940,8 @@ void Foam::highOrderPatchRemap::calcWeights()
     diag_.uncoveredAreaFrom = 0;
     forAll(covFrom, fI)
     {
-        diag_.minCoverageFrom = min(diag_.minCoverageFrom, covFrom[fI]/areaFrom[fI]);
+        diag_.minCoverageFrom =
+            min(diag_.minCoverageFrom, covFrom[fI]/areaFrom[fI]);
         diag_.uncoveredAreaFrom += mag(areaFrom[fI] - covFrom[fI]);
     }
     diag_.twoD = twoD;
@@ -910,6 +986,7 @@ Foam::highOrderPatchRemap::highOrderPatchRemap
     stencilFactor_(dict.lookupOrDefault<scalar>("stencilFactor", 2.0)),
     coverageTol_(dict.lookupOrDefault<scalar>("coverageTolerance", 1e-8)),
     normalTol_(dict.lookupOrDefault<scalar>("normalTolerance", 10.0)),
+    gapTol_(dict.lookupOrDefault<scalar>("gapTolerance", 0.1)),
     warnOnly_
     (
         dict.lookupOrDefault<word>("incompleteCoverage", "fatal") == "warn"

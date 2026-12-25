@@ -105,7 +105,9 @@ scalar fun(const label id, const point& p)
             scalar v = 0.7;
             for (label a = 0; a <= d; ++a)
             {
-                v += (0.3 + 0.1*a)*Foam::pow(x - 0.37, a)*Foam::pow(y - 0.21, d - a);
+                v +=
+                    (0.3 + 0.1*a)
+                   *Foam::pow(x - 0.37, a)*Foam::pow(y - 0.21, d - a);
             }
             return v;
         }
@@ -114,7 +116,12 @@ scalar fun(const label id, const point& p)
 
 
 //- Exact face averages by fan triangulation and a high-degree rule
-scalarField faceAverages(const standAlonePatch& patch, const label id, const bool oneD)
+scalarField faceAverages
+(
+    const standAlonePatch& patch,
+    const label id,
+    const bool oneD
+)
 {
     scalarList g, gw;
     gauss01(10, g, gw);
@@ -171,7 +178,12 @@ scalarField faceAreas(const standAlonePatch& patch)
 
 
 //- Extruded line patch along x in the plane y = 0; nodes xs, depth dz
-standAlonePatch linePatch(const scalarList& xs, const scalar dz, const bool flip)
+standAlonePatch linePatch
+(
+    const scalarList& xs,
+    const scalar dz,
+    const bool flip
+)
 {
     const label n = xs.size() - 1;
     pointField pts(2*(n + 1));
@@ -322,11 +334,17 @@ int main()
                 (
                     linePatch(sineNodes(label(1.37*n) + 1, 0.3), 0.1, false)
                 );
-                const standAlonePatch tgt(linePatch(uniformNodes(n), 0.1, true));
+                const standAlonePatch tgt
+                (
+                    linePatch(uniformNodes(n), 0.1, true)
+                );
                 dictionary d;
                 d.add("order", k);
                 const highOrderPatchRemap remap(src, tgt, d);
-                const scalarField v(remap.transfer(faceAverages(src, id, true)));
+                const scalarField v
+                (
+                    remap.transfer(faceAverages(src, id, true))
+                );
                 err.append(max(mag(v - faceAverages(tgt, id, true))));
             }
             const scalar p = Foam::log(err[2]/err[3])/Foam::log(2.0);
@@ -365,13 +383,19 @@ int main()
                 (
                     remap.transfer(faceAverages(src, 10 + deg, false))
                 );
-                const scalar e = max(mag(v - faceAverages(tgt, 10 + deg, false)));
+                const scalar e =
+                    max(mag(v - faceAverages(tgt, 10 + deg, false)));
                 check(e < 1e-10, "order " + Foam::name(k) + " reproduces "
-                    "degree " + Foam::name(deg) + " (error " + Foam::name(e) + ")");
+                    "degree " + Foam::name(deg) + " (error "
+                  + Foam::name(e) + ")");
             }
             const scalarField uS(faceAverages(src, 1, false));
             const scalar cons =
-                mag(sum(faceAreas(tgt)*remap.transfer(uS)) - sum(faceAreas(src)*uS));
+                mag
+                (
+                    sum(faceAreas(tgt)*remap.transfer(uS))
+                  - sum(faceAreas(src)*uS)
+                );
             check(cons < 1e-13, "order " + Foam::name(k) + " conserves the "
                 "integral (" + Foam::name(cons) + ")");
         }
@@ -379,7 +403,10 @@ int main()
         scalarList err;
         for (label n : {8, 16, 32, 64})
         {
-            const standAlonePatch src(planePatch(label(1.37*n) + 1, true, false));
+            const standAlonePatch src
+            (
+                planePatch(label(1.37*n) + 1, true, false)
+            );
             const standAlonePatch tgt(planePatch(n, false, true));
             dictionary d;
             d.add("order", k);
@@ -388,7 +415,8 @@ int main()
             err.append(max(mag(v - faceAverages(tgt, 1, false))));
         }
         const scalar p = Foam::log(err[2]/err[3])/Foam::log(2.0);
-        Info<< "    order " << k << " max errors " << err << " last order " << p << nl;
+        Info<< "    order " << k << " max errors " << err << " last order "
+            << p << nl;
         check(p > k + 0.5, "surface order " + Foam::name(k) + " converges at "
             "order >= " + Foam::name(k + 0.5));
     }
@@ -436,6 +464,73 @@ int main()
             remap.diag().maxNormalAngle > 15,
             "inconsistent normals are reported ("
           + Foam::name(remap.diag().maxNormalAngle) + " deg)"
+        );
+    }
+
+    // ---------------------------------------------------------------------
+    Info<< nl << "5. A small normal offset is tolerated" << nl;
+    {
+        const standAlonePatch src(planePatch(13, true, false));
+        const standAlonePatch tgt0(planePatch(9, false, true));
+        pointField pts(tgt0.points());
+        forAll(pts, i)
+        {
+            pts[i].y() += 1e-8;
+        }
+        const standAlonePatch tgt(faceList(tgt0), pts);
+        dictionary d;
+        d.add("order", 3);
+        const highOrderPatchRemap remap(src, tgt, d);
+        const scalarField v(remap.transfer(faceAverages(src, 13, false)));
+        const scalar e = max(mag(v - faceAverages(tgt0, 13, false)));
+        check
+        (
+            remap.diag().nUncoveredTo == 0 && e < 1e-10,
+            "offset 1e-8: full coverage, degree 3 reproduced (error "
+          + Foam::name(e) + ")"
+        );
+    }
+
+    // ---------------------------------------------------------------------
+    Info<< nl << "6. Stencils do not cross a corner of the interface" << nl;
+    {
+        // L-shaped 2-D interface: x from 0 to 1 on y = 0, then y from 0 to 1
+        // on x = 1; non-matching source and target
+        auto lPatch = [](const label n, const bool flip)
+        {
+            pointField pts(2*(2*n + 1));
+            for (label i = 0; i <= 2*n; ++i)
+            {
+                const scalar s = scalar(i)/n;
+                const point p =
+                    s <= 1 ? point(s, 0, 0) : point(1, s - 1, 0);
+                pts[i] = p;
+                pts[2*n + 1 + i] = p + vector(0, 0, 0.1);
+            }
+            faceList faces(2*n);
+            forAll(faces, i)
+            {
+                face f(4);
+                f[0] = i;
+                f[1] = i + 1;
+                f[2] = 2*n + 2 + i;
+                f[3] = 2*n + 1 + i;
+                faces[i] = flip ? f.reverseFace() : f;
+            }
+            return standAlonePatch(faces, pts);
+        };
+        const standAlonePatch src(lPatch(13, false));
+        const standAlonePatch tgt(lPatch(9, true));
+        dictionary d;
+        d.add("order", 3);
+        d.add("emptyDirection", vector(0, 0, 1));
+        const highOrderPatchRemap remap(src, tgt, d);
+        remap.writeDiagnostics(Info);
+        check
+        (
+            remap.diag().maxStencilNormalAngle < 1e-6,
+            "no stencil contains faces of both legs ("
+          + Foam::name(remap.diag().maxStencilNormalAngle) + " deg)"
         );
     }
 
