@@ -502,7 +502,8 @@ void movePoints(fvMesh& mesh)
 }
 
 
-// Remove five cells. The faces that this exposes go into the first patch
+// Remove up to five cells from each processor. The faces that this exposes go
+// into the first patch
 void removeSomeCells(fvMesh& mesh)
 {
 #ifdef OPENFOAM_NOT_EXTEND
@@ -513,7 +514,8 @@ void removeSomeCells(fvMesh& mesh)
     const removeCells remover(mesh);
 #endif
 
-    const label nRemove = 5;
+    // At most half of the cells of a processor, which can have few or none
+    const label nRemove = min(label(5), label(mesh.nCells()/2));
     labelList cellsToRemove(nRemove);
     forAll(cellsToRemove, i)
     {
