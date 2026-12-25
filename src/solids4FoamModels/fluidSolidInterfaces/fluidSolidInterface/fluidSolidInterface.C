@@ -311,6 +311,10 @@ void Foam::fluidSolidInterface::calcInterfaceToInterfaceList() const
         {
             fsiProperties_.add("directMapCoeffs", emptyDict);
         }
+        if (!fsiProperties_.found("highOrderAMICoeffs"))
+        {
+            fsiProperties_.add("highOrderAMICoeffs", emptyDict);
+        }
     }
 
     // Create each interface-to-interface object

@@ -200,6 +200,7 @@ REGRESSION_TESTS=(
     "../applications/test/misesPlasticHardeningTable/case"
     "../applications/test/immersedSurfaceTraction/case"
     "../applications/test/circulationNetworkChecks/case"
+    "../applications/test/highOrderPatchRemap/case"
     "../applications/test/bdfDdtMovingMesh/case"
     "../applications/test/newMovingWallVelocity/case"
     "../applications/test/parallelPointDisplacement/case"

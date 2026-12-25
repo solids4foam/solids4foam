@@ -1,0 +1,3 @@
+Test-highOrderPatchRemap.C
+
+EXE = $(FOAM_MODULE_APPBIN)/Test-highOrderPatchRemap

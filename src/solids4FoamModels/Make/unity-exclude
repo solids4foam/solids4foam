@@ -10,3 +10,6 @@
 
 # The PETSc header must precede every "using namespace Foam"
 solidModels/kirchhoffPlateSolid/kirchhoffPlateSolid.C
+
+# Local helper names (anonymous namespace) are kept out of shared buckets
+numerics/highOrderPatchRemap/highOrderPatchRemap.C
