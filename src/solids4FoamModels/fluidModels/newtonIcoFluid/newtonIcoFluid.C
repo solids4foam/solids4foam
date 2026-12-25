@@ -1441,7 +1441,7 @@ newtonIcoFluid::newtonIcoFluid
     {
         FatalErrorInFunction
             << "momentumBalanceWallPressure is only supported on OpenFOAM.com,"
-            << " where it has been verified" << abort(FatalError);
+            << " where it has been verified" << exit(FatalError);
     }
 #endif
 
