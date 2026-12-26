@@ -2,7 +2,7 @@
 sort: 4
 ---
 
-# My third tutorial: `beamInCrossFlow`
+# Elastic plate in a cross flow: `beamInCrossFlow`
 
 You can find the files for this tutorial under
 [`tutorials/fluidSolidInteraction/beamInCrossFlow`](https://github.com/solids4foam/solids4foam/tree/development/tutorials/fluidSolidInteraction/beamInCrossFlow).

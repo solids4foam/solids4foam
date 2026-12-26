@@ -609,11 +609,11 @@ fields.
 ## References
 
 [^erzincanli2013]: [Erzincanli, B. and Sahin, M. (2013). An arbitrary
- Lagrangian–Eulerian formulation for solving moving boundary problems with
- large displacement and rotations, Journal of Computational Physics 255,
- 660–679](https://doi.org/10.1016/j.jcp.2013.08.038)
+    Lagrangian–Eulerian formulation for solving moving boundary problems with
+    large displacement and rotations, Journal of Computational Physics 255,
+    660–679](https://doi.org/10.1016/j.jcp.2013.08.038)
 
 [^cardiff2025]: [Cardiff, P., Armfield, D., Tuković, Ž. and Batistić, I. (2025).
- Implementing a Jacobian-free Newton-Krylov method in OpenFOAM Applications to
- solids fluids and fluid-solid interaction, 20th OpenFOAM Workshop, Vienna,
- Austria. July 2025](https://doi.org/10.13140/RG.2.2.35692.48009)
+    Implementing a Jacobian-free Newton-Krylov method in OpenFOAM Applications to
+    solids fluids and fluid-solid interaction, 20th OpenFOAM Workshop, Vienna,
+    Austria. July 2025](https://doi.org/10.13140/RG.2.2.35692.48009)

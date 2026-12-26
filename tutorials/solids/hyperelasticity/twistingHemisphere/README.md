@@ -70,7 +70,7 @@ from about half-way through the indentation. For the same reason, the friction
 penalty scale factor is reduced from 1.5 to 0.5.
 
 The finer meshes of the original benchmark are available in the
-[solids4foam tutorial archive](https://www.solids4foam.com/tutorials/archive/):
+[solids4foam tutorial archive](https://github.com/solids4foam/solids4foam.github.io/tree/master/tutorials/archive):
 [medium](https://www.solids4foam.com/tutorials/archive/twistingHemisphere-mediumMesh.tar.xz)
 (24 000 cells),
 [paper](https://www.solids4foam.com/tutorials/archive/twistingHemisphere-paperMesh.tar.xz)

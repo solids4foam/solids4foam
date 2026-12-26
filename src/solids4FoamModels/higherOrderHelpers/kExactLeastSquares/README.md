@@ -95,6 +95,7 @@ $$
 
 The volume-normalised central moments of cell $$P$$ are denoted by $$M^P$$.
 For example,
+
 $$
 M_{xx}^P
 =
@@ -132,6 +133,7 @@ error in this identity on a particular mesh.
 
 Using derivative components instead of compact second- and third-order
 derivative tensor notation, the reconstruction through third order is
+
 $$
 \begin{aligned}
 u_P^R(\boldsymbol{x})={}&\overline{u}_P
@@ -186,6 +188,7 @@ u_P^R(\boldsymbol{x})={}&\overline{u}_P
 $$
 
 or like this:
+
 $$
 \begin{aligned}
   u_P^R(\boldsymbol{x})={}&\overline{u}_P
@@ -205,6 +208,7 @@ $$
 $$
 
 The second-order derivative tensor contains all second derivatives:
+
 $$
 \boldsymbol{H}_P
 =
@@ -291,6 +295,7 @@ exactly $$\overline{u}_P$$.
 Uppercase $$C$$ denotes the geometry-dependent coefficients stored by the
 code. For stencil cell $$N\in\mathcal{S}_P$$, the derivative coefficients are
 written as
+
 $$
 C_{x,N}^P,
 \quad
@@ -726,6 +731,7 @@ $$
 
 For displacement, the same operation is applied component-wise and produces
 the displacement-gradient tensor:
+
 $$
 \nabla\boldsymbol{D}_P^R(\boldsymbol{x})
 =
@@ -1599,6 +1605,7 @@ values. `fGrad()` obtains those values later through
 
 Let $$c$$ denote one prescribed boundary quadrature point with location
 $$\boldsymbol{x}_c$$ and prescribed value $$u_c^D$$. Define
+
 $$
 b_c
 =
@@ -1729,6 +1736,7 @@ $$\boldsymbol{b}_P$$.
 The cell equations used in `calcCellCoeffs()` are rebuilt for the boundary
 cell. The prescribed boundary-point equations are then appended to them. The
 complete known-data vector is
+
 $$
 \boldsymbol{y}_P
 =
@@ -1742,6 +1750,7 @@ $$
 where $$\Delta\overline{\boldsymbol{u}}_P$$ contains the stencil-cell average
 differences and $$\boldsymbol{b}_P$$ contains the prescribed boundary-value
 differences. The combined polynomial matrix and weight matrix are
+
 $$
 \boldsymbol{Q}_P^{\mathrm{aug}}
 =
@@ -1802,6 +1811,7 @@ $$
 
 The implementation uses a weighted QR decomposition. Splitting
 the columns according to their input data gives
+
 $$
 \boldsymbol{A}_P^{\mathrm{aug}}
 =

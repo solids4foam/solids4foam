@@ -28,6 +28,16 @@ Description
     calculated once, and the gradient is then calculated and compared on the
     moved mesh. This tests the update of the stored least-squares vectors.
 
+    The first two rows are gradients of the same linear field with different
+    useBoundaryFaceValues lists: the face values of all patches enter the
+    stencil of phi_linear_faceValues, and those of no patch the stencil of
+    phi_linear_noFaceValues. Both are exact only if each field has its own
+    least-squares vectors.
+
+    With -removeCells, a few cells are removed after these two gradients have
+    been calculated once, and all gradients are then calculated on the new
+    mesh. This tests the vectors after a change of the mesh topology.
+
 Author
     Ivan Batistic, UCD
     Philip Cardiff, UCD.
@@ -41,7 +51,14 @@ Author
 #include "fixedDisplacementFvPatchVectorField.H"
 #include "fixedValueFvPatchFields.H"
 #include "IOmanip.H"
+#include "mapPolyMesh.H"
 #include "processorFvPatch.H"
+#include "removeCells.H"
+#ifdef OPENFOAM_NOT_EXTEND
+    #include "polyTopoChange.H"
+#else
+    #include "directTopoChange.H"
+#endif
 #include "compatibilityFunctions.H"
 
 #include <string>
@@ -485,6 +502,41 @@ void movePoints(fvMesh& mesh)
 }
 
 
+// Remove up to five cells from each processor. The faces that this exposes go
+// into the first patch
+void removeSomeCells(fvMesh& mesh)
+{
+#ifdef OPENFOAM_NOT_EXTEND
+    polyTopoChange meshMod(mesh);
+    const removeCells remover(mesh, true);
+#else
+    directTopoChange meshMod(mesh);
+    const removeCells remover(mesh);
+#endif
+
+    // At most half of the cells of a processor, which can have few or none
+    const label nRemove = min(label(5), label(mesh.nCells()/2));
+    labelList cellsToRemove(nRemove);
+    forAll(cellsToRemove, i)
+    {
+        cellsToRemove[i] = i*(mesh.nCells()/nRemove);
+    }
+
+    const labelList exposedFaces(remover.getExposedFaces(cellsToRemove));
+
+    remover.setRefinement
+    (
+        cellsToRemove,
+        exposedFaces,
+        labelList(exposedFaces.size(), 0),
+        meshMod
+    );
+
+    autoPtr<mapPolyMesh> map = meshMod.changeMesh(mesh, false);
+    mesh.updateMesh(map());
+}
+
+
 errorStats testGrad
 (
     const scalarGradTest& test,
@@ -560,6 +612,103 @@ errorStats testGrad
 }
 
 
+// The gradient errors of two linear fields that use the boundary face values
+// on all patches and on none. Both gradients are calculated before either
+// error, and, if the mesh moves or cells are removed, again afterwards
+void testTwoFields
+(
+    fvMesh& mesh,
+    const Time& runTime,
+    const bool moveMesh,
+    const bool changeTopology,
+    errorStats& faceValuesStats,
+    errorStats& noFaceValuesStats
+)
+{
+    const scalarGradTest tests[] =
+    {
+        {"phi_linear_faceValues", phiLinearValue, phiLinearGrad},
+        {"phi_linear_noFaceValues", phiLinearValue, phiLinearGrad}
+    };
+
+    PtrList<boolIOList> useBoundaryFaceValues(2);
+    forAll(useBoundaryFaceValues, testI)
+    {
+        useBoundaryFaceValues.set
+        (
+            testI,
+            new boolIOList
+            (
+                IOobject
+                (
+                    "useBoundaryFaceValues_" + tests[testI].name,
+                    runTime.constant(),
+                    mesh,
+                    IOobject::NO_READ,
+                    IOobject::NO_WRITE
+                ),
+                boolList(mesh.boundary().size(), testI == 0)
+            )
+        );
+    }
+
+    for (label testI = 0; testI < 2; testI++)
+    {
+        fvc::grad(makeField(tests[testI], mesh, runTime));
+    }
+
+    if (moveMesh)
+    {
+        movePoints(mesh);
+    }
+
+    if (changeTopology)
+    {
+        removeSomeCells(mesh);
+    }
+
+    const boolList isBoundaryCell(boundaryOwnerCells(mesh));
+
+    for (label testI = 0; testI < 2; testI++)
+    {
+        const volScalarField field(makeField(tests[testI], mesh, runTime));
+        const volVectorField exactGrad
+        (
+            makeExactGradField(tests[testI], mesh, runTime)
+        );
+
+        (testI == 0 ? faceValuesStats : noFaceValuesStats) = calcErrorStats
+        (
+            mag(fvc::grad(field) - exactGrad)(),
+            isBoundaryCell
+        );
+    }
+}
+
+
+void printErrorStats
+(
+    const word& fieldName,
+    const errorStats& stats,
+    const label fieldWidth,
+    const label valueWidth
+)
+{
+    const string fieldPadding
+    (
+        paddingString(max(fieldWidth - label(fieldName.size()), label(1)))
+    );
+
+    Info<< fieldName
+        << fieldPadding.c_str()
+        << setw(valueWidth) << stats.L2
+        << setw(valueWidth) << stats.LInf
+        << setw(valueWidth) << stats.boundaryL2
+        << setw(valueWidth) << stats.boundaryLInf
+        << nl;
+}
+
+
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 int main(int argc, char *argv[])
@@ -574,10 +723,16 @@ int main(int argc, char *argv[])
         "moveMesh",
         "Move the points after calculating each gradient once"
     );
+    argList::addBoolOption
+    (
+        "removeCells",
+        "Remove a few cells after calculating the first two gradients once"
+    );
     #include "setRootCase.H"
 
     const bool writeFields = optionFound(args, "writeFields");
     const bool moveMesh = optionFound(args, "moveMesh");
+    const bool changeTopology = optionFound(args, "removeCells");
 
     #include "createTime.H"
     #include "createMesh.H"
@@ -594,8 +749,6 @@ int main(int argc, char *argv[])
         ),
         mesh
     );
-
-    const boolList isBoundaryCell(boundaryOwnerCells(mesh));
 
     const scalarGradTest tests[] =
     {
@@ -621,6 +774,30 @@ int main(int argc, char *argv[])
         << setw(valueWidth) << "boundaryLInf"
         << nl;
 
+    // First, so that no vectors have been stored yet
+    errorStats faceValuesStats;
+    errorStats noFaceValuesStats;
+    testTwoFields
+    (
+        mesh,
+        runTime,
+        moveMesh,
+        changeTopology,
+        faceValuesStats,
+        noFaceValuesStats
+    );
+    printErrorStats
+    (
+        "phi_linear_faceValues", faceValuesStats, fieldWidth, valueWidth
+    );
+    printErrorStats
+    (
+        "phi_linear_noFaceValues", noFaceValuesStats, fieldWidth, valueWidth
+    );
+
+    // After testTwoFields, which can change the number of cells
+    const boolList isBoundaryCell(boundaryOwnerCells(mesh));
+
     for (label testI = 0; testI < nTests; testI++)
     {
         const errorStats stats =
@@ -635,19 +812,7 @@ int main(int argc, char *argv[])
                 moveMesh
             );
 
-        const word& fieldName = tests[testI].name;
-        const string fieldPadding
-        (
-            paddingString(max(fieldWidth - label(fieldName.size()), label(1)))
-        );
-
-        Info<< fieldName
-            << fieldPadding.c_str()
-            << setw(valueWidth) << stats.L2
-            << setw(valueWidth) << stats.LInf
-            << setw(valueWidth) << stats.boundaryL2
-            << setw(valueWidth) << stats.boundaryLInf
-            << nl;
+        printErrorStats(tests[testI].name, stats, fieldWidth, valueWidth);
     }
 
     Info<< nl << "End" << nl;

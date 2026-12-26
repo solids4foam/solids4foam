@@ -2,7 +2,7 @@
 sort: 2
 ---
 
-# My second tutorial: `cylinderInChannel`
+# Flow over a cylinder in a channel: `cylinderInChannel`
 
 You can find the files for this tutorial under
 [`tutorials/fluids/cylinderInChannel`](https://github.com/solids4foam/solids4foam/tree/master/tutorials/fluids/cylinderInChannel).

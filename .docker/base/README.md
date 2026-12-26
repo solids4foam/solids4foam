@@ -22,8 +22,9 @@ These images are on Ubuntu 24.04.
 - `Dockerfile.petsc`: adds PETSc with MUMPS and HYPRE, without OpenMP and with
   the system OpenBLAS, published with the tag suffix
   `-petsc-no-openmp-system-blas`.
-- `Dockerfile.gmsh`: adds Gmsh, for the regression tests, published with the
-  tag suffix `-petsc-no-openmp-system-blas-gmsh`.
+- `Dockerfile.gmsh`: adds Gmsh, for the regression tests, and `unzip`, for the
+  tutorials that download their meshes, published with the tag suffix
+  `-petsc-no-openmp-system-blas-gmsh`.
 
 Each layer is built on the previous one, given as the `BASE` build argument,
 here for v2512:

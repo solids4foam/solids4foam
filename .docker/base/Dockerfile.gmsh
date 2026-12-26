@@ -1,5 +1,6 @@
 ################################################################################
-# Base image layer: a pinned Gmsh, used by the regression tests
+# Base image layer: a pinned Gmsh, used by the regression tests, and unzip, used
+# by the tutorials that download their meshes
 #
 # Added on top of an existing image, e.g.
 #   docker build \
@@ -24,7 +25,7 @@ SHELL ["/bin/bash", "-c"]
 
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        wget ca-certificates libgl1 libglu1-mesa libxrender1 libxcursor1 \
+        wget ca-certificates unzip libgl1 libglu1-mesa libxrender1 libxcursor1 \
         libxft2 libxinerama1 libgomp1 && \
     if [[ "$(dpkg --print-architecture)" == amd64 ]]; then \
         wget -q https://gmsh.info/bin/Linux/gmsh-${GMSH_VERSION}-Linux64.tgz \
