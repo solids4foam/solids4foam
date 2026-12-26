@@ -1127,6 +1127,13 @@ bool IQNILSCouplingInterface::evolve()
         // Transfer the displacement from the solid to the fluid
         updateDisplacement();
 
+        // Update elasticWallPressure boundary conditions, if found
+        updateElasticWallPressureAcceleration();
+
+        // Make sure that displacement on all processors is equal to one
+        // calculated on master processor
+        syncFluidZonePointsDispl(fluidZonesPointsDispls());
+
         // Move the fluid mesh
         moveFluidMesh();
 
@@ -1803,13 +1810,6 @@ void IQNILSCouplingInterface::updateDisplacement()
             }
         }
     }
-
-    // Update elasticWallPressure boundary conditions, if found
-    fluidSolidInterface::updateElasticWallPressureAcceleration();
-
-    // Make sure that displacement on all processors is equal to one
-    // calculated on master processor
-    fluidSolidInterface::syncFluidZonePointsDispl(fluidZonesPointsDispls());
 }
 
 
