@@ -132,16 +132,11 @@ Foam::fv::leastSquaresS4fGrad<Type>::calcGrad
     // }
 
     // Get reference to least square vectors
-#ifdef OPENFOAM_COM
     const leastSquaresS4fVectors& lsv =
         leastSquaresS4fVectors::New
         (
             "leastSquaresVectors" + vsf.name(), mesh, useBoundaryFaceValues
         );
-#else
-    const leastSquaresS4fVectors& lsv =
-        leastSquaresS4fVectors::New(mesh, useBoundaryFaceValues);
-#endif
 
     const surfaceVectorField& ownLs = lsv.pVectors();
     const surfaceVectorField& neiLs = lsv.nVectors();

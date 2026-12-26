@@ -4243,7 +4243,7 @@ Foam::tmp<Foam::volScalarField> Foam::solidModel::shearModulus() const
 
 void Foam::solidModel::end()
 {
-    solidProperties_.IOobject::rename
+    solidProperties_.rename
     (
         solidProperties().IOobject::name() + ".withDefaultValues"
     );
@@ -4251,7 +4251,7 @@ void Foam::solidModel::end()
 
     if (!thermalPtr_.empty())
     {
-        thermal().IOobject::rename
+        thermal().rename
         (
             thermal().IOobject::name() + ".withDefaultValues"
         );

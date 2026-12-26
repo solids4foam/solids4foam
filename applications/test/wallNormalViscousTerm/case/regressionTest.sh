@@ -279,6 +279,8 @@ function checkSeries()
     awk -v r="$(value newRatio "${fine}")" \
         'BEGIN { exit !(r > 0.98 && r < 1.02) }' \
         || failed "${LABEL}: face term not consistent with the exact term"
+
+    echo "PASS: ${LABEL}"
 }
 
 echo "2-D, uniform viscosity"
@@ -332,6 +334,7 @@ echo "  order cornerLinf: $(order cornerLinf "${LINES[n-2]}" "${LINES[n-1]}")" \
 awk -v c="$(order cornerLinf "${LINES[n-2]}" "${LINES[n-1]}")" \
     'BEGIN { exit !(c >= 0.8) }' \
     || failed "2-D convex corner: order of the error next to the corner"
+echo "PASS: 2-D convex corner: error next to the corner"
 LINESCORNER=("${LINES[@]}")
 
 # Parallel against serial: the processor boundary crosses the wall. In 2-D
@@ -401,7 +404,7 @@ function compareParallel()
             'BEGIN { d = a - b; if (d < 0) d = -d; exit !(d <= tol*a) }' \
             || failed "${LABEL}: ${key} differs from serial"
     done
-    echo "  ${LABEL}: parallel equals serial to ${TOL}" | tee -a "${CHECKS}"
+    echo "PASS: ${LABEL}: parallel equals serial to ${TOL}" | tee -a "${CHECKS}"
 }
 
 if command -v mpirun > /dev/null 2>&1
