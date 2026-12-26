@@ -92,7 +92,12 @@ stiffness, including `2μ` when `solvePressure` is used.
   function of the unknowns alone and the matrix-free Jacobian fails: Newton
   diverged on the first step of the total Lagrangian `ArosticaEtAl2025`
   benchmark. Extrapolating both time levels keeps the dashpot velocity
-  consistent.
+  consistent. The Robin closure takes `D_old` from the same extrapolation, so
+  the patch value agrees with the imposed traction; the old-time patch value
+  would not, after a load applied to the patch at the start. This holds for
+  the implicit segregated and PETSc SNES algorithms. The explicit algorithm
+  evaluates the patch value before the traction, so it still uses the old-time
+  patch value; the imposed traction is not affected.
 - **Least-squares gradient:** the `leastSquaresS4f` gradient scheme
   extrapolates to the faces of this condition, as it does for
   `solidTraction`, instead of using the boundary value. The boundary value
@@ -108,14 +113,25 @@ stiffness, including `2μ` when `solvePressure` is used.
   stiff spring the linear solve diverged or Newton stalled. The residual is
   then a function of the unknowns alone, as long as no boundary value built
   from the stress enters the cell gradient. This holds with `leastSquaresS4f`
-  for this condition, `solidTraction` and `fixedDisplacementZeroShear`:
-  evaluating the residual twice at the same unknowns, before and after an
-  evaluation at other unknowns, gives bitwise identical results. It does not
-  hold with other `grad(D)` schemes, which the total Lagrangian model refuses
-  under PETSc SNES, or with `normalDisplacementZeroShear`,
-  `displacementOrTraction` and `tractionPressureDisplacement`, whose boundary
-  values `leastSquaresS4f` uses; for those the dependence on the previous
-  evaluation is reduced, not removed.
+  for this condition, `solidTraction`, `fixedDisplacementZeroShear` and
+  `normalDisplacementZeroShear`: evaluating the residual twice at the same
+  unknowns, before and after an evaluation at other unknowns, gives the same
+  result. It does not hold with other `grad(D)` schemes, which the total
+  Lagrangian model refuses under PETSc SNES, or with
+  `tractionPressureDisplacement`, whose boundary values `leastSquaresS4f`
+  uses; for that condition the dependence on the previous evaluation is
+  reduced, not removed.
+- **High-order residual:** with `highOrderResidual`, the total Lagrangian
+  model integrates `-K·D - C·(D - D_old)/Δt` over the face quadrature points
+  (`springDashpotTractionQuadrature()`), with `D` and `D_old` evaluated from
+  the polynomial of the adjacent cell, for any of the least-squares
+  reconstructions. The quadrature weights include the reference face area, so
+  no area ratio enters. The optional `traction` and `pressure` use the current
+  area, as for `solidTraction`. The displacement reconstruction does not use
+  the boundary value of this condition, for the same reason as
+  `leastSquaresS4f`. The Robin closure takes `D_old` as the face average
+  of the same quadrature-point values, so the patch value agrees with the
+  imposed traction here too.
 - **Area ratio:** in the total Lagrangian model, `dA/da` is taken from `J` and
   `Finv`, because `tractionBoundarySnGrad` expects a traction per unit current
   area there.
@@ -125,9 +141,9 @@ Supported solid models: `linearGeometryTotalDisplacement` and
 the spring-dashpot traction on the boundary faces. Other solid models are
 refused with a fatal error: incremental models solve for `DD`, updated
 Lagrangian patch normals are not reference normals, and the remaining models
-would ignore the imposed traction. The high-order residual and Jacobian of the
-PETSc SNES algorithm are also refused, because they have no treatment of this
-condition.
+would ignore the imposed traction. The high-order residual of the PETSc SNES
+algorithm is supported by the total Lagrangian model only; the linear geometry
+model refuses it. The high-order Jacobian is refused by both.
 
 The `nonOrthogonalCorrections` and `limitCoeff` entries of `solidDirectionMixed`
 are read. `secondOrder yes` is refused, because the valueFraction above assumes
@@ -211,9 +227,13 @@ v2512:
   condition): inner radial displacement errors 1.7e-3, 4.0e-4 and 9.8e-5 on
   10×20, 20×40 and 40×80 cells, with 51–64 outer iterations on all meshes
   and k = 1e5 … 1e8 Pa/m.
-- **Refusals:** `secondOrder yes`, an unsupported solid model and the
-  high-order SNES residual or Jacobian stop with a fatal error; a dashpot in
-  a `steadyState` run prints the warning.
+- **Dashpot with a `traction` applied from the start** (linear geometry and
+  total Lagrangian): spring-face displacement exact to 1e-6 from the first
+  time step.
+- **Refusals:** `secondOrder yes`, an unsupported solid model, the
+  high-order SNES Jacobian and, with linear geometry, the high-order SNES
+  residual stop with a fatal error; a dashpot in a `steadyState` run prints
+  the warning.
 
 Outer iterations to a step-norm tolerance of 1e-10, against the same
 condition with the base-class diagonal and without the imposed traction:

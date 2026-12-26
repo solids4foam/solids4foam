@@ -108,6 +108,12 @@ tolerances, and suitable convergence or regression evidence. Identify missing
 evidence explicitly. Documentation alone does not need numerical tests.
 Treat author statements as reported evidence, not independently verified facts.
 
+The files committed in a tutorial's `verification` directory should be only the
+scripts and case files, the reference data they need, and a README with the main
+results and conclusions, including the figures it shows. Report a finding when a
+PR adds execution logs, other generated output, dated, historical or superseded
+results, detailed research records or large datasets there.
+
 Review the changed lines in the supplied patches. CI results, linked evidence,
 and any source not supplied have not been independently inspected. In
 `verification`, say what you checked yourself in the supplied evidence and

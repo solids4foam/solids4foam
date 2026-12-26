@@ -21,8 +21,6 @@
 #       4. SOLIDS4FOAM_SED is always set, so "set -u" is safe
 #       5. Both case-format conversion directions, under "set -u", with GNU sed
 #          as "sed" and as "gsed"
-#       6. The D -> DD and DD -> D rename paths in runSolidModel(), under
-#          "set -u", with GNU sed as "sed" and as "gsed"
 #
 # Usage
 #     ./testGnuSedResolution.sh
@@ -206,34 +204,6 @@ EOF
 }
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
-# solidModelDicts fixture, for runSolidModel
-#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
-
-function makeDicts()
-{
-    # 1: parent directory, 2: model name, 3: displacement name
-    local PARENT="$1"
-    local MODEL="$2"
-    local DISP="$3"
-    local DICTS="${PARENT}/solidModelDicts/${MODEL}"
-
-    mkdir -p "${DICTS}"
-    echo "solidModel ${MODEL};" > "${DICTS}"/solidProperties
-    echo "solvers {}" > "${DICTS}"/fvSolution
-    echo "gradSchemes {}" > "${DICTS}"/fvSchemes
-    echo "${DISP}" > "${DICTS}"/displacementName
-}
-
-# A copy of solids4FoamScripts.sh whose DICTS_PARENT_DIR points at the fixture
-function scriptsWithDicts()
-{
-    # 1: dicts parent dir, 2: output script path
-    "${REAL_SED}" \
-        "s|^    DICTS_PARENT_DIR=.*|    DICTS_PARENT_DIR=$1|" \
-        "${SCRIPTS}" > "$2"
-}
-
-#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # Tests 1 to 4: resolution of the GNU sed command
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 
@@ -393,84 +363,6 @@ testConversion "sed" "" "sed"
 
 echo "Test 6: case-format conversion, GNU sed as 'gsed' (macOS-like)"
 testConversion "gsed" "${MACOS_STUB}" "gsed"
-
-#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
-# Tests 7 to 10: the D/DD rename paths in runSolidModel
-#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
-
-function testRunSolidModel()
-{
-    # 1: label, 2: PATH prefix, 3: expected sed, 4: field present, 5: wanted
-    local LABEL="$1"
-    local PATH_PREFIX="$2"
-    local EXPECTED_SED="$3"
-    local HAVE="$4"
-    local WANT="$5"
-
-    local BASE="${WORK_DIR}/rsm-${LABEL}"
-    local CASE_DIR="${BASE}/case"
-    local LOG="${WORK_DIR}/log-rsm-${LABEL}"
-    local STATUS
-
-    mkdir -p "${CASE_DIR}/0" "${CASE_DIR}/constant" "${CASE_DIR}/system"
-    makeDicts "${BASE}" "testModel" "${WANT}"
-    scriptsWithDicts "${BASE}" "${BASE}/solids4FoamScripts.sh"
-
-    cat > "${CASE_DIR}/0/${HAVE}" <<EOF
-FoamFile
-{
-    class volVectorField;
-    object ${HAVE};
-}
-internalField uniform (0 0 0);
-EOF
-
-    # Stub Allrun, so that no OpenFOAM solver is run
-    echo '#!/bin/bash' > "${CASE_DIR}/Allrun"
-    echo 'echo "stub Allrun"' >> "${CASE_DIR}/Allrun"
-    chmod +x "${CASE_DIR}/Allrun"
-
-    (
-        set -u
-        unset SOLIDS4FOAM_SED
-        if [[ -n ${PATH_PREFIX} ]]
-        then
-            export PATH="${PATH_PREFIX}:${PATH}"
-        fi
-        cd "${CASE_DIR}" || exit 1
-        # shellcheck disable=SC1090
-        source "${BASE}/solids4FoamScripts.sh"
-        solids4Foam::runSolidModel "${CASE_DIR}" testModel
-        echo "RESOLVED_SED=${SOLIDS4FOAM_SED}"
-    ) > "${LOG}" 2>&1 && STATUS=0 || STATUS=$?
-
-    check "${LABEL}: runSolidModel exits cleanly under set -u" "0" "${STATUS}"
-    check "${LABEL}: uses '${EXPECTED_SED}'" \
-        "RESOLVED_SED=${EXPECTED_SED}" \
-        "$(grep '^RESOLVED_SED=' "${LOG}" || true)"
-
-    if [[ -f "${CASE_DIR}/0/${WANT}" && ! -f "${CASE_DIR}/0/${HAVE}" ]]
-    then
-        pass "${LABEL}: 0/${HAVE} renamed to 0/${WANT}"
-    else
-        fail "${LABEL}: 0/${HAVE} was not renamed to 0/${WANT}"
-    fi
-
-    checkFileContains "${LABEL}: object entry updated to ${WANT}" \
-        "${CASE_DIR}/0/${WANT}" "object ${WANT};"
-}
-
-echo "Test 7: runSolidModel DD -> D rename, GNU sed as 'sed'"
-testRunSolidModel "DD-to-D-sed" "" "sed" "DD" "D"
-
-echo "Test 8: runSolidModel D -> DD rename, GNU sed as 'sed'"
-testRunSolidModel "D-to-DD-sed" "" "sed" "D" "DD"
-
-echo "Test 9: runSolidModel DD -> D rename, GNU sed as 'gsed' (macOS-like)"
-testRunSolidModel "DD-to-D-gsed" "${MACOS_STUB}" "gsed" "DD" "D"
-
-echo "Test 10: runSolidModel D -> DD rename, GNU sed as 'gsed' (macOS-like)"
-testRunSolidModel "D-to-DD-gsed" "${MACOS_STUB}" "gsed" "D" "DD"
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 

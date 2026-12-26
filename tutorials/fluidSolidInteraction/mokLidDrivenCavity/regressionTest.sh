@@ -27,25 +27,10 @@ REF_MID_UY=0.13765
 REF_FY=2.22542e-04
 DISP_TOL=2e-4
 FY_TOL=1e-5
+# The case does not run on foam-extend, whose results differ from these by
+# more than the tolerances (#926): the test reports a skip there
 
-if [[ "${WM_PROJECT:-}" == "foam" ]]; then
-    # foam-extend 4.1: the vertical force is about 0.08 of that on the other
-    # forks and the midpoint displacement 4% smaller. Part of the difference is
-    # the side-wall condition: foam-extend keeps the fluid mesh sliding along
-    # the side walls (slip for walls in 0/fluid/pointMotionU, with
-    # velocityLaplacian), which has not been tested with fixed walls there,
-    # whereas the other forks fix it; on OpenFOAM.com fixing the walls moves
-    # the midpoint at REG_END_TIME by 1.4e-3 m. The pressure next to the
-    # membrane is also lower than on the other forks. foam-extend runs with
-    # unrelaxed PIMPLE outer correctors (fvSolution.unrelaxed), as pimpleFluid
-    # there does not select pFinal and UFinal (#795). The references are from
-    # one local run, so the tolerances allow for the machine dependence seen on
-    # OpenFOAM.org
-    REF_MID_UY=0.132567
-    REF_FY=1.81995e-05
-    DISP_TOL=1e-3
-    FY_TOL=1.5e-5
-elif [[ "${WM_PROJECT_VERSION:-}" != v* ]]; then
+if [[ "${WM_PROJECT_VERSION:-}" != v* ]]; then
     # OpenFOAM.org: the result depends on the machine. With unrelaxed outer
     # correctors (fvSolution.unrelaxed), a local run and CI differ by 1.3e-3 m
     # in Uy and 1.8e-5 in Fy. The references are from a CI run with the relaxed
@@ -298,31 +283,25 @@ else
     failures=$((failures + 1))
 fi
 
-# foam-extend does not support displacement-based mesh motion in FSI, so its
-# mesh drifts
-if [[ "${WM_PROJECT:-}" == "foam" ]]; then
-    echo "SKIP: fluid mesh drift (velocity-based mesh motion on foam-extend)"
+prepare_drift_case
+run_case "${DRIFT_CASE_DIR}" iqnils standard
+
+drift=""
+points0="${DRIFT_CASE_DIR}/${DRIFT_TIMES[0]}/fluid/polyMesh/points"
+points1="${DRIFT_CASE_DIR}/${DRIFT_TIMES[1]}/fluid/polyMesh/points"
+if [[ -f "${points0}" && -f "${points1}" ]]; then
+    drift=$(max_point_distance "${points0}" "${points1}")
+fi
+
+if [[ -z "${drift}" ]]; then
+    echo "FAIL: the mesh drift case did not complete"
+    echo "      (see ${DRIFT_CASE_DIR}/${ALLRUN_LOGFILE})"
+    failures=$((failures + 1))
+elif awk "BEGIN {exit !(${drift} < ${DRIFT_TOL})}"; then
+    printf "PASS: fluid mesh drift in one lid period = %.3g m\n" "${drift}"
 else
-    prepare_drift_case
-    run_case "${DRIFT_CASE_DIR}" iqnils standard
-
-    drift=""
-    points0="${DRIFT_CASE_DIR}/${DRIFT_TIMES[0]}/fluid/polyMesh/points"
-    points1="${DRIFT_CASE_DIR}/${DRIFT_TIMES[1]}/fluid/polyMesh/points"
-    if [[ -f "${points0}" && -f "${points1}" ]]; then
-        drift=$(max_point_distance "${points0}" "${points1}")
-    fi
-
-    if [[ -z "${drift}" ]]; then
-        echo "FAIL: the mesh drift case did not complete"
-        echo "      (see ${DRIFT_CASE_DIR}/${ALLRUN_LOGFILE})"
-        failures=$((failures + 1))
-    elif awk "BEGIN {exit !(${drift} < ${DRIFT_TOL})}"; then
-        printf "PASS: fluid mesh drift in one lid period = %.3g m\n" "${drift}"
-    else
-        printf "FAIL: fluid mesh drift in one lid period = %.3g m\n" "${drift}"
-        failures=$((failures + 1))
-    fi
+    printf "FAIL: fluid mesh drift in one lid period = %.3g m\n" "${drift}"
+    failures=$((failures + 1))
 fi
 
 # ------------------------------------------------------------

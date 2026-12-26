@@ -80,7 +80,7 @@ runApplication createPatch \
 # definition of the benchmark, set by this case's own utility in src
 if [[ "$APPROACH" == "petscSnesPressure" ]]
 then
-    wmake src
+    wmake src || exit 1
     runApplication setAnalyticLand2015FibreField
 else
     runApplication setFibreField

@@ -73,6 +73,18 @@ first candidates are exchanged: the stencil itself is the serial one, walked
 through cell neighbours across processor faces, and the candidates are
 exchanged further out when a walk needs them.
 
+Two more optional entries, common to all the schemes, control the choice of
+the stencil cells. They apply to every stencil, including both sides of a
+material interface:
+
+- `stencilOverSampleFactor` (default `1.5`, at least `1`): the layers of cell
+  neighbours around a face are collected until there are this many times the
+  stencil size of candidates, and the nearest of these are kept.
+- `stencilDistanceTolerance` (default `1e-8`, greater than zero): relative
+  tolerance on the squared distance within which cells count as equally
+  distant. A stencil is enlarged by the cells as distant as its last one,
+  which keeps it symmetric on regular meshes.
+
 ## Representation query
 
 Code outside the reconstruction classes asks

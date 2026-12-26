@@ -72,6 +72,7 @@ where $$r=\sqrt{x^2+y^2}$$ and $$\theta=\tan^{-1}(y/x)$$ are the
 usual polar co-ordinates.
 $$R$$ is the hole radius.
 Stresses in cylindrical coordinates:
+
 $$
 \sigma_r = \frac{T}{2}\left( 1-\frac{a^2}{r^2}\right)
 + \frac{T}{2} \left( 1+\frac{3a^4}{r^4} - \frac{4a^2}{r^2} \right)cos(2\theta),
@@ -88,6 +89,7 @@ $$
 $$
 
 Displacement field in cartesian coordinates:
+
 $$
 u_x = \frac{Ta}{8\mu}\left( \frac{r}{a}(\kappa+1)\cos\theta+\frac{2a}{r}
 \left((1+\kappa)\cos(\theta)+\cos (3\theta)\right)
@@ -197,6 +199,14 @@ for example:
 ./Allrun petscSnes parallel
 ./Allrun highOrder parallel
 ```
+
+`regressionTest.sh` also runs the high-order approach on three processors
+whose processor patches are in a cyclic order: each processor borders the other
+two, and after `decomposePar` the two processor patches of a processor are
+swapped where needed, so that processor 0 lists processor 1 first, processor 1
+lists processor 2 first and processor 2 lists processor 0 first. The run is
+bounded in time, so that an exchange between processors that deadlocks with
+this order fails the test instead of blocking it.
 
 The script also supports pressure-displacement solution options (foam-extend
 only):

@@ -555,26 +555,7 @@ void cellLeastSquares::makeFaceGradStencil(const bool internalFaces) const
     }
 
     // Store face stencils to faceGradStencilPtr_
-    labelList rowSizes(mesh.nFaces(), 0);
-    forAll(faceStencils, faceI)
-    {
-        rowSizes[faceI] = faceStencils[faceI].size();
-    }
-
-    faceGradStencilPtr_.set(new CompactListList<label>(rowSizes));
-    CompactListList<label>& faceGradStencils =
-        autoPtrRef(faceGradStencilPtr_);
-
-    forAll(faceStencils, faceI)
-    {
-        const labelList& src = faceStencils[faceI];
-        labelUList dst = faceGradStencils[faceI];
-
-        forAll(src, cI)
-        {
-            dst[cI] = src[cI];
-        }
-    }
+    faceGradStencilPtr_.set(toCompactListList(faceStencils).ptr());
 }
 
 
@@ -1690,6 +1671,7 @@ void cellLeastSquares::makeStencils() const
         new leastSquaresStencil
         (
             mesh_,
+            dict_,
             haloDepthScale_,
             faceNn,
             cellNn
@@ -2294,6 +2276,7 @@ cellLeastSquares::cellLeastSquares
     (
         dict.lookupOrDefault<scalar>("haloDepthScale", polynomialOrder_*2.5)
     ),
+    dict_(dict),
     weightFunctionCoeffs_(dict.subDict("weightFunctionCoeffs")),
     includePatchInStencils_(includePatchInStencils),
     calcConditionNumber_

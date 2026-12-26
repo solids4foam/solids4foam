@@ -283,7 +283,7 @@ bool thermalLinGeomSolid::evolve()
         solidModel::setCellDisps(DEqn);
 
         // Solve the linear system and store the residual
-        residualNormD = mag(DEqn.solve().initialResidual());
+        residualNormD = solveResidualNorm(DEqn);
 
         // Norms of the D correction and of D
         deltaXNormD =

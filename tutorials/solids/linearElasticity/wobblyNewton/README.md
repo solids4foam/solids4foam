@@ -35,7 +35,8 @@ $$t = 0.36$$ s using a time-step of $$\Delta t = 0.01$$ s. The body force is
 set through the `g` field as $$(0, 9.81, 0)$$ m/s$$^2$$.
 
 ![Figure 1: Input geometry and computational
-mesh](images/wobblyNewton-geometry-mesh.png)**Figure 1: Input geometry (left) and computational mesh (right)**
+mesh](images/wobblyNewton-geometry-mesh.png)
+**Figure 1: Input geometry (left) and computational mesh (right)**
 
 ```note
 The mesh density does not capture all geometry features, which is acceptable
@@ -53,7 +54,8 @@ lower part of the geometry while the flexible Newton-shaped body undergoes a
 transient oscillating displacement under the applied gravitational (body) force.
 
 ![Figure 2: Deformed geometry coloured by displacement
-magnitude](images/wobblyNewton-results.png)**Figure 2: Deformed geometry coloured by displacement magnitude; deformation is
+magnitude](images/wobblyNewton-results.png)
+**Figure 2: Deformed geometry coloured by displacement magnitude; deformation is
 scaled**
 
 The `solidPointDisplacement` function object records the displacement of a

@@ -476,8 +476,16 @@ namespace
 
         forAll(includePatchInStencils, patchI)
         {
+            // solidSpringDashpot reports that it fixes the value, but it is a
+            // Robin condition: its value uses the stress of the previous
+            // evaluation. Extrapolating to it, as to a traction patch, keeps
+            // the high-order residual a function of the cell unknowns only
             includePatchInStencils[patchI] =
-                field.boundaryField()[patchI].fixesValue();
+                field.boundaryField()[patchI].fixesValue()
+             && !Foam::isA<Foam::solidSpringDashpotFvPatchVectorField>
+                (
+                    field.boundaryField()[patchI]
+                );
         }
 
         return includePatchInStencils;
@@ -1342,7 +1350,7 @@ Foam::solidModel::solidModel
     meshPtr_
     (
         meshOwnerPtr_.valid()
-      ? meshOwnerPtr_.ptr()
+      ? &meshOwnerPtr_()
       : &const_cast<dynamicFvMesh&>(runTime.lookupObject<dynamicFvMesh>(region))
     ),
     dualMeshPtr_(),
@@ -1658,6 +1666,10 @@ Foam::solidModel::solidModel
             (
                 D_.boundaryField()[patchI]
             )
+         || isA<normalDisplacementZeroShearFvPatchVectorField>
+            (
+                D_.boundaryField()[patchI]
+            )
          || isA<solidSpringDashpotFvPatchVectorField>
             (
                 D_.boundaryField()[patchI]
@@ -1680,6 +1692,10 @@ Foam::solidModel::solidModel
                 DD_.boundaryField()[patchI]
             )
          || isA<fixedDisplacementZeroShearFvPatchVectorField>
+            (
+                DD_.boundaryField()[patchI]
+            )
+         || isA<normalDisplacementZeroShearFvPatchVectorField>
             (
                 DD_.boundaryField()[patchI]
             )
@@ -4331,7 +4347,7 @@ Foam::tmp<Foam::volScalarField> Foam::solidModel::shearModulus() const
 
 void Foam::solidModel::end()
 {
-    solidProperties_.IOobject::rename
+    solidProperties_.rename
     (
         solidProperties().IOobject::name() + ".withDefaultValues"
     );
@@ -4339,7 +4355,7 @@ void Foam::solidModel::end()
 
     if (!thermalPtr_.empty())
     {
-        thermal().IOobject::rename
+        thermal().rename
         (
             thermal().IOobject::name() + ".withDefaultValues"
         );

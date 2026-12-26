@@ -18,6 +18,7 @@ License
 \*---------------------------------------------------------------------------*/
 
 #include "cellLeastSquares.H"
+#include "exchangeProcessorPatchFields.H"
 
 namespace Foam
 {
@@ -129,27 +130,6 @@ Type cellLeastSquares::evaluateAtPoint
     }
 
     return value;
-}
-
-
-template<class Type>
-void cellLeastSquares::exchangeProcessorPatchField
-(
-    const processorFvPatch& procPatch,
-    const Field<Type>& sendField,
-    Field<Type>& receiveField
-) const
-{
-    if (Pstream::myProcNo() < procPatch.neighbProcNo())
-    {
-        procPatch.send(Pstream::commsTypes::blocking, sendField);
-        procPatch.receive(Pstream::commsTypes::blocking, receiveField);
-    }
-    else
-    {
-        procPatch.receive(Pstream::commsTypes::blocking, receiveField);
-        procPatch.send(Pstream::commsTypes::blocking, sendField);
-    }
 }
 
 
@@ -545,7 +525,11 @@ void cellLeastSquares::fGrad
     }
 
     // Average owner-side reconstructions across processor patches. The face
-    // quadrature object guarantees the same point order on both sides.
+    // quadrature object guarantees the same point order on both sides. The
+    // reconstructions of all processor patches are evaluated first, and then
+    // exchanged together
+
+    List<Field<GradType>> sendGrads(mesh.boundary().size());
 
     forAll(mesh.boundary(), patchI)
     {
@@ -556,8 +540,6 @@ void cellLeastSquares::fGrad
             continue;
         }
 
-        const processorFvPatch& procPatch =
-            refCast<const processorFvPatch>(patch);
         const labelUList& faceCells = patch.faceCells();
         const label patchStart = patch.patch().start();
 
@@ -568,11 +550,8 @@ void cellLeastSquares::fGrad
             nValues += faceQuadPoints[faceI].size();
         }
 
-        Field<GradType> sendGrad
-        (
-            nValues,
-            pTraits<GradType>::zero
-        );
+        Field<GradType>& sendGrad = sendGrads[patchI];
+        sendGrad.setSize(nValues, pTraits<GradType>::zero);
 
         label sendI = 0;
         forAll(patch, patchFaceI)
@@ -595,9 +574,23 @@ void cellLeastSquares::fGrad
                 ++sendI;
             }
         }
+    }
 
-        Field<GradType> receiveGrad(nValues);
-        exchangeProcessorPatchField(procPatch, sendGrad, receiveGrad);
+    List<Field<GradType>> receiveGrads;
+    exchangeProcessorPatchFields(mesh, sendGrads, receiveGrads);
+
+    forAll(mesh.boundary(), patchI)
+    {
+        const fvPatch& patch = mesh.boundary()[patchI];
+
+        if (!isA<processorFvPatch>(patch))
+        {
+            continue;
+        }
+
+        const label patchStart = patch.patch().start();
+        const Field<GradType>& sendGrad = sendGrads[patchI];
+        const Field<GradType>& receiveGrad = receiveGrads[patchI];
 
         label start = 0;
         forAll(patch, patchFaceI)

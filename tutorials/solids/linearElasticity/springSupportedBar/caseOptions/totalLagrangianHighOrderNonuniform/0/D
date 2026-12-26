@@ -1,0 +1,90 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volVectorField;
+    object      D;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dimensions      [0 1 0 0 0 0 0];
+
+internalField   uniform (0 0 0);
+
+// The loads of the exact solution D = a + H & X given in the README
+boundaryField
+{
+    springEnd
+    {
+        type            solidSpringDashpot;
+        kNormal         uniform 1e8;    // [Pa/m]
+        kTangential     uniform 2e7;    // [Pa/m]
+        cNormal         uniform 1e7;    // [Pa s/m]
+        cTangential     uniform 3e6;    // [Pa s/m]
+        traction        nonuniform List<vector>
+        9
+        (
+            (16992.5946221 8126.41301719 -6427.9519995)
+            (21115.0155637 7611.11039949 -5912.6493818)
+            (25237.4365052 7095.80778179 -5397.3467641)
+            (14931.3841513 8899.36694374 -7458.55723489)
+            (19053.8050929 8384.06432604 -6943.2546172)
+            (23176.2260345 7868.76170834 -6427.9519995)
+            (12870.1736805 9672.32087029 -8489.16247029)
+            (16992.5946221 9157.01825259 -7973.85985259)
+            (21115.0155637 8641.71563489 -7458.55723489)
+        );
+        value           uniform (0 0 0);
+    }
+    loadedEnd
+    {
+        type            solidTraction;
+        useUndeformedArea yes;
+        traction        uniform (4512.02377166 2239.91195846 -1512.93484769);
+        pressure        uniform 0;
+        value           uniform (0 0 0);
+    }
+    yMin
+    {
+        type            solidTraction;
+        useUndeformedArea yes;
+        traction        uniform (-2207.73167551 -89.9319157935 -969.719002725);
+        pressure        uniform 0;
+        value           uniform (0 0 0);
+    }
+    yMax
+    {
+        type            solidTraction;
+        useUndeformedArea yes;
+        traction        uniform (2207.73167551 89.9319157935 969.719002725);
+        pressure        uniform 0;
+        value           uniform (0 0 0);
+    }
+    zMin
+    {
+        type            solidTraction;
+        useUndeformedArea yes;
+        traction        uniform (1478.92943773 -975.482664705 655.296465049);
+        pressure        uniform 0;
+        value           uniform (0 0 0);
+    }
+    zMax
+    {
+        type            solidTraction;
+        useUndeformedArea yes;
+        traction        uniform (-1478.92943773 975.482664705 -655.296465049);
+        pressure        uniform 0;
+        value           uniform (0 0 0);
+    }
+}
+
+// ************************************************************************* //

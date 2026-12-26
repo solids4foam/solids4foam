@@ -43,15 +43,15 @@ LIFT_MIN=0.005
 LIFT_MAX=0.012
 
 SHORT_END_TIME=8
+# Cells of the short channel (5461 in the full channel)
+SHORT_CELLS=3781
 SHORT_DRAG_MIN=0.623
 SHORT_DRAG_MAX=0.626
 SHORT_LIFT_MIN=0.020
 SHORT_LIFT_MAX=0.030
 
 # newtonIcoFluid: the same force bands as pimpleFluid (OpenFOAM-v2512:
-# final drag 0.624061, lift 0.0266206). With foam-extend the wake does not
-# reverse the outlet flow (issue #733); the lower lift limit there is to be
-# confirmed with this newtonIcoFluid by the foam-extend CI
+# final drag 0.624061, lift 0.0266206)
 NEWTON_DRAG_MIN=${SHORT_DRAG_MIN}
 NEWTON_DRAG_MAX=${SHORT_DRAG_MAX}
 NEWTON_LIFT_MIN=${SHORT_LIFT_MIN}
@@ -67,14 +67,26 @@ NEWTON_LIFT_MAX=${SHORT_LIFT_MAX}
 # whatever the outlet condition (issue #773).
 # newtonIcoFluid: peak backflow flux, -sum(phi < 0)/sum(phi > 0), 0.847%,
 # against 0.92% with zero gradient (OpenFOAM-v2512).
-# With foam-extend the wake does not reverse the outlet flow, for either
-# outlet or fluid model, so the backflow checks are skipped there (issue
-# #733)
 SHORT_ENERGY_BACKFLOW_MIN=1.2e-05
 SHORT_ENERGY_BACKFLOW_MAX=2.5e-05
 NEWTON_BACKFLOW_MIN=0.0080
 NEWTON_BACKFLOW_MAX=0.0089
 NEWTON_MAX_ITERATIONS=6
+
+# foam-extend-4.1 gives slightly more backflow and drag than OpenFOAM, on the
+# same mesh and with both fluid models. The cause is not known (issue #733):
+# - pimpleFluid: peak kinetic energy influx 2.46e-05, against 4.18e-05 with
+#   zero gradient; final drag 0.625366, lift 0.0248291 (in the bands above)
+# - newtonIcoFluid: peak backflow flux 0.890%, against 1.03% with zero
+#   gradient; final drag 0.625976, lift 0.0257922
+if [[ "$(solids4Foam::foamFlavour)" == "foamextend" ]]; then
+    SHORT_ENERGY_BACKFLOW_MIN=1.8e-05
+    SHORT_ENERGY_BACKFLOW_MAX=3.3e-05
+    NEWTON_DRAG_MIN=0.624
+    NEWTON_DRAG_MAX=0.627
+    NEWTON_BACKFLOW_MIN=0.0084
+    NEWTON_BACKFLOW_MAX=0.0094
+fi
 
 # shortOutletPressure against shortOutletPressureBeta0: peak backflow flux
 # 0.944% against 0.995%, and peak kinetic energy influx 3.13e-05 against
@@ -86,7 +98,6 @@ PRESSURE_BACKFLOW_REDUCTION_MIN=0.025
 PRESSURE_ENERGY_REDUCTION_MIN=0.075
 
 ALLRUN_LOGFILE="log.Allrun"
-FOAM_FLAVOUR=$(solids4Foam::foamFlavour)
 
 echo "============================================================"
 echo "cylinderInChannel regression test"
@@ -443,6 +454,23 @@ check_end_time() {
     fi
 }
 
+# Cells of the mesh the solver used
+check_mesh() {
+    local name=$1
+    local expected=$2
+    local cells
+
+    cells=$(sed -n 's/.*nCells:[[:space:]]*\([0-9]*\).*/\1/p' \
+        "${REGRESSION_ROOT}/${name}/constant/polyMesh/owner" 2> /dev/null \
+        | head -n 1 || true)
+    if [[ "${cells}" == "${expected}" ]]; then
+        echo "PASS: ${name}: ${cells} cells"
+    else
+        echo "FAIL: ${name}: '${cells}' cells, expected ${expected}"
+        failures=$((failures + 1))
+    fi
+}
+
 clean_case() {
     local name=$1
 
@@ -466,18 +494,14 @@ fi
 # ------------------------------------------------------------
 
 if run_case shortOutlet "${SHORT_END_TIME}" shortOutlet pimpleFluid; then
+    check_mesh shortOutlet "${SHORT_CELLS}"
     check_end_time shortOutlet "${SHORT_END_TIME}"
     check_forces shortOutlet "${SHORT_DRAG_MIN}" "${SHORT_DRAG_MAX}" \
         "${SHORT_LIFT_MIN}" "${SHORT_LIFT_MAX}"
-    if [[ "${FOAM_FLAVOUR}" == "foamextend" ]]; then
-        echo "SKIP: shortOutlet: peak outlet energy backflow: no backflow" \
-            "with foam-extend (issue #733)"
-    else
-        check_range "shortOutlet: peak outlet energy backflow" \
-            "$(peak_over_times "${REGRESSION_ROOT}/shortOutlet" \
-            outlet_energy_backflow || true)" \
-            "${SHORT_ENERGY_BACKFLOW_MIN}" "${SHORT_ENERGY_BACKFLOW_MAX}"
-    fi
+    check_range "shortOutlet: peak outlet energy backflow" \
+        "$(peak_over_times "${REGRESSION_ROOT}/shortOutlet" \
+        outlet_energy_backflow || true)" \
+        "${SHORT_ENERGY_BACKFLOW_MIN}" "${SHORT_ENERGY_BACKFLOW_MAX}"
     clean_case shortOutlet
 fi
 
@@ -489,18 +513,14 @@ NEWTON_CASE_DIR="${REGRESSION_ROOT}/shortOutletNewton"
 
 if run_case shortOutletNewton "${SHORT_END_TIME}" \
     shortOutlet newtonIcoFluid; then
+    check_mesh shortOutletNewton "${SHORT_CELLS}"
     check_end_time shortOutletNewton "${SHORT_END_TIME}"
     check_forces shortOutletNewton "${NEWTON_DRAG_MIN}" \
         "${NEWTON_DRAG_MAX}" "${NEWTON_LIFT_MIN}" "${NEWTON_LIFT_MAX}"
-    if [[ "${FOAM_FLAVOUR}" == "foamextend" ]]; then
-        echo "SKIP: shortOutletNewton: peak outlet backflow: no backflow" \
-            "with foam-extend (issue #733)"
-    else
-        check_range "shortOutletNewton: peak outlet backflow" \
-            "$(peak_over_times "${NEWTON_CASE_DIR}" outlet_backflow \
-            || true)" \
-            "${NEWTON_BACKFLOW_MIN}" "${NEWTON_BACKFLOW_MAX}"
-    fi
+    check_range "shortOutletNewton: peak outlet backflow" \
+        "$(peak_over_times "${NEWTON_CASE_DIR}" outlet_backflow \
+        || true)" \
+        "${NEWTON_BACKFLOW_MIN}" "${NEWTON_BACKFLOW_MAX}"
     check_range "shortOutletNewton: max Newton iterations per step" \
         "$(max_newton_iterations "${NEWTON_CASE_DIR}/log.solids4Foam")" \
         1 "${NEWTON_MAX_ITERATIONS}"
@@ -549,6 +569,7 @@ pressure_ran=true
 for name in shortOutletPressure shortOutletPressureBeta0; do
     if run_case "${name}" "${SHORT_END_TIME}" \
         shortOutlet backflowPressure pimpleFluid; then
+        check_mesh "${name}" "${SHORT_CELLS}"
         check_end_time "${name}" "${SHORT_END_TIME}"
         check_forces "${name}" "${SHORT_DRAG_MIN}" "${SHORT_DRAG_MAX}" \
             "${SHORT_LIFT_MIN}" "${SHORT_LIFT_MAX}"
@@ -558,25 +579,20 @@ for name in shortOutletPressure shortOutletPressureBeta0; do
 done
 
 if [[ "${pressure_ran}" == "true" ]]; then
-    if [[ "${FOAM_FLAVOUR}" == "foamextend" ]]; then
-        echo "SKIP: shortOutletPressure: backflow reductions: no backflow" \
-            "with foam-extend (issue #733)"
-    else
-        stabilised_dir="${REGRESSION_ROOT}/shortOutletPressure"
-        reference_dir="${REGRESSION_ROOT}/shortOutletPressureBeta0"
-        check_reduction "shortOutletPressure: peak backflow reduction" \
-            "$(peak_over_times "${stabilised_dir}" outlet_backflow \
-            || true)" \
-            "$(peak_over_times "${reference_dir}" outlet_backflow \
-            || true)" \
-            "${PRESSURE_BACKFLOW_REDUCTION_MIN}"
-        check_reduction "shortOutletPressure: peak energy backflow reduction" \
-            "$(peak_over_times "${stabilised_dir}" outlet_energy_backflow \
-            || true)" \
-            "$(peak_over_times "${reference_dir}" outlet_energy_backflow \
-            || true)" \
-            "${PRESSURE_ENERGY_REDUCTION_MIN}"
-    fi
+    stabilised_dir="${REGRESSION_ROOT}/shortOutletPressure"
+    reference_dir="${REGRESSION_ROOT}/shortOutletPressureBeta0"
+    check_reduction "shortOutletPressure: peak backflow reduction" \
+        "$(peak_over_times "${stabilised_dir}" outlet_backflow \
+        || true)" \
+        "$(peak_over_times "${reference_dir}" outlet_backflow \
+        || true)" \
+        "${PRESSURE_BACKFLOW_REDUCTION_MIN}"
+    check_reduction "shortOutletPressure: peak energy backflow reduction" \
+        "$(peak_over_times "${stabilised_dir}" outlet_energy_backflow \
+        || true)" \
+        "$(peak_over_times "${reference_dir}" outlet_energy_backflow \
+        || true)" \
+        "${PRESSURE_ENERGY_REDUCTION_MIN}"
     clean_case shortOutletPressure
     clean_case shortOutletPressureBeta0
 fi

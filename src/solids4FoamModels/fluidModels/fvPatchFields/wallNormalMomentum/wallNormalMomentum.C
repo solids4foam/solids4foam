@@ -58,6 +58,23 @@ namespace
 // fitted together (45 degrees, the criterion of the newtonIcoFluid wall fits)
 const scalar sharpEdgeCos = 0.7;
 
+// Limits of the coefficient sum of the wall-face fits (see filterFactor): the
+// largest, over the points of the face, of the sum of the magnitudes of the
+// coefficients of the face values in the estimate at the point. It is one for
+// a mean with positive weights, 4 for the quadratic fit along a row of faces
+// of the same size on one side of the edge, and 7 at a corner of two such
+// rows. At a corner from which the faces halve in size in both directions it
+// is 16: up to this value the fit is used as it is. It is not used above
+// twice this value
+const scalar maxFullCoeffSum = 16;
+const scalar maxCoeffSum = 32;
+
+// Damping of the second derivatives in the fit that replaces the quadratic
+// one, relative to the weighted sum of squares of the quadratic terms. Along
+// a row of faces of the same size on one side of the edge, one tenth of the
+// sum of squares of the quadratic term is independent of the linear one
+const scalar secondDerivativeDamping = 0.01;
+
 
 // Synchronise the values of the patch points across processor and cyclic
 // boundaries
@@ -91,21 +108,19 @@ void syncPatchPoints
 
 // Factorise the small dense matrix A by Gaussian elimination with partial
 // pivoting: A is overwritten by the eliminated (upper triangular) matrix,
-// pivotRow[k] is the row swapped with row k, factors[i*n + k] the multiple
-// of row k subtracted from row i, and pivots the magnitude of each pivot
+// pivotRow[k] is the row swapped with row k, and factors[i*n + k] the
+// multiple of row k subtracted from row i
 void factoriseSmallSystem
 (
     scalarSquareMatrix& A,
     labelList& pivotRow,
-    scalarList& factors,
-    scalarList& pivots
+    scalarList& factors
 )
 {
     const label n = A.n();
     pivotRow.setSize(n);
     factors.setSize(n*n);
     factors = 0;
-    pivots.setSize(n);
 
     for (label k = 0; k < n; ++k)
     {
@@ -127,8 +142,6 @@ void factoriseSmallSystem
                 Swap(A[k][j], A[pivot][j]);
             }
         }
-
-        pivots[k] = mag(A[k][k]);
 
         for (label i = k + 1; i < n; ++i)
         {
@@ -179,6 +192,220 @@ List<vector> solveFactorisedSystem
     }
 
     return x;
+}
+
+
+// The coefficients rows[p][s] of the value of stencil point s in the estimate
+// p of a weighted least-squares fit with the terms use of basis (x, y, x^2/2,
+// x*y, y^2/2 at each stencil point). Estimate p is the sum of the fitted terms
+// times functionals[p]. Terms without data (e.g. of the empty direction of a
+// 2-D mesh) are left out. With damping, the squared magnitude of the second
+// derivative tensor times damping times the weighted sum of squares of
+// (x^2 + y^2)/2 is added to the sum of squares that is minimised: this does
+// not depend on the directions of x and y, and linear fields are still fitted
+// exactly. Returns false if the data do not determine the terms
+bool leastSquaresCoeffs
+(
+    const List<FixedList<scalar, 5>>& basis,
+    const scalarList& w,
+    const FixedList<bool, 5>& use,
+    const scalar damping,
+    const List<FixedList<scalar, 5>>& functionals,
+    List<scalarList>& rows
+)
+{
+    FixedList<scalar, 5> diag;
+    scalar maxDiag = VSMALL;
+    for (label i = 0; i < 5; ++i)
+    {
+        diag[i] = 0;
+        forAll(basis, s)
+        {
+            diag[i] += w[s]*sqr(basis[s][i]);
+        }
+        maxDiag = max(maxDiag, diag[i]);
+    }
+
+    const scalar penalty = damping*(diag[2] + 0.5*diag[3] + diag[4]);
+
+    // Terms used, scaled so that the diagonal of the normal matrix is one
+    DynamicList<label> terms(5);
+    DynamicList<scalar> scale(5);
+    for (label i = 0; i < 5; ++i)
+    {
+        if (use[i] && diag[i] >= 1e-10*maxDiag)
+        {
+            if (i > 1)
+            {
+                diag[i] += (i == 3 ? 2 : 1)*penalty;
+            }
+
+            terms.append(i);
+            scale.append(1.0/Foam::sqrt(diag[i]));
+        }
+    }
+
+    const label n = terms.size();
+    if (n == 0)
+    {
+        return false;
+    }
+
+    scalarSquareMatrix L(n, 0.0);
+    for (label i = 0; i < n; ++i)
+    {
+        for (label j = 0; j < i; ++j)
+        {
+            forAll(basis, s)
+            {
+                L[i][j] += w[s]*basis[s][terms[i]]*basis[s][terms[j]];
+            }
+            L[i][j] *= scale[i]*scale[j];
+            L[j][i] = L[i][j];
+        }
+        L[i][i] = 1;
+    }
+
+    // Cholesky factorisation, L & L.T(). The largest remaining diagonal value
+    // is taken at each step, so that matrices that are singular to round-off
+    // are recognised
+    for (label k = 0; k < n; ++k)
+    {
+        label pivot = k;
+        for (label i = k + 1; i < n; ++i)
+        {
+            if (L[i][i] > L[pivot][pivot])
+            {
+                pivot = i;
+            }
+        }
+
+        if (L[pivot][pivot] < 1e-12)
+        {
+            return false;
+        }
+
+        if (pivot != k)
+        {
+            Swap(terms[k], terms[pivot]);
+            Swap(scale[k], scale[pivot]);
+            for (label j = 0; j < n; ++j)
+            {
+                Swap(L[k][j], L[pivot][j]);
+            }
+            for (label i = 0; i < n; ++i)
+            {
+                Swap(L[i][k], L[i][pivot]);
+            }
+        }
+
+        L[k][k] = Foam::sqrt(L[k][k]);
+        for (label i = k + 1; i < n; ++i)
+        {
+            L[i][k] /= L[k][k];
+        }
+        for (label i = k + 1; i < n; ++i)
+        {
+            for (label j = k + 1; j < n; ++j)
+            {
+                L[i][j] -= L[i][k]*L[j][k];
+            }
+        }
+    }
+
+    rows.setSize(functionals.size());
+    forAll(functionals, p)
+    {
+        scalarList y(n, 0.0);
+        for (label i = 0; i < n; ++i)
+        {
+            y[i] = functionals[p][terms[i]]*scale[i];
+            for (label k = 0; k < i; ++k)
+            {
+                y[i] -= L[i][k]*y[k];
+            }
+            y[i] /= L[i][i];
+        }
+        for (label i = n - 1; i >= 0; --i)
+        {
+            for (label k = i + 1; k < n; ++k)
+            {
+                y[i] -= L[k][i]*y[k];
+            }
+            y[i] /= L[i][i];
+        }
+
+        rows[p].setSize(basis.size());
+        forAll(basis, s)
+        {
+            rows[p][s] = 0;
+            for (label i = 0; i < n; ++i)
+            {
+                rows[p][s] += w[s]*basis[s][terms[i]]*scale[i]*y[i];
+            }
+        }
+    }
+
+    return true;
+}
+
+
+// The coefficient sum of estimates with the coefficients rows of the
+// differences between the values of the stencil faces and that of the face:
+// the largest sum of magnitudes, including the coefficient of the face
+scalar coefficientSum(const List<scalarList>& rows)
+{
+    scalar result = 1;
+
+    forAll(rows, p)
+    {
+        scalar total = 0;
+        scalar magTotal = 0;
+        forAll(rows[p], s)
+        {
+            total += rows[p][s];
+            magTotal += mag(rows[p][s]);
+        }
+        result = max(result, magTotal + mag(1.0 - total));
+    }
+
+    return result;
+}
+
+
+// Filter factor of a fit with the given coefficient sum: one up to
+// maxFullCoeffSum, zero from maxCoeffSum, with a continuous derivative
+scalar filterFactor(const scalar coeffSum)
+{
+    const scalar x =
+        min
+        (
+            max
+            (
+                (maxCoeffSum - coeffSum)/(maxCoeffSum - maxFullCoeffSum),
+                scalar(0)
+            ),
+            scalar(1)
+        );
+
+    return sqr(x)*(3.0 - 2.0*x);
+}
+
+
+// The values of the terms (x, y, x^2/2, x*y, y^2/2) in the estimate at a
+// point of a face, given its coordinates (x, y) and those of the two face
+// edges at the point (xa, ya, xb, yb): the mean of the face value and the fit
+// at twice the offset, without the cross term along the face edges
+FixedList<scalar, 5> estimateFunctional(const FixedList<scalar, 6>& c)
+{
+    FixedList<scalar, 5> v;
+    v[0] = c[0];
+    v[1] = c[1];
+    v[2] = sqr(c[0]) - 0.25*c[2]*c[4];
+    v[3] = 2*c[0]*c[1] - 0.25*(c[2]*c[5] + c[3]*c[4]);
+    v[4] = sqr(c[1]) - 0.25*c[3]*c[5];
+
+    return v;
 }
 
 
@@ -406,23 +633,19 @@ struct faceFit
     labelList pivotRow;
     scalarList factors;
 
-    //- The faces do not determine the fit: linear extrapolation instead,
-    //  from the face and its points that are not on an edge
-    bool deficient;
-    FixedList<vector, 2> e;
-    FixedList<scalar, 2> lambda;
-    scalar hf;
-    vector e1;
-    vector e2;
+    //- Coefficient sum of the quadratic fit (GREAT if the faces do not
+    //  determine it), and its filter factor
+    scalar coeffSum;
+    scalar factor;
+
+    //- With a filter factor below one: the coefficients of the stencil faces
+    //  in the filtered estimate at each point of the face
+    List<scalarList> rows;
 
     //- At each point of the face: whether it is on an edge or a sharp
-    //  edge, whether it is on neither (the points of the linear
-    //  extrapolation), its offset from the face centre, its scaled
-    //  tangential coordinates and those of the face edges at the point (x,
-    //  y, xa, ya, xb, yb), and the weight of its estimate
+    //  edge, its scaled tangential coordinates and those of the face edges at
+    //  the point (x, y, xa, ya, xb, yb), and the weight of its estimate
     boolList edge;
-    boolList other;
-    List<vector> r;
     List<FixedList<scalar, 6>> coords;
     scalarList weights;
 };
@@ -446,6 +669,212 @@ bool hasEdgePoint
     }
 
     return false;
+}
+
+
+// The filter factor of the quadratic fit of a face and, if it is below one,
+// the coefficients of the filtered estimates.
+//
+// The faces do not always determine the quadratic fit: e.g. across a stencil
+// that is two faces wide, on one side of a sharp edge, the quadratic term is
+// proportional to the linear one, and on faces that are slightly distorted
+// its coefficient is large and depends on the distortion only. The
+// coefficient sum of the estimates measures this: it is the largest ratio of
+// the estimate to the face values, does not depend on the tangential basis,
+// and varies continuously with the geometry for a given stencil. The
+// estimates are therefore
+//     f1*q1 + (1 - f1)*(f2*q2 + (1 - f2)*(f3*q3 + (1 - f3)*q4))
+// with f1, f2 and f3 the filter factors of the first three of: the quadratic
+// fit, the same fit with damped second derivatives (leastSquaresCoeffs), and
+// the same two fits along the direction in which the stencil is widest (its
+// principal axis). The third and fourth are used only where the faces do not
+// determine the linear terms, e.g. a single row of faces between two sharp
+// edges. If a tangential axis is along such a row, the terms of the other axis
+// have no data, and the first two are already the fits along the row: f2 is
+// then one, so that the estimates do not depend on the axes. All of the fits
+// reproduce a constant field, and the first two a linear one. A face without a
+// stencil has its face value
+void filterFaceFit
+(
+    const vectorField& Cf,
+    const vectorField& Sf,
+    const pointField& points,
+    const face& f,
+    const scalar hf,
+    const vector& e1,
+    const vector& e2,
+    faceFit& fit
+)
+{
+    const label nStencil = fit.stencil.size();
+    const vector& C = Cf[fit.faceI];
+    const vector n(Sf[fit.faceI]/mag(Sf[fit.faceI]));
+
+    fit.coeffSum = GREAT;
+    fit.factor = 0;
+    fit.rows.setSize(0);
+
+    // Basis functions of the stencil faces, their weights, and the values of
+    // the terms in the estimates at the edge points
+    List<FixedList<scalar, 5>> basis(nStencil);
+    scalarList w(nStencil);
+    symmTensor M(symmTensor::zero);
+
+    forAll(fit.stencil, s)
+    {
+        const vector r(Cf[fit.stencil[s]] - C);
+        const scalar x = (r & e1)/hf;
+        const scalar y = (r & e2)/hf;
+        const vector rt(x*e1 + y*e2);
+
+        w[s] = 1.0/max(sqr(x) + sqr(y), VSMALL);
+        basis[s][0] = x;
+        basis[s][1] = y;
+        basis[s][2] = 0.5*sqr(x);
+        basis[s][3] = x*y;
+        basis[s][4] = 0.5*sqr(y);
+        M += w[s]*sqr(rt);
+    }
+
+    DynamicList<label> edgePoints(f.size());
+    forAll(f, fp)
+    {
+        if (fit.edge[fp])
+        {
+            edgePoints.append(fp);
+        }
+    }
+
+    List<FixedList<scalar, 5>> functionals(edgePoints.size());
+    forAll(edgePoints, p)
+    {
+        functionals[p] = estimateFunctional(fit.coords[edgePoints[p]]);
+    }
+
+    FixedList<bool, 5> use;
+    use = true;
+    List<scalarList> rows;
+
+    if (nStencil && leastSquaresCoeffs(basis, w, use, 0, functionals, rows))
+    {
+        fit.coeffSum = coefficientSum(rows);
+        fit.factor = filterFactor(fit.coeffSum);
+    }
+
+    if (fit.factor >= 1)
+    {
+        return;
+    }
+
+    fit.rows.setSize(f.size());
+    forAll(fit.rows, fp)
+    {
+        fit.rows[fp].setSize(nStencil);
+        fit.rows[fp] = 0;
+    }
+
+    if (nStencil == 0)
+    {
+        return;
+    }
+
+    if (fit.factor > 0)
+    {
+        // With the factorised matrix of the unfiltered fit, so that the
+        // filtered estimates tend to it as the factor tends to one
+        forAll(edgePoints, p)
+        {
+            List<vector> v(5, vector::zero);
+            for (label i = 0; i < 5; ++i)
+            {
+                if (fit.kept[i])
+                {
+                    v[i].x() = functionals[p][i];
+                }
+            }
+
+            const List<vector> y
+            (
+                solveFactorisedSystem(fit.A, fit.pivotRow, fit.factors, v)
+            );
+
+            forAll(fit.stencil, s)
+            {
+                for (label i = 0; i < 5; ++i)
+                {
+                    if (fit.kept[i])
+                    {
+                        fit.rows[edgePoints[p]][s] +=
+                            fit.factor*fit.wBasis[s][i]*y[i].x();
+                    }
+                }
+            }
+        }
+    }
+
+    // Whether the stencil is a row along one of the axes
+    const bool oneDirection = !(fit.kept[0] && fit.kept[1]);
+
+    // The part of the estimates left to the fits below
+    scalar remainder = 1.0 - fit.factor;
+
+    for (label level = 1; level < 4 && remainder > 0; ++level)
+    {
+        if (level == 2)
+        {
+            // Along the principal axis of the stencil from here
+            FixedList<vector, 2> e;
+            FixedList<scalar, 2> lambda;
+            tangentialEigen(M, n, e, lambda);
+
+            forAll(fit.stencil, s)
+            {
+                const scalar x = ((Cf[fit.stencil[s]] - C) & e[0])/hf;
+                basis[s] = scalar(0);
+                basis[s][0] = x;
+                basis[s][2] = 0.5*sqr(x);
+            }
+
+            forAll(edgePoints, p)
+            {
+                const label fp = edgePoints[p];
+                const point& pt = points[f[fp]];
+
+                FixedList<scalar, 6> c;
+                c = scalar(0);
+                c[0] = ((pt - C) & e[0])/hf;
+                c[2] = ((points[f[f.rcIndex(fp)]] - pt) & e[0])/hf;
+                c[4] = ((points[f[f.fcIndex(fp)]] - pt) & e[0])/hf;
+                functionals[p] = estimateFunctional(c);
+            }
+
+            use = false;
+            use[0] = true;
+            use[2] = true;
+        }
+
+        const scalar damping = level == 2 ? 0 : secondDerivativeDamping;
+
+        if (!leastSquaresCoeffs(basis, w, use, damping, functionals, rows))
+        {
+            continue;
+        }
+
+        const scalar factor =
+            (level == 1 && oneDirection) || level == 3
+          ? scalar(1)
+          : filterFactor(coefficientSum(rows));
+
+        forAll(edgePoints, p)
+        {
+            forAll(fit.stencil, s)
+            {
+                fit.rows[edgePoints[p]][s] += remainder*factor*rows[p][s];
+            }
+        }
+
+        remainder *= 1.0 - factor;
+    }
 }
 
 
@@ -560,16 +989,13 @@ void makeFaceFit
     {
         maxDiag = max(maxDiag, A[i][i]);
     }
-    label nKept = 0;
-    scalar diag[5];
+
     for (label i = 0; i < 5; ++i)
     {
-        diag[i] = A[i][i];
-        fit.kept[i] = true;
+        fit.kept[i] = A[i][i] >= 1e-10*maxDiag;
 
-        if (A[i][i] < 1e-10*maxDiag)
+        if (!fit.kept[i])
         {
-            fit.kept[i] = false;
             for (label j = 0; j < 5; ++j)
             {
                 A[i][j] = 0;
@@ -580,34 +1006,13 @@ void makeFaceFit
         else
         {
             A[i][i] += 1e-12*maxDiag;
-            ++nKept;
         }
     }
 
-    scalarList pivots;
-    factoriseSmallSystem(A, fit.pivotRow, fit.factors, pivots);
+    factoriseSmallSystem(A, fit.pivotRow, fit.factors);
     fit.A = A;
 
-    // The faces do not determine the fit (e.g. too few faces on the side of
-    // a sharp edge): linear extrapolation from the face value and the
-    // values at the other points of the face instead
-    fit.deficient =
-        (stencil.size() < nKept || !(fit.kept[0] || fit.kept[1]));
-    for (label i = 0; i < 5; ++i)
-    {
-        if (fit.kept[i] && pivots[i] < 1e-8*diag[i])
-        {
-            fit.deficient = true;
-        }
-    }
-
-    symmTensor M(symmTensor::zero);
-    fit.hf = hf;
-    fit.e1 = e1;
-    fit.e2 = e2;
     fit.edge.setSize(f.size());
-    fit.other.setSize(f.size());
-    fit.r.setSize(f.size());
     fit.coords.setSize(f.size());
     fit.weights.setSize(f.size());
 
@@ -617,15 +1022,8 @@ void makeFaceFit
         const vector r(points[pointI] - Cf[faceI]);
 
         fit.edge[fp] = (edgePoint[pointI] > 0.5 || sharpPoint[pointI] > 0.5);
-        fit.other[fp] = (edgePoint[pointI] < 0.5 && sharpPoint[pointI] < 0.5);
-        fit.r[fp] = r;
         fit.weights[fp] = 0;
         fit.coords[fp] = scalar(0);
-
-        if (fit.other[fp])
-        {
-            M += sqr(r);
-        }
 
         if (!fit.edge[fp])
         {
@@ -647,64 +1045,70 @@ void makeFaceFit
         fit.weights[fp] = 1.0/mag(r);
     }
 
-    tangentialEigen(M, n, fit.e, fit.lambda);
+    filterFaceFit(Cf, Sf, points, f, hf, e1, e2, fit);
 }
 
 
 // The estimates of the quadratic fit of a face at its edge and sharp-edge
 // points (zero at the other points), for the values faceValues at the faces
-// of the whole patch and pointValues, of the linear fit, at its points
+// of the whole patch
 void faceFitEstimates
 (
     const faceFit& fit,
     const face& f,
     const vectorField& faceValues,
-    const vectorField& pointValues,
     List<vector>& estimates
 )
 {
     const vector& phiF = faceValues[fit.faceI];
-    List<vector> c(5, vector::zero);
 
-    if (fit.deficient)
+    if (fit.factor < 1)
     {
-        tensor R(tensor::zero);
+        estimates.setSize(f.size());
+
         forAll(f, fp)
         {
-            if (fit.other[fp])
+            estimates[fp] = vector::zero;
+
+            if (fit.edge[fp])
             {
-                R += fit.r[fp]*(pointValues[f[fp]] - phiF);
+                estimates[fp] = phiF;
+
+                forAll(fit.stencil, s)
+                {
+                    estimates[fp] +=
+                        fit.rows[fp][s]*(faceValues[fit.stencil[s]] - phiF);
+                }
             }
         }
-        const tensor G(tangentialSolve(fit.e, fit.lambda, R));
 
-        c[0] = fit.hf*(fit.e1 & G);
-        c[1] = fit.hf*(fit.e2 & G);
+        return;
     }
-    else
+
+    List<vector> b(5, vector::zero);
+
+    forAll(fit.stencil, s)
     {
-        List<vector> b(5, vector::zero);
-
-        forAll(fit.stencil, s)
-        {
-            const vector dPhi(faceValues[fit.stencil[s]] - phiF);
-
-            for (label i = 0; i < 5; ++i)
-            {
-                b[i] += fit.wBasis[s][i]*dPhi;
-            }
-        }
+        const vector dPhi(faceValues[fit.stencil[s]] - phiF);
 
         for (label i = 0; i < 5; ++i)
         {
-            if (!fit.kept[i])
-            {
-                b[i] = vector::zero;
-            }
+            b[i] += fit.wBasis[s][i]*dPhi;
         }
-
-        c = solveFactorisedSystem(fit.A, fit.pivotRow, fit.factors, b);
     }
+
+    for (label i = 0; i < 5; ++i)
+    {
+        if (!fit.kept[i])
+        {
+            b[i] = vector::zero;
+        }
+    }
+
+    const List<vector> c
+    (
+        solveFactorisedSystem(fit.A, fit.pivotRow, fit.factors, b)
+    );
 
     estimates.setSize(f.size());
 
@@ -822,9 +1226,6 @@ public:
     List<faceFit> fits;
     labelList fitIndex;
 
-    //- Whether any processor has a deficient fit
-    bool anyDeficient;
-
     //- Construct from IOobject
     fitGeometry(const IOobject& io)
     :
@@ -833,8 +1234,7 @@ public:
         patchPtr(NULL),
         nMeshPoints(-1),
         nMeshFaces(-1),
-        split(false),
-        anyDeficient(false)
+        split(false)
     {}
 
 
@@ -964,6 +1364,69 @@ bool mergedGlobalPoints
     }
 
     return returnReduce(same, andOp<bool>());
+}
+
+
+// Print the number of quadratic fits of the faces of the patch, how many have
+// a filter factor below one, and their coefficient sums (collective)
+void reportFits(const polyPatch& pp, const fitGeometry& geom)
+{
+    label nFits = 0;
+    label nFiltered = 0;
+    label nUndetermined = 0;
+    scalar minFactor = 1;
+    scalar maxSum = 0;
+    scalar maxFilteredSum = 0;
+
+    forAll(geom.wholeFace, faceI)
+    {
+        const label fitI = geom.fitIndex[geom.wholeFace[faceI]];
+
+        if (fitI < 0)
+        {
+            continue;
+        }
+
+        const faceFit& fit = geom.fits[fitI];
+        ++nFits;
+        minFactor = min(minFactor, fit.factor);
+
+        if (fit.factor < 1)
+        {
+            ++nFiltered;
+            maxFilteredSum = max(maxFilteredSum, coefficientSum(fit.rows));
+        }
+        else
+        {
+            maxFilteredSum = max(maxFilteredSum, fit.coeffSum);
+        }
+
+        if (fit.coeffSum < GREAT)
+        {
+            maxSum = max(maxSum, fit.coeffSum);
+        }
+        else
+        {
+            ++nUndetermined;
+        }
+    }
+
+    reduce(nFits, sumOp<label>());
+    reduce(nFiltered, sumOp<label>());
+    reduce(nUndetermined, sumOp<label>());
+    reduce(minFactor, minOp<scalar>());
+    reduce(maxSum, maxOp<scalar>());
+    reduce(maxFilteredSum, maxOp<scalar>());
+
+    Info<< "wallNormalMomentum fits: time "
+        << pp.boundaryMesh().mesh().time().timeName()
+        << " patch " << pp.name()
+        << " fits " << nFits
+        << " filtered " << nFiltered
+        << " undetermined " << nUndetermined
+        << " minFactor " << minFactor
+        << " maxCoeffSum " << maxSum
+        << " maxFilteredCoeffSum " << maxFilteredSum << endl;
 }
 
 
@@ -1231,7 +1694,6 @@ const fitGeometry& patchFitGeometry(const polyPatch& pp)
     }
 
     geom.fits.setSize(nFits);
-    bool deficient = false;
     forAll(wholeFaces, faceI)
     {
         if (geom.fitIndex[faceI] >= 0)
@@ -1250,15 +1712,13 @@ const fitGeometry& patchFitGeometry(const polyPatch& pp)
                 faceI,
                 fit
             );
-
-            if (fit.deficient)
-            {
-                deficient = true;
-            }
         }
     }
 
-    geom.anyDeficient = returnReduce(deficient, orOp<bool>());
+    if (fitGeometry::debug)
+    {
+        reportFits(pp, geom);
+    }
 
     return geom;
 }
@@ -1385,28 +1845,18 @@ void patchPointValues
 
 
     // The values on the whole patch, and the estimates of the quadratic fits
-    // that the faces of the processor use. The values at the points are
-    // only used by deficient fits
+    // that the faces of the processor use
     const faceList& wholeFaces = geom.wholeFaces();
     const labelListList& wholePointFaces = geom.wholePointFaces(pp);
     vectorField globalFaceValues;
-    vectorField globalPointValues;
 
     if (geom.split)
     {
         globalFaceValues = geom.gpp().patchFaceToGlobal(faceValues);
-
-        if (geom.anyDeficient)
-        {
-            globalPointValues =
-                globalPatchPointValues(geom.gpp(), pointValues);
-        }
     }
 
     const vectorField& wholeFaceValues =
         geom.split ? globalFaceValues : faceValues;
-    const vectorField& wholePointValues =
-        geom.split ? globalPointValues : pointValues;
 
     List<List<vector>> estimates(geom.fits.size());
     forAll(geom.fits, fitI)
@@ -1416,7 +1866,6 @@ void patchPointValues
             geom.fits[fitI],
             wholeFaces[geom.fits[fitI].faceI],
             wholeFaceValues,
-            wholePointValues,
             estimates[fitI]
         );
     }

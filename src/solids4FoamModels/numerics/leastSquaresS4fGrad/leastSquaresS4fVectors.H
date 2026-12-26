@@ -21,6 +21,15 @@ Class
 Description
     Least-squares gradient scheme vectors
 
+    The vectors depend on the patches whose face values enter the stencil,
+    useBoundaryFaceValues, which differ between fields. Each field therefore
+    has its own object, registered on the mesh under the name given to New().
+
+    OpenFOAM.com has mesh objects with a name. The MeshObject template of
+    OpenFOAM.org and foam-extend registers one object per class and mesh, so
+    this class derives there from the base class of the mesh objects, which
+    takes a name, and defines New() itself.
+
 SourceFiles
     leastSquaresS4fVectors.C
 
@@ -33,6 +42,9 @@ SourceFiles
 #include "fvMesh.H"
 #include "surfaceFields.H"
 #include "vectorList.H"
+#ifdef OPENFOAM_COM
+    #include "mapDistribute.H"
+#endif
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -45,14 +57,22 @@ namespace Foam
 
 class leastSquaresS4fVectors
 :
-#ifdef OPENFOAM_NOT_EXTEND
+#if defined(OPENFOAM_COM)
     public MeshObject<fvMesh, MoveableMeshObject, leastSquaresS4fVectors>
+#elif defined(OPENFOAM_ORG)
+    public MoveableMeshObject<fvMesh>
 #else
-    public MeshObject<fvMesh, leastSquaresS4fVectors>
+    public meshObjectBase,
+    public regIOobject
 #endif
 {
     // Private data
 
+#ifndef OPENFOAM_COM
+        //- Reference to the mesh
+        const fvMesh& mesh_;
+
+#endif
         //- Use boundary face values for patches
         const boolList useBoundaryFaceValues_;
 
@@ -71,6 +91,14 @@ class leastSquaresS4fVectors
         //  cell in wideStencil_
         mutable List<vectorList> wideVectors_;
 
+#ifdef OPENFOAM_COM
+        //- Distribution map for point neighbours on other processors. It and
+        //  wideStencil_ depend only on the mesh topology and the materials, so
+        //  they are kept when the points move, unless wideCells_ changes
+        mutable autoPtr<mapDistribute> wideMap_;
+
+#endif
+
         //- Number of cells that remained rank-deficient after widening the
         //  stencil when the warning was last issued. The vectors are
         //  recomputed on every mesh change, so the warning is repeated only
@@ -82,6 +110,12 @@ class leastSquaresS4fVectors
 
         //- Construct Least-squares gradient vectors
         void calcLeastSquaresVectors() const;
+
+#ifdef OPENFOAM_COM
+        //- Build the wide stencil across processor interfaces, and its
+        //  distribution map
+        void makeDistributedWideStencil(const labelList& materialID) const;
+#endif
 
         //- Replace the face stencil by the wider point-cell stencil in cells
         //  where the face stencil does not span three directions
@@ -97,15 +131,8 @@ public:
 
     // Constructors
 
-        //- Construct given an fvMesh and the useNeumannBoundaryFaceValues flag
-        explicit leastSquaresS4fVectors
-        (
-            const fvMesh& mesh,
-            const boolList& useBoundaryFaceValues
-        );
-
         //- Construct given the object name, fvMesh and the
-        //  useNeumannBoundaryFaceValues flag
+        //  useBoundaryFaceValues flags
         leastSquaresS4fVectors
         (
             const word& objName,
@@ -114,12 +141,40 @@ public:
         );
 
 
+#ifndef OPENFOAM_COM
+    // Selectors
 
+        //- Return the vectors registered under the given name, and construct
+        //  them from the useBoundaryFaceValues flags if there are none
+        static const leastSquaresS4fVectors& New
+        (
+            const word& objName,
+            const fvMesh& mesh,
+            const boolList& useBoundaryFaceValues
+        );
+
+
+#endif
     //- Destructor
     virtual ~leastSquaresS4fVectors();
 
 
     // Member functions
+
+#ifndef OPENFOAM_COM
+        //- Return the mesh
+        const fvMesh& mesh() const
+        {
+            return mesh_;
+        }
+
+        //- Nothing to write
+        virtual bool writeData(Ostream&) const
+        {
+            return true;
+        }
+
+#endif
 
         //- Return reference to owner least square vectors
         const surfaceVectorField& pVectors() const
@@ -145,10 +200,38 @@ public:
             return wideCells_;
         }
 
-        //- Return the point-cell stencil of each cell in wideCells()
+        //- Return the point-cell stencil of each cell in wideCells(). The
+        //  entries are indices into the list returned by wideStencilValues():
+        //  they can refer to cells on other processors, so they must not be
+        //  used to index a local cell field
         const labelListList& wideStencil() const
         {
             return wideStencil_;
+        }
+
+        //- Collect values in the compact indexing of wideStencil()
+        template<class Type>
+        tmp<Field<Type>> wideStencilValues(const Field<Type>& values) const
+        {
+#ifdef OPENFOAM_COM
+            if (wideMap_.valid())
+            {
+                tmp<Field<Type>> tValues
+                (
+                    new Field<Type>(wideMap_().constructSize(), Zero)
+                );
+                Field<Type>& gathered = tValues.ref();
+
+                forAll(values, i)
+                {
+                    gathered[i] = values[i];
+                }
+
+                wideMap_().distribute(gathered);
+                return tValues;
+            }
+#endif
+            return tmp<Field<Type>>(values);
         }
 
         //- Return the least-squares vectors of each cell in wideCells()
@@ -172,15 +255,19 @@ public:
             scalar& lambdaMax
         );
 
-        //- Delete the least square vectors when the mesh moves
+        //- Update the least square vectors when the mesh moves
 #ifdef OPENFOAM_NOT_EXTEND
         virtual bool movePoints();
 #else
         virtual bool movePoints() const;
 
         //- Update after topo change
-        //  Delete the least square vectors when mesh changes
+        //  Delete this object, so that the vectors are constructed for the
+        //  new mesh at their next use
         virtual bool updateMesh(const mapPolyMesh&) const;
+
+        //- Remove this object from the registry, which deletes it
+        virtual bool deleteObject() const;
 #endif
 };
 

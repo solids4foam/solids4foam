@@ -27,6 +27,7 @@ Author
 #define checkConvergence_H
 
 #include "solidModel.H"
+#include "fvMatrices.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -52,6 +53,26 @@ namespace Foam
     //- Construct and return a convergenceParameters struct given a dict
     convergenceParameters readConvergenceParameters(const dictionary& dict);
 
+    //- Is the norm finite, i.e. neither NaN nor infinite?
+    //  The bits are examined, rather than calling std::isfinite, which GCC
+    //  replaces with "true" under -ffast-math. Clang-based compilers may
+    //  remove this test too with that flag, which solids4foam does not set
+    bool isFiniteNorm(const scalar norm);
+
+    //- Stop with a FatalError if the norm is NaN or infinite
+    //  For the convergence checks: a comparison with NaN is always false, so
+    //  NaN can pass as converged, or be dropped by max and min
+    void checkFiniteNorm(const word& name, const scalar norm);
+
+    //- Solve the equation and return the initial residual norm
+    //  In foam-extend, solve() returns the largest residual of the components,
+    //  and a NaN component can be lost in this maximum: each component of the
+    //  residual is therefore checked before the solve, with a FatalError if it
+    //  is not finite.
+    //  In the other variants, NaN in any component gives a NaN norm, which
+    //  checkConvergence detects
+    scalar solveResidualNorm(fvVectorMatrix& eqn);
+
     //- Convergence check gievn a convergenceParameters struct
     bool checkConvergence
     (
@@ -68,6 +89,7 @@ namespace Foam
     //  various criteria, including residual norms, step norms, and
     //  iteration limits.
     //  Similar approach to PETSc SNES solver.
+    //  A NaN or infinite norm is always a FatalError, whatever stopOnError is.
     //  Arguments:
     //  - currentResidualNorm: The 2-norm of the current residual,
     //    indicating the deviation of the current solution from equilibrium.

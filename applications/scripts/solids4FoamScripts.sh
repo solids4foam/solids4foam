@@ -47,6 +47,47 @@ export SOLIDS4FOAM_SED
 export SCOTCH_PTHREAD_NUMBER="${SCOTCH_PTHREAD_NUMBER:-1}"
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# exportSourceRoot
+#     Exports SOLIDS4FOAM_ROOT, the root of the solids4foam source tree, for a
+#     case outside of a source tree: the Make/options of the libraries inside
+#     tutorial cases need it to build. Nothing is changed if SOLIDS4FOAM_ROOT is
+#     already set, or if the current directory is inside a source tree, where
+#     the Make/options find the root of that tree. applications/scripts/Allwmake
+#     writes the root in the installed copy of this script. It runs when this
+#     script is sourced, e.g. by an Allrun. An interactive shell is left as it
+#     is, so that the variable does not affect later builds in that shell.
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::exportSourceRoot()
+{
+    if [[ -n "${SOLIDS4FOAM_ROOT:-}" || $- == *i* ]]
+    then
+        return 0
+    fi
+
+    local ROOT=@SOLIDS4FOAM_ROOT@
+    local DIR="${PWD}"
+
+    while [[ -n "${DIR}" ]]
+    do
+        if [[ -f "${DIR}/etc/wmake-options" \
+           && -d "${DIR}/src/solids4FoamModels" ]]
+        then
+            return 0
+        fi
+        DIR="${DIR%/*}"
+    done
+
+    if [[ -f "${ROOT}/etc/wmake-options" ]]
+    then
+        export SOLIDS4FOAM_ROOT="${ROOT}"
+    fi
+
+    return 0
+}
+
+solids4Foam::exportSourceRoot
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # Case format
 #
 #     Tutorial cases are stored in the OpenFOAM.com (ESI) format. At run time,
@@ -1163,6 +1204,7 @@ function solids4Foam::downloadFile()
     local URL=$1
     local FILE=$2
     local SHA256=$3
+    local TMP_FILE="${FILE}.$$"
     local sumCmd
 
     if command -v sha256sum > /dev/null 2>&1
@@ -1184,14 +1226,16 @@ function solids4Foam::downloadFile()
         return 0
     fi
 
+    # Download to a temporary file, as cases that run at the same time may
+    # share FILE
     mkdir -p "$(dirname "${FILE}")"
     echo "Downloading ${URL}"
     if command -v curl > /dev/null 2>&1
     then
-        curl -fsSL -o "${FILE}" "${URL}" || { rm -f "${FILE}"; return 1; }
+        curl -fsSL -o "${TMP_FILE}" "${URL}" || { rm -f "${TMP_FILE}"; return 1; }
     elif command -v wget > /dev/null 2>&1
     then
-        wget -q -O "${FILE}" "${URL}" || { rm -f "${FILE}"; return 1; }
+        wget -q -O "${TMP_FILE}" "${URL}" || { rm -f "${TMP_FILE}"; return 1; }
     else
         echo
         echo "curl: command not found, which is required for this case"
@@ -1199,14 +1243,30 @@ function solids4Foam::downloadFile()
         exit 0
     fi
 
-    if [[ "$(${sumCmd} "${FILE}" | cut -d' ' -f1)" != "${SHA256}" ]]
+    if [[ "$(${sumCmd} "${TMP_FILE}" | cut -d' ' -f1)" != "${SHA256}" ]]
     then
         echo "${FILE}: SHA-256 sum does not match, download rejected"
-        rm -f "${FILE}"
+        rm -f "${TMP_FILE}"
         return 1
     fi
 
-    return 0
+    mv -f "${TMP_FILE}" "${FILE}"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# skipReason
+#     Print the first declared skip message in the output of a tutorial's
+#     Allrun, i.e. why the tutorial does not run in the current environment:
+#     it does not support the current OpenFOAM flavour, or a required
+#     dependency (PETSc, or a command such as cartesianMesh) is unavailable.
+#     Return 1 if there is none. A new message must match one of these patterns.
+# Arguments:
+#     1: LOG_FILE (default: the standard input)
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::skipReason()
+{
+    grep -m 1 -E "This case currently only runs in foam-extend|This case currently does not run with foam-extend|This case currently does not run with OpenFOAM.org|Skipping this case as it does not currently (working|run) with OpenFOAM.org|OpenFOAM-v[0-9]+ or a newer version is required|Skipping this case as PETSc is not installed|Skipping this case as PETSc is not built with hypre|command not found, which is required for this case|Gmsh is required to run this case" "${1:--}"
 }
 
 
@@ -1228,12 +1288,7 @@ function solids4Foam::regressionCaseSkipped()
         return 1
     fi
 
-    if grep -Eq "This case currently only runs in foam-extend|This case currently does not run with foam-extend|This case currently does not run with OpenFOAM.org|Skipping this case as it does not currently (working|run) with OpenFOAM.org|OpenFOAM-v[0-9]+ or a newer version is required|Skipping this case as PETSc is not installed|Skipping this case as PETSc is not built with hypre|command not found, which is required for this case" "${LOG_FILE}"
-    then
-        return 0
-    fi
-
-    return 1
+    solids4Foam::skipReason "${LOG_FILE}" > /dev/null
 }
 
 
@@ -1426,6 +1481,55 @@ function solids4Foam::checkFieldNorms()
 
     printf "FAIL: %s differs from the reference: max %.15g (%.15g), mean %.15g (%.15g), tolerance %s\n" \
         "${LABEL}" "${FIELD_MAX}" "${REF_MAX}" "${FIELD_MEAN}" "${REF_MEAN}" "${TOL}"
+    return 1
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# checkFieldExtreme
+#     Compare the smallest or the largest value over all the components of a
+#     field file's internal values, with its sign, with a reference.
+#     checkFieldNorms takes magnitudes, so it does not notice a field whose
+#     sign is reversed; this does. Prints PASS or FAIL and returns 0 or 1
+# Arguments:
+#     1: LABEL
+#     2: FIELD_FILE
+#     3: min or max
+#     4: REF, which must not be zero
+#     5: TOL, relative to the magnitude of REF
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::checkFieldExtreme()
+{
+    local LABEL=$1
+    local FIELD_FILE=$2
+    local EXTREME=$3
+    local REF=$4
+    local TOL=$5
+    local VALUES VALUE
+
+    if [[ "${EXTREME}" != "min" && "${EXTREME}" != "max" ]] \
+        || ! VALUES=$(solids4Foam::internalFieldValues "${FIELD_FILE}")
+    then
+        echo "FAIL: ${LABEL}: no signed ${EXTREME} to check"
+        return 1
+    fi
+
+    # Nothing is printed if a value is not a finite number
+    VALUE=$(awk -v extreme="${EXTREME}" '
+        $1 !~ /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/ {bad = 1}
+        NR == 1 || (extreme == "min" ? $1 + 0 < v : $1 + 0 > v) {v = $1 + 0}
+        END {if (!bad && NR > 0) printf "%.15g\n", v}
+    ' <<< "${VALUES}")
+
+    if [[ -n "${VALUE}" ]] && awk -v v="${VALUE}" -v r="${REF}" \
+        -v tol="${TOL}" 'BEGIN {exit !((v - r)^2 <= (tol*r)^2 && r != 0)}'
+    then
+        echo "PASS: ${LABEL}: signed ${EXTREME} ${VALUE} (${REF})"
+        return 0
+    fi
+
+    echo "FAIL: ${LABEL}: signed ${EXTREME} ${VALUE:-not finite} (${REF})," \
+        "tolerance ${TOL}"
     return 1
 }
 
@@ -1893,6 +1997,35 @@ function solids4Foam::runApplication()
 
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# subsetMesh
+#     Replaces the mesh of the case in the current directory with the cells of a
+#     cell set. "subsetMesh -overwrite" does this on OpenFOAM; on foam-extend
+#     it writes the new mesh to constant/setSubset and leaves
+#     constant/polyMesh as it is, so the new mesh is then moved into place.
+#     Returns a non-zero status on failure.
+# Arguments:
+#     1: Name of the cell set to keep
+#     2: Name of the patch for the exposed faces
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::subsetMesh()
+{
+    solids4Foam::runApplication subsetMesh -overwrite "$1" -patch "$2" \
+        || return 1
+
+    if [[ "$(solids4Foam::foamFlavour)" == "foamextend" ]]
+    then
+        if [[ ! -f constant/setSubset/polyMesh/points ]]
+        then
+            echo "subsetMesh did not write constant/setSubset/polyMesh"
+            return 1
+        fi
+        \rm -rf constant/polyMesh || return 1
+        \mv constant/setSubset/polyMesh constant/polyMesh || return 1
+        \rm -rf constant/setSubset system/setSubset 0/setSubset
+    fi
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # getNumberOfProcessors
 #      Extract 'numberOfSubdomains' from system/decomposeParDict
 #      (or alternative location). Copied from OpenFOAM-v2012 and adapted to
@@ -1992,110 +2125,4 @@ function solids4Foam::runParallel()
         )
         fi
     fi
-}
-
-
-#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
-# runSolidModel
-#     Run the case using the specified solid model. This script modifies the
-#     case to work with the specified solid model and then runs the case.
-#     Modification are made to the solidProperties, fvSchemes, fvSolution,
-#     boundary conditions, etc., as needed.
-# Arguments:
-#     1: Address of the case directory
-#     2: Name of the solid model to use
-#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
-function solids4Foam::runSolidModel()
-{
-    echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
-    echo "| solids4Foam::runSolidModel start                                   |"
-    echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
-    echo
-
-    # Check number of input parameters is correct
-    if [[ $# -ne 2 ]]
-    then
-        solids4Foam::err "runSolidModel: incorrect number of parameters"
-    fi
-
-    # Give sensible names to the argument
-    CASE_DIR=$1
-    SOLID_MODEL=$2
-
-    # Directory containing the template solid model dicts
-    # Note: the Allwmake script replaces /Users/philipc/OpenFOAM/philipc-v2012/solids4foam/applications/scripts with $(pwd)
-    DICTS_PARENT_DIR=/Users/philipc/OpenFOAM/philipc-v2012/solids4foam/applications/scripts
-    DICTS_DIR=${DICTS_PARENT_DIR}/solidModelDicts/${SOLID_MODEL}
-
-    # Check default dictionaries exist for the specified solid model
-    if [ ! -d "${DICTS_DIR}" ]; then
-        solids4Foam::err "Cannot find ${DICTS_DIR}. Do default dicts exist for this solid model?"
-    fi
-
-    # Copy default dictionaries for the specified solid model
-
-    echo "Replacing solidProperties"
-    \cp ${DICTS_DIR}/solidProperties ${CASE_DIR}/constant/
-
-    echo "Replacing fvSolution"
-    \cp ${DICTS_DIR}/fvSolution ${CASE_DIR}/system/
-
-    echo "Replacing fvSchemes"
-    \cp ${DICTS_DIR}/fvSchemes ${CASE_DIR}/system/
-
-    # Add files to case, if the addFilesToCase directory is present
-    if [ -d "${DICTS_DIR}/addFilesToCase" ]; then
-        for f in "${DICTS_DIR}/addFilesToCase/"*; do
-            if [ -f "$f" ]; then  # Ensure it's a file
-                echo "Copying ${f} to ${CASE_DIR}"
-                \cp "${f}" "${CASE_DIR}"
-            fi
-        done
-    fi
-
-    # Check the displacement file is correct
-    if [ ! -f "${DICTS_DIR}/displacementName" ]; then
-        solids4Foam::err "Cannot find ${DICTS_DIR}/displacementName. This file should contain the name of displacement field primary unknown"
-    fi
-    DISP_NAME_FILE="${DICTS_DIR}"/displacementName
-    DISP=$(cat "${DISP_NAME_FILE}")
-
-    if [ ! -f "${DICTS_DIR}/0/${DISP}" ]; then
-        # The DISP field is not present. Check if we can copy a field that is
-        # present; renaming the field requires GNU sed
-        solids4Foam::requireGnuSed
-
-        if [ "${DISP}" = "D" ] && [ -f "${CASE_DIR}/0/DD" ]; then
-            echo "Renaming ${CASE_DIR}/0/DD to ${CASE_DIR}/0/D"
-            \mv "${CASE_DIR}/0/DD" "${CASE_DIR}/0/D"
-            "${SOLIDS4FOAM_SED}" -i "s/object.*DD;/object D;/g" "${CASE_DIR}/0/D"
-        fi
-
-        if [ "${DISP}" = "DD" ] && [ -f "${CASE_DIR}/0/D" ]; then
-            echo "Renaming ${CASE_DIR}/0/D to ${CASE_DIR}/0/DD"
-            \mv "${CASE_DIR}/0/D" "${CASE_DIR}/0/DD"
-            "${SOLIDS4FOAM_SED}" -i "s/object.*D;/object DD;/g" "${CASE_DIR}/0/DD"
-        fi
-
-        if [ "${DISP}" != "D" ] && [ "${DISP}" != "DD" ]; then
-            solids4Foam::err "Cannot find ${DICTS_DIR}/0/${DISP} and it cannot be copied from D or DD"
-        fi
-    fi
-
-    # Other checks - to-do
-    # 1. solidModel may use D, DD, pointD or other
-    # 2. Specify forms of boundary condition, e.g. solidTraction
-
-    # Run the case
-    if [ ! -f "${CASE_DIR}/Allrun" ]; then
-        solids4Foam::err "Cannot find ${CASE_DIR}/Allrun"
-    fi
-    echo "Running ./Allrun on ${CASE_DIR}"
-    ./Allrun &> log.Allrun
-
-    echo
-    echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
-    echo "| solids4Foam::runSolidModel end                                     |"
-    echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
-    echo
 }

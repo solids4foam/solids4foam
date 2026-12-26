@@ -807,11 +807,29 @@ In case that `$FOAM_MPI` is set to `msmpi`, `mpirun` is replaced with `msmpi`.
 
 ---
 
+## `solids4foam::subsetMesh()`
+
+- **Function purpose**
+  Replaces the mesh of the case in the current directory with the cells of a
+  cell set. `foam-extend` writes the new mesh to `constant/setSubset` and leaves
+  `constant/polyMesh` as it is; the function moves the new mesh into place
+  there. It returns a non-zero status on failure.
+
+- **Function arguments**
+  Name of the cell set to keep, and name of the patch for the exposed faces
+
+- **Example of usage**
+
+  ```bash
+  solids4Foam::subsetMesh keepCells outlet || exit 1
+  ```
+
+---
+
 ## `solids4foam::requireGnuSed()`
 
-The case-format conversion functions, and the `D`/`DD` renaming in
-`solids4Foam::runSolidModel()`, rely on GNU `sed`, in particular on in-place
-editing with `-i` and no backup suffix.
+The case-format conversion functions rely on GNU `sed`, in particular on
+in-place editing with `-i` and no backup suffix.
 
 - **Function purpose**
   Resolves the GNU `sed` command once and stores it in the `SOLIDS4FOAM_SED`
@@ -845,4 +863,22 @@ situation with stub commands and require neither macOS nor a build of
 
 ```bash
 ./applications/scripts/tests/testGnuSedResolution.sh
+```
+
+---
+
+## Tutorial libraries outside the source tree
+
+Some tutorials build a small library in their `src` directory, whose
+`Make/options` need the root of the solids4foam source tree. Sourcing the
+installed `solids4FoamScripts.sh`, as every `Allrun` does, sets
+`SOLIDS4FOAM_ROOT` to the source tree that `Allwmake` installed the script from
+(`solids4Foam::exportSourceRoot`), so a copy of a tutorial can be run from any
+directory. It is not changed if it is already set, and not set in a case inside
+a source tree, which uses the root of that tree. An interactive shell that
+sources the script is left as it is. The tests are in
+`applications/scripts/tests/testSourceRoot.sh`:
+
+```bash
+./applications/scripts/tests/testSourceRoot.sh
 ```

@@ -478,6 +478,9 @@ scalar thermalCouplingInterface::calcThermalResidual()
         scalar residualNorm =
             Foam::sqrt(gSum(magSqr(residual)));
 
+        // Checked here as NaN can be lost in the maximum over the interfaces
+        checkFiniteNorm("thermal residual norm", residualNorm);
+
         if (residualNorm > maxThermalResidualsNorm_[interfaceI])
         {
             maxThermalResidualsNorm_[interfaceI] = residualNorm;

@@ -16,7 +16,7 @@ solids4Foam::requirePetscOrExitSilently
 
 echo
 echo "Compiling libraries..."
-(cd src && bash ./Allwmake -s)
+(cd src && bash ./Allwmake -s) || exit 1
 
 # Create mesh
 solids4Foam::runApplication blockMesh

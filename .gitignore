@@ -12,6 +12,7 @@ regressionTests*
 **/verification/traction/postProcessing/
 **/validation/work/
 **/validation/postProcessing/
+**/setPoiseuilleFlow/bin/
 codex*.md
 
 # Python byte-code

@@ -164,7 +164,11 @@ check_poro_against_reference() {
     fi
 
     solids4Foam::checkFieldNorms "poro D at t = ${t}" "${CASE_DIR}/${t}/D" \
-        "${REF_D_MAX}" "${REF_D_MEAN}" "${REF_D_REL_TOL}"
+        "${REF_D_MAX}" "${REF_D_MEAN}" "${REF_D_REL_TOL}" || return 1
+
+    # The norms are of magnitudes. The largest displacement is positive
+    solids4Foam::checkFieldExtreme "poro D at t = ${t}" "${CASE_DIR}/${t}/D" \
+        max "${REF_D_MAX}" "${REF_D_REL_TOL}"
 }
 
 failures=0

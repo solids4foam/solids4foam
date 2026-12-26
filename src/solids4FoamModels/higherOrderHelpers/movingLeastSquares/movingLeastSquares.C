@@ -312,6 +312,7 @@ void movingLeastSquares::makeStencils() const
         new leastSquaresStencil
         (
             mesh_,
+            dict_,
             haloDepthScale_,
             faceNn,
             cellNn
@@ -1258,6 +1259,7 @@ movingLeastSquares::movingLeastSquares
     (
         dict.lookupOrDefault<scalar>("haloDepthScale", polynomialOrder_*2.5)
     ),
+    dict_(dict),
     weightFunctionCoeffs_(dict.subDict("weightFunctionCoeffs")),
     includePatchInStencils_(includePatchInStencils),
     calcConditionNumber_

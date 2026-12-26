@@ -42,19 +42,12 @@ solvers
 
 relaxationFactors
 {
-    // Under-relaxating the D equation by 0.99-0.9999 can improve convergence in
-    // some cases, in particular when there are solidContact boundaries
-    equations
-    {
-        D    0.999;
-        porePressure    0.999;
-    }
-
-    // Under-relaxating the D field by 0.1-0.9 can improve convergence in some
-    // cases
+    // Neither the equations nor the displacement are under-relaxed. On
+    // OpenFOAM, fvMatrix::relax, with any factor, also slows down the
+    // displacement components that a symmetry or fixedDisplacementZeroShear
+    // patch leaves free, and the outer loop then needs many more correctors
     fields
     {
-        D       0.7;
         porePressure       0.3;
     }
 }

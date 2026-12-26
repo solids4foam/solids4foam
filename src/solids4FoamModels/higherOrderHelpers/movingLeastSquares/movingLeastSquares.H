@@ -108,6 +108,9 @@ private:
         //- Halo depth scaling used when building the stencil
         const scalar haloDepthScale_;
 
+        //- Scheme dictionary, from which the stencil reads its settings
+        const dictionary dict_;
+
         //- Weight function coefficients dictionary
         const dictionary weightFunctionCoeffs_;
 

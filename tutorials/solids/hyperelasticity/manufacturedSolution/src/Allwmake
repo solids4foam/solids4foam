@@ -1,5 +1,8 @@
 #!/bin/bash
 cd "${0%/*}" || exit
 
+# Stop at the first failed build, so the callers do not run a stale library
+set -e
+
 wmake "$@" libso
 wmake "$@" initialiseNeoHookeanManufacturedSolution

@@ -89,7 +89,7 @@ models, applied to `p` and to `D` separately:
 | `sTol` | `1e-10` | Change in a field relative to the field, as L2 norms |
 | `divTol` | `1e6` | Stop if a residual exceeds this times the largest earlier |
 | `nCorrectors` | `10000` | Maximum number of outer correctors |
-| `stopOnError` | `yes` | Stop on divergence or at `nCorrectors` |
+| `stopOnError` | `yes` | Stop on divergence or at `nCorrectors` (NaN always) |
 | `infoFrequency` | `100` | Frequency for solver progress output |
 
 The residual of each field is the initial residual of its linear solver. A
@@ -233,6 +233,26 @@ are updated once. `evolve()` always returns `true`.
 
 evaluated with the cell-centred stress and gradient.
 
+### Accuracy
+
+The `terzaghiConsolidation` tutorial compares the model with Terzaghi's exact
+solution for one-dimensional consolidation. With 40 cells through the layer, the
+errors in the pore pressure and the displacement are about 0.1%. They fall by a
+factor of four when the cell size is halved and the time step is divided by
+four.
+
+### Convergence of the outer loop
+
+The outer loop is slow close to failure. In `stripFooting` a time step takes
+about 175 correctors while the soil is elastic, 1800 at a load of 3.4 times the
+cohesion and 5900 at 3.8 times. Keep `stopOnError yes`, the default, so that a
+step that does not converge is not missed, and raise `nCorrectors` when needed.
+
+Under-relax the fields, not the equations: see
+[Under-Relaxation of the Segregated Approach](../README.md#under-relaxation-of-the-segregated-approach).
+The pore pressure needs a field factor of about 0.3; with 0.7 the loop diverges in
+`stripFooting`.
+
 ### Extension points
 
 - `evolve()` for a different coupling strategy between the two equations.
@@ -250,3 +270,4 @@ Cases that select `poroLinearGeometry`:
 - `solids/poroelasticity/stripFooting`
 - `solids/poroelasticity/rodAndSeabed`
 - `solids/poroelasticity/suctionCaission`
+- `solids/poroelasticity/terzaghiConsolidation`
