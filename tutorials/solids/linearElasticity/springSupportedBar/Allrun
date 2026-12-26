@@ -6,7 +6,7 @@ IFS=$'\n\t'
 # Usage:
 #   ./Allrun [option]
 # where option is a directory of caseOptions: linearGeometry (default),
-# totalLagrangian, dashpot, totalLagrangianHighOrder or
+# totalLagrangian, dashpot, dashpotTraction, totalLagrangianHighOrder or
 # totalLagrangianHighOrderNonuniform
 # -------------------------------------------------------------------------
 

@@ -577,11 +577,11 @@ void solidSpringDashpotFvPatchVectorField::updateCoeffs()
         db().lookupObject<volVectorField>(internalFieldName(*this)).oldTime();
     vectorField DoldP(Dold.boundaryField()[patch().index()]);
 
-    // With the high-order residual, use the face averages of the old-time
-    // values that the residual uses, so that this boundary value agrees with
-    // the imposed traction. The old-time patch value differs from them if it
-    // was set under a load that the cells had not yet responded to, such as a
-    // traction applied at the start
+    // Use the old-time displacement of the imposed traction, once it has been
+    // calculated for this time step, so that this boundary value agrees with
+    // that traction. The old-time patch value differs from it if it was set
+    // under a load that the cells had not yet responded to, such as a traction
+    // applied at the start
     if
     (
         solMod.highOrderResidual()
@@ -589,6 +589,7 @@ void solidSpringDashpotFvPatchVectorField::updateCoeffs()
      && DoldQuadTimeIndex_ == db().time().timeIndex()
     )
     {
+        // Face averages of the values that springDashpotTractionQuadrature uses
         auto& DoldQuad = compactListListCRef(DoldQuadPtr_());
         auto& weights = compactListListCRef
         (
@@ -611,6 +612,11 @@ void solidSpringDashpotFvPatchVectorField::updateCoeffs()
 
             DoldP[faceI] = sum/sumWeights;
         }
+    }
+    else if (DoldExtrapTimeIndex_ == db().time().timeIndex())
+    {
+        // The value that springDashpotTraction uses
+        DoldP = DoldExtrap_;
     }
 
     // Explicit part of the dashpot traction, with dD/dt = (D - Dold)/dt

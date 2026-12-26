@@ -2,7 +2,7 @@
 sort: 8
 ---
 
-# Tutorial: `perpendicularFlap`
+# Channel flow past an elastic flap: `perpendicularFlap`
 
 This tutorial demonstrates a two-dimensional fluid-solid interaction
 between a steady channel flow and a rigid flap that protrudes

@@ -1350,7 +1350,7 @@ Foam::solidModel::solidModel
     meshPtr_
     (
         meshOwnerPtr_.valid()
-      ? meshOwnerPtr_.ptr()
+      ? &meshOwnerPtr_()
       : &const_cast<dynamicFvMesh&>(runTime.lookupObject<dynamicFvMesh>(region))
     ),
     dualMeshPtr_(),
@@ -4218,7 +4218,7 @@ Foam::tmp<Foam::volScalarField> Foam::solidModel::shearModulus() const
 
 void Foam::solidModel::end()
 {
-    solidProperties_.IOobject::rename
+    solidProperties_.rename
     (
         solidProperties().IOobject::name() + ".withDefaultValues"
     );
@@ -4226,7 +4226,7 @@ void Foam::solidModel::end()
 
     if (!thermalPtr_.empty())
     {
-        thermal().IOobject::rename
+        thermal().rename
         (
             thermal().IOobject::name() + ".withDefaultValues"
         );

@@ -237,8 +237,8 @@ when `python3` is not available.
 ## References
 
 [^batchelor1967]: Batchelor, G. K. (1967). An Introduction to Fluid
- Dynamics, Cambridge University Press
+    Dynamics, Cambridge University Press
 
 [^ollivier2002]: [Ollivier-Gooch, C., Van Altena, M. (2002). A high-order
- accurate unstructured mesh finite-volume scheme for the advection-diffusion
- equation, Journal of Computational Physics 181(2), 729–752](https://doi.org/10.1006/jcph.2002.7159)
+    accurate unstructured mesh finite-volume scheme for the advection-diffusion
+    equation, Journal of Computational Physics 181(2), 729–752](https://doi.org/10.1006/jcph.2002.7159)

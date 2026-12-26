@@ -1,4 +1,8 @@
-# springSupportedBar
+---
+sort: 16
+---
+
+# Bar on a spring support: `springSupportedBar`
 
 ## Aims
 
@@ -70,6 +74,16 @@ giving $$D_x(0) = 6.144567 \times 10^{-5}\ \mathrm{m}$$ and
 $$D_x(L) = D_x(0) + t L/M = 1.357314 \times 10^{-4}\ \mathrm{m}$$ at the end time
 of 1 s.
 
+### dashpotTraction
+
+- The dashpot case with an additional traction of 0.5 kPa along x on
+  `springEnd`, the `traction` entry of `solidSpringDashpot`, from the start.
+- The support carries 1.5 kPa, so its displacement is 1.5 times that of the
+  dashpot case: $$1.363636 \times 10^{-5}\ \mathrm{m}$$ after the first step
+  and $$9.216851 \times 10^{-5}\ \mathrm{m}$$ at the end time. The bar still
+  transmits t, so its extension t L/M is unchanged and
+  $$D_x(L) = 1.664542 \times 10^{-4}\ \mathrm{m}$$ at the end time.
+
 ### totalLagrangianHighOrder
 
 - The totalLagrangian bar with the high-order residual of the PETSc SNES
@@ -134,6 +148,7 @@ the linear field.
 ./Allrun                    # linearGeometry
 ./Allrun totalLagrangian
 ./Allrun dashpot
+./Allrun dashpotTraction
 # The next two need OpenFOAM.com or OpenFOAM.org, with PETSc
 ./Allrun totalLagrangianHighOrder
 ./Allrun totalLagrangianHighOrderNonuniform
@@ -148,9 +163,17 @@ is column 8.
 
 ## Regression test
 
-`regressionTest.sh` runs the five cases and compares the mean x displacement
-of `springEnd` (all cases) and `loadedEnd` (linearGeometry and dashpot) with
-the exact values above, with a relative tolerance of 1e-6. For
-totalLagrangianHighOrderNonuniform it compares the minimum, maximum and mean
-of all three components on `springEnd`. It also runs the two high-order cases
-on 2 processors, which share the spring face.
+`regressionTest.sh` runs the six cases and compares the mean x displacement of
+`springEnd` (all cases) and `loadedEnd` (linearGeometry, dashpot and
+dashpotTraction) with the exact values above, with a relative tolerance of
+1e-6. It also runs dashpotTraction with the total Lagrangian model. The spring
+face does not change its area there, as the sides are symmetry planes, so its
+exact displacement is the same.
+
+For totalLagrangianHighOrderNonuniform it compares the minimum, maximum and
+mean of all three components on `springEnd`. It also runs the two high-order
+cases on 2 processors, which share the spring face.
+
+Finally, it runs `Test-solidModelMesh` on the mesh of the linearGeometry case,
+which checks that a solid model deletes the mesh it creates, and leaves a
+shared mesh alone.

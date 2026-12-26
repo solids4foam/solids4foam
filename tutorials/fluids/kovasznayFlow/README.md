@@ -247,5 +247,5 @@ the last two checks when `python3` is not available.
 ## References
 
 [^kovasznay1948]: [Kovasznay, L. I. G. (1948). Laminar flow behind a
- two-dimensional grid, Mathematical Proceedings of the Cambridge Philosophical
- Society 44(1), 58–62](https://doi.org/10.1017/S0305004100023999)
+    two-dimensional grid, Mathematical Proceedings of the Cambridge Philosophical
+    Society 44(1), 58–62](https://doi.org/10.1017/S0305004100023999)

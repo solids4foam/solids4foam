@@ -1,0 +1,3 @@
+Test-solidModelMesh.C
+
+EXE = $(FOAM_MODULE_APPBIN)/Test-solidModelMesh

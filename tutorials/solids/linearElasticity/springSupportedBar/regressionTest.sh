@@ -16,8 +16,11 @@ fi
 # springSupportedBar regression test
 # Compares the spring-end and loaded-end displacements with the exact
 # solutions, for the linearGeometry, totalLagrangian and dashpot cases, and
-# for the high-order residual (totalLagrangianHighOrder and
-# totalLagrangianHighOrderNonuniform), in serial and on 2 processors
+# for the dashpot case with an additional traction on the support.
+# Also for the high-order residual (totalLagrangianHighOrder and
+# totalLagrangianHighOrderNonuniform), in serial and on 2 processors.
+# Also runs Test-solidModelMesh on the mesh of the linearGeometry case, to
+# check that a solid model deletes the mesh it creates
 # ============================================================
 
 # Relative tolerance against the exact solutions
@@ -32,6 +35,12 @@ TL_SPRING_END=2e-4
 # dashpot: linearGeometry with c = 1e7 Pa s/m, 10 steps of 0.1 s
 DP_SPRING_END=6.144567105705e-5
 DP_LOADED_END=1.357313853428e-4
+# dashpotTraction: the dashpot case with an additional traction of 0.5 kPa
+# along x on springEnd, so the support carries 1.5 kPa. After the first step
+# and at the end
+DT_SPRING_END_STEP1=1.363636363636e-5
+DT_SPRING_END=9.216850658558e-5
+DT_LOADED_END=1.664542208713e-4
 # totalLagrangianHighOrder: the totalLagrangian force on a spring and dashpot,
 # cN = 1e8 Pa s/m, 10 steps of 0.1 s: 2e-4*(1 - (10/11)^n) after n steps
 HO_SPRING_END_STEP1=1.818181818182e-5
@@ -81,13 +90,40 @@ for arg in "$@"; do
     esac
 done
 
-for option in linearGeometry totalLagrangian dashpot; do
+for option in linearGeometry totalLagrangian dashpot dashpotTraction; do
     if [ "$CHECK_ONLY" = false ]; then
         prepare_case "${REGRESSION_ROOT}/${option}"
         ( cd "${REGRESSION_ROOT}/${option}" \
             && ./Allrun "${option}" > "${ALLRUN_LOGFILE}" 2>&1 ) || true
     fi
 done
+
+# dashpotTraction also runs with the total Lagrangian model. The sides are
+# symmetry planes, so the area of the spring face does not change and its exact
+# displacement is the same
+TL_TRACTION=dashpotTractionTotalLagrangian
+if [ "$CHECK_ONLY" = false ]; then
+    prepare_case "${REGRESSION_ROOT}/${TL_TRACTION}"
+    (
+        cd "${REGRESSION_ROOT}/${TL_TRACTION}"
+        cp -a caseOptions/totalLagrangian/constant \
+            caseOptions/dashpotTraction/ \
+            && cp -a caseOptions/totalLagrangian/system/fvSolution \
+                caseOptions/dashpotTraction/system/ \
+            && ./Allrun dashpotTraction > "${ALLRUN_LOGFILE}" 2>&1
+    ) || true
+fi
+
+MESH_LOGFILE="${REGRESSION_ROOT}/log.Test-solidModelMesh"
+mesh_status=0
+solids4Foam::requireTestApp Test-solidModelMesh || mesh_status=$?
+
+if [[ "$CHECK_ONLY" = false && "${mesh_status}" -eq 0 ]]; then
+    ( cd "${REGRESSION_ROOT}/linearGeometry" \
+        && Test-solidModelMesh > "${MESH_LOGFILE}" 2>&1 ) \
+        || echo "FAIL: Test-solidModelMesh exited with an error" \
+            >> "${MESH_LOGFILE}"
+fi
 
 # The high-order residual, in serial and on 2 processors, where the PETSc case
 # runs
@@ -168,6 +204,37 @@ check "dashpot Dx(springEnd)" \
     "$(extract_avg_dx dashpot springEnd)" "${DP_SPRING_END}"
 check "dashpot Dx(loadedEnd)" \
     "$(extract_avg_dx dashpot loadedEnd)" "${DP_LOADED_END}"
+for case_name in dashpotTraction "${TL_TRACTION}"; do
+    check "${case_name} Dx(springEnd) at 0.1 s" \
+        "$(extract_avg_dx "${case_name}" springEnd 0.1)" \
+        "${DT_SPRING_END_STEP1}"
+    check "${case_name} Dx(springEnd)" \
+        "$(extract_avg_dx "${case_name}" springEnd)" "${DT_SPRING_END}"
+done
+# Both models have the same exact values, so check which one ran
+if grep -q "solidModel nonLinearGeometryTotalLagrangianTotalDisplacement" \
+    "${REGRESSION_ROOT}/${TL_TRACTION}/log.solids4Foam" 2>/dev/null
+then
+    echo "PASS: ${TL_TRACTION} used the total Lagrangian model"
+else
+    echo "FAIL: ${TL_TRACTION} did not use the total Lagrangian model"
+    failures=$((failures + 1))
+fi
+check "dashpotTraction Dx(loadedEnd)" \
+    "$(extract_avg_dx dashpotTraction loadedEnd)" "${DT_LOADED_END}"
+
+# A missing application fails in CI only (status 2)
+if [[ "${mesh_status}" -eq 0 ]]; then
+    grep -E "^(PASS|FAIL)" "${MESH_LOGFILE}" 2> /dev/null || true
+    if ! grep -q "^All checks passed" "${MESH_LOGFILE}" 2> /dev/null \
+        || grep -q "^FAIL" "${MESH_LOGFILE}"
+    then
+        echo "FAIL: Test-solidModelMesh did not pass (see ${MESH_LOGFILE})"
+        failures=$((failures + 1))
+    fi
+elif [[ "${mesh_status}" -ne 1 ]]; then
+    failures=$((failures + 1))
+fi
 
 if solids4Foam::regressionCaseSkipped \
     "${REGRESSION_ROOT}/${HIGH_ORDER}/${ALLRUN_LOGFILE}"
@@ -201,6 +268,7 @@ fi
 # Clean cases again
 if [ "$CHECK_ONLY" = false ]; then
     for option in linearGeometry totalLagrangian dashpot \
+        dashpotTraction "${TL_TRACTION}" \
         "${HIGH_ORDER}" "${HIGH_ORDER}Parallel" \
         "${NONUNIFORM}" "${NONUNIFORM}Parallel"
     do

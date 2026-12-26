@@ -8,6 +8,7 @@ source solids4FoamScripts.sh
 
 cleanCase
 wclean setPoiseuilleFlow
+rm -rf setPoiseuilleFlow/bin
 if [[ $WM_PROJECT = "foam" ]]; then
     foamClearPolyMesh -region fluid
     foamClearPolyMesh -region solid

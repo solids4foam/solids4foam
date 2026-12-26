@@ -49,6 +49,7 @@ Figure 1 - Problem geometry (dimensions in m) [4]
 - Under plane strain conditions, the analytical solution to the problem is
 
 [[1]](https://onlinelibrary.wiley.com/doi/abs/10.1002/%28SICI%291097-0207%2820000530%2948%3A3%3C435%3A%3AAID-NME891%3E3.0.CO%3B2-V):
+
 $$
 \sigma_{x} = \tau_{xy}=0\qquad \sigma_{y} = \dfrac{E}{1-\nu^2}\Delta \qquad
 \sigma_z = \nu \sigma_y.

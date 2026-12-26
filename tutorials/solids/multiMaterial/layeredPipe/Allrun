@@ -9,13 +9,19 @@ source solids4FoamScripts.sh
 # "./Allrun parallel" runs in parallel, decomposed with
 # system/decomposeParDict.interface, which puts the processor boundary on the
 # material interface; "./Allrun parallel simple" uses
-# system/decomposeParDict.simple, whose processor boundary cuts across it
+# system/decomposeParDict.simple, whose processor boundary cuts across it.
+# In parallel, the high-order variant (system/fvSolution.highOrder copied to
+# system/fvSolution) is preconditioned with hypre BoomerAMG
+# (system/fvSolution.highOrderParallel) in place of block Jacobi with LU,
+# where PETSc has hypre; "./Allrun parallel blockJacobi" keeps block Jacobi
 PARALLEL=false
 DECOMPOSITION="interface"
+PRECONDITIONER="boomerAMG"
 for arg in "$@"; do
     case "$arg" in
         parallel) PARALLEL=true ;;
         interface|simple) DECOMPOSITION="$arg" ;;
+        blockJacobi) PRECONDITIONER="$arg" ;;
     esac
 done
 
@@ -61,6 +67,28 @@ then
                 print ")"
             }
         ' constant/polyMesh/sets/inner > constant/cellDecomposition
+    fi
+
+    # The stock high-order settings get BoomerAMG; edited settings are kept
+    USE_BOOMERAMG=false
+    if [[ "${PRECONDITIONER}" == boomerAMG ]] \
+        && cmp -s system/fvSolution system/fvSolution.highOrder
+    then
+        if solids4Foam::petscHasHypre
+        then
+            USE_BOOMERAMG=true
+        else
+            echo "PETSc is not built with hypre: the high-order variant keeps"
+            echo "block Jacobi with LU on each processor"
+        fi
+    fi
+
+    if [[ "${USE_BOOMERAMG}" == true ]]
+    then
+        echo "Preconditioning with hypre BoomerAMG"
+        # Put the stock settings back however the script ends
+        trap 'cp system/fvSolution.highOrder system/fvSolution' EXIT
+        cp system/fvSolution.highOrderParallel system/fvSolution
     fi
 
     solids4Foam::runApplication decomposePar

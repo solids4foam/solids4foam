@@ -256,7 +256,10 @@ solves fail to converge with every preconditioner tried (see
 `verification/README.md`).
 
 `Allrun` builds the small `setPoiseuilleFlow` utility, which sets the initial
-Poiseuille flow in the fluid; `Allclean` removes its build files.
+Poiseuille flow in the fluid. The executable is kept in the case, in
+`setPoiseuilleFlow/bin`, so that copies of the case can run at the same time.
+`Allrun` stops if the utility does not build, does not run or does not set the
+fields; `Allclean` removes its build files.
 
 ## Expected results
 
