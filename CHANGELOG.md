@@ -1494,6 +1494,9 @@ release. For complete commit-level details and contributor information, see the
   reuse the vectors.
 - `fixedValueCorrected` keeps its `nonOrthogonalCorrections` setting when it
   is copied or mapped.
+- The mixed displacement-pressure formulation of the Aróstica benchmark 1
+  tutorial can run in parallel (`./Allrun step1 pressure parallel`). Its README
+  shows how the results depend on the mesh, with a reference solution.
 - `meshMotionTotalDisplacement` accepts only the `implicitSegregated` and
   `PETScSNES` solution algorithms. The keyword was ignored before, so a case
   that sets `solutionAlgorithm PETScSNES` for it now uses PETSc SNES.

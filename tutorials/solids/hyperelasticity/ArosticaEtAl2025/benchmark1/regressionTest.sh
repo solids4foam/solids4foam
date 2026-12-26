@@ -34,6 +34,10 @@ solids4Foam::requireGnuSed
 # A sign error, a missing 1/J or a missing active term moves the second by
 # far more than its tolerance.
 #
+# The case is then run on 2 processes for the first 20 time steps, and p0 is
+# compared with the serial run: the pressure-displacement coupling and the
+# fibre fields must not depend on the decomposition.
+#
 # Created by Claude Opus 5.5, supervised by Chanikya Valeti, UCD.
 # ============================================================
 
@@ -160,6 +164,83 @@ else
             failures=$((failures + 1))
         fi
     done
+fi
+
+# The same case on 2 processes, against the serial run above
+N_PROCS=2
+PARALLEL_END_TIME=0.02
+PARALLEL_TOL=1e-4
+PARALLEL_DIR="${REGRESSION_ROOT}/step1-parallel"
+
+echo
+echo "Running on ${N_PROCS} processes to t = ${PARALLEL_END_TIME} s"
+
+rm -rf "${PARALLEL_DIR}"
+mkdir -p "${PARALLEL_DIR}"
+for item in "${SCRIPT_DIR}"/*; do
+    [[ "$(basename "${item}")" == "regressionTests" ]] && continue
+    cp -a "${item}" "${PARALLEL_DIR}/"
+done
+
+# If this case has been run in place, leave its logs and results out: with
+# them, Allrun would not run the solver again
+rm -rf "${PARALLEL_DIR}"/log.* "${PARALLEL_DIR}"/postProcessing \
+    "${PARALLEL_DIR}"/processor*
+
+"${SOLIDS4FOAM_SED}" -i \
+    -e "s/^endTime .*/endTime         ${PARALLEL_END_TIME};/" \
+    -e "s/^writeInterval .*/writeInterval   ${PARALLEL_END_TIME};/" \
+    -e "s/^writePrecision.*/writePrecision  14;/" \
+    "${PARALLEL_DIR}/system/controlDict"
+"${SOLIDS4FOAM_SED}" -i \
+    "s/^numberOfSubdomains .*/numberOfSubdomains  ${N_PROCS};/" \
+    "${PARALLEL_DIR}/system/decomposeParDict"
+
+parallelStatus=0
+( cd "${PARALLEL_DIR}" && MESH_NUMBER=1 ./Allrun step1 pressure parallel \
+    > "${ALLRUN_LOGFILE}" 2>&1 ) || parallelStatus=$?
+
+# p0 at the end time: ux uy uz
+p0_at_end()
+{
+    awk -v te="${PARALLEL_END_TIME}" \
+        '!/^#/ && ($1 - te)^2 <= 1e-12 {v = $2 " " $3 " " $4} END {print v}' \
+        "$1/${DISP_FILE}" 2> /dev/null || true
+}
+
+serialP0=$(p0_at_end "${CASE_DIR}")
+parallelP0=$(p0_at_end "${PARALLEL_DIR}")
+
+if (( parallelStatus != 0 )) \
+    || ! grep -qE "^nProcs +: ${N_PROCS}$" \
+        "${PARALLEL_DIR}/${SOLVER_LOGFILE}" 2> /dev/null \
+    || ! grep -q "^End" "${PARALLEL_DIR}/${SOLVER_LOGFILE}" \
+    || grep -qE "solve did not converge|SNES convergence error" \
+        "${PARALLEL_DIR}/${SOLVER_LOGFILE}"
+then
+    echo "FAIL: the run on ${N_PROCS} processes did not complete"
+    for log in "${ALLRUN_LOGFILE}" "${SOLVER_LOGFILE}"; do
+        echo "      (see ${PARALLEL_DIR}/${log}, which ends with:)"
+        tail -n 15 "${PARALLEL_DIR}/${log}" 2> /dev/null | sed 's/^/      | /' \
+            || true
+    done
+    failures=$((failures + 1))
+elif awk -v v="${parallelP0}" -v r="${serialP0}" -v tol="${PARALLEL_TOL}" '
+    BEGIN {
+        n = split(v, a, " "); m = split(r, b, " ")
+        for (k = 1; k <= 3; k++) {
+            dd += (a[k] - b[k])^2
+            rr += b[k]^2
+        }
+        exit !(n == 3 && m == 3 && rr > 0 && dd <= tol^2*rr)
+    }'
+then
+    echo "PASS: p0 u = (${parallelP0}) m on ${N_PROCS} processes," \
+        "(${serialP0}) m in serial"
+else
+    echo "FAIL: p0 u = (${parallelP0}) m on ${N_PROCS} processes," \
+        "(${serialP0}) m in serial, tolerance ${PARALLEL_TOL} |u|"
+    failures=$((failures + 1))
 fi
 
 echo
