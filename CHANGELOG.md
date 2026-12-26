@@ -2088,30 +2088,6 @@ release. For complete commit-level details and contributor information, see the
 
 ### Fixed
 
-- `IQNILS`: `qrSolveTolerance` is relative to the norm of each secant column
-  instead of the largest one. With the tolerance raised, e.g. to the `1e-3` of
-  the `collapsibleChannel` tutorial, the newest secants were dropped once the
-  residual had fallen by about that factor, and the iterations stalled there.
-  A case that sets `qrSolveTolerance` now drops fewer secants for the same
-  value, so its number of coupling iterations and, slightly, its results can
-  change (by 0.1% of the peak displacement in `collapsibleChannel`). The default
-  stays `1e-10`, for which the ring and Turek-Hron FSI1 cases need about as
-  many iterations as before. The least-squares solution is also stable for
-  nearly dependent secants, whose update could invert cells. The
-  `manufacturedSolutionFSI` tutorial gains an `./Allrun iqnils` option, which
-  its regression test runs to check this.
-- The coupled mesh motion warns about a mesh motion diffusivity that is so
-  large on the interface that the mesh motion solver stops too early, usually
-  after one iteration, so that the fluid mesh lags the interface and the
-  coupling needs more iterations or does not converge. `inverseDistance` is
-  such a diffusivity with OpenFOAM.com v2312 to v2512 and v2612, but not with
-  v2606, OpenFOAM.org or foam-extend. Use `inverseFaceDistance` instead, as the
-  `manufacturedSolutionFSI` tutorial does.
-- `IQNILS` with `combinedCouplingSystem yes` updates the acceleration and the
-  pressure of the `elasticWallPressure` condition in every coupling iteration,
-  and synchronises the interface displacement between processors. It did
-  neither, so Robin-Neumann coupling converged to a wrong solution without a
-  warning (#974).
 - `newtonIcoFluid`: the `physics` preconditioner (`pc_type physics`) leaves the
   convection term out with `convection no`, as the residual does. In a Stokes
   run at a Courant number of about 3, this halves the number of Krylov
@@ -2445,6 +2421,30 @@ release. For complete commit-level details and contributor information, see the
   predictor, so that initial conditions, restarts and fields set from
   outside (e.g. fluid-solid mesh motion) are no longer overwritten by a stale
   solution vector; on a restart the vector was zero.
+- `IQNILS`: `qrSolveTolerance` is relative to the norm of each secant column
+  instead of the largest one. With the tolerance raised, e.g. to the `1e-3` of
+  the `collapsibleChannel` tutorial, the newest secants were dropped once the
+  residual had fallen by about that factor, and the iterations stalled there.
+  A case that sets `qrSolveTolerance` now drops fewer secants for the same
+  value, so its number of coupling iterations and, slightly, its results can
+  change (by 0.1% of the peak displacement in `collapsibleChannel`). The default
+  stays `1e-10`, for which the ring and Turek-Hron FSI1 cases need about as
+  many iterations as before. The least-squares solution is also stable for
+  nearly dependent secants, whose update could invert cells. The
+  `manufacturedSolutionFSI` tutorial gains an `./Allrun iqnils` option, which
+  its regression test runs to check this.
+- The coupled mesh motion warns about a mesh motion diffusivity that is so
+  large on the interface that the mesh motion solver stops too early, usually
+  after one iteration, so that the fluid mesh lags the interface and the
+  coupling needs more iterations or does not converge. `inverseDistance` is
+  such a diffusivity with OpenFOAM.com v2312 to v2512 and v2612, but not with
+  v2606, OpenFOAM.org or foam-extend. Use `inverseFaceDistance` instead, as the
+  `manufacturedSolutionFSI` tutorial does.
+- `IQNILS` with `combinedCouplingSystem yes` updates the acceleration and the
+  pressure of the `elasticWallPressure` condition in every coupling iteration,
+  and synchronises the interface displacement between processors. It did
+  neither, so Robin-Neumann coupling converged to a wrong solution without a
+  warning (#974).
 - `womersleyTube`: the initial solid displacement on the `interface` and
   `outer` patches read the face centres through a dangling reference to a
   temporary, which intermittently gave NaN or wrong values and stopped the
