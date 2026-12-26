@@ -2100,11 +2100,18 @@ release. For complete commit-level details and contributor information, see the
   nearly dependent secants, whose update could invert cells. The
   `manufacturedSolutionFSI` tutorial gains an `./Allrun iqnils` option, which
   its regression test runs to check this.
-- With OpenFOAM.com, the coupled mesh motion warns about a mesh motion
-  diffusivity such as `inverseDistance`, which is so large on the interface
-  that the mesh motion solver stops too early, usually after one iteration, so
-  that the fluid mesh lags the interface and the coupling needs more
-  iterations or does not converge. Use `inverseFaceDistance` instead.
+- The coupled mesh motion warns about a mesh motion diffusivity that is so
+  large on the interface that the mesh motion solver stops too early, usually
+  after one iteration, so that the fluid mesh lags the interface and the
+  coupling needs more iterations or does not converge. `inverseDistance` is
+  such a diffusivity with OpenFOAM.com v2312 to v2512 and v2612, but not with
+  v2606, OpenFOAM.org or foam-extend. Use `inverseFaceDistance` instead, as the
+  `manufacturedSolutionFSI` tutorial does.
+- `IQNILS` with `combinedCouplingSystem yes` updates the acceleration and the
+  pressure of the `elasticWallPressure` condition in every coupling iteration,
+  and synchronises the interface displacement between processors. It did
+  neither, so Robin-Neumann coupling converged to a wrong solution without a
+  warning (#974).
 - `newtonIcoFluid`: the `physics` preconditioner (`pc_type physics`) leaves the
   convection term out with `convection no`, as the residual does. In a Stokes
   run at a Courant number of about 3, this halves the number of Krylov

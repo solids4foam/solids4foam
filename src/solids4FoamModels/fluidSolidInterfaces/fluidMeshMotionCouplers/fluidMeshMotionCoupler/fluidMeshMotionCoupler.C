@@ -169,8 +169,9 @@ Foam::word Foam::fluidMeshMotionCoupler::autoSelectType
 
 void Foam::fluidMeshMotionCoupler::checkDiffusivity(const dynamicFvMesh& mesh)
 {
-    // In OpenFOAM.org and foam-extend, the inverseDistance diffusivity takes
-    // the distance of the adjacent cell on the faces of its patches
+    // In OpenFOAM.org, foam-extend and OpenFOAM.com v2606, the inverseDistance
+    // diffusivity takes the distance of the adjacent cell on the faces of its
+    // patches. The check uses the values, so it needs no version
 #ifdef OPENFOAM_COM
     const motionSolver* motionPtr = lookupMotionSolver(mesh);
 
@@ -183,7 +184,8 @@ void Foam::fluidMeshMotionCoupler::checkDiffusivity(const dynamicFvMesh& mesh)
     (
         motionDiffusivity::New
         (
-            mesh, motionPtr->coeffDict().lookup("diffusivity")
+            mesh,
+            motionPtr->coeffDict().lookup("diffusivity")
         )
     );
     const surfaceScalarField diffusivity(diffusivityPtr()());

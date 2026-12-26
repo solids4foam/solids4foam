@@ -74,7 +74,8 @@ class IQNILSCouplingInterface
         const bool normalizeCouplingColumns_;
 
         //- Tolerance used to drop nearly singular directions in the QR
-        //  back-substitution, relative to the norm of each secant column
+        //  back-substitution, relative to the norm of each secant column.
+        //  On by default, as a guard against division by round-off
         const scalar qrSolveTolerance_;
 
         //- Relative QR-stage filter tolerance used to ignore weak older secant
