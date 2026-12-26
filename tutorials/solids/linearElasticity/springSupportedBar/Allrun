@@ -4,7 +4,8 @@ IFS=$'\n\t'
 
 # -------------------------------------------------------------------------
 # Usage:
-#   ./Allrun [linearGeometry|totalLagrangian|dashpot]     (default: linearGeometry)
+#   ./Allrun [linearGeometry|totalLagrangian|dashpot|dashpotTraction]
+#   (default: linearGeometry)
 # -------------------------------------------------------------------------
 
 export DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH:-}"
@@ -17,7 +18,8 @@ OPTION="${1:-linearGeometry}"
 
 if [[ ! -d "caseOptions/${OPTION}" ]]; then
     echo "Error: unknown option '${OPTION}'"
-    echo "Usage: ./Allrun [linearGeometry|totalLagrangian|dashpot]"
+    echo "Usage: ./Allrun" \
+        "[linearGeometry|totalLagrangian|dashpot|dashpotTraction]"
     exit 1
 fi
 

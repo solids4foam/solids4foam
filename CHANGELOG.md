@@ -2103,6 +2103,12 @@ release. For complete commit-level details and contributor information, see the
 - The `solidSpringDashpot` finite-volume condition evaluates the normal
   and tangential traction per face. The previous field expression could
   give different tractions when the same patch was decomposed.
+- The displacement of a `solidSpringDashpot` patch with a dashpot is correct
+  when a load, such as its own `traction` entry, acts on the patch from the
+  start. The boundary value used an old-time value that included that load
+  before the body had responded to it, so it was wrong in the first time steps,
+  although the imposed traction was not. This applies to the implicit
+  segregated and PETSc SNES algorithms; the explicit algorithm is unchanged.
 - A restart of a high-order run (`highOrderResidual true`) with a
   history-dependent mechanical law, such as `linearElasticMisesPlastic`, no
   longer stops at its first time step with "the constitutive state field
