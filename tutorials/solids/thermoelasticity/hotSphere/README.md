@@ -2,7 +2,7 @@
 sort: 3
 ---
 
-# My first tutorial: `hotSphere`
+# Spherical pressure vessel with heating: `hotSphere`
 
 Prepared by Philip Cardiff
 
@@ -20,7 +20,7 @@ You can find the files for this tutorial under
 ## Case Overview
 
 ![Case geometry and mesh](images/sol_overview_1.PNG)
-**Case geometry and mesh*
+**Case geometry and mesh**
 
 This case analyses the stresses and displacements generated in a spherical
 pressure vessel subjected to an increasing internal pressure and temperature.

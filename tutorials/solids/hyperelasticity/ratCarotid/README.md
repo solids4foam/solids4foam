@@ -15,8 +15,8 @@ Prepared by Anja Horvat, Philip Cardiff, Ivan Batistić and Željko Tuković
 - Demonstrate the simulation of large-strain incompressible hyperelastic
   inflation of an idealised rat carotid artery.
 - Demonstrate the use of the anisotropic Holzapfel-Gasser-Ogden (HGO)
-  hyperelastic mechanical law in a block-coupled pressure-displacement solid
-  formulation.
+  hyperelastic mechanical law in a total Lagrangian formulation that also solves
+  for the pressure.
 - Compare the predicted pressure-radius response with experimental and finite
   element reference data.
 
@@ -54,8 +54,10 @@ $$0$$ to $$25$$ kPa over the unit pseudo-time.
 final loading step, coloured by the displacement field**
 
 ```note
-This case is foam-extend-only because it uses the block-coupled
-pressure-displacement solid model from [1].
+The default `./Allrun` runs with OpenFOAM.com, OpenFOAM.org and foam-extend, and
+needs PETSc built with hypre. The block-coupled pressure-displacement solid
+model from [1], selected with `./Allrun pressureDisplacement`, is only available
+with foam-extend, and that run stops before the end time.
 ```
 
 ---
@@ -71,7 +73,8 @@ function of internal pressure. The generated curve follow the
 experimental data from [2] and the finite element results from [5], as reported
 for this benchmark in [1].
 
-![Geometry](./images/ratCarotid-results-innerR.png)**Figure 2 - The variation of the inner radius with respect to internal pressure**
+![Geometry](./images/ratCarotid-results-innerR.png)
+**Figure 2 - The variation of the inner radius with respect to internal pressure**
 
 ---
 
@@ -85,13 +88,12 @@ can be run using the included `Allrun` script:
 ./Allrun
 ```
 
- The `Allrun` script first compiles the
-case-local `calcLocCoordinates` utility from the `src` directory. It then
-generates `constant/polyMesh/blockMeshDict` from
-`constant/polyMesh/blockMeshDict.m4` using `m4`, creates the mesh with
-`blockMesh`, copies the required initial fields from `0.orig` to `0`,
-calculates the local coordinate systems using `calcLocCoordinates` utility,
-and then runs the `solids4Foam` solver.
+The `Allrun` script first compiles the case-local `calcLocCoordinates` utility
+from the `src` directory. It then generates `blockMeshDict` from
+`system/blockMeshDict.m4` using `m4`, creates the mesh with `blockMesh`, copies
+the required initial fields from `0.orig` to `0`, calculates the local
+coordinate systems using the `calcLocCoordinates` utility, and then runs the
+`solids4Foam` solver.
 
 The case can also be run in parallel using:
 

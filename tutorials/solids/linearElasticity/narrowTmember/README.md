@@ -2,7 +2,7 @@
 sort: 2
 ---
 
-# Tutorial: `narrowTmember`
+# Stress analysis of a narrow T-section component: `narrowTmember`
 
 Prepared by Philip Cardiff
 

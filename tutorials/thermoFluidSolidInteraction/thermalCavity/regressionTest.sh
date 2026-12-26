@@ -17,6 +17,8 @@ solids4Foam::requireGnuSed
 # ============================================================
 # thermalCavity regression test
 # Uses the fsiConvergenceData output as a cheap convergence check.
+# Also runs Test-physicsModelEnd on the case, to check that the fluid, solid
+# and fsiProperties dictionaries leave the registry with the model.
 # ============================================================
 
 # ------------------------------------------------------------
@@ -160,6 +162,35 @@ if [[ "${n_fsi_correctors}" == "${REF_N_FSI_CORRECTORS}" ]]; then
 else
     printf "FAIL: nFsiCorrectors differ (%s, reference %s)\n" \
         "${n_fsi_correctors}" "${REF_N_FSI_CORRECTORS}"
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
+# The properties dictionaries leave the registry with the model
+# ------------------------------------------------------------
+
+end_log="${REGRESSION_ROOT}/log.Test-physicsModelEnd"
+end_status=0
+solids4Foam::requireTestApp Test-physicsModelEnd || end_status=$?
+
+if [[ "${end_status}" -eq 0 ]]; then
+    if [ "$CHECK_ONLY" = false ]; then
+        ( cd "${CASE_DIR}" && Test-physicsModelEnd > "${end_log}" 2>&1 ) \
+            || echo "FAIL: Test-physicsModelEnd exited with an error" \
+                >> "${end_log}"
+    fi
+
+    grep -E "^(PASS|FAIL):" "${end_log}" 2> /dev/null || true
+    if ! grep -q "^PASS: fluidProperties" "${end_log}" 2> /dev/null \
+        || ! grep -q "^PASS: solidProperties" "${end_log}" \
+        || ! grep -q "^PASS: fsiProperties" "${end_log}" \
+        || grep -q "^FAIL" "${end_log}"
+    then
+        echo "FAIL: Test-physicsModelEnd did not pass (see ${end_log})"
+        failures=$((failures + 1))
+    fi
+elif [[ "${end_status}" -ne 1 ]]; then
+    # Missing in CI
     failures=$((failures + 1))
 fi
 

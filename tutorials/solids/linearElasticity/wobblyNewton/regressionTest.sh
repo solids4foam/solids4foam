@@ -128,6 +128,7 @@ for arg in "$@"; do
 done
 
 if [ "$CHECK_ONLY" = false ] && ! command -v cartesianMesh >/dev/null 2>&1; then
+    echo "SKIP: cartesianMesh command not found, which is required for this case"
     exit 0
 fi
 
