@@ -1342,7 +1342,7 @@ Foam::solidModel::solidModel
     meshPtr_
     (
         meshOwnerPtr_.valid()
-      ? meshOwnerPtr_.ptr()
+      ? &meshOwnerPtr_()
       : &const_cast<dynamicFvMesh&>(runTime.lookupObject<dynamicFvMesh>(region))
     ),
     dualMeshPtr_(),

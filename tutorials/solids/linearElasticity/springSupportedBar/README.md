@@ -107,3 +107,7 @@ exact values above, with a relative tolerance of 1e-6. It also runs
 dashpotTraction with the total Lagrangian model. The spring face does not
 change its area there, as the sides are symmetry planes, so its exact
 displacement is the same.
+
+Finally, it runs `Test-solidModelMesh` on the mesh of the linearGeometry case,
+which checks that a solid model deletes the mesh it creates, and leaves a
+shared mesh alone.
