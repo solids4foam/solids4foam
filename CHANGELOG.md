@@ -626,6 +626,13 @@ release. For complete commit-level details and contributor information, see the
 - The `compressedSpheres` and `twistingHemisphere` READMEs now point to the
   finer meshes of the original benchmarks in the solids4foam website archive,
   instead of the solid-benchmarks repository.
+- The `flexibleRiser` fluid-solid interaction tutorial: vortex-induced
+  vibration of a tensioned riser, 50 diameters long, in a uniform current at
+  Re = 4000, after Section 7.4.3 of Jaiman and Joshi (2021). The tension is
+  applied as a prestress, the fluid and solid meshes conform at the riser,
+  and the coupling starts once the flow has developed (`couplingStartTime`).
+  `plotRiserResponse.gnuplot` plots the response of the riser axis, written
+  by `solidPointDisplacementAlongLine`, after Figs. 7.24 to 7.26 of the book.
 - The fluid-solid interface passes the interface motion to the fluid mesh
   motion solver through a runtime-selectable *fluid mesh motion coupler*,
   selected from the motion solver or with an optional `fluidMeshMotion`
@@ -1743,6 +1750,14 @@ release. For complete commit-level details and contributor information, see the
   with too few stencil candidates (#696), now gets the serial stencils too.
   The `layeredPipe` regression test checks a slotted plate of one material
   in parallel against serial.
+- `layeredPipe`: in parallel, `Allrun` preconditions the high-order variant
+  with hypre BoomerAMG (`system/fvSolution.highOrderParallel`) in place of
+  block Jacobi with LU, which weakens as processors are added; serial runs
+  keep LU. On 96 000 cells and four processors a run takes 7.6 s with 67
+  Krylov iterations, against 80.8 s with 1543. Without hypre, or with
+  `./Allrun parallel blockJacobi`, block Jacobi is kept. The README gives the
+  timings and when to use which, and the regression test checks the
+  BoomerAMG run against serial.
 - A law dictionary that still sets an entry only the removed legacy laws read,
   such as `pressureDisplacement`, `impKcoeff`, `tangentEps`, `regionName` or
   `pressureFieldRegion`, gives a warning naming it; the entries were ignored
