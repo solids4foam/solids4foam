@@ -43,8 +43,17 @@ Description
     wallNormalMomentum.H), is also printed (cornerLinf: the faces with a
     point on an edge between faces more than 45 degrees apart).
 
+    The gain of the evaluation is the largest magnitude of the term, times
+    h^2, for a velocity that is zero on the wall and has components between
+    -1 and 1 that vary from cell to cell: the term is linear in the velocity,
+    so a gain that is not of order one shows fits with large coefficients of
+    opposite signs.
+
     Usage: Test-wallNormalViscousTerm [-variableMu] [-parallel]
-    prints one line; see case/regressionTest.sh for the checks.
+    prints one line, and writes the face centres, the term and the term for
+    the varying velocity to faceTerms.dat (faceTerms.parallel.dat in
+    parallel) in the case directory; see case/regressionTest.sh for the
+    checks.
 
 \*---------------------------------------------------------------------------*/
 
@@ -53,6 +62,7 @@ Description
 #include "compatibilityFunctions.H"
 #include "wedgePolyPatch.H"
 #include "syncTools.H"
+#include "OFstream.H"
 
 using namespace Foam;
 
@@ -430,6 +440,73 @@ int main(int argc, char *argv[])
         reduce(cornerLinf, maxOp<scalar>());
     }
 
+    // Gain: the term for a cell-to-cell varying velocity, with zero velocity
+    // on the boundary and a unit viscosity
+    scalar gain = 0;
+    scalarField gRough;
+    {
+        volVectorField roughU("roughU", 0.0*U);
+        vectorField& roughUI = roughU;
+        const vectorField& C = mesh.C();
+
+        forAll(roughUI, cellI)
+        {
+            const vector x(C[cellI]/h);
+
+            roughUI[cellI] =
+                vector
+                (
+                    Foam::sin(2.1*x.x() + 2.7*x.y() + 1.9*x.z()),
+                    Foam::sin(1.8*x.x() - 2.3*x.y() + 2.9*x.z() + 1),
+                    Foam::sin(2.6*x.x() + 1.7*x.y() - 2.2*x.z() + 2)
+                );
+        }
+
+        const volScalarField unitMu("unitMu", mu/mu);
+        gRough = wallNormalMomentum::faceViscousNormal(patch, roughU, unitMu);
+
+        gain = gMax(mag(gRough))*sqr(h);
+    }
+
+    // The face centres and the two terms on the faces of all processors
+    {
+        List<vectorField> allCf(Pstream::nProcs());
+        List<scalarField> allNew(Pstream::nProcs());
+        List<scalarField> allRough(Pstream::nProcs());
+        allCf[Pstream::myProcNo()] = Cf;
+        allNew[Pstream::myProcNo()] = gNew;
+        allRough[Pstream::myProcNo()] = gRough;
+        Pstream::gatherList(allCf);
+        Pstream::gatherList(allNew);
+        Pstream::gatherList(allRough);
+
+        if (Pstream::master())
+        {
+            OFstream os
+            (
+                args.rootPath()/args.globalCaseName()
+               /(
+                    Pstream::parRun()
+                  ? "faceTerms.parallel.dat"
+                  : "faceTerms.dat"
+                )
+            );
+            os.precision(16);
+
+            forAll(allCf, procI)
+            {
+                forAll(allCf[procI], faceI)
+                {
+                    const vector& c = allCf[procI][faceI];
+
+                    os  << c.x() << ' ' << c.y() << ' ' << c.z() << ' '
+                        << allNew[procI][faceI] << ' '
+                        << allRough[procI][faceI] << nl;
+                }
+            }
+        }
+    }
+
     Info<< "wallNormalViscousTerm"
         << " nFaces " << nFaces
         << " h " << h
@@ -444,6 +521,7 @@ int main(int argc, char *argv[])
         << " oldRatio " << gSum(magSf*gOld*gExact)/gSum(magSf*sqr(gExact))
         << " newRatio " << gSum(magSf*gNew*gExact)/gSum(magSf*sqr(gExact))
         << " cornerLinf " << cornerLinf
+        << " gain " << gain
         << endl;
 
     Info<< "End" << endl;
