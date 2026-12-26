@@ -204,11 +204,7 @@ const leastSquaresS4fVectors& foamPetscMeshAssembly::lsVectors
         }
     }
 
-#ifdef OPENFOAM_COM
     return leastSquaresS4fVectors::New(lsName, p.mesh(), useBoundaryFaceValues);
-#else
-    return leastSquaresS4fVectors::New(p.mesh(), useBoundaryFaceValues);
-#endif
 }
 
 
