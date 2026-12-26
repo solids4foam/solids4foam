@@ -129,7 +129,10 @@ shows a 36 % difference between the two formulations for the same reason.
 a matrix-free Jacobian and a backtracking line search, BDF2 (`backward`) in
 time, Δt = 1 ms, t ∈ [0, 1] s.
 The displacement at p0 = (0.025, 0.03, 0) m and p1 = (0, 0.03, 0) m is
-written every step by two `solidPointDisplacement` function objects.
+written every step by two `solidPointDisplacement` function objects. With
+`extrapolate yes`, they evaluate it at the point itself, from the nearest cell
+centre with the displacement gradient. No mesh has a node at p0 or p1: the
+nearest one is up to 2.1 mm away on mesh 1, and 0.4 mm on mesh 3.
 
 ## Benchmark steps
 
@@ -200,8 +203,8 @@ viscous η/Δt, which would make the wall far too stiff).
 
 `regressionTest.sh` runs step 1 on mesh 1 to t = 0.25 s (about 3 minutes),
 past the onset of the active stress at t = 0.1645 s, and checks p0 x at
-t = 0.05 s (filling, 0.360 mm; participants 0.370 to 0.504 mm) and
-t = 0.25 s (contraction, −33.9 mm; participants −28.1 to −30.8 mm) to 2 %.
+t = 0.05 s (filling, 0.359 mm; participants 0.370 to 0.504 mm) and
+t = 0.25 s (contraction, −33.8 mm; participants −28.1 to −30.8 mm) to 2 %.
 These are mesh-1 values of this case, not the benchmark answer.
 
 ```note
