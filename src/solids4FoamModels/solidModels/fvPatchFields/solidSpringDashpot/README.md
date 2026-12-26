@@ -121,6 +121,17 @@ stiffness, including `2μ` when `solvePressure` is used.
   `tractionPressureDisplacement`, whose boundary values `leastSquaresS4f`
   uses; for that condition the dependence on the previous evaluation is
   reduced, not removed.
+- **High-order residual:** with `highOrderResidual`, the total Lagrangian
+  model integrates `-K·D - C·(D - D_old)/Δt` over the face quadrature points
+  (`springDashpotTractionQuadrature()`), with `D` and `D_old` evaluated from
+  the polynomial of the adjacent cell, for any of the least-squares
+  reconstructions. The quadrature weights include the reference face area, so
+  no area ratio enters. The optional `traction` and `pressure` use the current
+  area, as for `solidTraction`. The displacement reconstruction does not use
+  the boundary value of this condition, for the same reason as
+  `leastSquaresS4f`. The Robin closure takes `D_old` as the face average
+  of the same quadrature-point values, so the patch value agrees with the
+  imposed traction here too.
 - **Area ratio:** in the total Lagrangian model, `dA/da` is taken from `J` and
   `Finv`, because `tractionBoundarySnGrad` expects a traction per unit current
   area there.
@@ -130,9 +141,9 @@ Supported solid models: `linearGeometryTotalDisplacement` and
 the spring-dashpot traction on the boundary faces. Other solid models are
 refused with a fatal error: incremental models solve for `DD`, updated
 Lagrangian patch normals are not reference normals, and the remaining models
-would ignore the imposed traction. The high-order residual and Jacobian of the
-PETSc SNES algorithm are also refused, because they have no treatment of this
-condition.
+would ignore the imposed traction. The high-order residual of the PETSc SNES
+algorithm is supported by the total Lagrangian model only; the linear geometry
+model refuses it. The high-order Jacobian is refused by both.
 
 The `nonOrthogonalCorrections` and `limitCoeff` entries of `solidDirectionMixed`
 are read. `secondOrder yes` is refused, because the valueFraction above assumes
@@ -219,9 +230,10 @@ v2512:
 - **Dashpot with a `traction` applied from the start** (linear geometry and
   total Lagrangian): spring-face displacement exact to 1e-6 from the first
   time step.
-- **Refusals:** `secondOrder yes`, an unsupported solid model and the
-  high-order SNES residual or Jacobian stop with a fatal error; a dashpot in
-  a `steadyState` run prints the warning.
+- **Refusals:** `secondOrder yes`, an unsupported solid model, the
+  high-order SNES Jacobian and, with linear geometry, the high-order SNES
+  residual stop with a fatal error; a dashpot in a `steadyState` run prints
+  the warning.
 
 Outer iterations to a step-norm tolerance of 1e-10, against the same
 condition with the base-class diagonal and without the imposed traction:

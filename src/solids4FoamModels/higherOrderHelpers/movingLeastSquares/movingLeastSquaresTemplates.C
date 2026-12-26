@@ -450,17 +450,19 @@ void movingLeastSquares::fGrad
             }
         }
 
-        // For fixed-value patches we need to add ghost point contribution
+        // For the patches included in the coefficient calculation, which fix
+        // the value, we need to add ghost point contribution
         // Ghost point is not in stencil!
         const fvPatchField<Type>& pf = vf.boundaryField()[patchI];
 
-        if (pf.fixesValue())
+        if (includePatchInStencils_[patchI])
         {
-            if (!includePatchInStencils_[patchI])
+            if (!pf.fixesValue())
             {
                 FatalErrorInFunction
-                    << "Patch " << patchI << " fixes value but it is not "
-                    << "considered during coefficient calculations!"
+                    << "Patch " << patchI << " was included in the "
+                    << "coefficient calculations as a fixed-value patch, but "
+                    << "field " << vf.name() << " does not fix its value there"
                     << abort(FatalError);
             }
 

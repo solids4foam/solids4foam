@@ -4,14 +4,21 @@ IFS=$'\n\t'
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
+SOLIDS4FOAM_SCRIPTS="${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
 
-source "${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
+if [[ -f "${SOLIDS4FOAM_SCRIPTS}" ]]; then
+    source "${SOLIDS4FOAM_SCRIPTS}"
+else
+    source solids4FoamScripts.sh
+fi
 
 # ============================================================
 # springSupportedBar regression test
 # Compares the spring-end and loaded-end displacements with the exact
 # solutions, for the linearGeometry, totalLagrangian and dashpot cases, and
 # for the dashpot case with an additional traction on the support.
+# Also for the high-order residual (totalLagrangianHighOrder and
+# totalLagrangianHighOrderNonuniform), in serial and on 2 processors.
 # Also runs Test-solidModelMesh on the mesh of the linearGeometry case, to
 # check that a solid model deletes the mesh it creates
 # ============================================================
@@ -34,6 +41,18 @@ DP_LOADED_END=1.357313853428e-4
 DT_SPRING_END_STEP1=1.363636363636e-5
 DT_SPRING_END=9.216850658558e-5
 DT_LOADED_END=1.664542208713e-4
+# totalLagrangianHighOrder: the totalLagrangian force on a spring and dashpot,
+# cN = 1e8 Pa s/m, 10 steps of 0.1 s: 2e-4*(1 - (10/11)^n) after n steps
+HO_SPRING_END_STEP1=1.818181818182e-5
+HO_SPRING_END=1.228913421141e-4
+# totalLagrangianHighOrderNonuniform: columns 2 to 10 of the solidDisplacements
+# file (minimum, maximum and average x, y and z displacement of springEnd), at
+# the centres of the 9 faces
+NU_SPRING_END=(
+    8.5e-5 1.825e-4 -1.95e-4
+    1.45e-4 2.325e-4 -1.35e-4
+    1.15e-4 2.075e-4 -1.65e-4
+)
 
 ALLRUN_LOGFILE="log.Allrun"
 
@@ -106,6 +125,37 @@ if [[ "$CHECK_ONLY" = false && "${mesh_status}" -eq 0 ]]; then
             >> "${MESH_LOGFILE}"
 fi
 
+# The high-order residual, in serial and on 2 processors, where the PETSc case
+# runs
+HIGH_ORDER=totalLagrangianHighOrder
+NONUNIFORM=totalLagrangianHighOrderNonuniform
+if [ "$CHECK_ONLY" = false ]; then
+    for option in "${HIGH_ORDER}" "${NONUNIFORM}"; do
+        serial="${REGRESSION_ROOT}/${option}"
+        parallel="${serial}Parallel"
+
+        prepare_case "${serial}"
+        ( cd "${serial}" && ./Allrun "${option}" > "${ALLRUN_LOGFILE}" 2>&1 ) \
+            || true
+
+        rm -rf "${parallel:?}"
+        if solids4Foam::regressionCaseSkipped "${serial}/${ALLRUN_LOGFILE}"
+        then
+            continue
+        fi
+
+        prepare_case "${parallel}"
+        (
+            cd "${parallel}"
+            cp -a "caseOptions/${option}/." .
+            solids4Foam::convertCaseFormat .
+            solids4Foam::runApplication blockMesh
+            solids4Foam::runApplication decomposePar
+            solids4Foam::runParallel solids4Foam
+        ) > "${parallel}/${ALLRUN_LOGFILE}" 2>&1 || true
+    done
+fi
+
 # Average x displacement of a patch at the last time, or at the time $3
 # (column 8 of the solidDisplacements file)
 extract_avg_dx() {
@@ -113,6 +163,14 @@ extract_avg_dx() {
     if [[ -f "${file}" ]]; then
         awk -v t="${3:-}" \
             '!/^#/ && (t == "" || $1 == t) {v = $8} END {print v}' "${file}"
+    fi
+}
+
+# Column $3 of the solidDisplacements file at the last time
+extract_column() {
+    local file="${REGRESSION_ROOT}/$1/postProcessing/0/solidDisplacements$2.dat"
+    if [[ -f "${file}" ]]; then
+        awk -v c="$3" '!/^#/ {v = $c} END {print v}' "${file}"
     fi
 }
 
@@ -178,11 +236,43 @@ elif [[ "${mesh_status}" -ne 1 ]]; then
     failures=$((failures + 1))
 fi
 
+if solids4Foam::regressionCaseSkipped \
+    "${REGRESSION_ROOT}/${HIGH_ORDER}/${ALLRUN_LOGFILE}"
+then
+    echo "SKIP: ${HIGH_ORDER} is not available in this environment"
+else
+    for case_name in "${HIGH_ORDER}" "${HIGH_ORDER}Parallel"; do
+        check "${case_name} Dx(springEnd) at 0.1 s" \
+            "$(extract_avg_dx "${case_name}" springEnd 0.1)" \
+            "${HO_SPRING_END_STEP1}"
+        check "${case_name} Dx(springEnd)" \
+            "$(extract_avg_dx "${case_name}" springEnd)" "${HO_SPRING_END}"
+    done
+
+    # The loaded end has no exact value: compare with the serial run
+    check "${HIGH_ORDER}Parallel Dx(loadedEnd), against serial" \
+        "$(extract_avg_dx "${HIGH_ORDER}Parallel" loadedEnd)" \
+        "$(extract_avg_dx "${HIGH_ORDER}" loadedEnd)"
+
+    for case_name in "${NONUNIFORM}" "${NONUNIFORM}Parallel"; do
+        column=2
+        for quantity in minDx minDy minDz maxDx maxDy maxDz Dx Dy Dz; do
+            check "${case_name} ${quantity}(springEnd)" \
+                "$(extract_column "${case_name}" springEnd "${column}")" \
+                "${NU_SPRING_END[column - 2]}"
+            column=$((column + 1))
+        done
+    done
+fi
+
 # Clean cases again
 if [ "$CHECK_ONLY" = false ]; then
-    for option in linearGeometry totalLagrangian dashpot dashpotTraction \
-        "${TL_TRACTION}"
+    for option in linearGeometry totalLagrangian dashpot \
+        dashpotTraction "${TL_TRACTION}" \
+        "${HIGH_ORDER}" "${HIGH_ORDER}Parallel" \
+        "${NONUNIFORM}" "${NONUNIFORM}Parallel"
     do
+        [[ -d "${REGRESSION_ROOT}/${option}" ]] || continue
         ( cd "${REGRESSION_ROOT}/${option}" && ./Allclean > /dev/null 2>&1 ) \
             || true
     done

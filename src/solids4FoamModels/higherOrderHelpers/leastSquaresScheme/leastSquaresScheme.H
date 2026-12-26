@@ -335,6 +335,18 @@ public:
             const label patchI
         ) const = 0;
 
+        //- Vector field values at the face quadrature points of a patch, from
+        //  the polynomial of the cell next to each face. Unlike
+        //  patchFaceQuadValues, which gives the values that the boundary
+        //  condition prescribes, the result depends on the cell values only.
+        //  Collective: every processor calls it for the same patch, whether
+        //  or not it holds any of its faces
+        autoPtr<CompactListList<vector>> extrapolatedPatchFaceQuadValues
+        (
+            const volVectorField& vf,
+            const label patchI
+        ) const;
+
         //- Cell-centre gradient of a scalar field
         virtual tmp<volVectorField> grad(const volScalarField& vf) const = 0;
 
