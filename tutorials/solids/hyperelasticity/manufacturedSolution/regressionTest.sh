@@ -29,9 +29,17 @@ DYNAMIC_HIGH_ORDER_STRESS_TOL=1.1e3
 # Mixed displacement-pressure approach, nearly incompressible, dynamic mode: a
 # four times smaller time step changes the stress L2 error by at most this
 # fraction. With timeStepIndependentPressureStabilisation the change is 0.033
-# on OpenFOAM.com v2512 and 0.015 on OpenFOAM.org 9 and foam-extend 4.1.
-# Without it, the change is 0.27 and 0.16
+# on OpenFOAM.com v2512, OpenFOAM.org 9 and foam-extend 4.1. Without it, the
+# change is 0.27
 PRESSURE_DT_TOL=0.1
+
+# The stress L2 errors [Pa] for the two time steps [s], from OpenFOAM.com
+# v2512, and their relative tolerance. OpenFOAM.org 9 and foam-extend 4.1
+# differ from them by less than 0.03%. The errors rise by at least 11% if the
+# pressure stabilisation is halved and by at least 24% if it is doubled
+PRESSURE_DELTA_T=(0.0025 0.000625)
+PRESSURE_STRESS_REF=(37760 38990)
+PRESSURE_STRESS_REL_TOL=0.05
 
 APPROACHES=(
     segregated
@@ -189,7 +197,8 @@ else
     echo
     echo "Checking dynamic (petscSnesPressure) with two time steps"
     pressure_stress=()
-    for delta_t in 0.0025 0.000625; do
+    for i in 0 1; do
+        delta_t="${PRESSURE_DELTA_T[$i]}"
         CASE_DIR="$SCRIPT_DIR/regressionTests/dynamic-petscSnesPressure-$delta_t"
         if [[ "$CHECK_ONLY" == false ]]; then
             copy_case "$CASE_DIR"
@@ -215,11 +224,24 @@ else
             failures=$((failures + 1))
             continue
         fi
-        pressure_stress+=("$(extract_norm "Writing sigmaDifference field" 3)")
+
+        stress_l2=$(extract_norm "Writing sigmaDifference field" 3)
+        pressure_stress+=("$stress_l2")
+        if awk -v v="$stress_l2" -v ref="${PRESSURE_STRESS_REF[$i]}" \
+            -v tol="$PRESSURE_STRESS_REL_TOL" 'BEGIN {
+                d = (v > ref ? v - ref : ref - v)/ref
+                exit !(v + 0 > 0 && d <= tol)
+            }'; then
+            verdict=PASS
+        else
+            verdict=FAIL
+            failures=$((failures + 1))
+        fi
+        echo "$verdict: deltaT = $delta_t: stress L2 = $stress_l2, expected" \
+            "${PRESSURE_STRESS_REF[$i]} within a fraction $PRESSURE_STRESS_REL_TOL"
     done
 
     if ((${#pressure_stress[@]} == 2)); then
-        echo "stress L2: ${pressure_stress[*]}"
         # Two valid errors, whose relative difference is within the tolerance
         if awk -v a="${pressure_stress[0]}" -v b="${pressure_stress[1]}" \
             -v tol="$PRESSURE_DT_TOL" 'BEGIN {

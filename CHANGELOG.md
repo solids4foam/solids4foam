@@ -69,8 +69,8 @@ release. For complete commit-level details and contributor information, see the
   displacement-pressure formulation (`solvePressure`), so that the
   stabilisation does not weaken as the time step falls. It is off by default.
   The READMEs of the two solid models give its limits in stability and
-  accuracy. The `manufacturedSolution` tutorial for finite strains uses it in its
-  new `petscSnesPressure` approach.
+  accuracy. The `manufacturedSolution` tutorial for finite strains uses it in
+  its new `petscSnesPressure` approach.
 - `solids4Foam::requirePetscWithHypreOrExitSilently` in
   `solids4FoamScripts.sh` skips a case, as `requirePetscOrExitSilently` does
   without PETSc, when PETSc is built without hypre. The `kovasznayFlow`,

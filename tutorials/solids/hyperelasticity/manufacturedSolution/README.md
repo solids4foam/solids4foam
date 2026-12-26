@@ -305,7 +305,8 @@ The regression test, which `tutorials/Alltest-regression` also runs, runs the
 default coarse case in both modes with the segregated and PETSc SNES
 approaches and checks the final displacement and stress L2 errors. It also runs
 `petscSnesPressure` in the dynamic mode with a Poisson's ratio of 0.49 and two
-time steps, and checks that the stress error does not depend on the time step:
+time steps. It checks the stress errors against reference values, and that they
+do not depend on the time step:
 
 ```bash
 ./regressionTest.sh
