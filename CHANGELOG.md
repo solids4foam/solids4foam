@@ -2183,6 +2183,22 @@ release. For complete commit-level details and contributor information, see the
   regression test use the high-order Jacobian and check the Krylov
   iterations.
   Found by Li Chen in #807.
+- The high-order Jacobian (`highOrderJacobian true`) keeps only the normal
+  traction on the faces of `symmetry` and `solidSymmetry` patches, as the
+  residual does: the coefficients of these faces are projected onto the face
+  normal. They were inserted in full, so with `kExactLeastSquares` and
+  `pointLeastSquares`, whose reconstructed shear traction on a symmetry face
+  is not zero, the rows of the cells on a symmetry plane did not match the
+  residual. With `movingLeastSquares` that shear traction is zero and nothing
+  changes. The answer was unchanged, as the Jacobian only preconditions the
+  matrix-free solve, but on `plateHole` the solve took 5 Krylov iterations
+  instead of 1; its regression test now allows 3 instead of 20. On a
+  `symmetryPlane` patch the coefficients are still inserted in full, because
+  the solid models differ there: the residual of
+  `linearGeometryTotalDisplacement` sets the shear traction to zero, and
+  those of the total and updated Lagrangian models keep it. A solid model
+  with `highOrderJacobian true` now warns about such a patch and recommends
+  `symmetry` or `solidSymmetry`.
 - `kirchhoffPlate` solid model: the model stops with an error when the
   faces of the finite area mesh lie on more than one patch of the volume
   mesh. The check compared the patch of the first face with itself, so such

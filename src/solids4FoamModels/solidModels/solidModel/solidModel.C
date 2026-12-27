@@ -28,6 +28,7 @@ License
 #include "normalDisplacementZeroShearFvPatchVectorField.H"
 #include "solidSpringDashpotFvPatchVectorField.H"
 #include "basicSymmetryFvPatchFields.H"
+#include "symmetryFvPatchFields.H"
 #ifdef OPENFOAM_NOT_EXTEND
     #include "primitivePatchInterpolation.H"
 #endif
@@ -1886,6 +1887,36 @@ Foam::solidModel::solidModel
         }
 
         leastSquaresScheme::checkMeshSupported(mesh());
+    }
+
+    if (highOrderJacobian_ && Pstream::master())
+    {
+        // The high-order Jacobian sets the shear traction to zero on symmetry
+        // and solidSymmetry patches only, where the residual of every solid
+        // model does the same (hofvm). On another symmetry-type patch, such
+        // as symmetryPlane, it keeps the shear traction
+        forAll(D_.boundaryField(), patchI)
+        {
+            const fvPatchVectorField& DPatch = D_.boundaryField()[patchI];
+
+            if
+            (
+                isA<basicSymmetryFvPatchVectorField>(DPatch)
+             && !isA<symmetryFvPatchVectorField>(DPatch)
+            )
+            {
+                WarningInFunction
+                    << "highOrderJacobian with the " << DPatch.type()
+                    << " patch " << DPatch.patch().name() << ":" << nl
+                    << "    the high-order Jacobian sets the shear traction "
+                    << "to zero on symmetry and solidSymmetry patches only. "
+                    << "On this patch it can differ from the residual, and "
+                    << "the linear solver then needs more iterations; the "
+                    << "converged solution does not change." << nl
+                    << "    Use a symmetry patch with the symmetry or "
+                    << "solidSymmetry condition instead." << endl;
+            }
+        }
     }
 
     // Print out the relaxation factor
