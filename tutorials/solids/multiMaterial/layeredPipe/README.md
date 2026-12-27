@@ -190,9 +190,9 @@ Jacobi in parallel), the linear iterations of the whole solve are:
 | `movingLeastSquares` | compact | 22 | 46 | 248 |
 | `movingLeastSquares` | high-order | 1 | 40 | 192 |
 | `kExactLeastSquares` | compact | 20 | 90 | 260 |
-| `kExactLeastSquares` | high-order | 4 | 46 | 225 |
-| `pointLeastSquares` | compact | 20 | 90 | 254 |
-| `pointLeastSquares` | high-order | 4 | 46 | 165 |
+| `kExactLeastSquares` | high-order | 4 | 46 | 166 |
+| `pointLeastSquares` | compact | 20 | 90 | 256 |
+| `pointLeastSquares` | high-order | 4 | 46 | 164 |
 
 In serial the high-order Jacobian removes most of the iterations; in parallel
 it removes between a tenth and a half of them, as block Jacobi drops the
@@ -204,9 +204,11 @@ parallel. It pays off in serial when the compact Jacobian needs many
 iterations, as it does more and more as the stiffness contrast grows. In
 parallel the compact Jacobian is the better default.
 
-Hypre BoomerAMG, which `./Allrun parallel` uses with the high-order variant (see
-below), usually fails with the high-order Jacobian at its default settings. To
-run the high-order Jacobian in parallel, use `./Allrun parallel blockJacobi`.
+The parallel counts above are with `./Allrun parallel blockJacobi`. By default
+`./Allrun parallel` uses hypre BoomerAMG with the high-order variant (see
+below), and it suits the compact Jacobian much better: on two ranks the compact
+Jacobian then takes 65 to 70 iterations with every scheme and either
+decomposition, and the high-order Jacobian between 26 and 744.
 
 The high-order variant uses `kExactLeastSquares`, and `pointLeastSquares` works
 equally well with more than one material. `movingLeastSquares` also runs, but

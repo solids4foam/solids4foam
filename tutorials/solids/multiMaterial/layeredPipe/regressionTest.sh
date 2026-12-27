@@ -1084,8 +1084,8 @@ run_high_order_jacobian_arm() {
     ( cd "${dir}" && ./Allclean > /dev/null 2>&1 ) || true
     if [[ -n "${decomposition}" ]]
     then
-        # Block Jacobi, as BoomerAMG, Allrun's default in parallel, usually
-        # fails with the high-order Jacobian at its default settings
+        # Block Jacobi, as with BoomerAMG, Allrun's default in parallel, the
+        # iterations with the high-order Jacobian vary widely between schemes
         ( cd "${dir}" && run_bounded ./Allrun parallel "${decomposition}" \
             blockJacobi > "${ALLRUN_LOGFILE}" 2>&1 ) || true
     else
