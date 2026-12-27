@@ -90,6 +90,8 @@ The table gives the operator, not the magnitude of the complete
 stabilisation term in a solver residual, which is further weighted by
 `rAUf`. In the mixed solid models `|rAUf|` is about `h^2/(2*nD*impK)` on a
 uniform mesh in nD dimensions with implicit stiffness `impK` and no inertia.
+With inertia it is smaller and depends on the time step, unless
+`timeStepIndependentPressureStabilisation` is set in the solid model.
 The damping of the grid-scale modes is then independent of h for every model
 except m = 0, for which it is `O(h^2)` and vanishes under refinement. The
 last column shows how the same `scaleFactor` gives different strengths in
