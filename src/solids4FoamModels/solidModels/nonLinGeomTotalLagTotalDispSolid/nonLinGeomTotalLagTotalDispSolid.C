@@ -1982,7 +1982,8 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
             *this,
             reconstruction,
             D,
-            mu
+            mu,
+            materialInterfaceOwnerWeight()
         );
 
         hofvm::laplacianTransposeIntoPETScMatrix
@@ -1991,7 +1992,8 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
             *this,
             reconstruction,
             D,
-            mu
+            mu,
+            materialInterfaceOwnerWeight()
         );
 
         hofvm::laplacianTraceIntoPETScMatrix
@@ -2000,7 +2002,8 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
             *this,
             reconstruction,
             D,
-            lambda
+            lambda,
+            materialInterfaceOwnerWeight()
         );
 
         if (momentumStabilisation().supportsHighOrderResidual())
@@ -2012,7 +2015,8 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
                 reconstruction,
                 D,
                 impKf_,
-                momentumStabilisation().scaleFactor()
+                momentumStabilisation().scaleFactor(),
+                materialInterfaceStabMultiplier()
             );
         }
 
