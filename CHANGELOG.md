@@ -2210,21 +2210,26 @@ release. For complete commit-level details and contributor information, see the
   iterations.
   Found by Li Chen in #807.
 - The high-order Jacobian (`highOrderJacobian true`) keeps only the normal
-  traction on the faces of `symmetry` and `solidSymmetry` patches, as the
-  residual does: the coefficients of these faces are projected onto the face
-  normal. They were inserted in full, so with `kExactLeastSquares` and
-  `pointLeastSquares`, whose reconstructed shear traction on a symmetry face
-  is not zero, the rows of the cells on a symmetry plane did not match the
-  residual. With `movingLeastSquares` that shear traction is zero and nothing
-  changes. The answer was unchanged, as the Jacobian only preconditions the
-  matrix-free solve, but on `plateHole` the solve took 5 Krylov iterations
-  instead of 1; its regression test now allows 3 instead of 20. On a
-  `symmetryPlane` patch the coefficients are still inserted in full, because
-  the solid models differ there: the residual of
-  `linearGeometryTotalDisplacement` sets the shear traction to zero, and
-  those of the total and updated Lagrangian models keep it. A solid model
-  with `highOrderJacobian true` now warns about such a patch and recommends
-  `symmetry` or `solidSymmetry`.
+  traction on symmetry-plane faces, as the residual does: the coefficients of
+  these faces are projected onto the face normal. They were inserted in full,
+  so with `kExactLeastSquares` and `pointLeastSquares`, whose reconstructed
+  shear traction on a symmetry face is not zero, the rows of the cells on a
+  symmetry plane did not match the residual. With `movingLeastSquares` that
+  shear traction is zero and nothing changes. The answer was unchanged, as
+  the Jacobian only preconditions the matrix-free solve, but on `plateHole`
+  the solve took 5 Krylov iterations instead of 1; its regression test now
+  allows 3 instead of 20.
+- `nonLinearGeometryTotalLagrangianTotalDisplacement` and
+  `nonLinearGeometryUpdatedLagrangian` set the shear traction to zero on
+  `symmetryPlane` patches too. They did so on `symmetry`, `solidSymmetry` and
+  `slip` patches only, while `linearGeometryTotalDisplacement` does on all
+  four, and the high-order Jacobian follows that rule. Only the high-order
+  residual with `kExactLeastSquares` or `pointLeastSquares` on a
+  `symmetryPlane` patch changes: it now gives the same result as on a
+  `symmetry` patch. On `plateHole` with `symmetryPlane` patches and the total
+  Lagrangian model, the L2 displacement error of `kExactLeastSquares` drops
+  from 1.56e-8 to 8.9e-9 m. The results of `movingLeastSquares` and of the
+  second-order discretisations do not change.
 - `kirchhoffPlate` solid model: the model stops with an error when the
   faces of the finite area mesh lie on more than one patch of the volume
   mesh. The check compared the patch of the first face with itself, so such

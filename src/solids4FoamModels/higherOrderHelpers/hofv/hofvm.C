@@ -37,7 +37,6 @@ License
 #endif
 #include "symmetryPolyPatch.H"
 #include "fixedGradientFvPatchFields.H"
-#include "symmetryFvPatchFields.H"
 
 #ifdef OPENFOAM_COM
     #include "symmetryPlanePolyPatch.H"
@@ -793,15 +792,6 @@ static label hofvmLaplacianPETSc
             auto& cellStencils =
                 compactListListCRef(reconstruction.stencil().cellsStencil());
 
-            // On a symmetry or solidSymmetry patch, the residual of every
-            // solid model keeps only the normal component of the traction
-            // (enforceTractionBoundaries), so the coefficients of the faces
-            // are projected onto the normal too. On a symmetryPlane patch the
-            // residuals differ: the total and updated Lagrangian ones keep
-            // the shear traction. There the coefficients are kept in full
-            const bool normalTractionOnly =
-                isA<symmetryFvPatchVectorField>(patchField);
-
             forAll(pp, faceI)
             {
                 const label faceID = faceI + start;
@@ -813,9 +803,10 @@ static label hofvmLaplacianPETSc
                 const vector& faceNormal = patchNormal[faceI];
                 const tensor R = I - 2.0*sqr(faceNormal);
 
-                // Projection of the face coefficients onto the normal
-                const tensor projection =
-                    normalTractionOnly ? tensor(sqr(faceNormal)) : tensor::I;
+                // The residual keeps only the normal component of the traction
+                // on a symmetry face (enforceTractionBoundaries), so the
+                // coefficients of the face are projected onto the normal too
+                const tensor projection = sqr(faceNormal);
 
                 // The scalar coefficient is unused on the material-tangent path
                 const scalar gammaFace =
