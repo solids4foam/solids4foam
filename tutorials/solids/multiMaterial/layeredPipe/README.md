@@ -182,7 +182,7 @@ preconditioner, so the answer does not change.
 `interface` decomposition.
 
 Whether it is worth using depends on how much of the run the Krylov solver
-takes. Measured on this case with OpenFOAM.com v2512 (two ranks with block
+takes. Measured on this case with OpenFOAM.com v2606 (two ranks with block
 Jacobi in parallel), the linear iterations of the whole solve are:
 
 | Scheme | Jacobian | serial | `interface` | `simple` |
@@ -190,12 +190,13 @@ Jacobi in parallel), the linear iterations of the whole solve are:
 | `movingLeastSquares` | compact | 22 | 46 | 248 |
 | `movingLeastSquares` | high-order | 1 | 40 | 192 |
 | `kExactLeastSquares` | compact | 20 | 90 | 260 |
-| `kExactLeastSquares` | high-order | 4 | 46 | 166 |
+| `kExactLeastSquares` | high-order | 1 | 45 | 160 |
 | `pointLeastSquares` | compact | 20 | 90 | 256 |
-| `pointLeastSquares` | high-order | 4 | 46 | 164 |
+| `pointLeastSquares` | high-order | 1 | 45 | 248 |
 
-In serial the high-order Jacobian removes most of the iterations; in parallel
-it removes between a tenth and a half of them, as block Jacobi drops the
+In serial the high-order Jacobian leaves one iteration, as the problem is
+linear; in parallel it removes up to a half of them, and almost none with
+`pointLeastSquares` on the `simple` decomposition, as block Jacobi drops the
 coupling between the ranks and a processor face is assembled from one side
 only. Assembling it costs more than the compact Jacobian, and on this small
 case, with one load step, the run took longer with it in every
@@ -208,7 +209,7 @@ The parallel counts above are with `./Allrun parallel blockJacobi`. By default
 `./Allrun parallel` uses hypre BoomerAMG with the high-order variant (see
 below), and it suits the compact Jacobian much better: on two ranks the compact
 Jacobian then takes 65 to 70 iterations with every scheme and either
-decomposition, and the high-order Jacobian between 26 and 744.
+decomposition, and the high-order Jacobian between 26 and several hundred.
 
 The high-order variant uses `kExactLeastSquares`, and `pointLeastSquares` works
 equally well with more than one material. `movingLeastSquares` also runs, but

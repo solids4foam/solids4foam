@@ -67,14 +67,15 @@ HIGH_ORDER_KSP_MAX=200
 HIGH_ORDER_PARALLEL_REL_MAX=1e-7
 # The high-order Jacobian (highOrderJacobian true), which with two materials
 # assembles both sides of each interface face. Krylov iterations of the whole
-# solve in serial: 1 with movingLeastSquares and 4 with kExactLeastSquares
-# and pointLeastSquares, against about 20 with the compact Jacobian of the
+# solve in serial: 1 with each scheme, as the problem is linear (4 with
+# kExactLeastSquares and pointLeastSquares when the symmetry-face rows keep
+# the shear traction), against about 20 with the compact Jacobian of the
 # matrix-free arms. With the interface decomposition every interface face is
 # a processor face, which each processor assembles from its own side only,
-# with its own material and weight: 40 with movingLeastSquares and 46 with
+# with its own material and weight: 40 with movingLeastSquares and 45 with
 # the other two, against 46 and 90 with the compact Jacobian. Its answer is
 # the matrix-free arm's to the solver tolerance
-HIGH_ORDER_JACOBIAN_KSP_MAX=10
+HIGH_ORDER_JACOBIAN_KSP_MAX=3
 HIGH_ORDER_JACOBIAN_PARALLEL_KSP_MAX=200
 HIGH_ORDER_JACOBIAN_REL_MAX=1e-7
 # The high-order variant in parallel with Allrun's own preconditioner,

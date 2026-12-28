@@ -607,9 +607,9 @@ release. For complete commit-level details and contributor information, see the
   material and weight. `movingLeastSquares` and `cellLeastSquares` (so
   `kExactLeastSquares` and `pointLeastSquares`) provide the neighbour-side
   stencil and coefficients. On `layeredPipe` the high-order Jacobian takes the
-  linear iterations of the solve from about 20 to 1 (`movingLeastSquares`)
-  and 4 (`kExactLeastSquares`, `pointLeastSquares`), with the same answer;
-  with every interface face on a processor boundary it takes 40 and 46,
+  linear iterations of the solve from about 20 to 1, with the same answer;
+  with every interface face on a processor boundary it takes 40
+  (`movingLeastSquares`) and 45 (`kExactLeastSquares`, `pointLeastSquares`),
   against 46 and 90 with the compact Jacobian. With more than one material,
   `highOrderJacobian true` needs `highOrderResidual true` and a
   reconstruction scheme with the neighbour-side coefficients, and stops
@@ -2216,9 +2216,12 @@ release. For complete commit-level details and contributor information, see the
   shear traction on a symmetry face is not zero, the rows of the cells on a
   symmetry plane did not match the residual. With `movingLeastSquares` that
   shear traction is zero and nothing changes. The answer was unchanged, as
-  the Jacobian only preconditions the matrix-free solve, but on `plateHole`
-  the solve took 5 Krylov iterations instead of 1; its regression test now
-  allows 3 instead of 20.
+  the Jacobian only preconditions the matrix-free solve, but the serial solve
+  took 5 Krylov iterations instead of 1 on `plateHole` and 4 instead of 1 on
+  `layeredPipe`; their regression tests now allow 3 instead of 20 and 10. On
+  OpenFOAM.org the high-order Jacobian now also accepts `symmetryPlane`
+  patches, as the reconstruction schemes do; it stopped with an "Unsupported
+  patch type" error.
 - `nonLinearGeometryTotalLagrangianTotalDisplacement` and
   `nonLinearGeometryUpdatedLagrangian` set the shear traction to zero on
   `symmetryPlane` patches too. They did so on `symmetry`, `solidSymmetry` and
