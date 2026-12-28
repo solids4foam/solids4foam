@@ -107,13 +107,16 @@ REF_PD_REL_TOL=1e-5
 
 # The serial kExactLeastSquares and pointLeastSquares arms use the high-order
 # Jacobian (highOrderJacobian true), whose symmetry-face rows have the
-# coefficient layout of these cell reconstructions. It preconditions the
-# matrix-free solve, so it changes the Krylov iterations, not the answer: a
-# correct Jacobian takes about 5 in all, while a wrong symmetry-face layout
-# takes about 60, as the compact Jacobian does (OpenFOAM v2512, PETSc 3.22).
+# coefficient layout of these cell reconstructions and keep only the normal
+# traction, as the residual does. It preconditions the matrix-free solve, so
+# it changes the Krylov iterations, not the answer. The problem is linear, so
+# a correct Jacobian takes 1 iteration in all (OpenFOAM v2606, PETSc 3.23).
+# Symmetry-face rows that keep the shear traction take 5, and a wrong
+# symmetry-face layout takes about 60, as the compact Jacobian does (OpenFOAM
+# v2512, PETSc 3.22).
 # The parallel arms keep the compact Jacobian, as the high-order Jacobian is
 # serial-only
-HIGH_ORDER_JACOBIAN_KSP_MAX=20
+HIGH_ORDER_JACOBIAN_KSP_MAX=3
 
 echo "============================================================"
 echo "Plate-with-hole regression tests"

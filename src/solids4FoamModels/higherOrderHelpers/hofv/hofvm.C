@@ -38,7 +38,7 @@ License
 #include "symmetryPolyPatch.H"
 #include "fixedGradientFvPatchFields.H"
 
-#ifdef OPENFOAM_COM
+#ifndef FOAMEXTEND
     #include "symmetryPlanePolyPatch.H"
 #endif
 
@@ -784,7 +784,7 @@ static label hofvmLaplacianPETSc
         if
         (
             isA<symmetryPolyPatch>(pp)
-#ifdef OPENFOAM_COM
+#ifndef FOAMEXTEND
          || isA<symmetryPlanePolyPatch>(pp)
 #endif
         )
@@ -802,6 +802,11 @@ static label hofvmLaplacianPETSc
                 // Householder reflection matrix
                 const vector& faceNormal = patchNormal[faceI];
                 const tensor R = I - 2.0*sqr(faceNormal);
+
+                // The residual keeps only the normal component of the traction
+                // on a symmetry face (enforceTractionBoundaries), so the
+                // coefficients of the face are projected onto the normal too
+                const tensor projection = sqr(faceNormal);
 
                 // The scalar coefficient is unused on the material-tangent path
                 const scalar gammaFace =
@@ -848,7 +853,7 @@ static label hofvmLaplacianPETSc
                             (
                                 matrix,
                                 values,
-                                coeff,
+                                projection & coeff,
                                 globalOwnRow,
                                 globalCellID,
                                 blockSize,
@@ -861,7 +866,7 @@ static label hofvmLaplacianPETSc
                             (
                                 matrix,
                                 values,
-                                mirrorCoeff,
+                                projection & mirrorCoeff,
                                 globalOwnRow,
                                 globalCellID,
                                 blockSize,
@@ -908,7 +913,7 @@ static label hofvmLaplacianPETSc
                             (
                                 matrix,
                                 values,
-                                coeff,
+                                projection & coeff,
                                 globalOwnRow,
                                 globalCellID,
                                 blockSize,
@@ -921,7 +926,7 @@ static label hofvmLaplacianPETSc
                             (
                                 matrix,
                                 values,
-                                mirrorCoeff,
+                                projection & mirrorCoeff,
                                 globalOwnRow,
                                 globalCellID,
                                 blockSize,
@@ -955,7 +960,7 @@ static label hofvmLaplacianPETSc
                         (
                             matrix,
                             values,
-                            ownCoeff,
+                            projection & ownCoeff,
                             globalOwnRow,
                             globalOwnRow,
                             blockSize,
@@ -968,7 +973,7 @@ static label hofvmLaplacianPETSc
                         (
                             matrix,
                             values,
-                            mirrorOwnCoeff,
+                            projection & mirrorOwnCoeff,
                             globalOwnRow,
                             globalOwnRow,
                             blockSize,
@@ -1220,7 +1225,7 @@ label Foam::hofvm::initialiseJacobian
         (
             patchField.fixesValue()
          || isA<symmetryPolyPatch>(pp)
-#ifdef OPENFOAM_COM
+#ifndef FOAMEXTEND
          || isA<symmetryPlanePolyPatch>(pp)
 #endif
         )

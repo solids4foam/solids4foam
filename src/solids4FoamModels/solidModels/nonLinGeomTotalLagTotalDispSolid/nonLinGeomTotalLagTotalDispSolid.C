@@ -27,8 +27,7 @@ License
 #include "solidSpringDashpotFvPatchVectorField.H"
 #include "fixedDisplacementZeroShearFvPatchVectorField.H"
 #include "normalDisplacementZeroShearFvPatchVectorField.H"
-#include "symmetryFvPatchFields.H"
-#include "slipFvPatchFields.H"
+#include "basicSymmetryFvPatchFields.H"
 #include "compatibilityFunctions.H"
 #include "hofvm.H"
 
@@ -410,16 +409,14 @@ void nonLinGeomTotalLagTotalDispSolid::enforceTractionBoundaries
             (
                 D.boundaryField()[patchI]
             )
-         || isA<symmetryFvPatchVectorField>
-            (
-                D.boundaryField()[patchI]
-            )
-         || isA<slipFvPatchVectorField>
+         || isA<basicSymmetryFvPatchVectorField>
             (
                 D.boundaryField()[patchI]
             )
         )
         {
+            // basicSymmetry covers symmetry, symmetryPlane, solidSymmetry and
+            // slip patches
             const vectorField& nPatch = nCurrent.boundaryField()[patchI];
 
             // Set shear traction to zero
