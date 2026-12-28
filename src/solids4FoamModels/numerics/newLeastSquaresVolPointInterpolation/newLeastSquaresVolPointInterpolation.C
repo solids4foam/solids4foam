@@ -4028,7 +4028,10 @@ bool newLeastSquaresVolPointInterpolation::updateMesh(const mapPolyMesh&) const
 bool newLeastSquaresVolPointInterpolation::deleteObject() const
 {
     // Not mesh().thisDb(): see leastSquaresReconstruction::deleteObject()
-    return db().checkOut(const_cast<newLeastSquaresVolPointInterpolation&>(*this));
+    return db().checkOut
+    (
+        const_cast<newLeastSquaresVolPointInterpolation&>(*this)
+    );
 }
 #endif
 
