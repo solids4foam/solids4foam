@@ -38,7 +38,7 @@ License
 #include "symmetryPolyPatch.H"
 #include "fixedGradientFvPatchFields.H"
 
-#ifdef OPENFOAM_COM
+#ifndef FOAMEXTEND
     #include "symmetryPlanePolyPatch.H"
 #endif
 
@@ -784,7 +784,7 @@ static label hofvmLaplacianPETSc
         if
         (
             isA<symmetryPolyPatch>(pp)
-#ifdef OPENFOAM_COM
+#ifndef FOAMEXTEND
          || isA<symmetryPlanePolyPatch>(pp)
 #endif
         )
@@ -1225,7 +1225,7 @@ label Foam::hofvm::initialiseJacobian
         (
             patchField.fixesValue()
          || isA<symmetryPolyPatch>(pp)
-#ifdef OPENFOAM_COM
+#ifndef FOAMEXTEND
          || isA<symmetryPlanePolyPatch>(pp)
 #endif
         )
