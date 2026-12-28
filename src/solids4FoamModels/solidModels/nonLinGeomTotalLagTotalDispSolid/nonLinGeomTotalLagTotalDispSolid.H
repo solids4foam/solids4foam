@@ -151,6 +151,13 @@ class nonLinGeomTotalLagTotalDispSolid
             return true;
         }
 
+        //- The inertia can be left out of the coefficient of the pressure
+        //  stabilisation
+        virtual bool supportsTimeStepIndependentPressureStabilisation() const
+        {
+            return true;
+        }
+
         //- Update the stress at the face quadrature points.
         //  The high-order face quadrature does not exist on foam-extend
         void correctStressQuad();

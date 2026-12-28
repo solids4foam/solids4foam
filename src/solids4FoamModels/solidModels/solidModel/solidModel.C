@@ -171,6 +171,32 @@ Foam::surfaceScalarField& Foam::solidModel::rAUf()
 }
 
 
+void Foam::solidModel::updateRAUf
+(
+    const surfaceScalarField& impKf,
+    const volVectorField& D,
+    const word& laplacianName
+)
+{
+    // Dimensional consistency factor
+    const dimensionedScalar one
+    (
+        "one", dimensionSet(-2, 4, 4, 0, 0, 0, 0), 1.0
+    );
+
+    fvVectorMatrix approxMomJ(fvm::laplacian(impKf, D, laplacianName));
+
+    if (!timeStepIndependentPressureStabilisation_)
+    {
+        approxMomJ -= rho()*fvm::d2dt2(D);
+    }
+
+    approxMomJ.relax();
+
+    rAUf() = -1.0/(fvc::interpolate(approxMomJ.A())*one);
+}
+
+
 void Foam::solidModel::checkWedges() const
 {
     const fvMesh& mesh = this->mesh();
@@ -1530,6 +1556,8 @@ Foam::solidModel::solidModel
     gradDQuadNeiPtr_(),
     gradDQuadNei0Ptr_(),
     sigmaQuadNeiPtr_(),
+    materialInterfaceOwnerWeightPtr_(),
+    materialInterfaceStabMultiplierPtr_(),
     interfaceTractionWeighting_(-1),
     interfaceStabilisationScale_(-1),
     curTimeIndex_(-1),
@@ -1559,6 +1587,13 @@ Foam::solidModel::solidModel
     momentumStabilisationPtr_(),
     pressureStabilisationPtr_(),
     rAUfPtr_(),
+    timeStepIndependentPressureStabilisation_
+    (
+        solidModelDict().lookupOrDefault<Switch>
+        (
+            "timeStepIndependentPressureStabilisation", false
+        )
+    ),
     mixedPressureScale_(1.0),
     infoFrequency_
     (
@@ -3318,14 +3353,32 @@ void Foam::solidModel::checkHighOrderMaterials() const
         return;
     }
 
-    if (highOrderJacobian())
+    // With more than one material, hofvm assembles both sides of an internal
+    // interface face into the high-order Jacobian, each with its own stencil
+    // and material stiffness, weighted as the interface traction is;
+    // processor interface faces are assembled from this processor's side.
+    // The weights and the interface stabilisation come from the high-order
+    // residual
+    if (highOrderJacobian() && !highOrderResidual())
+    {
+        FatalErrorInFunction
+            << "highOrderJacobian with more than one material needs "
+            << "highOrderResidual true" << exit(FatalError);
+    }
+
+    if
+    (
+        highOrderJacobian()
+     && !displacementLeastSquares().interfaceNeighbourFaceGradCoeffsPtr()
+    )
     {
         FatalErrorInFunction
             << "highOrderJacobian is not supported with more than one "
-            << "material: the high-order Jacobian does not include the "
-            << "neighbour side of the material interfaces." << nl
-            << "    Set highOrderJacobian false: with highOrderResidual true "
-            << "the residual is still high order, and is solved matrix-free"
+            << "material by this reconstruction scheme: it provides no "
+            << "neighbour-side coefficients for the material interface "
+            << "faces." << nl
+            << "    Set highOrderJacobian false, or use movingLeastSquares, "
+            << "kExactLeastSquares or pointLeastSquares"
             << exit(FatalError);
     }
 
@@ -3707,6 +3760,32 @@ void Foam::solidModel::combineInterfaceTraction
     vectorField& tractionI = primitiveFieldRef(traction);
     const vectorField& neiTractionI = neighbourTraction;
 
+    // The owner weight of each interface face, which the high-order Jacobian
+    // (hofvm) is given so that it combines the two sides alike
+    if (materialInterfaceOwnerWeightPtr_.empty())
+    {
+        materialInterfaceOwnerWeightPtr_.set
+        (
+            new surfaceScalarField
+            (
+                IOobject
+                (
+                    "materialInterfaceOwnerWeight",
+                    mesh().time().timeName(),
+                    mesh(),
+                    IOobject::NO_READ,
+                    IOobject::NO_WRITE,
+                    false
+                ),
+                mesh(),
+                dimensionedScalar("half", dimless, 0.5)
+            )
+        );
+    }
+    surfaceScalarField& ownWeightField = materialInterfaceOwnerWeightPtr_();
+    ownWeightField = dimensionedScalar("half", dimless, 0.5);
+    scalarField& ownWeightI = primitiveFieldRef(ownWeightField);
+
     for (label faceI = 0; faceI < mesh().nInternalFaces(); ++faceI)
     {
         if (rowSizes[faceI] == 0)
@@ -3725,6 +3804,7 @@ void Foam::solidModel::combineInterfaceTraction
             K[neiCellI]/max(mag(n & (C[neiCellI] - Cf[faceI])), VSMALL);
 
         const scalar ownWeight = interfaceOwnWeight(weighting, aOwn, aNei);
+        ownWeightI[faceI] = ownWeight;
 
         tractionI[faceI] =
             ownWeight*tractionI[faceI]
@@ -3778,6 +3858,7 @@ void Foam::solidModel::combineInterfaceTraction
           < refCast<const processorFvPatch>(patch).neighbProcNo();
         const label start = patch.patch().start();
         vectorField& patchTraction = boundaryFieldRef(traction)[patchI];
+        scalarField& patchOwnWeight = boundaryFieldRef(ownWeightField)[patchI];
 
         forAll(patch, i)
         {
@@ -3796,18 +3877,15 @@ void Foam::solidModel::combineInterfaceTraction
               ? interfaceOwnWeight(weighting, aOwn, aOther)
               : interfaceOwnWeight(weighting, aOther, aOwn);
 
-            if (lowerProc)
-            {
-                patchTraction[i] =
-                    lowerWeight*patchTraction[i]
-                  - (1.0 - lowerWeight)*otherTraction[bI];
-            }
-            else
-            {
-                patchTraction[i] =
-                    (1.0 - lowerWeight)*patchTraction[i]
-                  - lowerWeight*otherTraction[bI];
-            }
+            // This processor's side weight, which the high-order Jacobian
+            // applies to this side's coefficients
+            const scalar sideWeight =
+                lowerProc ? lowerWeight : 1.0 - lowerWeight;
+            patchOwnWeight[i] = sideWeight;
+
+            patchTraction[i] =
+                sideWeight*patchTraction[i]
+              - (1.0 - sideWeight)*otherTraction[bI];
         }
     }
 }
@@ -3945,15 +4023,79 @@ void Foam::solidModel::addInterfaceStabilisation
     const scalar interfaceScale = interfaceStabilisationScale();
     const scalar scale = momentumStabilisation().scaleFactor();
 
-    if (mag(interfaceScale - scale) < SMALL*scale)
-    {
-        return;
-    }
-
     // faceVector holds scale times a term that does not depend on scale, for
     // every stabilisation type but multiple, which is refused in
     // interfaceStabilisationScale(): add the difference
     const scalar extra = interfaceScale/scale - 1.0;
+
+    // The factor interfaceScale/scale on the interface faces, which the
+    // high-order Jacobian (hofvm::insertAlphaStabIntoPETScMatrix) is given so
+    // that it scales those faces alike
+    {
+        if (materialInterfaceStabMultiplierPtr_.empty())
+        {
+            materialInterfaceStabMultiplierPtr_.set
+            (
+                new surfaceScalarField
+                (
+                    IOobject
+                    (
+                        "materialInterfaceStabMultiplier",
+                        mesh().time().timeName(),
+                        mesh(),
+                        IOobject::NO_READ,
+                        IOobject::NO_WRITE,
+                        false
+                    ),
+                    mesh(),
+                    dimensionedScalar("one", dimless, 1.0)
+                )
+            );
+        }
+        surfaceScalarField& mult = materialInterfaceStabMultiplierPtr_();
+        mult = dimensionedScalar("one", dimless, 1.0);
+        const boolList& interfaceFaces =
+            displacementLeastSquares().stencil().materialInterfaceFace();
+        scalarField& mI = primitiveFieldRef(mult);
+        forAll(mI, faceI)
+        {
+            if (!interfaceFaces.empty() && interfaceFaces[faceI])
+            {
+                mI[faceI] = interfaceScale/scale;
+            }
+        }
+
+        // Processor faces between two materials, which the residual scales
+        // below as well
+        if (!interfaceFaces.empty())
+        {
+            forAll(mesh().boundary(), patchI)
+            {
+                const fvPatch& patch = mesh().boundary()[patchI];
+
+                if (!isA<processorFvPatch>(patch))
+                {
+                    continue;
+                }
+
+                const label start = patch.patch().start();
+                scalarField& patchMult = boundaryFieldRef(mult)[patchI];
+
+                forAll(patchMult, i)
+                {
+                    if (interfaceFaces[start + i])
+                    {
+                        patchMult[i] = interfaceScale/scale;
+                    }
+                }
+            }
+        }
+    }
+
+    if (mag(interfaceScale - scale) < SMALL*scale)
+    {
+        return;
+    }
 
     // The interface faces are those with neighbour-side points
     const labelList rowSizes(gradDQuadNei().sizes());
@@ -4003,6 +4145,26 @@ void Foam::solidModel::addInterfaceStabilisation
             }
         }
     }
+}
+
+
+const Foam::surfaceScalarField*
+Foam::solidModel::materialInterfaceOwnerWeight() const
+{
+    return
+        materialInterfaceOwnerWeightPtr_.empty()
+      ? nullptr
+      : &materialInterfaceOwnerWeightPtr_();
+}
+
+
+const Foam::surfaceScalarField*
+Foam::solidModel::materialInterfaceStabMultiplier() const
+{
+    return
+        materialInterfaceStabMultiplierPtr_.empty()
+      ? nullptr
+      : &materialInterfaceStabMultiplierPtr_();
 }
 
 
@@ -4363,6 +4525,38 @@ Foam::autoPtr<Foam::solidModel> Foam::solidModel::New
     autoPtr<solidModel> modelPtr(ctorPtr(runTime, runRegion));
 
     // Asked here, once the model is fully constructed and its override can be
+    // seen, so that a solid model which cannot do this refuses the option
+    // rather than silently ignoring it
+    if (modelPtr->timeStepIndependentPressureStabilisation_)
+    {
+        if (!modelPtr->supportsTimeStepIndependentPressureStabilisation())
+        {
+            FatalErrorIn("solidModel::New(Time&, const word&)")
+                << "timeStepIndependentPressureStabilisation is set in the "
+                << modelType << " coefficients, and this solid model does "
+                << "not support it." << nl
+                << "    It is supported by the total Lagrangian and linear "
+                << "geometry total displacement models, with solvePressure. "
+                << "Remove timeStepIndependentPressureStabilisation, or use "
+                << "one of those."
+                << exit(FatalError);
+        }
+
+        if (!modelPtr->solvePressure())
+        {
+            FatalErrorIn("solidModel::New(Time&, const word&)")
+                << "timeStepIndependentPressureStabilisation requires the "
+                << "mixed displacement-pressure formulation. Set "
+                << "solvePressure in the " << modelType << " coefficients, "
+                << "or remove timeStepIndependentPressureStabilisation."
+                << exit(FatalError);
+        }
+
+        Info<< "    The pressure stabilisation does not depend on the time "
+            << "step" << endl;
+    }
+
+    // Asked here, once the model is fully constructed and its override can be
     // seen, so that a solid model which cannot smooth the hydrostatic stress
     // refuses a case that asks for it rather than silently ignoring it. A
     // model that can has the request validated here too, rather than at the
@@ -4587,6 +4781,8 @@ void Foam::solidModel::clearLeastSquaresData()
     gradDQuadNeiPtr_.clear();
     gradDQuadNei0Ptr_.clear();
     sigmaQuadNeiPtr_.clear();
+    materialInterfaceOwnerWeightPtr_.clear();
+    materialInterfaceStabMultiplierPtr_.clear();
     leastSquaresReconstruction::New(mesh()).clear();
 }
 

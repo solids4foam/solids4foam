@@ -1684,15 +1684,7 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
         // Compute the positive face-interpolated reciprocal of the approximate
         // momentum equation diagonal. This is the solid analogue of rAUf in
         // pressure-velocity coupling and has units of [Pa].
-        {
-            fvVectorMatrix approxMomJ
-            (
-                fvm::laplacian(impKf_, D, "laplacian(DD,D)")
-              - rho()*fvm::d2dt2(D)
-            );
-            approxMomJ.relax();
-            rAUf() = -1.0/(fvc::interpolate(approxMomJ.A())*one);
-        }
+        updateRAUf(impKf_, D, "laplacian(DD,D)");
 
         // Calculate pressure equation residual. The pressure stands in for
         // the law's volumetric response, dU/dJ, which correctStress() has just
@@ -1912,15 +1904,7 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
             // Compute the positive face-interpolated reciprocal of the
             // approximate momentum equation diagonal (solid analogue of rAUf),
             // [Pa]
-            {
-                fvVectorMatrix approxMomJ
-                (
-                    fvm::laplacian(impKf_, D, "laplacian(DD,D)")
-                  - rho()*fvm::d2dt2(D)
-                );
-                approxMomJ.relax();
-                rAUf() = -1.0/(fvc::interpolate(approxMomJ.A())*one);
-            }
+            updateRAUf(impKf_, D, "laplacian(DD,D)");
 
             fvScalarMatrix approxPressureJ
             (
@@ -1998,7 +1982,8 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
             *this,
             reconstruction,
             D,
-            mu
+            mu,
+            materialInterfaceOwnerWeight()
         );
 
         hofvm::laplacianTransposeIntoPETScMatrix
@@ -2007,7 +1992,8 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
             *this,
             reconstruction,
             D,
-            mu
+            mu,
+            materialInterfaceOwnerWeight()
         );
 
         hofvm::laplacianTraceIntoPETScMatrix
@@ -2016,7 +2002,8 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
             *this,
             reconstruction,
             D,
-            lambda
+            lambda,
+            materialInterfaceOwnerWeight()
         );
 
         if (momentumStabilisation().supportsHighOrderResidual())
@@ -2028,7 +2015,8 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
                 reconstruction,
                 D,
                 impKf_,
-                momentumStabilisation().scaleFactor()
+                momentumStabilisation().scaleFactor(),
+                materialInterfaceStabMultiplier()
             );
         }
 

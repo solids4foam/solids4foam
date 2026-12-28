@@ -239,6 +239,15 @@ private:
         mutable autoPtr<CompactListList<tensor>> gradDQuadNei0Ptr_;
         mutable autoPtr<CompactListList<symmTensor>> sigmaQuadNeiPtr_;
 
+        //- With more than one material, the owner side's weight of each face
+        //  between two materials as the interface traction combines the two
+        //  sides (on a processor face, this processor's side), and the factor
+        //  by which the interface stabilisation scales the momentum
+        //  stabilisation of those faces. Filled by the residual and passed to
+        //  the high-order Jacobian; 0.5 and 1 on the other faces
+        mutable autoPtr<surfaceScalarField> materialInterfaceOwnerWeightPtr_;
+        mutable autoPtr<surfaceScalarField> materialInterfaceStabMultiplierPtr_;
+
         //- The interfaceTractionWeighting of highOrderCoeffs, as an index
         //  into the weightings, read on first use (-1 until then)
         mutable label interfaceTractionWeighting_;
@@ -269,6 +278,10 @@ private:
         //  Used as the stabilisation diffusivity in the pressure equation,
         //  analogous to rAUf in pressure-velocity coupling
         mutable autoPtr<surfaceScalarField> rAUfPtr_;
+
+        //- Leave the inertia out of rAUf, so that the pressure stabilisation
+        //  does not depend on the time step
+        const Switch timeStepIndependentPressureStabilisation_;
 
         //- Scale of the pressure unknown and pressure rows of the mixed
         //  PETSc system (setMixedPressureScale)
@@ -642,6 +655,16 @@ protected:
                 const surfaceScalarField& impKf
             ) const;
 
+            //- The interface owner weights of the last residual evaluation,
+            //  for the high-order Jacobian; null with one material and
+            //  before the first residual evaluation
+            const surfaceScalarField* materialInterfaceOwnerWeight() const;
+
+            //- The interface stabilisation multipliers of the last residual
+            //  evaluation, for the high-order Jacobian; null with one
+            //  material and before the first residual evaluation
+            const surfaceScalarField* materialInterfaceStabMultiplier() const;
+
         //- Refuse a multi-material run whose gradient scheme is not
         //  material-aware.
         //
@@ -712,6 +735,19 @@ protected:
         //  model which cannot refuses such a law rather than running it with
         //  the fields frozen at their initial values
         virtual bool supportsImplicitGradientFields() const
+        {
+            return false;
+        }
+
+        //- Can this solid model leave the inertia out of the coefficient of
+        //  its pressure stabilisation?
+        //
+        //  No unless the model says otherwise. Only one that solves for the
+        //  pressure (solvePressure) and sets the coefficient with
+        //  updateRAUf() can. Checked by New(), so that a model which cannot
+        //  refuses timeStepIndependentPressureStabilisation rather than
+        //  ignoring it
+        virtual bool supportsTimeStepIndependentPressureStabilisation() const
         {
             return false;
         }
@@ -909,6 +945,17 @@ protected:
 
         //- Return non-const access to rAUf (lazy construction)
         surfaceScalarField& rAUf();
+
+        //- Set rAUf to the face-interpolated reciprocal of the diagonal of
+        //  the approximate momentum equation for the primary displacement
+        //  field (D, or DD for incremental models). The equation contains the
+        //  inertia unless timeStepIndependentPressureStabilisation is on
+        void updateRAUf
+        (
+            const surfaceScalarField& impKf,
+            const volVectorField& D,
+            const word& laplacianName
+        );
 
         //- Make rhoD2dt2D
         void makeRhoD2dt2D() const;
