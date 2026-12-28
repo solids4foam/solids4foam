@@ -20,11 +20,8 @@ solids4Foam::requireGnuSed
 # the full indentation (t = 0 to 4) and the first 40 degrees of twist
 # (t = 4 to 6; angle = 20*(t - 4) degrees).
 #
-# The checks are made only at time steps whose momentum loop converged.
-# Depending on the platform, some time steps at the start of the twist (the
-# stick-to-slip transition; t = 4.4 with the Linux build of the CI) reach the
-# 2000-corrector limit without meeting the tolerance, so their values depend
-# on the iteration path and are not used. The checks are:
+# The momentum loop converges in every time step, and the solver stops with
+# an error if it does not. The checks are:
 #   1. the vertical force at t = 3.5 (indentation) and the vertical force
 #      and twisting torque at t = 6 (40 degrees) against the values this
 #      test was calibrated with (regression check);
@@ -218,8 +215,7 @@ reference_torque=$(reference_at "${SCRIPT_DIR}/${REFERENCE_TORQUE_FILE}" "${REGR
 indentation_force=$(awk "BEGIN {print -(${indentation_force})}")
 force=$(awk "BEGIN {print -(${force})}")
 
-# Convergence of all time steps, for information: which steps do not converge
-# depends on the platform
+# Convergence of all time steps, for information
 awk '
     function endStep() {if (n && !ok) {missed = missed " " t}}
     /^Time = / {endStep(); t = $3; n++; ok = 0}

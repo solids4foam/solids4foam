@@ -1358,8 +1358,8 @@ release. For complete commit-level details and contributor information, see the
   `rigidRotation` set `rTol` and `sTol` to 1e-12. A time step that reaches
   `nCorrectors` now stops the run unless `stopOnError no` is set; before,
   the run went on with a warning. `cylinderCrush` (both), `neckingBar`,
-  `pipeCrush`, `shallowIroning`, `twistingHemisphere` and `upsetBillet` set
-  `stopOnError no`, because some of their steps reach `nCorrectors`. With
+  `pipeCrush`, `shallowIroning` and `upsetBillet` set `stopOnError no`,
+  because some of their steps reach `nCorrectors`. With
   this model, `residualFile` no longer writes anything to `residual.dat`.
 - `coupledPressureDisplacementSolid` reads its convergence tolerance from
   `sTol` instead of `solutionTolerance` (#606). How it is used is unchanged:
@@ -2449,7 +2449,8 @@ release. For complete commit-level details and contributor information, see the
   their first use after the mesh has moved, and no longer inside
   `movePoints()`, on every version. Results change with that release only, and
   slightly: in `twistingHemisphere`, the residuals differed from the fifth
-  digit, and the momentum loop did not converge at t = 4.4.
+  digit, and the momentum loop did not converge at t = 4.4. It now converges
+  in every time step there too, so the case no longer sets `stopOnError no`.
 - Two-dimensional cases in parallel where a processor holds no cells of a
   region, e.g. of the solid in a coupled fluid-solid decomposition: the 2-D
   point correction of the solid models, the fluid-solid interface and the
