@@ -4023,6 +4023,16 @@ bool newLeastSquaresVolPointInterpolation::updateMesh(const mapPolyMesh&) const
 #endif
 }
 
+
+#ifdef FOAMEXTEND
+bool newLeastSquaresVolPointInterpolation::deleteObject() const
+{
+    // Not mesh().thisDb(): see leastSquaresReconstruction::deleteObject()
+    return db().checkOut(const_cast<newLeastSquaresVolPointInterpolation&>(*this));
+}
+#endif
+
+
 const labelListList& newLeastSquaresVolPointInterpolation::pointBndFaces() const
 {
     if (pointBndFacesPtr_.empty())

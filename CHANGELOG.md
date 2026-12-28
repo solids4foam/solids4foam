@@ -2075,7 +2075,8 @@ release. For complete commit-level details and contributor information, see the
   (foam-extend) optional fixes are removed. `FixedList.C` is needed to build
   OpenFOAM itself with Clang 17 or newer, so it is not a solids4foam fix, and
   `meshObjectBase.H` only avoids a segmentation fault at the end of a
-  foam-extend run, after the results are written. `Allcheck` no longer
+  foam-extend run, after the results are written, which solids4foam now avoids
+  itself (see Fixed). `Allcheck` no longer
   reports them, and `Allreplace` no longer copies them.
 - The `EulerDdtScheme.C` and `backwardDdtScheme.C` optional fixes are removed
   for OpenFOAM.org, OpenFOAM.com and foam-extend, so no optional fixes remain
@@ -2587,6 +2588,15 @@ release. For complete commit-level details and contributor information, see the
   after the other, got the old mesh again. A mesh that the model shares, such
   as the fluid mesh used by the `solids4foamSolidModel` mesh motion solver, is
   left to its owner, as before.
+- Solid, fluid and coupled runs no longer end with a segmentation fault on
+  foam-extend-4.1 builds later than the `v4.1` release (#979). The results were
+  complete, but the exit code was 139, so `solids4Foam::runApplication` and the
+  regression tests reported an error. Those builds delete the mesh objects
+  while the mesh is being destroyed, which calls a function of a mesh that no
+  longer exists. The mesh objects are now deleted directly before the mesh.
+  Applications that create their own mesh are safe with the mesh objects of
+  solids4foam, but not with those of foam-extend, e.g. of its `leastSquares`
+  gradient scheme.
 - `fixedDisplacementZeroShear` converges at finite strain with PETSc SNES in
   `nonLinearGeometryUpdatedLagrangian`: the residual updates the boundary
   conditions again after the stress, as the other models do (#386).

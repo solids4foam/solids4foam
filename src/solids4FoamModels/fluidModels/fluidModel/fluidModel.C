@@ -782,6 +782,7 @@ Foam::fluidModel::fluidModel
             )
         )
     ),
+    meshObjectsDeleter_(&meshPtr_()),
     fluidProperties_(subDict(type + "Coeffs")),
     pisoPtr_(),
     pimplePtr_(),

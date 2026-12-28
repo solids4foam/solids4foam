@@ -231,4 +231,13 @@ bool Foam::cellPointLeastSquaresVectors::updateMesh
     return true;
 }
 
+
+#ifdef FOAMEXTEND
+bool Foam::cellPointLeastSquaresVectors::deleteObject() const
+{
+    // Not mesh().thisDb(): see leastSquaresReconstruction::deleteObject()
+    return db().checkOut(const_cast<cellPointLeastSquaresVectors&>(*this));
+}
+#endif
+
 // ************************************************************************* //

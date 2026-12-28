@@ -1363,7 +1363,8 @@ bool Foam::leastSquaresS4fVectors::updateMesh(const mapPolyMesh&) const
 
 bool Foam::leastSquaresS4fVectors::deleteObject() const
 {
-    return mesh().thisDb().checkOut
+    // Not mesh().thisDb(): see leastSquaresReconstruction::deleteObject()
+    return db().checkOut
     (
         const_cast<leastSquaresS4fVectors&>(*this)
     );

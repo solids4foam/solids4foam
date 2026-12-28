@@ -472,4 +472,13 @@ bool Foam::stabLeastSquaresVectors::updateMesh(const mapPolyMesh& mpm) const
     return true;
 }
 
+
+#ifdef FOAMEXTEND
+bool Foam::stabLeastSquaresVectors::deleteObject() const
+{
+    // Not mesh().thisDb(): see leastSquaresReconstruction::deleteObject()
+    return db().checkOut(const_cast<stabLeastSquaresVectors&>(*this));
+}
+#endif
+
 // ************************************************************************* //
