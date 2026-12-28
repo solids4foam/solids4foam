@@ -2441,6 +2441,15 @@ release. For complete commit-level details and contributor information, see the
   `Test-leastSquaresS4fGrad` checks two fields with different settings, also
   after removing cells (`-removeCells`), and the `ellipticPlate` regression
   test runs it on every version.
+- `leastSquaresS4f` on a moving mesh with the foam-extend-4.1 release (`v4.1`,
+  October 2019): the least-squares vectors were calculated with the
+  interpolation weights of the mesh before the move (#950). That release
+  updates the mesh objects before `fvMesh` clears its weights, which
+  foam-extend corrected in November 2019. The vectors are now calculated at
+  their first use after the mesh has moved, and no longer inside
+  `movePoints()`, on every version. Results change with that release only, and
+  slightly: in `twistingHemisphere`, the residuals differed from the fifth
+  digit, and the momentum loop did not converge at t = 4.4.
 - Two-dimensional cases in parallel where a processor holds no cells of a
   region, e.g. of the solid in a coupled fluid-solid decomposition: the 2-D
   point correction of the solid models, the fluid-solid interface and the
