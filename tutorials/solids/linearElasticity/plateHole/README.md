@@ -206,8 +206,7 @@ of 9.0 s (15 % less), the mean displacement error at the cell centres is
 7.1e-12 m instead of 6.3e-12 m (13 % more), and the mean error of the least
 accurate stress component is 5.2 Pa instead of 4.1 Pa (29 % more). On the
 1000 cells of the tutorial the largest displacement error is 2.5e-8 m
-instead of 2.1e-8 m. For the highest accuracy set `faceStencilExtraCells`
-to 25.
+instead of 2.1e-8 m.
 
 Any approach can be run in parallel by adding `parallel` as the second argument,
 for example:
