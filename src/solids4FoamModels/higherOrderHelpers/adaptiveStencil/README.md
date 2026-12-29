@@ -233,6 +233,47 @@ v2412, `maxConditionNumber 100`, default `maxExtraCells`:
 | `pointLeastSquares` | 15 | off | – | not converged |
 | `pointLeastSquares` | 15 | on | 30 cells | 16, 21, 23 |
 
+The tutorial itself uses 15 extra cells with the option.
+
+The same case refined to 64,000 cells. The run time is the mean of three
+runs. The errors are mean L2 errors at the cell centres against the
+analytical solution, of the displacement and of the stress component with the
+largest error (the largest von Mises stress is 2.6e6 Pa):
+
+| Scheme | Extra cells | Adaptive | Run time | Displacement | Stress |
+| --- | --- | --- | --- | --- | --- |
+| `movingLeastSquares` | 25 | off | 8.98 s | 6.3e-12 m | 4.1 Pa |
+| `movingLeastSquares` | 25 | on | 9.72 s | 6.3e-12 m | 4.1 Pa |
+| `movingLeastSquares` | 15 | on | 7.62 s | 7.1e-12 m | 5.2 Pa |
+| `kExactLeastSquares` | 25 | off | 7.97 s | 5.8e-12 m | 3.7 Pa |
+| `kExactLeastSquares` | 25 | on | 8.31 s | 5.8e-12 m | 3.7 Pa |
+| `kExactLeastSquares` | 15 | on | 6.62 s | 7.0e-12 m | 5.1 Pa |
+| `pointLeastSquares` | 25 | off | 7.97 s | 5.1e-12 m | 3.6 Pa |
+| `pointLeastSquares` | 25 | on | 8.22 s | 5.1e-12 m | 3.6 Pa |
+| `pointLeastSquares` | 15 | on | 6.52 s | 6.4e-12 m | 4.9 Pa |
+
+- With 15 extra cells and the option, 428 of the 128,560 face stencils and
+  344 of the 64,000 cell stencils are enlarged, and the run is 15 to 18 %
+  faster than with 25 extra cells in every stencil. Without the option 15
+  extra cells do not converge in 10,000 linear iterations.
+- The smaller stencils are slightly less accurate: the mean errors are 13 to
+  27 % larger for the displacement and 29 to 38 % larger for the stress.
+- With 25 extra cells no stencil is enlarged and the results are those
+  without the option. The run is 3 to 8 % slower, which is the cost of
+  estimating every stencil once.
+
+`layeredPipe` tutorial, two materials, 6000 cells, `polynomialOrder 3`,
+serial, `maxConditionNumber 100`. Linear iterations of the whole solve:
+
+| Scheme | 25 extra cells | 15 extra cells | 15 with the option |
+| --- | --- | --- | --- |
+| `kExactLeastSquares` | 20 | 126 | 19 |
+| `pointLeastSquares` | 20 | 186 | 19 |
+| `movingLeastSquares` | 22 | 21 | 20 |
+
+With 15 extra cells and the option, 112 of the 6000 cell stencils are
+enlarged, and 224 of the 12,170 face stencils of `movingLeastSquares`.
+
 Uniform hexahedral meshes of the `manufacturedSolution` cube,
 `pointLeastSquares`, `maxConditionNumber 100`, polynomial reproduction with
 `Test-highOrderGrad`. These three are part of the regression test of that

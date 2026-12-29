@@ -191,6 +191,15 @@ Subsequently, the tutorial-local library in the `src` directory is compiled,
 the mesh is created with `blockMesh`, followed by running the solver
 `solids4Foam`.
 
+The high-order approach fits cubic polynomials over stencils with 15 extra
+cells (`faceStencilExtraCells`) and uses adaptive stencils
+(`adaptiveStencilCoeffs` in `constant/solidProperties.highOrder`): the few
+stencils next to the boundaries that are poorly conditioned at that size are
+enlarged, 40 of the 2070 face stencils and 30 of the 1000 cell stencils.
+Without the option the linear solver does not converge with 15 extra cells,
+and a larger stencil is needed everywhere (25 extra cells converge). See
+`src/solids4FoamModels/higherOrderHelpers/adaptiveStencil/README.md`.
+
 Any approach can be run in parallel by adding `parallel` as the second argument,
 for example:
 
