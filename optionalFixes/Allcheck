@@ -58,7 +58,7 @@ then
     # This fixes a segmentation error when the mesh topology changes with the
     # foam-extend v4.1 release. Later builds must keep their own file, as they
     # delete the mesh objects only when the mesh itself is deleted
-    if clearGeomDeletesMeshObjects
+    if [ "$S4F_NO_FILE_FIXES" != "1" ] && clearGeomDeletesMeshObjects
     then
         checkAndReport \
             "foam-extend-4.1" \

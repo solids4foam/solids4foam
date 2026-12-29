@@ -7,16 +7,35 @@
 # foam-extend-4.1 from 20 March 2020 on. These have the same version number as
 # the release, so the source itself is examined, which also works for a source
 # tree without git. foam-extend-5.0 does not delete them there either.
+# If the function is not found in the source, print a message and return false.
 clearGeomDeletesMeshObjects()
 {
-    awk '
-        # Ignore comments
-        { sub(/\/\/.*/, "") }
+    local sourceFile="$FOAM_SRC/foam/meshes/polyMesh/polyMeshClear.C"
+    local answer=""
 
-        /^void Foam::polyMesh::clearGeom\(\)/ { inFunction = 1 }
-        inFunction && /meshObjectBase::allDelete/ { found = 1 }
-        inFunction && /^}/ { exit }
+    if [ -r "$sourceFile" ]
+    then
+        answer=$(awk '
+            # Ignore comments
+            { sub(/\/\/.*/, "") }
 
-        END { exit !found }
-    ' "$FOAM_SRC/foam/meshes/polyMesh/polyMeshClear.C"
+            /^[ \t]*void[ \t]+(Foam::)?polyMesh::clearGeom[ \t]*\(/ { answer = "no" }
+            answer && /meshObjectBase::allDelete/ { answer = "yes" }
+            answer && /^}/ { exit }
+
+            END { print answer }
+        ' "$sourceFile")
+    fi
+
+    if [ -z "$answer" ]
+    then
+        echo
+        echo "Cannot find the function polyMesh::clearGeom() in"
+        echo "'$sourceFile',"
+        echo "so meshObjectBase.H is not checked or replaced. Only the v4.1 release of"
+        echo "foam-extend needs this file: see optionalFixes/README.md"
+        echo
+    fi
+
+    [ "$answer" = "yes" ]
 }

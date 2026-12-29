@@ -51,7 +51,9 @@ the later builds, i.e. the `master` branch from 20 March 2020 on. `Allcheck` and
 `Allreplace` examine the foam-extend source to tell them apart. To see which one
 you have, look at the function `polyMesh::clearGeom()` in
 `$FOAM_SRC/foam/meshes/polyMesh/polyMeshClear.C`: it calls
-`meshObjectBase::allDelete` in the release, but not in later builds.
+`meshObjectBase::allDelete` in the release, but not in later builds. If the
+scripts cannot find this function, they say so and leave `meshObjectBase.H`
+alone.
 
 - `meshObjectBase.H`, for the `v4.1` release only: without this fix, cases
   with topological mesh changes can stop with a segmentation fault at the first
@@ -59,6 +61,12 @@ you have, look at the function `polyMesh::clearGeom()` in
   release deletes all mesh objects at every such change, among them the
   `pointMesh`, which the point fields of the solid model still use.
   `pointBoundaryMesh.C` does not prevent this.
+
+  With this fix, as with later builds, the mesh objects stay and update
+  themselves after the change. The agglomeration of the `GAMG` linear solver is
+  the one known exception: it stays that of the old mesh, and the solver can
+  become much slower. In cases with topological mesh changes, set
+  `cacheAgglomeration no;` for `GAMG`, or use another linear solver.
 
   Do not use this file with later builds. They do not need it, and it hides
   faults there, as foam-extend then deletes no mesh object. solids4foam v2.4
