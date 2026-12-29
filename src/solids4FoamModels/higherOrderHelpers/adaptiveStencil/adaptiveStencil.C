@@ -59,6 +59,11 @@ Foam::adaptiveStencil::adaptiveStencil
                 << "maxExtraCells should be positive, but it is set to "
                 << maxExtraCells_ << abort(FatalError);
         }
+
+        // A stencil cannot hold more cells than the mesh, so a very large
+        // value means no limit. It is limited here, as the largest stencil
+        // size, which is calculated from it, would overflow otherwise
+        maxExtraCells_ = min(maxExtraCells_, labelMax/4);
     }
 }
 
@@ -187,6 +192,36 @@ Foam::scalar Foam::adaptiveStencil::conditionEstimate
     }
 
     return estimate;
+}
+
+
+bool Foam::adaptiveStencil::rankDeficient(const Eigen::MatrixXd& R)
+{
+    // Scale each polynomial term to unit norm
+    Eigen::MatrixXd Rhat = R;
+
+    for (label termI = 0; termI < Rhat.cols(); ++termI)
+    {
+        const scalar termNorm = Rhat.col(termI).norm();
+
+        // The comparison is written so that not-a-number is refused too
+        if (!(termNorm > VSMALL && termNorm < GREAT))
+        {
+            return true;
+        }
+
+        Rhat.col(termI) /= termNorm;
+    }
+
+    // A term that is a combination of the others leaves a pivot that is
+    // negligible next to the largest one. Because of the round-off of the
+    // cell centres such pivots are about 1e-13 or smaller for the stencils
+    // that miss a direction, and they are above 3e-8 for the stencils that
+    // the estimate accepts
+    Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr(Rhat);
+    qr.setThreshold(1e-11);
+
+    return qr.rank() < Rhat.cols();
 }
 
 

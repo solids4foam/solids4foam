@@ -190,6 +190,12 @@ public:
             const bool twoD
         ) const;
 
+        //- Whether the square least-squares matrix R, with one polynomial
+        //  term in each column, has lost rank. The terms are scaled to unit
+        //  norm first, so that their scaling, e.g. by very thin cells, is
+        //  not taken for a loss of rank
+        static bool rankDeficient(const Eigen::MatrixXd& R);
+
         //- Enlarge the stencils with a poor condition number estimate.
         //  Collective: every processor must call it.
         //    calcEstimate(conditioning&) calculates the estimates of the

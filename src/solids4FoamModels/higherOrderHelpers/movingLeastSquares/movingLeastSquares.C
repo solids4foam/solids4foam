@@ -749,8 +749,10 @@ movingLeastSquares::QRSolution movingLeastSquares::QRSolve
      const Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qrRbar(Rbar);
 
      // Adapted stencils must determine the polynomial. A singular system is
-     // not solved, as the run stops when all systems have been checked
-     if (adaptiveStencil_.active() && qrRbar.rank() < Np)
+     // not solved, as the run stops when all systems have been checked. The
+     // rank is that of the system with the polynomial terms scaled to unit
+     // norm, so that the scaling of the terms is not taken for a loss of rank
+     if (adaptiveStencil_.active() && adaptiveStencil::rankDeficient(Rbar))
      {
          result.rankDeficient = true;
          result.A = Eigen::MatrixXd::Zero(Np, Q.cols());

@@ -41,7 +41,8 @@ displacement
 - `maxConditionNumber` (required, greater than `1`): stencils whose condition
   number estimate is larger are enlarged.
 - `maxExtraCells` (default: three times the number of polynomial terms): a
-  stencil stops growing after this many cells have been added to it.
+  stencil stops growing after this many cells have been added to it. With a
+  very large value a stencil grows until there are no more cells to add.
 
 The number of polynomial terms is the smallest stencil the scheme accepts.
 For a cubic in two dimensions it is 10 for `movingLeastSquares` and 9 for
@@ -163,6 +164,13 @@ including those of the boundary faces of `kExactLeastSquares` and
 that are built again after mesh motion. Both checks are made only with
 `adaptiveStencilCoeffs`.
 
+The rank is that of the system with the polynomial terms scaled to unit norm,
+as in the estimate, so the scaling of the terms by very thin cells is not
+taken for a loss of rank. On a 10 x 10 mesh of cells with an aspect ratio of
+1e5, cubic `pointLeastSquares` with the option reproduces the gradients of
+polynomial fields to 6e-10, with 48 of the 100 cell stencils enlarged and
+estimates up to 44. Without the option the errors there are 3.5 to 6.5.
+
 A system that stops the run need not be exactly singular. On a regular 8 x 8
 square mesh with cubic `pointLeastSquares`, the `linear` weight function and
 `maxExtraCells 1`, 16 stencils have full rank and an estimate of 6.6e7,
@@ -194,10 +202,13 @@ The extra cells are not written to disk. A restarted run decides them again
 on the mesh it restarts from. On a mesh that does not move these are the
 stencils of the continuous run: on the `rotatingBlock` tutorial with the
 total Lagrangian model, a run restarted halfway gives the same displacement
-field. Only the updated Lagrangian model moves the mesh, and at present it
-cannot continue a run with the high-order residual. If it could, a restarted
-run could differ slightly from a continuous one in the stencils that are
-close to `maxConditionNumber`.
+field.
+
+With a moving mesh, a restarted run may choose slightly different stencils
+than the continuous run, for the stencils that are close to
+`maxConditionNumber`, and its results can then differ slightly. The updated
+Lagrangian solid model cannot continue a run with the high-order residual at
+present, so this does not arise with it.
 
 ---
 

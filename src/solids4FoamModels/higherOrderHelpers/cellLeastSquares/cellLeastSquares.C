@@ -1725,6 +1725,12 @@ void cellLeastSquares::adaptStencils() const
     // The data of the stencil search is kept until the stencils are final
     stencilRef.retainSearchData();
 
+    // The stencils are built here, by all processors together. When the
+    // enlargement is applied again below, only the processors with enlarged
+    // stencils ask for their sizes, and the others would not take part in
+    // the parallel build
+    stencilRef.cellsStencil();
+
     const auto stencilSize =
     [&](const label cellI) -> label
     {
@@ -1878,8 +1884,10 @@ cellLeastSquares::QRSolution cellLeastSquares::QRSolve
      const Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qrRbar(Rbar);
 
      // Adapted stencils must determine the polynomial. A singular system is
-     // not solved, as the run stops when all systems have been checked
-     if (adaptiveStencil_.active() && qrRbar.rank() < Np)
+     // not solved, as the run stops when all systems have been checked. The
+     // rank is that of the system with the polynomial terms scaled to unit
+     // norm, so that the scaling of the terms is not taken for a loss of rank
+     if (adaptiveStencil_.active() && adaptiveStencil::rankDeficient(Rbar))
      {
          result.rankDeficient = true;
          result.A = Eigen::MatrixXd::Zero(Np, Q.cols());
