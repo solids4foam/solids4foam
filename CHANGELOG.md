@@ -22,9 +22,8 @@ release. For complete commit-level details and contributor information, see the
   one in a part of the mesh with fewer cells across its thickness than the
   polynomial order plus one, stops the run with a message instead of a
   stalled or diverged solver. The high-order approach of the `plateHole`
-  tutorial now uses 15 extra cells with the option, and the
-  `manufacturedSolution` regression test checks two meshes whose stencils
-  have to be enlarged and one that has to stop (#983). See
+  tutorial now uses 15 extra cells with the option, so its regression test
+  covers it (#983). See
   `src/solids4FoamModels/higherOrderHelpers/adaptiveStencil/README.md`.
 - `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
   with the RBF mesh motion solver and its default boundary error blending. On

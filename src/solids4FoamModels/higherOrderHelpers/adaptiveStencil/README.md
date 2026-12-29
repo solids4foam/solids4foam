@@ -276,8 +276,7 @@ enlarged, and 224 of the 12,170 face stencils of `movingLeastSquares`.
 
 Uniform hexahedral meshes of the `manufacturedSolution` cube,
 `pointLeastSquares`, `maxConditionNumber 100`, polynomial reproduction with
-`Test-highOrderGrad`. These three are part of the regression test of that
-tutorial:
+`Test-highOrderGrad`:
 
 | Mesh | Order | Extra cells | `maxExtraCells` | Result |
 | --- | --- | --- | --- | --- |
