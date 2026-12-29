@@ -1076,13 +1076,14 @@ void writeStencils
     const fileName& file
 )
 {
+    // The set-up cost: the time to build the face and cell stencils, and
+    // the number of remote cells they use (the halo). Adaptive stencils are
+    // built and enlarged when the stencil is first requested
+    clockTime timer;
     const leastSquaresStencil& stencil = reconstruction.stencil();
     const globalIndex& globalCells = stencil.globalCells();
 
-    // The set-up cost: the time to build the face and cell stencils, and
-    // the number of remote cells they use (the halo)
     {
-        clockTime timer;
         stencil.facesStencil();
         stencil.cellsStencil();
         const scalar buildTime = timer.elapsedTime();

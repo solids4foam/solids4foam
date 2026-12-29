@@ -33,6 +33,8 @@ License
 #include "Tuple2.H"
 #include "cellZoneInterface.H"
 #include "regionSplit.H"
+#include "processorFvPatch.H"
+#include "exchangeProcessorPatchFields.H"
 #include <cmath>
 
 
@@ -903,11 +905,60 @@ labelList leastSquaresStencil::buildFacesStencil
 }
 
 
-labelList leastSquaresStencil::buildParallelFacesStencil
+labelList leastSquaresStencil::faceSeedCells
 (
     const label faceI,
+    const label stencilRegion
+) const
+{
+    const labelList& region = cellRegion();
+    const label nInternalFaces = mesh_.nInternalFaces();
+
+    const auto inRegion = [&](const label cellI)
+    {
+        return stencilRegion == -1 || region[cellI] == stencilRegion;
+    };
+
+    DynamicList<label> seedCells(2);
+
+    const label ownerCell = mesh_.faceOwner()[faceI];
+    if (inRegion(ownerCell))
+    {
+        seedCells.append(globalCells_.toGlobal(ownerCell));
+
+        // A processor face is internal to the serial mesh
+        if (faceI >= nInternalFaces)
+        {
+            const label nbr = coupledFaceNeighbour()[faceI - nInternalFaces];
+
+            if (nbr != -1)
+            {
+                seedCells.append(nbr);
+            }
+        }
+    }
+
+    if (faceI < nInternalFaces)
+    {
+        const label nei = mesh_.faceNeighbour()[faceI];
+        if (inRegion(nei))
+        {
+            seedCells.append(globalCells_.toGlobal(nei));
+        }
+    }
+
+    return labelList(seedCells);
+}
+
+
+void leastSquaresStencil::walkCandidates
+(
+    const point& centre,
+    const labelUList& seedCells,
     const label stencilRegion,
-    const label nbOfCandidates
+    const label nbOfCandidates,
+    List<Tuple2<label, scalar>>& dist,
+    bool& incomplete
 ) const
 {
     const labelList& region = cellRegion();
@@ -920,7 +971,7 @@ labelList leastSquaresStencil::buildParallelFacesStencil
 
     // The walk of the serial stencil, in global numbering: complete layers
     // of neighbours (in the stencil's material region, with more than one
-    // material), from the face's cells, until there are enough candidates.
+    // material), from the seed cells, until there are enough candidates.
     // A cell on another processor continues the walk through its exchanged
     // neighbours, which are already restricted to its own region
     const auto inRegion = [&](const label cellI)
@@ -931,7 +982,7 @@ labelList leastSquaresStencil::buildParallelFacesStencil
     labelHashSet candidates;
     DynamicList<label> currentLayer;
     DynamicList<label> nextLayer;
-    bool incomplete = false;
+    incomplete = false;
 
     const auto visit = [&](const label globalCellID)
     {
@@ -952,29 +1003,9 @@ labelList leastSquaresStencil::buildParallelFacesStencil
         }
     };
 
-    const label ownerCell = mesh_.faceOwner()[faceI];
-    if (inRegion(ownerCell))
+    forAll(seedCells, i)
     {
-        visit(globalCells_.toGlobal(ownerCell));
-
-        // A processor face is internal to the serial mesh
-        if
-        (
-            faceI >= nInternalFaces
-         && coupledNbr[faceI - nInternalFaces] != -1
-        )
-        {
-            visit(coupledNbr[faceI - nInternalFaces]);
-        }
-    }
-
-    if (faceI < nInternalFaces)
-    {
-        const label nei = mesh_.faceNeighbour()[faceI];
-        if (inRegion(nei))
-        {
-            visit(globalCells_.toGlobal(nei));
-        }
+        visit(seedCells[i]);
     }
 
     currentLayer = nextLayer;
@@ -1032,23 +1063,17 @@ labelList leastSquaresStencil::buildParallelFacesStencil
         currentLayer = nextLayer;
     }
 
-    if (incomplete)
-    {
-        ++nIncompleteWalks_;
-    }
-
-    // The serial selection: the N nearest candidates, and any as near as the
-    // Nth within stencilDistanceTolerance_
-    const vector& faceCentre = mesh_.faceCentres()[faceI];
+    // The candidates with their squared distance to the centre, nearest
+    // first
     const vectorField& C = primitiveField(mesh_.C());
 
-    List<Tuple2<label, scalar>> dist(candidates.size());
+    dist.setSize(candidates.size());
     {
         label k = 0;
         forAllConstIter(labelHashSet, candidates, iter)
         {
             const label globalCellID = iter.key();
-            const vector& centre =
+            const vector& cellCentre =
                 globalCells_.isLocal(globalCellID)
               ? C[globalCells_.toLocal(globalCellID)]
               : remoteCentres[globalCellID];
@@ -1056,7 +1081,7 @@ labelList leastSquaresStencil::buildParallelFacesStencil
             dist[k++] =
                 Tuple2<label, scalar>
                 (
-                    globalCellID, magSqr(centre - faceCentre)
+                    globalCellID, magSqr(cellCentre - centre)
                 );
         }
     }
@@ -1069,7 +1094,37 @@ labelList leastSquaresStencil::buildParallelFacesStencil
             return A.second() < B.second();
         }
     );
+}
 
+
+labelList leastSquaresStencil::buildParallelFacesStencil
+(
+    const label faceI,
+    const label stencilRegion,
+    const label nbOfCandidates
+) const
+{
+    // The walk of the serial stencil, from the face's cells
+    List<Tuple2<label, scalar>> dist;
+    bool incomplete = false;
+
+    walkCandidates
+    (
+        mesh_.faceCentres()[faceI],
+        faceSeedCells(faceI, stencilRegion),
+        stencilRegion,
+        nbOfCandidates,
+        dist,
+        incomplete
+    );
+
+    if (incomplete)
+    {
+        ++nIncompleteWalks_;
+    }
+
+    // The serial selection: the N nearest candidates, and any as near as the
+    // Nth within stencilDistanceTolerance_
     if (dist.size() < N_)
     {
         if (incomplete)
@@ -1101,6 +1156,192 @@ labelList leastSquaresStencil::buildParallelFacesStencil
     }
 
     return faceStencil;
+}
+
+
+labelList leastSquaresStencil::buildEnlargedStencil
+(
+    const stencilFamily family,
+    const label row,
+    const label N,
+    const labelUList& originalStencil
+) const
+{
+    // A size that is not larger gives back the stencil as first built
+    if (N <= originalStencil.size())
+    {
+        return labelList(originalStencil);
+    }
+
+    // Centre, seed cells and material region of the walk. The cell of a cell
+    // stencil is a candidate of its own walk but is not part of its stencil
+    point centre;
+    labelList seedCells;
+    label stencilRegion = -1;
+    label excludedCell = -1;
+    label nbOfCandidates = 0;
+
+    if (family == CELLS)
+    {
+        centre = primitiveField(mesh_.C())[row];
+        excludedCell = globalCells_.toGlobal(row);
+        seedCells.setSize(1, excludedCell);
+
+        if (multiMaterial())
+        {
+            stencilRegion = cellRegion()[row];
+        }
+
+        nbOfCandidates =
+            label(std::ceil(stencilOverSampleFactor_*scalar(N + 1)));
+    }
+    else
+    {
+        centre = mesh_.faceCentres()[row];
+
+        if (family == FACES)
+        {
+            if (!faceRegionPtr_.valid())
+            {
+                calcFaceRegion();
+            }
+
+            stencilRegion = faceRegionPtr_()[row];
+        }
+        else
+        {
+            // The neighbour side of a face between two materials
+            stencilRegion = cellRegion()[mesh_.faceNeighbour()[row]];
+        }
+
+        seedCells = faceSeedCells(row, stencilRegion);
+
+        nbOfCandidates = label(std::ceil(stencilOverSampleFactor_*scalar(N)));
+    }
+
+    List<Tuple2<label, scalar>> dist;
+    bool incomplete = false;
+
+    walkCandidates
+    (
+        centre,
+        seedCells,
+        stencilRegion,
+        nbOfCandidates,
+        dist,
+        incomplete
+    );
+
+    if (incomplete)
+    {
+        // The walk is repeated with more candidates
+        ++nIncompleteWalks_;
+    }
+
+    // The original cells are kept, and the nearest of the other candidates
+    // are added to them until the stencil has N cells. Any candidate as near
+    // as the last one added, within stencilDistanceTolerance_, is added too
+    labelHashSet selected(2*N);
+    DynamicList<label> stencil(N + 8);
+
+    forAll(originalStencil, i)
+    {
+        selected.insert(originalStencil[i]);
+        stencil.append(originalStencil[i]);
+    }
+
+    scalar cutTol = -1;
+
+    forAll(dist, i)
+    {
+        const label globalCellID = dist[i].first();
+
+        if (globalCellID == excludedCell || selected.found(globalCellID))
+        {
+            continue;
+        }
+
+        if (stencil.size() < N)
+        {
+            stencil.append(globalCellID);
+            cutTol = dist[i].second()*(1.0 + stencilDistanceTolerance_);
+        }
+        else if (dist[i].second() <= cutTol)
+        {
+            stencil.append(globalCellID);
+        }
+        else
+        {
+            break;
+        }
+    }
+
+    return labelList(stencil);
+}
+
+
+void leastSquaresStencil::replaceStencilRows
+(
+    autoPtr<CompactListList<label>>& stencilsPtr,
+    const labelUList& rows,
+    const List<labelList>& newStencils
+)
+{
+    auto& oldStencils =
+        compactListListCRef
+        (
+            static_cast<const CompactListList<label>&>
+            (
+                autoPtrRef(stencilsPtr)
+            )
+        );
+
+    // Position of each replaced row in the list of new stencils
+    labelList newStencilID(oldStencils.size(), -1);
+    labelList sizes(oldStencils.size());
+
+    forAll(sizes, rowI)
+    {
+        sizes[rowI] = oldStencils[rowI].size();
+    }
+
+    forAll(rows, i)
+    {
+        newStencilID[rows[i]] = i;
+        sizes[rows[i]] = newStencils[i].size();
+    }
+
+    autoPtr<CompactListList<label>> updatedPtr
+    (
+        new CompactListList<label>(sizes)
+    );
+    CompactListList<label>& updated = autoPtrRef(updatedPtr);
+
+    forAll(sizes, rowI)
+    {
+        labelUList dst = updated[rowI];
+
+        if (newStencilID[rowI] < 0)
+        {
+            const labelUList src = oldStencils[rowI];
+
+            forAll(src, j)
+            {
+                dst[j] = src[j];
+            }
+        }
+        else
+        {
+            const labelList& src = newStencils[newStencilID[rowI]];
+
+            forAll(src, j)
+            {
+                dst[j] = src[j];
+            }
+        }
+    }
+
+    stencilsPtr.reset(updatedPtr.ptr());
 }
 
 
@@ -1155,6 +1396,31 @@ void leastSquaresStencil::filterUnusedCandidates
         }
     }
 
+    // The cell stencils are assembled from the face stencils, so they use
+    // further remote cells only once they have been enlarged
+    if (cellsStencilPtr_.valid())
+    {
+        auto& cellsStencil = compactListListCRef(this->cellsStencil());
+
+        forAll(cellsStencil, cellI)
+        {
+            const labelUList cellStencil = cellsStencil[cellI];
+
+            forAll(cellStencil, i)
+            {
+                const label gCellID = cellStencil[i];
+                if (!globalCells_.isLocal(gCellID))
+                {
+                    usedRemoteCells.insert(gCellID);
+                }
+            }
+        }
+    }
+
+    // The data derived from the stored remote cells is no longer valid
+    remoteCentresMapPtr_.clear();
+    remoteCellLocationPtr_.clear();
+
     forAll(remoteCellsPerProc, procI)
     {
         const labelList& globalIDs = remoteCellsPerProc[procI];
@@ -1194,25 +1460,100 @@ void leastSquaresStencil::filterUnusedCandidates
 }
 
 
+void leastSquaresStencil::increaseHaloScale(const label nIncomplete) const
+{
+    const label nDoublings = 3;
+
+    if (wholeMeshHalo_)
+    {
+        FatalErrorInFunction
+            << nIncomplete << " stencils need cells beyond the "
+            << "remote candidates, which cover the whole mesh"
+            << abort(FatalError);
+    }
+
+    if (nHaloIncreases_ < nDoublings)
+    {
+        haloScale_ *= 2;
+    }
+    else
+    {
+        // A halo as deep as the mesh is wide reaches every cell. A
+        // processor with no processor faces has no halo depth, and no
+        // walk that leaves it
+        const scalar meshSpan =
+            mag(gMax(mesh_.points()) - gMin(mesh_.points()));
+        const scalar haloDepth = max(neighbourHaloDepth_);
+
+        if (haloDepth > 0)
+        {
+            haloScale_ = max(haloScale_, 2*meshSpan/haloDepth);
+        }
+
+        // Once per run: every processor now exchanges the cells of the
+        // whole mesh, which costs memory and time in proportion to the
+        // whole mesh
+        static bool warned = false;
+
+        if (!warned)
+        {
+            WarningInFunction
+                << nIncomplete << " stencils still need cells "
+                << "beyond the remote candidates after " << nDoublings
+                << " doublings of the halo, so the remote candidates are "
+                << "taken from the whole mesh. This costs memory and time "
+                << "in proportion to the whole mesh on every processor"
+                << endl;
+
+            warned = true;
+        }
+
+        wholeMeshHalo_ = true;
+    }
+
+    ++nHaloIncreases_;
+
+    if (debug)
+    {
+        Info<< "leastSquaresStencil: " << nIncomplete << " stencils "
+            << "need more remote candidates" << endl;
+    }
+}
+
+
+void leastSquaresStencil::clearSearchData() const
+{
+    remoteRegionNeighboursPtr_.clear();
+    remoteCandidateCentresPtr_.clear();
+    remoteCandidatesPerProcPtr_.clear();
+    remoteCandidateCentresPerProcPtr_.clear();
+
+    forAll(originalStencils_, familyI)
+    {
+        originalStencils_[familyI].clear();
+    }
+}
+
+
 void leastSquaresStencil::calcFacesStencil() const
 {
     // Get average first halo depth per processor boundary
-    const List<scalar> neighbourHaloDepth = calcFirstHaloDepth();
+    neighbourHaloDepth_ = calcFirstHaloDepth();
 
     // In parallel, the stencils are walked through neighbours across
     // processors, and a walk can need a remote cell beyond the candidates
     // exchanged. The candidates are then searched for again further out,
     // until every walk is complete: a few times twice as far, then over the
     // whole mesh, which completes every walk. In serial, one pass
-    scalar haloScale = haloDepthScale_;
-    const label nDoublings = 3;
-    bool wholeMesh = false;
+    haloScale_ = haloDepthScale_;
+    nHaloIncreases_ = 0;
+    wholeMeshHalo_ = false;
 
-    for (label passI = 0; ; ++passI)
+    while (true)
     {
         nIncompleteWalks_ = 0;
 
-        buildFacesStencils(neighbourHaloDepth, haloScale);
+        buildFacesStencils();
 
         if (!Pstream::parRun())
         {
@@ -1227,74 +1568,21 @@ void leastSquaresStencil::calcFacesStencil() const
             break;
         }
 
-        if (wholeMesh)
-        {
-            FatalErrorInFunction
-                << nIncomplete << " face stencils need cells beyond the "
-                << "remote candidates, which cover the whole mesh"
-                << abort(FatalError);
-        }
-
-        if (passI < nDoublings)
-        {
-            haloScale *= 2;
-        }
-        else
-        {
-            // A halo as deep as the mesh is wide reaches every cell. A
-            // processor with no processor faces has no halo depth, and no
-            // walk that leaves it
-            const scalar meshSpan =
-                mag(gMax(mesh_.points()) - gMin(mesh_.points()));
-            const scalar haloDepth = max(neighbourHaloDepth);
-
-            if (haloDepth > 0)
-            {
-                haloScale = max(haloScale, 2*meshSpan/haloDepth);
-            }
-
-            // Once per run: every processor now exchanges the cells of the
-            // whole mesh, which costs memory and time in proportion to the
-            // whole mesh
-            static bool warned = false;
-
-            if (!warned)
-            {
-                WarningInFunction
-                    << nIncomplete << " face stencils still need cells "
-                    << "beyond the remote candidates after " << nDoublings
-                    << " doublings of the halo, so the remote candidates are "
-                    << "taken from the whole mesh. This costs memory and time "
-                    << "in proportion to the whole mesh on every processor"
-                    << endl;
-
-                warned = true;
-            }
-
-            wholeMesh = true;
-        }
-
-        if (debug)
-        {
-            Info<< "leastSquaresStencil: " << nIncomplete << " face stencils "
-                << "need more remote candidates" << endl;
-        }
+        increaseHaloScale(nIncomplete);
     }
 
-    // Only needed while the stencils are built
-    remoteRegionNeighboursPtr_.clear();
-    remoteCandidateCentresPtr_.clear();
+    // Only needed while the stencils are built, and enlarged
+    if (!retainSearchData_)
+    {
+        clearSearchData();
+    }
 }
 
 
-void leastSquaresStencil::buildFacesStencils
-(
-    const List<scalar>& neighbourHaloDepth,
-    const scalar haloScale
-) const
+void leastSquaresStencil::exchangeRemoteCandidates() const
 {
     // We will take max halo depth and scale it to get multi halo depth
-    const scalar scaledHaloDepth = max(neighbourHaloDepth)*haloScale;
+    const scalar scaledHaloDepth = max(neighbourHaloDepth_)*haloScale_;
 
     // Absolute halo distance, independent of the partition box diagonal.
     // This replaces the former fractional inflate() call on OpenFOAM.org.
@@ -1323,16 +1611,39 @@ void leastSquaresStencil::buildFacesStencils
        checkProcessorOverlap(allOwnedCellsBox, allOwnedFacesBox);
 
     // List of remote cells (per processor) written using global indexing
-    List<labelList> remoteCells =
-        remoteCandidates(allOwnedFacesBox, procToQuery);
+    remoteCandidatesPerProcPtr_.reset
+    (
+        new List<labelList>(remoteCandidates(allOwnedFacesBox, procToQuery))
+    );
+    const List<labelList>& remoteCells =
+        autoPtrRef(remoteCandidatesPerProcPtr_);
 
     // Get cell centre for remote candidates
-    List<vectorField> remoteCellsCentres =
-        remoteCandidatesCellCentres(remoteCells, procToQuery);
+    remoteCandidateCentresPerProcPtr_.reset
+    (
+        new List<vectorField>
+        (
+            remoteCandidatesCellCentres(remoteCells, procToQuery)
+        )
+    );
+    const List<vectorField>& remoteCellsCentres =
+        autoPtrRef(remoteCandidateCentresPerProcPtr_);
 
     // With more than one material, the candidates' material regions, and
     // in parallel their centres and neighbours for the stencil walk
     calcRemoteRegions(remoteCells, remoteCellsCentres, procToQuery);
+}
+
+
+void leastSquaresStencil::buildFacesStencils() const
+{
+    // The remote stencil candidates of this pass
+    exchangeRemoteCandidates();
+
+    const List<labelList>& remoteCells =
+        autoPtrRef(remoteCandidatesPerProcPtr_);
+    const List<vectorField>& remoteCellsCentres =
+        autoPtrRef(remoteCandidateCentresPerProcPtr_);
 
     // Build face stencils using local and remote cells
     List<labelList> facesStencil(mesh_.nFaces());
@@ -1613,7 +1924,15 @@ leastSquaresStencil::leastSquaresStencil
     coupledFaceNeighbourPtr_(),
     remoteRegionNeighboursPtr_(),
     remoteCandidateCentresPtr_(),
-    nIncompleteWalks_(0)
+    nIncompleteWalks_(0),
+    retainSearchData_(false),
+    neighbourHaloDepth_(),
+    haloScale_(haloDepthScale),
+    nHaloIncreases_(0),
+    wholeMeshHalo_(false),
+    remoteCandidatesPerProcPtr_(),
+    remoteCandidateCentresPerProcPtr_(),
+    originalStencils_()
 {
     if (!(haloDepthScale_ > 0) || !std::isfinite(haloDepthScale_))
     {
@@ -1849,6 +2168,220 @@ leastSquaresStencil::remoteCellLocation() const
 }
 
 
+void leastSquaresStencil::retainSearchData()
+{
+    if (facesStencilPtr_.valid())
+    {
+        FatalErrorInFunction
+            << "The search data cannot be retained once the stencils are "
+            << "built" << abort(FatalError);
+    }
+
+    retainSearchData_ = true;
+}
+
+
+void leastSquaresStencil::releaseSearchData()
+{
+    retainSearchData_ = false;
+
+    clearSearchData();
+}
+
+
+void leastSquaresStencil::setStencilSizes
+(
+    const stencilFamily family,
+    const labelUList& rows,
+    const labelUList& sizes
+)
+{
+    if (rows.size() != sizes.size())
+    {
+        FatalErrorInFunction
+            << "Number of stencils " << rows.size() << " and number of "
+            << "requested sizes " << sizes.size() << " are not the same"
+            << abort(FatalError);
+    }
+
+    if (!retainSearchData_)
+    {
+        FatalErrorInFunction
+            << "Stencils can be enlarged only between retainSearchData() "
+            << "and releaseSearchData()" << abort(FatalError);
+    }
+
+    // All stencils exist before any is enlarged: the cell stencils are
+    // assembled from the face stencils as first built
+    this->cellsStencil();
+
+    autoPtr<CompactListList<label>>& stencilsPtr =
+    (
+        family == FACES
+      ? facesStencilPtr_
+      : family == INTERFACE_NEIGHBOUR_FACES
+      ? interfaceNeighbourFacesStencilPtr_
+      : cellsStencilPtr_
+    );
+
+    // Keep the stencils as first built
+    Map<labelList>& originalStencils = originalStencils_[family];
+    {
+        auto& stencils =
+            compactListListCRef
+            (
+                static_cast<const CompactListList<label>&>
+                (
+                    autoPtrRef(stencilsPtr)
+                )
+            );
+
+        forAll(rows, i)
+        {
+            if (!originalStencils.found(rows[i]))
+            {
+                originalStencils.insert
+                (
+                    rows[i],
+                    labelList(stencils[rows[i]])
+                );
+            }
+        }
+    }
+
+    // In parallel a walk can need a remote cell beyond the candidates
+    // exchanged. As when the face stencils are built, the candidates are
+    // then searched for further out and the stencils are built again. Only
+    // the incomplete walks are repeated, as a complete walk does not change
+    // with more candidates
+    List<labelList> newStencils(rows.size());
+    boolList repeat(rows.size(), true);
+
+    while (true)
+    {
+        nIncompleteWalks_ = 0;
+
+        forAll(rows, i)
+        {
+            if (!repeat[i])
+            {
+                continue;
+            }
+
+            const label nIncompleteBefore = nIncompleteWalks_;
+
+            newStencils[i] =
+                buildEnlargedStencil
+                (
+                    family,
+                    rows[i],
+                    sizes[i],
+                    originalStencils[rows[i]]
+                );
+
+            repeat[i] = (nIncompleteWalks_ > nIncompleteBefore);
+        }
+
+        if (!Pstream::parRun())
+        {
+            break;
+        }
+
+        const label nIncomplete =
+            returnReduce(nIncompleteWalks_, sumOp<label>());
+
+        if (nIncomplete == 0)
+        {
+            break;
+        }
+
+        increaseHaloScale(nIncomplete);
+        exchangeRemoteCandidates();
+    }
+
+    replaceStencilRows(stencilsPtr, rows, newStencils);
+
+    // The remote cells used by the stencils have changed
+    filterUnusedCandidates
+    (
+        autoPtrRef(remoteCandidatesPerProcPtr_),
+        autoPtrRef(remoteCandidateCentresPerProcPtr_)
+    );
+}
+
+
+void leastSquaresStencil::syncSharedFaceValues(labelList& faceValues) const
+{
+    if (faceValues.size() != mesh_.nFaces())
+    {
+        FatalErrorInFunction
+            << "Number of values " << faceValues.size() << " is not the "
+            << "number of faces " << mesh_.nFaces() << abort(FatalError);
+    }
+
+    if (!Pstream::parRun())
+    {
+        return;
+    }
+
+    const fvBoundaryMesh& bm = mesh_.boundary();
+
+    List<Field<label>> sendValues(bm.size());
+
+    forAll(bm, patchI)
+    {
+        if (isA<processorFvPatch>(bm[patchI]))
+        {
+            const polyPatch& pp = bm[patchI].patch();
+            Field<label>& patchValues = sendValues[patchI];
+            patchValues.setSize(pp.size());
+
+            forAll(patchValues, i)
+            {
+                patchValues[i] = faceValues[pp.start() + i];
+            }
+        }
+    }
+
+    List<Field<label>> receiveValues;
+    exchangeProcessorPatchFields(mesh_, sendValues, receiveValues);
+
+    // The faces that have a neighbour cell in coupledFaceNeighbour are the
+    // processor faces whose stencil is walked from the cells of both
+    // processors, so that both hold the same stencil
+    const labelList& coupledNbr = coupledFaceNeighbour();
+    const label nInternalFaces = mesh_.nInternalFaces();
+
+    forAll(bm, patchI)
+    {
+        if (!isA<processorFvPatch>(bm[patchI]))
+        {
+            continue;
+        }
+
+        const processorFvPatch& procPatch =
+            refCast<const processorFvPatch>(bm[patchI]);
+
+        if (Pstream::myProcNo() < procPatch.neighbProcNo())
+        {
+            continue;
+        }
+
+        const polyPatch& pp = bm[patchI].patch();
+
+        forAll(pp, i)
+        {
+            const label faceI = pp.start() + i;
+
+            if (coupledNbr[faceI - nInternalFaces] != -1)
+            {
+                faceValues[faceI] = receiveValues[patchI][i];
+            }
+        }
+    }
+}
+
+
 void leastSquaresStencil::clear() const
 {
     facesStencilPtr_.clear();
@@ -1863,8 +2396,7 @@ void leastSquaresStencil::clear() const
     faceRegionPtr_.clear();
     interfaceNeighbourFacesStencilPtr_.clear();
     coupledFaceNeighbourPtr_.clear();
-    remoteRegionNeighboursPtr_.clear();
-    remoteCandidateCentresPtr_.clear();
+    clearSearchData();
 }
 
 } // End namespace Foam

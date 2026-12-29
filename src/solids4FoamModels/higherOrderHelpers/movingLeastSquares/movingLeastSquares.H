@@ -61,6 +61,7 @@ SourceFiles
 #include "tensorList.H"
 #include "symmTensor3rdOrder.H"
 #include "weightFunction.H"
+#include "adaptiveStencil.H"
 #include "fvMeshQuadrature.H"
 #include "compatibilityFunctions.H"
 #include "leastSquaresStencil.H"
@@ -122,6 +123,23 @@ private:
         //  Very expensive but useful, use only for debugging purposes
         const Switch calcConditionNumber_;
 
+        //- Adaptive enlargement of poorly conditioned stencils
+        const adaptiveStencil adaptiveStencil_;
+
+        //- Extra cells requested for each face stencil by the adaptive
+        //  enlargement. Set once the stencils have been adapted and kept
+        //  when the stencils are cleared, so that the same enlargement is
+        //  applied when they are built again
+        mutable autoPtr<labelList> adaptedFaceExtraCellsPtr_;
+
+        //- Extra cells requested for each neighbour-side face stencil of the
+        //  material interfaces by the adaptive enlargement
+        mutable autoPtr<labelList> adaptedInterfaceNeighbourExtraCellsPtr_;
+
+        //- Extra cells requested for each cell stencil by the adaptive
+        //  enlargement
+        mutable autoPtr<labelList> adaptedCellExtraCellsPtr_;
+
         //- Cell centre interpolation coefficients
         mutable autoPtr<CompactListList<scalar>>  cellInterpCoeffsPtr_;
 
@@ -159,6 +177,10 @@ private:
         {
             Eigen::MatrixXd A;
             scalar cond = 0.0;
+
+            //- The least-squares system has lost rank. Checked only if the
+            //  stencils are adapted
+            bool rankDeficient = false;
         };
 
         struct derivativeRows
@@ -230,14 +252,35 @@ private:
         //- Make the cell and face stencil pointer
         void makeStencils() const;
 
+        //- Enlarge the face and cell stencils with a poor condition number
+        void adaptStencils() const;
+
+        //- Enlarge the stencils of one family with a poor condition number
+        //  and return the extra cells requested for them and the estimates
+        //  of the final stencils. If the extra cells are already decided,
+        //  they are applied as they are
+        void adaptStencilFamily
+        (
+            const leastSquaresStencil::stencilFamily family,
+            const word& stencilType,
+            const bool decided,
+            labelList& extraCells,
+            scalarField& estimate
+        ) const;
+
         //- Make the fvMeshQuadrature pointer
         void makeQuadrature() const;
 
         //- Make the weight function
         void makeWeightFunction() const;
 
-        //- Calculate interpolation coefficients for the cell centres
-        void calcCellCoeffs() const;
+        //- Calculate interpolation coefficients for the cell centres.
+        //  If conditioning is requested, only the condition number estimates
+        //  of the least-squares systems are calculated
+        void calcCellCoeffs
+        (
+            adaptiveStencil::conditioning* conditioningPtr = nullptr
+        ) const;
 
         //- Calculate interpolation coefficients for the faces quadrature points
         void calcFaceCoeffs() const;
@@ -248,12 +291,16 @@ private:
 
         //- Calculate the gradient coefficients at the quadrature points of
         //  every face with a non-empty stencil in faceStencils, optionally
-        //  writing the face condition number
+        //  writing the face condition number. If conditioning is requested,
+        //  only the condition number estimates of the least-squares systems
+        //  are calculated; the estimate for a face is the largest one of its
+        //  quadrature points
         void calcFaceGradCoeffs
         (
             const CompactListList<label>& faceStencils,
             List<CompactListList<vector>>& faceGradCoeffs,
-            const bool conditionNumber
+            const bool conditionNumber,
+            adaptiveStencil::conditioning* conditioningPtr = nullptr
         ) const;
 
         //- Calculate value coefficients for one cell at a specified point

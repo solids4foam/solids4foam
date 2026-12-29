@@ -85,6 +85,10 @@ material interface:
   distant. A stencil is enlarged by the cells as distant as its last one,
   which keeps it symmetric on regular meshes.
 
+The optional `adaptiveStencilCoeffs` dictionary, also common to all the
+schemes, enlarges only the stencils with a poor condition number estimate.
+See [`../adaptiveStencil/README.md`](../adaptiveStencil/README.md).
+
 ## Representation query
 
 Code outside the reconstruction classes asks
