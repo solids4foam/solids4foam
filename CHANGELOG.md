@@ -8,6 +8,15 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- Curved boundary geometry for the higher-order reconstructions. The optional
+  `constant/curvedBoundaryDict` gives the true geometry of the curved patches,
+  as a `cylinder`, an `analytic` `searchableSurface` or `flat`, and is read by
+  the `curvedBoundaryGeometry` mesh object. `fvMeshQuadrature` returns the
+  matching points, normals and weights of the true boundary for the quadrature
+  points of the boundary faces. A patch that is not listed is flat, an entry
+  that is not a patch of the mesh is an error, and so is the motion of a patch
+  whose geometry is fixed in space. No solver uses the geometry yet, so
+  results are unchanged.
 - `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
   with the RBF mesh motion solver and its default boundary error blending. On
   the coarse mesh it runs to t = 1 s with a valid mesh, while without the

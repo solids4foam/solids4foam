@@ -1,0 +1,3 @@
+Test-curvedPatchGeometry.C
+
+EXE = $(FOAM_MODULE_APPBIN)/Test-curvedPatchGeometry
