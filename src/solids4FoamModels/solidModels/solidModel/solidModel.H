@@ -59,6 +59,7 @@ SourceFiles
 #include "fvMatricesFwd.H"
 #include "PackedBoolList.H"
 #include "meshDual.H"
+#include "meshObjectsDeleter.H"
 #include "twoDPointCorrectorS4f.H"
 #include "checkConvergence.H"
 #include "boolIOList.H"
@@ -125,6 +126,9 @@ private:
 
         //- Pointer to the mesh if we created it
         autoPtr<dynamicFvMesh> meshOwnerPtr_;
+
+        //- Deletes the mesh objects directly before the mesh, if we created it
+        meshObjectsDeleter meshObjectsDeleter_;
 
         //- Pointer to the mesh
         //  This always points to the mesh we use (owned or borrowed)

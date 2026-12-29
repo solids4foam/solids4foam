@@ -46,6 +46,7 @@ SourceFiles
 #include "boolIOList.H"
 #include "compatibilityFunctions.H"
 #include "globalPolyPatch.H"
+#include "meshObjectsDeleter.H"
 
 #ifdef OPENFOAM_COM
     #include "gravityMeshObject.H"
@@ -77,6 +78,9 @@ class fluidModel
 
         //- Mesh
         autoPtr<dynamicFvMesh> meshPtr_;
+
+        //- Deletes the mesh objects directly before the mesh
+        meshObjectsDeleter meshObjectsDeleter_;
 
         //- Fluid properties dictionary
         dictionary& fluidProperties_;

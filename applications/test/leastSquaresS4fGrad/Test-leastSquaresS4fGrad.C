@@ -52,6 +52,7 @@ Author
 #include "fixedValueFvPatchFields.H"
 #include "IOmanip.H"
 #include "mapPolyMesh.H"
+#include "meshObjectsDeleter.H"
 #include "processorFvPatch.H"
 #include "removeCells.H"
 #ifdef OPENFOAM_NOT_EXTEND
@@ -736,6 +737,9 @@ int main(int argc, char *argv[])
 
     #include "createTime.H"
     #include "createMesh.H"
+
+    // Any gradient scheme may be tested, also those of foam-extend
+    const meshObjectsDeleter deleteMeshObjects(&mesh);
 
     volVectorField D
     (

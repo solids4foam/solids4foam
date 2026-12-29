@@ -36,6 +36,7 @@ SourceFiles
 #define meshDual_H
 
 #include "fvMesh.H"
+#include "meshObjectsDeleter.H"
 #include "dualMeshToMeshMap.H"
 
 
@@ -107,7 +108,9 @@ public:
     // Destructor
 
         virtual ~meshDual()
-        {}
+        {
+            meshObjectsDeleter::deleteMeshObjects(*this);
+        }
 
 
     // Member Functions

@@ -1373,6 +1373,12 @@ Foam::solidModel::solidModel
             )
         )
     ),
+    meshObjectsDeleter_
+    (
+        meshOwnerPtr_.valid()
+      ? &meshOwnerPtr_()
+      : nullptr
+    ),
     meshPtr_
     (
         meshOwnerPtr_.valid()
