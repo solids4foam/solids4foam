@@ -191,9 +191,13 @@ is requested for each stencil without estimating again. A rigid motion
 therefore leaves the stencils unchanged, as it does without this option.
 
 The extra cells are not written to disk. A restarted run decides them again
-on the mesh it restarts from, so a restarted moving-mesh run can differ
-slightly from a continuous one in the stencils that are close to
-`maxConditionNumber`.
+on the mesh it restarts from. On a mesh that does not move these are the
+stencils of the continuous run: on the `rotatingBlock` tutorial with the
+total Lagrangian model, a run restarted halfway gives the same displacement
+field. Only the updated Lagrangian model moves the mesh, and at present it
+cannot continue a run with the high-order residual. If it could, a restarted
+run could differ slightly from a continuous one in the stencils that are
+close to `maxConditionNumber`.
 
 ---
 
