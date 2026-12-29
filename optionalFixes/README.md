@@ -45,6 +45,32 @@ Euler scheme there.
 
 ## foam-extend
 
+The sources of foam-extend-4.1 changed after its release, but not its version
+number. The `v4.1` release (October 2019, tag `v4.1`) needs one fix more than
+the later builds, i.e. the `master` branch from 20 March 2020 on. `Allcheck` and
+`Allreplace` examine the foam-extend source to tell them apart. To see which one
+you have, look at the function `polyMesh::clearGeom()` in
+`$FOAM_SRC/foam/meshes/polyMesh/polyMeshClear.C`: it calls
+`meshObjectBase::allDelete` in the release, but not in later builds.
+
+- `meshObjectBase.H`, for the `v4.1` release only: without this fix, cases
+  with topological mesh changes can stop with a segmentation fault at the first
+  change of the mesh. For example, the `crackingBeams` tutorial does. The
+  release deletes all mesh objects at every such change, among them the
+  `pointMesh`, which the point fields of the solid model still use.
+  `pointBoundaryMesh.C` does not prevent this.
+
+  Do not use this file with later builds. They do not need it, and it hides
+  faults there, as foam-extend then deletes no mesh object. solids4foam v2.4
+  asks for it with every build. If a later build has it, restore the foam-extend
+  file and rebuild, for a foam-extend installation from git with:
+
+  ```bash
+  cd $FOAM_SRC/foam
+  git checkout -- meshes/MeshObject/meshObjectBase.H
+  wmake libso
+  ```
+
 - `pointBoundaryMesh.C`: without this fix, cases involving topological mesh
   changes will have a segmentation fault. For example, when using
   `crackerFvMesh`.

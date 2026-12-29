@@ -1557,6 +1557,14 @@ release. For complete commit-level details and contributor information, see the
   (`fluidModel`), so that function objects and boundary conditions find the
   fluid's fields and the fluid's `U` is written. This is a safeguard: a solid
   model on the fluid mesh creates these fields unregistered.
+- The `meshObjectBase.H` optional fix is only for the `v4.1` release of
+  foam-extend-4.1 (October 2019). Without it, cases with topological mesh
+  changes, such as `crackingBeams`, can stop there with a segmentation fault at
+  the first change of the mesh. `Allcheck` and `Allreplace` leave later
+  foam-extend-4.1 builds alone, as they do not need the file: the fault at the
+  end of a run, for which v2.4 asked for it, no longer occurs (see Fixed). If a
+  later build has the file, restore the foam-extend one, as described in
+  `optionalFixes/README.md` (#982).
 - `foamPetscSnesSolver` takes an optional directory of the fvSolution in which
   its PETSc options are looked up (`fvSolutionLocation`), for a system that
   spans several regions: the quasi-monolithic coupling reads them from
@@ -2071,13 +2079,10 @@ release. For complete commit-level details and contributor information, see the
   any test. solids4foam's preCICE cases are now maintained upstream in the
   preCICE tutorials and tested by `tests/precice`. The removed cases remain
   available as an archive from the solids4foam website.
-- The `FixedList.C` (OpenFOAM.org and foam-extend) and `meshObjectBase.H`
-  (foam-extend) optional fixes are removed. `FixedList.C` is needed to build
-  OpenFOAM itself with Clang 17 or newer, so it is not a solids4foam fix, and
-  `meshObjectBase.H` only avoids a segmentation fault at the end of a
-  foam-extend run, after the results are written, which solids4foam now avoids
-  itself (see Fixed). `Allcheck` no longer
-  reports them, and `Allreplace` no longer copies them.
+- The `FixedList.C` optional fix (OpenFOAM.org and foam-extend) is removed. It
+  is needed to build OpenFOAM itself with Clang 17 or newer, so it is not a
+  solids4foam fix. `Allcheck` no longer reports it, and `Allreplace` no longer
+  copies it.
 - The `EulerDdtScheme.C` and `backwardDdtScheme.C` optional fixes are removed
   for OpenFOAM.org, OpenFOAM.com and foam-extend, so no optional fixes remain
   for OpenFOAM.com. The foam-extend ones are replaced by the `ddtCorr` flux
