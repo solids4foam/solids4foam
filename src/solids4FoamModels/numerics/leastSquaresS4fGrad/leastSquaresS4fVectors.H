@@ -36,6 +36,13 @@ Description
     interpolation weights, so that mesh.weights() still returns the weights
     of the previous configuration there.
 
+    The functions that return stored data (pVectors(), nVectors(),
+    wideCells(), wideStencil(), wideStencilValues() and wideVectors()) may
+    therefore recalculate the vectors after a mesh move. The calculation
+    includes parallel communication, so every processor must call them at the
+    same point: not inside a loop over local faces or patches, and not under a
+    condition that differs between processors.
+
 SourceFiles
     leastSquaresS4fVectors.C
 
