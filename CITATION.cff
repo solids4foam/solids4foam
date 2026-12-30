@@ -15,7 +15,7 @@ authors:
     orcid: "https://orcid.org/0000-0001-8719-0983"
 title: "solids4foam: A toolbox for performing solid mechanics and fluid-solid interaction simulations in OpenFOAM"
 version: "3.0"
-date-released: "2027-01-XX"
+date-released: "2027-01-15"
 license: "GPL-3.0-or-later"
 repository-code: "https://github.com/solids4foam/solids4foam"
 keywords:

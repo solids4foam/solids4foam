@@ -29,8 +29,8 @@ the following:
 
   ```plaintext
   - OS version: Ubuntu 22.04.5 LTS
-  - OpenFOAM version: openfoam2312
-  - solids4foam version: 2.1
+  - OpenFOAM version: openfoam2512
+  - solids4foam version: 3.0
   - Docker image (if applicable)
   ```
 
