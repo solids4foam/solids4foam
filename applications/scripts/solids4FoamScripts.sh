@@ -1930,6 +1930,35 @@ function solids4Foam::removeEmptyDirs()
 
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# recordFailedRun
+#     If S4F_FAILED_RUNS is set, append a line to the file that it names, for a
+#     program that ended with a non-zero exit code: "<kind> <code> <log file>".
+#     The kind is "fatal" for a FOAM FATAL error, "end" for a crash after the
+#     program had printed End, and "run" otherwise. A test may delete its logs,
+#     so a check of all the exit codes cannot rely on them
+# Arguments:
+#     $1 exit code
+#     $2 log file, in the current directory
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+function solids4Foam::recordFailedRun()
+{
+    local kind=run
+
+    [ -n "${S4F_FAILED_RUNS:-}" ] || return 0
+
+    if grep -q "FOAM FATAL" "$2"
+    then
+        kind=fatal
+    elif grep -Eq "^[[:space:]]*End[[:space:]]*$" "$2"
+    then
+        kind=end
+    fi
+
+    echo "$kind $1 $PWD/$2" >> "${S4F_FAILED_RUNS}"
+}
+
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # runApplication
 #     runApplication that works that same irrespective of the OpenFOAM version
 #     Copied from OpenFOAM-v2012
@@ -1986,6 +2015,7 @@ function solids4Foam::runApplication()
 
         if [ "$rc" -ne 0 ]
         then
+            solids4Foam::recordFailedRun "$rc" "$logFile"
             # Keep the ERROR marker that existing scripts grep for
             echo "ERROR" >> $logFile
             echo "Error: $appName failed with exit code $rc;" \
@@ -2113,16 +2143,23 @@ function solids4Foam::runParallel()
              "remove log file '$logFile' to re-run"
     else
         echo "Running $appRun ($nProcs processes) on $PWD "
+        local rc=0
         # Options '-n' and '-np' are synonymous, but msmpi only supports '-n'
         if [ "$logMode" = append ]
         then
         (
             $mpirun -n $nProcs $appRun $appArgs "$@" </dev/null >> $logFile 2>&1
-        )
+        ) || rc=$?
         else
         (
             $mpirun -n $nProcs $appRun $appArgs "$@" </dev/null > $logFile 2>&1
-        )
+        ) || rc=$?
+        fi
+
+        if [ "$rc" -ne 0 ]
+        then
+            solids4Foam::recordFailedRun "$rc" "$logFile"
+            return "$rc"
         fi
     fi
 }

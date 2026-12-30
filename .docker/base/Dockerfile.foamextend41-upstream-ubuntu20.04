@@ -1,0 +1,96 @@
+################################################################################
+# Base image: the current foam-extend-4.1 source, on Ubuntu 20.04
+#
+# Published as philippic/foam-extend-4.1-upstream:ubuntu-20.04
+# Built by .github/workflows/docker-base-images.yml; see .docker/base/README.md
+#
+# Dockerfile.foamextend41-ubuntu20.04 has the source of the v4.1 release, with
+# solids4foam changes. This image has a later commit of the foam-extend-4.1
+# repository, as a user who clones it gets, with only the files that
+# optionalFixes asks such a user to replace. The patch must give the files in
+# optionalFixes/foam-extend-4.1; meshObjectBase.H is not among them, and must
+# stay as it is upstream. The system, the compiler and the ThirdParty packages
+# are those of the other image, so that only the foam-extend source differs.
+################################################################################
+
+# An image by Bernhard Gschaider that holds the v4.1 release, its source and the
+# compiled ThirdParty packages
+FROM bgschaid/openfoam_by_ansible:ubuntu2004_with_fe41
+
+LABEL maintainer="Philip Cardiff <philip.cardiff@ucd.ie>"
+
+SHELL ["/bin/bash", "-c"]
+
+# The head of the master branch, of July 2021. Its ThirdParty packages are
+# those of the v4.1 release
+ARG FOAM_EXTEND_COMMIT=70b064d0f32604f4ce76c9c72cbdf643015a3250
+ARG FOAM_EXTEND_URL=https://git.code.sf.net/p/foam-extend/foam-extend-4.1
+
+# Number of parallel make jobs; empty uses every CPU the build can see
+ARG BUILD_JOBS=
+
+# Give dockeruser, the user of this image, root privileges. PETSc and
+# foam-extend must use the same MPI library, that of Ubuntu
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        sudo bc git ca-certificates \
+        build-essential cmake gfortran \
+        libopenmpi-dev openmpi-bin libhwloc-dev && \
+    rm -rf /var/lib/apt/lists/* && \
+    adduser dockeruser sudo && \
+    echo '%sudo ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers && \
+    chmod g+w /home/openfoam/OpenFOAM
+
+# Replace the source, patch it and compile it. etc/bashrc is given the MPI
+# library and the installation directory, which does not depend on the user's
+# HOME. metisDecomp and parMetisDecomp are left out, as the image does not have
+# METIS; the other foam-extend image does not have them either. Allwmake
+# carries on after a failure, so the log is searched for errors. The object
+# files are removed, except libOSspecific.o, which is in lib
+COPY patches/foam-extend-4.1-upstream.patch /tmp/
+RUN cd /home/dockeruser/foam/foam-extend-4.1 && \
+    git clone -q --bare "${FOAM_EXTEND_URL}" /tmp/foam-extend.git && \
+    rm -rf src applications lib etc bin && \
+    git --git-dir=/tmp/foam-extend.git archive "${FOAM_EXTEND_COMMIT}" \
+        Allwmake src applications etc bin wmake | tar -x && \
+    rm -rf /tmp/foam-extend.git && \
+    patch -p1 < /tmp/foam-extend-4.1-upstream.patch && \
+    sed -i -e '0,/HOME/{s|$HOME|/home/dockeruser|}' \
+        -e 's/: ${WM_MPLIB:=OPENMPI}/: ${WM_MPLIB:=SYSTEMOPENMPI}/' \
+        etc/bashrc && \
+    grep -q 'WM_MPLIB:=SYSTEMOPENMPI' etc/bashrc && \
+    sed -i '/etisDecomp/d' src/decompositionMethods/Allwmake && \
+    export WM_NCOMPPROCS="${BUILD_JOBS:-$(nproc)}" && \
+    source etc/bashrc && \
+    ./Allwmake > /tmp/log.Allwmake 2>&1; \
+    if grep -E '(\*\*\*|: fatal error:| error: |Error [0-9]+$)' \
+        /tmp/log.Allwmake; \
+    then echo "foam-extend did not compile"; exit 1; fi; \
+    tail -n 5 /tmp/log.Allwmake && \
+    find src applications -path '*/Make/*' -name '*.o' -delete
+
+USER dockeruser
+WORKDIR /home/dockeruser
+
+# Create the foam user directory and source foam-extend in interactive shells
+RUN mkdir -p foam/dockeruser-4.1 && \
+    echo "source /home/dockeruser/foam/foam-extend-4.1/etc/bashrc" >> .bashrc
+
+# Check the installation, and that meshObjectBase.H is the upstream one. The
+# numbers of libraries and applications are those of a complete build of this
+# commit without metisDecomp and parMetisDecomp
+RUN source foam/foam-extend-4.1/etc/bashrc && \
+    set -e && \
+    test "${WM_PROJECT_VERSION}" = 4.1 && \
+    test "${WM_MPLIB}" = SYSTEMOPENMPI && \
+    grep -q '^ *obj.deleteObject();' \
+        "${FOAM_SRC}/foam/meshes/MeshObject/meshObjectBase.H" && \
+    test "$(ls "${FOAM_LIBBIN}"/*.so | wc -l)" = 99 && \
+    test "$(ls "${FOAM_APPBIN}" | wc -l)" = 361 && \
+    simpleFoam -help > /dev/null && \
+    blockMesh -help > /dev/null && \
+    cartesianMesh -help > /dev/null && \
+    for lib in foam finiteVolume finiteArea meshTools; do \
+        test -f "${FOAM_LIBBIN}/lib${lib}.so"; \
+        test -d "${FOAM_SRC}/${lib}/lnInclude"; \
+    done

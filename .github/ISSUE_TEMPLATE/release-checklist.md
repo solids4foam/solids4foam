@@ -9,6 +9,9 @@ assignees: ""
 ## Pre-release
 
 - [ ] All target PRs merged into `development`; CI green (`buildAndTest`, `buildAndRegressionTest`)
+- [ ] `buildAndRegressionTest.yml` run by hand on `development` with
+      `versions` set to `foam-extend-4.1-upstream`, which tests a later
+      foam-extend source; pull requests do not run it
 - [ ] `./Alltest` (regression and smoke tests) and `./Alltest --smoke-tests` pass locally on each tested OpenFOAM/foam-extend version (`tested_ver` in `Allwmake`)
 - [ ] The latest OpenFOAM.com release, and any other version that the CI
       tests, is in `tested_ver` in `Allwmake`; older June (v**06) releases
