@@ -90,6 +90,11 @@ through a case step by step.
 - **PETSc** is optional. The quasi-monolithic coupling and the Newton solution
   of the solid models need it.
 
+v3.0 is planned to be the last major release that supports foam-extend. Its
+features remain available in v3.0. If you depend on something that works only
+with foam-extend, please tell us in
+[discussion #893](https://github.com/solids4foam/solids4foam/discussions/893).
+
 See also the [known issues](#known-issues-in-v30).
 
 ### Upgrade notes for v3.0
