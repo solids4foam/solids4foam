@@ -341,6 +341,9 @@ public:
 
             //- Update mesh topology using the morph engine
             virtual bool updateMesh(const mapPolyMesh&) const;
+
+            //- Delete the object from the registry
+            virtual bool deleteObject() const;
 #endif
 
     // Interpolation functions

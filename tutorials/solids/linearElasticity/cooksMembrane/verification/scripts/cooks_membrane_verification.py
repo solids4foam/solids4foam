@@ -34,6 +34,13 @@ def parse_args() -> argparse.Namespace:
         help="mesh family to verify (default: quadrilateral)",
     )
     parser.add_argument(
+        "--approach",
+        help=(
+            "verify an approach with its own reference entry instead of the "
+            "default, e.g. petscSnesPressure (quadrilateral meshes only)"
+        ),
+    )
+    parser.add_argument(
         "--levels",
         help=(
             "comma-separated cell counts per side for the quadrilateral family, "
@@ -368,6 +375,17 @@ def main() -> int:
     reference = json.loads(reference_file.read_text())
     if args.mesh != "quadrilateral" and args.mesh not in reference:
         raise SystemExit(f"the {args.mesh} mesh family is not available here")
+    if args.approach:
+        approaches = reference.get("approaches", {})
+        if args.mesh != "quadrilateral" or args.approach not in approaches:
+            raise SystemExit(
+                f"no quadrilateral reference entry for approach {args.approach}"
+            )
+        # The approach entry replaces the case name, Allrun arguments, levels
+        # and references; its cases and results are kept apart
+        reference = {**reference, **approaches[args.approach]}
+        work_dir = work_dir / args.approach
+        post_dir = post_dir / args.approach
     if args.levels:
         levels = [int(value) for value in args.levels.split(",")]
     elif args.mesh == "quadrilateral":

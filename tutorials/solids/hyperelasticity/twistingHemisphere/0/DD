@@ -29,6 +29,8 @@ boundaryField
         master          yes;
         rigidMaster     no;
         shadowPatch     sphere-contact;
+        // Segment-to-segment contact (integral normal gap), the default
+        integralNormalGap true;
         useNewPointDistanceMethod no;
         usePrevCandidateMasterNeighbors no;
         writePointDistanceFields false;

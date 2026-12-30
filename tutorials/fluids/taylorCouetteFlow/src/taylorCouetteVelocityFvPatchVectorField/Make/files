@@ -1,0 +1,3 @@
+taylorCouetteVelocityFvPatchVectorField.C
+
+LIB = $(FOAM_USER_LIBBIN)/libtaylorCouetteVelocityFvPatchVectorField

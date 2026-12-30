@@ -6,20 +6,30 @@ folder holds the Dockerfiles of these base images.
 
 ## Images built by the workflow
 
-These images are on Ubuntu 24.04.
+The OpenFOAM images are on Ubuntu 24.04, and the foam-extend image is on Ubuntu
+20.04.
 
 - `Dockerfile.openfoamv2612-ubuntu24.04`: OpenFOAM-v2612 on Ubuntu 24.04,
   published as `philippic/openfoam-v2612:ubuntu-24.04`. It compiles OpenFOAM
   from the release source, as there are no v2612 Debian packages, with the
   layout, options and system libraries of the packages.
+- `Dockerfile.openfoamv2606-ubuntu24.04`: OpenFOAM-v2606 on Ubuntu 24.04,
+  published as `philippic/openfoam-v2606:ubuntu-24.04`. It compiles OpenFOAM
+  from the release source in the same way, as the v2606 Debian packages hold
+  a release candidate, not the release.
 - `Dockerfile.openfoamv2512-ubuntu24.04`: OpenFOAM-v2512 on Ubuntu 24.04,
   installed from the OpenCFD packages, published as
   `philippic/openfoam-v2512:ubuntu-24.04`.
+- `Dockerfile.foamextend41-upstream-ubuntu20.04`: a later commit of the
+  foam-extend-4.1 repository, `70b064d0f`, published as
+  `philippic/foam-extend-4.1-upstream:ubuntu-20.04`. See
+  [below](#the-two-foam-extend-images).
 - `Dockerfile.petsc`: adds PETSc with MUMPS and HYPRE, without OpenMP and with
   the system OpenBLAS, published with the tag suffix
   `-petsc-no-openmp-system-blas`.
-- `Dockerfile.gmsh`: adds Gmsh, for the regression tests, published with the
-  tag suffix `-petsc-no-openmp-system-blas-gmsh`.
+- `Dockerfile.gmsh`: adds Gmsh, for the regression tests, and `unzip`, for the
+  tutorials that download their meshes, published with the tag suffix
+  `-petsc-no-openmp-system-blas-gmsh`.
 
 Each layer is built on the previous one, given as the `BASE` build argument,
 here for v2512:
@@ -42,10 +52,46 @@ the distribution, as its website has Linux binaries for amd64 only.
 
 The `docker-base-images.yml` workflow does the same. It runs on pull requests
 that change this folder, to check that the images still build, and pushes them
-to Docker Hub when it is run manually with `push` ticked. The v2612 image takes
-about 3.5 hours to compile, so it is built by manual runs only: check a change
-to its Dockerfile, or to the layers on top of it, with a manual run on the
-branch.
+to Docker Hub when it is run manually with `push` ticked. The v2612 and v2606
+images take about 3.5 hours each to compile, and the foam-extend image takes
+hours too, so they are built by manual runs only: check a change to their
+Dockerfiles, or to the layers on top of them, with a manual run on the branch.
+
+The CI tests these versions as follows; `buildAndTest.yml` and
+`buildAndRegressionTest.yml` list the jobs:
+
+| Version | PRs into `development` | PRs into `master`, manual runs |
+|---|---|---|
+| v2612 | yes | yes |
+| v2606 | with the label `test-openfoamv2606` | yes |
+| v2512 | with the label `test-openfoamv2512` | yes |
+
+### The two foam-extend images
+
+The tests on every pull request use the image of the `v4.1` release of October
+2019, with changes to its source (see below). One of them, in
+`meshObjectBase.H`, keeps foam-extend from deleting its mesh objects, so tests
+with this image cannot show a fault in their deletion.
+
+The `foam-extend-4.1-upstream` image has the source that a user gets with
+`git clone`: the head of the `master` branch, which has not changed since July
+2021. Only the two files that `optionalFixes` asks such a user to replace are
+changed, by `patches/foam-extend-4.1-upstream.patch`. If these files change in
+`optionalFixes`, change the patch and rebuild the image. The system, the
+compiler and the ThirdParty packages are those of the other image.
+
+Its regression job is started by hand only, before a release or to check a
+change that depends on the foam-extend source:
+
+```bash
+gh workflow run buildAndRegressionTest.yml --ref development \
+    -f versions=foam-extend-4.1-upstream
+```
+
+The job fails if a test fails, and also if a program ends with a non-zero exit
+code in a test that passes. The expected failures, with their reason, are listed
+in `.github/scripts/checkFoamExtendUpstream.sh`, which warns if one of them
+passes.
 
 ## Images of the older OpenFOAM versions
 
@@ -91,10 +137,15 @@ docker build --build-arg BASE="${TAG}" \
 ```
 
 The OpenFOAM-9 and foam-extend-4.1 images change the OpenFOAM source with the
-files in `patches`. These hold the fixes in `optionalFixes`, and three changes
-that solids4foam does not need: `backwardDdtScheme.C` for OpenFOAM-9, and
-`EulerDdtScheme.C` and `meshObjectBase.H` for foam-extend-4.1. They are kept
-because the published images, with which the regression tests run, contain them.
+files in `patches`. These hold the fixes in `optionalFixes`, and two changes
+that solids4foam does not need: `backwardDdtScheme.C` for OpenFOAM-9 and
+`EulerDdtScheme.C` for foam-extend-4.1. They are kept because the published
+images, with which the regression tests run, contain them.
+
+The foam-extend-4.1 images hold the `v4.1` release (October 2019), which needs
+the `meshObjectBase.H` fix. With this fix, no mesh object is deleted, so tests
+with these images do not show faults in the deletion of mesh objects, which can
+occur with later foam-extend-4.1 builds.
 
 A rebuilt image can give slightly different results, for example with newer
 system packages. Run the regression tests with it before publishing it under

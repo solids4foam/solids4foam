@@ -132,16 +132,11 @@ Foam::fv::leastSquaresS4fGrad<Type>::calcGrad
     // }
 
     // Get reference to least square vectors
-#ifdef OPENFOAM_COM
     const leastSquaresS4fVectors& lsv =
         leastSquaresS4fVectors::New
         (
             "leastSquaresVectors" + vsf.name(), mesh, useBoundaryFaceValues
         );
-#else
-    const leastSquaresS4fVectors& lsv =
-        leastSquaresS4fVectors::New(mesh, useBoundaryFaceValues);
-#endif
 
     const surfaceVectorField& ownLs = lsv.pVectors();
     const surfaceVectorField& neiLs = lsv.nVectors();
@@ -166,6 +161,9 @@ Foam::fv::leastSquaresS4fGrad<Type>::calcGrad
     const labelList& wideCells = lsv.wideCells();
     const labelListList& wideStencil = lsv.wideStencil();
     const List<vectorList>& wideVectors = lsv.wideVectors();
+    const Field<Type>& internalValues = vsf;
+    const tmp<Field<Type>> tWideValues(lsv.wideStencilValues(internalValues));
+    const Field<Type>& wideValues = tWideValues();
 
     forAll(wideCells, wcI)
     {
@@ -175,7 +173,7 @@ Foam::fv::leastSquaresS4fGrad<Type>::calcGrad
 
         forAll(stencil, i)
         {
-            lsGrad[cellI] += lsVecs[i]*(vsf[stencil[i]] - vsf[cellI]);
+            lsGrad[cellI] += lsVecs[i]*(wideValues[stencil[i]] - vsf[cellI]);
         }
     }
 

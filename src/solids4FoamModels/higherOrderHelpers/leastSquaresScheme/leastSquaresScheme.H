@@ -124,15 +124,6 @@ private:
             const List<Field<Type>>& remoteField
         ) const;
 
-        //- Exchange reconstructed values across a processor patch
-        template<class Type>
-        void exchangeProcessorPatchField
-        (
-            const processorFvPatch& procPatch,
-            const Field<Type>& sendField,
-            Field<Type>& receiveField
-        ) const;
-
         //- Evaluate owner- and neighbour-side values at face centres
         template<class Type>
         void evaluateFaceCentreValues
@@ -247,6 +238,23 @@ public:
         virtual const List<CompactListList<vector>>&
         faceGradCoeffs() const = 0;
 
+        //- Addressing for interfaceNeighbourFaceGradCoeffsPtr(); nullptr where
+        //  a scheme has none
+        virtual const CompactListList<label>*
+        interfaceNeighbourFaceGradStencilPtr() const
+        {
+            return nullptr;
+        }
+
+        //- Face-gradient coefficients of the neighbour side of the material
+        //  interfaces (over interfaceNeighbourFaceGradStencilPtr()), for the
+        //  high-order Jacobian; nullptr where a scheme has none
+        virtual const List<CompactListList<vector>>*
+        interfaceNeighbourFaceGradCoeffsPtr() const
+        {
+            return nullptr;
+        }
+
         //- Return owner-side face-centre value coefficients
         const CompactListList<scalar>& ownerFaceCentreValueCoeffs() const;
 
@@ -318,6 +326,18 @@ public:
             CompactListList<tensor>& result
         ) const = 0;
 
+        //- Gradient of a vector field at the face quadrature points of the
+        //  neighbour side of the material interfaces: reconstructed from the
+        //  neighbour's material, where fGrad() reconstructs a face between
+        //  two materials from its owner's. result has a row per face, sized
+        //  as the face's quadrature points for a face between two materials
+        //  and empty otherwise; only those rows are written
+        virtual void fGradInterfaceNeighbour
+        (
+            const volVectorField& vf,
+            CompactListList<tensor>& result
+        ) const = 0;
+
         //- Scalar field values at patch face quadrature points
         virtual autoPtr<CompactListList<scalar>> patchFaceQuadValues
         (
@@ -331,6 +351,18 @@ public:
             const volVectorField& vf,
             const label patchI
         ) const = 0;
+
+        //- Vector field values at the face quadrature points of a patch, from
+        //  the polynomial of the cell next to each face. Unlike
+        //  patchFaceQuadValues, which gives the values that the boundary
+        //  condition prescribes, the result depends on the cell values only.
+        //  Collective: every processor calls it for the same patch, whether
+        //  or not it holds any of its faces
+        autoPtr<CompactListList<vector>> extrapolatedPatchFaceQuadValues
+        (
+            const volVectorField& vf,
+            const label patchI
+        ) const;
 
         //- Cell-centre gradient of a scalar field
         virtual tmp<volVectorField> grad(const volScalarField& vf) const = 0;

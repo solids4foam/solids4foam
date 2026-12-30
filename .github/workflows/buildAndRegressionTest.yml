@@ -12,10 +12,27 @@
 #
 # Draft pull requests are not tested: the jobs run when the pull request is
 # marked ready for review, and on every push after that.
+#
+# A manual run can instead test foam-extend-4.1-upstream: the current
+# foam-extend-4.1 source with only the changes that optionalFixes asks for. The
+# image of the foam-extend-4.1 job has the v4.1 release with more changes,
+# which can hide faults that users of later builds meet. Run it before a
+# release, and to check a change that depends on the foam-extend source:
+#   gh workflow run buildAndRegressionTest.yml --ref <branch> \
+#       -f versions=foam-extend-4.1-upstream
 name: Build and regression test
 
 on:
   workflow_dispatch:
+    inputs:
+      versions:
+        description: "Versions to test"
+        required: true
+        type: choice
+        options:
+          - "as on pull requests"
+          - foam-extend-4.1-upstream
+        default: "as on pull requests"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     # Skipped only when every changed file matches: a change to a README
@@ -29,7 +46,9 @@ on:
 
 # A new push to a pull request cancels the run for the previous push
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: >-
+    ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref
+    }}-${{ inputs.versions }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The GITHUB_TOKEN is only needed to read the repository
@@ -39,7 +58,10 @@ permissions:
 jobs:
   build-and-regression-test:
     name: Build and regression test on ${{ matrix.container-image.name }}
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: >-
+      inputs.versions != 'foam-extend-4.1-upstream' &&
+      (github.event_name != 'pull_request' ||
+       !github.event.pull_request.draft)
     runs-on: ubuntu-22.04
     # About 60 to 90 minutes on OpenFOAM-v2612; a hung case fails the job instead
     # of holding a runner for the 6-hour default
@@ -77,7 +99,7 @@ jobs:
       env:
         HOME: ${{ github.workspace }}
 
-    steps:
+    steps: &steps
       - uses: actions/checkout@v4
 
       - name: Allwmake
@@ -96,6 +118,9 @@ jobs:
           test -d "$PETSC_DIR/include"
 
       - name: Alltest
+        id: alltest
+        # If some failures are expected, the next step judges the results
+        continue-on-error: ${{ matrix.container-image.expected-failures || false }}
         shell: bash -l {0}
         run: |
           source ${{ matrix.container-image.source }}
@@ -107,7 +132,20 @@ jobs:
           export OMP_NUM_THREADS=1
           export OPENBLAS_NUM_THREADS=1
           export MKL_NUM_THREADS=1
+          # For the next step: the result of each test, and the runs that end
+          # with a non-zero exit code
+          export S4F_FAILED_RUNS="${PWD}/failedRuns"
+          export S4F_TEST_RESULTS="${PWD}/testResults"
           ./Alltest -j "${N_JOBS}"
+
+      # Some tests are expected to fail, and a test can pass although a program
+      # crashed after it had written its results: the script says which count
+      - name: Check the results on foam-extend-4.1-upstream
+        if: >-
+          ${{ !cancelled() && matrix.container-image.expected-failures &&
+          steps.alltest.outcome != 'skipped' }}
+        shell: bash
+        run: .github/scripts/checkFoamExtendUpstream.sh
 
       # Also when the job hits its time limit, which cancels it
       - name: Upload test logs
@@ -126,8 +164,33 @@ jobs:
             tutorialsTest/*.log
             tutorialsTest/**/log.*
             tutorialsTest/logs
+            failedRuns
+            testResults
           retention-days: 10
 
       - name: Set job status
         if: ${{ failure() }}
         run: echo "::error::Alltest failed, marking job as failed"
+
+  # Started by hand only. The steps are those of the job above
+  foam-extend-upstream:
+    # Not from the matrix, which is not expanded when the job is skipped
+    name: Build and regression test on foam-extend-4.1-upstream-PETSc
+    if: inputs.versions == 'foam-extend-4.1-upstream'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    strategy:
+      matrix:
+        container-image:
+          - name: "foam-extend-4.1-upstream-PETSc"
+            image: "philippic/foam-extend-4.1-upstream:ubuntu-20.04-petsc-no-openmp-system-blas-gmsh"
+            source: "/home/dockeruser/foam/foam-extend-4.1/etc/bashrc"
+            buildflags: ""
+            unity: "1"
+            expected-failures: true
+    container:
+      image: ${{ matrix.container-image.image }}
+      options: --user 1001
+      env:
+        HOME: ${{ github.workspace }}
+    steps: *steps

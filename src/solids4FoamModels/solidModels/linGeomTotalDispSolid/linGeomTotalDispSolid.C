@@ -270,7 +270,7 @@ bool linGeomTotalDispSolid::evolveImplicitSegregated()
             solidModel::setCellDisps(DEqn);
 
             // Solve the linear system and store the residual
-            currentResidualNorm = mag(DEqn.solve().initialResidual());
+            currentResidualNorm = solveResidualNorm(DEqn);
 
             // Norm of the solution correction
             deltaXNorm =
@@ -599,6 +599,20 @@ void Foam::solidModels::linGeomTotalDispSolid::correctStressQuad()
         mesh().time().deltaTValue(),
         sigmaQuad()
     );
+
+    // The neighbour side of the material interfaces, each point evaluated
+    // by the face neighbour's law
+    if (materialInterfaceQuad())
+    {
+        mechanicalManager().updateStressSmallStrain
+        (
+            interfaceNeighbourTopology(),
+            gradDQuadNei().m(),
+            gradDQuadNei0().m(),
+            mesh().time().deltaTValue(),
+            sigmaQuadNei().m()
+        );
+    }
 }
 
 
@@ -628,6 +642,8 @@ void Foam::solidModels::linGeomTotalDispSolid::correctStress()
 
         checkVolumetricClosure();
 
+        solveImplicitGradientFields();
+
         return;
     }
 
@@ -647,6 +663,8 @@ void Foam::solidModels::linGeomTotalDispSolid::correctStress()
 
         addSmoothedHydrostaticStress(sigma(), impK_, nullptr);
 
+        solveImplicitGradientFields();
+
         return;
     }
 
@@ -657,6 +675,8 @@ void Foam::solidModels::linGeomTotalDispSolid::correctStress()
         mesh().time().deltaTValue(),
         sigma()
     );
+
+    solveImplicitGradientFields();
 }
 
 
@@ -859,6 +879,13 @@ linGeomTotalDispSolid::linGeomTotalDispSolid
             << exit(FatalIOError);
     }
 
+    // The two sides of a material interface are held together by the
+    // stabilisation, with the series stiffness of the two materials
+    if (materialInterfaceQuad())
+    {
+        interfaceSeriesStiffness(impKf_, impK_);
+    }
+
     // Force all required old-time fields to be created
     fvm::d2dt2(D());
 
@@ -1034,12 +1061,6 @@ bool linGeomTotalDispSolid::evolve()
     {
         return evolveSnes();
     }
-    // else if (solutionAlg() == solutionAlgorithm::IMPLICIT_COUPLED)
-    // {
-    //     // Not yet implmented, although coupledUnsLinGeomLinearElasticSolid
-    //     // could be combined with PETSc to achieve this.. todo!
-    //     return evolveImplicitCoupled();
-    // }
     else if (solutionAlg() == solutionAlgorithm::IMPLICIT_SEGREGATED)
     {
         return evolveImplicitSegregated();
@@ -1079,6 +1100,8 @@ label linGeomTotalDispSolid::initialiseJacobian(Mat& jac)
 {
     if (highOrderJacobian())
     {
+        checkHighOrderMaterials();
+
         return hofvm::initialiseJacobian
         (
             jac,
@@ -1178,11 +1201,27 @@ label linGeomTotalDispSolid::formResidual
         // Update gradient of displacement at face quadrature points
         gradQuad(D, gradDQuad());
 
+        if (materialInterfaceQuad())
+        {
+            gradQuadInterfaceNeighbour(D, gradDQuadNei());
+        }
+
         // Calculate sigma at quadrature points
         correctStressQuad();
 
         // Integration over face quadrature points to get face traction
         traction = hofvc::surfaceIntegrate(sigmaQuad(), mesh);
+
+        // On a material interface, the weighted mean of the two sides
+        if (materialInterfaceQuad())
+        {
+            combineInterfaceTraction
+            (
+                traction,
+                hofvc::surfaceIntegrate(sigmaQuadNei(), mesh)(),
+                impK_
+            );
+        }
     }
     else
     {
@@ -1230,15 +1269,7 @@ label linGeomTotalDispSolid::formResidual
         // Compute the positive face-interpolated reciprocal of the approximate
         // momentum equation diagonal. This is the solid analogue of rAUf in
         // pressure-velocity coupling and has units of [Pa].
-        {
-            fvVectorMatrix approxMomJ
-            (
-                fvm::laplacian(impKf_, D, "laplacian(DD,D)")
-              - rho()*fvm::d2dt2(D)
-            );
-            approxMomJ.relax();
-            rAUf() = -1.0/(fvc::interpolate(approxMomJ.A())*one);
-        }
+        updateRAUf(impKf_, D, "laplacian(DD,D)");
 
         // Calculate pressure equation residual
         scalarField pressureResidual
@@ -1280,6 +1311,13 @@ label linGeomTotalDispSolid::formResidual
     // stabilisation is set to zero on traction boundaries
     updateMomentumStabilisation(D, gradD());
     traction += impKf_*momentumStabilisation().faceVector();
+
+    // On a material interface, the stronger stabilisation that holds the two
+    // sides together
+    if (materialInterfaceQuad())
+    {
+        addInterfaceStabilisation(traction, impKf_);
+    }
 
     // Enforce traction boundary conditions
     enforceTractionBoundaries(traction, D, n);
@@ -1401,15 +1439,7 @@ label linGeomTotalDispSolid::formJacobian
             // Compute the positive face-interpolated reciprocal of the
             // approximate momentum equation diagonal (solid analogue of rAUf),
             // [Pa]
-            {
-                fvVectorMatrix approxMomJ
-                (
-                    fvm::laplacian(impKf_, D, "laplacian(DD,D)")
-                  - rho()*fvm::d2dt2(D)
-                );
-                approxMomJ.relax();
-                rAUf() = -1.0/(fvc::interpolate(approxMomJ.A())*one);
-            }
+            updateRAUf(impKf_, D, "laplacian(DD,D)");
 
             fvScalarMatrix approxPressureJ
             (
@@ -1507,7 +1537,15 @@ label linGeomTotalDispSolid::formJacobian
             tmp<volScalarField> tLambda = impK_ - 2.0*mu;
             const volScalarField& lambda = tLambda();
 
-            hofvm::laplacianIntoPETScMatrix(jac, *this, reconstruction, D, mu);
+            hofvm::laplacianIntoPETScMatrix
+            (
+                jac,
+                *this,
+                reconstruction,
+                D,
+                mu,
+                materialInterfaceOwnerWeight()
+            );
 
             hofvm::laplacianTransposeIntoPETScMatrix
             (
@@ -1515,7 +1553,8 @@ label linGeomTotalDispSolid::formJacobian
                 *this,
                 reconstruction,
                 D,
-                mu
+                mu,
+                materialInterfaceOwnerWeight()
             );
 
             hofvm::laplacianTraceIntoPETScMatrix
@@ -1524,7 +1563,8 @@ label linGeomTotalDispSolid::formJacobian
                 *this,
                 reconstruction,
                 D,
-                lambda
+                lambda,
+                materialInterfaceOwnerWeight()
             );
         }
 
@@ -1537,7 +1577,8 @@ label linGeomTotalDispSolid::formJacobian
                 reconstruction,
                 D,
                 impKf_,
-                momentumStabilisation().scaleFactor()
+                momentumStabilisation().scaleFactor(),
+                materialInterfaceStabMultiplier()
             );
         }
 
@@ -1550,6 +1591,11 @@ label linGeomTotalDispSolid::formJacobian
         {
             transientJ -= dampingCoeff()*rho()*fvmDdtVectorCompat(D);
         }
+
+        // With highOrderResidual, the residual holds the cell averages of the
+        // inertia and damping terms. Keep their diagonal coefficients, so
+        // that the coupling to the stencil cells can be added below
+        const scalarField timeTermsDiag(transientJ.diag());
 
 #ifdef OPENFOAM_COM
         // Add the linearisation of the implicit fvOptions terms (Sp*D) in the
@@ -1565,6 +1611,16 @@ label linGeomTotalDispSolid::formJacobian
         (
             transientJ, jac, 0, 0, solidModel::twoD() ? 2 : 3
         );
+
+        // Without highOrderResidual, the residual has the cell-centre values
+        // of these terms, so the diagonal coefficients above are complete
+        if (highOrderResidual())
+        {
+            hofvm::cellAverageIntoPETScMatrix
+            (
+                jac, *this, reconstruction, timeTermsDiag
+            );
+        }
     }
     else
     {

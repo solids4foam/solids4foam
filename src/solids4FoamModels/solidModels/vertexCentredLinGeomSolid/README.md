@@ -71,7 +71,7 @@ a fatal error. Every case **must** set `solutionAlgorithm` explicitly.
 | --- | --- | --- |
 | `zeta` | `1.0` | Compact edge gradient fraction |
 | `zetaImplicit` | `zeta` | The `zeta` used to form the Jacobian |
-| `approximateJacobian` | `false` | Compact Laplacian instead of the tangent |
+| `jacobianTangent` | `fourthOrder` | `scalar` uses a compact Laplacian |
 | `compactImplicitStencil` | none | Compact stencil for that Jacobian |
 | `fixedDofScale` | see below | Scaling of the constraint equations |
 | `predictor` | `false` | Predict `pointD` at a new time step |
@@ -86,7 +86,7 @@ defaults to `zeta`, and lets the Jacobian use a different value from the
 residual.
 
 `compactImplicitStencil` has no default and is only read when
-`approximateJacobian` is enabled, in which case it must be present.
+`jacobianTangent` is `scalar`, in which case it must be present.
 
 `fixedDofScale` defaults to `average(impK)*sqrt(gAverage(magSf))`, so that the
 constraint equations are conditioned like the momentum equations.
@@ -117,8 +117,9 @@ vertexCentredLinearGeometryCoeffs
     // Solution algorithm (PETScSNES, explicit)
     solutionAlgorithm PETScSNES;
 
-    // Use the exact Jacobian or a small-stencil approximation
-    approximateJacobian no;
+    // Use the full material tangent in the Jacobian (fourthOrder), or a
+    // small-stencil approximation (scalar)
+    jacobianTangent fourthOrder;
 
     // Compact edge discretisation fraction
     // 0 -> more accurate but oscillations more likely
@@ -227,7 +228,7 @@ constraint equations are conditioned like the momentum equations.
   `pointDivSigma`;
 - `formJacobian()`, which either adds the exact linearisation of `div(sigma)`
   through `vfvm::divSigma` using the fourth-order material tangent, or — when
-  `approximateJacobian` is set — adds a compact Laplacian through
+  `jacobianTangent` is `scalar` — adds a compact Laplacian through
   `vfvm::laplacian` with `zetaImplicit` and a scalar tangent at the dual
   faces. The tangents come from
   `mechanicalConstitutiveLawManager::updateTangentSmallStrain()`.

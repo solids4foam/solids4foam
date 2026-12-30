@@ -109,7 +109,7 @@ cellLeastSquares::faceBoundaryDataStencil() const
 {
     if (faceBoundaryDataStencilPtr_.empty())
     {
-        calcFaceGradCoeffs();
+        calcFaceGradCoeffs(false);
     }
 
     return autoPtrRef(faceBoundaryDataStencilPtr_);
@@ -121,7 +121,7 @@ cellLeastSquares::faceBoundaryDataCoeffs() const
 {
     if (faceBoundaryDataCoeffsPtr_.empty())
     {
-        calcFaceGradCoeffs();
+        calcFaceGradCoeffs(false);
     }
 
     return autoPtrRef(faceBoundaryDataCoeffsPtr_);
@@ -459,7 +459,7 @@ void cellLeastSquares::makeCellConditionNumber() const
 }
 
 
-void cellLeastSquares::makeFaceGradStencil() const
+void cellLeastSquares::makeFaceGradStencil(const bool internalFaces) const
 {
     if (faceGradStencilPtr_.valid())
     {
@@ -476,8 +476,13 @@ void cellLeastSquares::makeFaceGradStencil() const
 
     List<labelList> faceStencils(mesh.nFaces());
 
-    // Loop over internal faces
-    for (label faceI = 0; faceI < mesh.nInternalFaces(); ++faceI)
+    // Loop over internal faces. Without internal faces their addressing is
+    // left empty
+    const label nInternalStencilFaces =
+        internalFaces ? mesh.nInternalFaces() : 0;
+    internalFaceGradStencil_ = internalFaces;
+
+    for (label faceI = 0; faceI < nInternalStencilFaces; ++faceI)
     {
         // Index of face owner and neighbour
         const label ownCellI = owner[faceI];
@@ -550,30 +555,11 @@ void cellLeastSquares::makeFaceGradStencil() const
     }
 
     // Store face stencils to faceGradStencilPtr_
-    labelList rowSizes(mesh.nFaces(), 0);
-    forAll(faceStencils, faceI)
-    {
-        rowSizes[faceI] = faceStencils[faceI].size();
-    }
-
-    faceGradStencilPtr_.set(new CompactListList<label>(rowSizes));
-    CompactListList<label>& faceGradStencils =
-        autoPtrRef(faceGradStencilPtr_);
-
-    forAll(faceStencils, faceI)
-    {
-        const labelList& src = faceStencils[faceI];
-        labelUList dst = faceGradStencils[faceI];
-
-        forAll(src, cI)
-        {
-            dst[cI] = src[cI];
-        }
-    }
+    faceGradStencilPtr_.set(toCompactListList(faceStencils).ptr());
 }
 
 
-void cellLeastSquares::calcFaceGradCoeffs() const
+void cellLeastSquares::calcFaceGradCoeffs(const bool internalFaces) const
 {
     if (debug)
     {
@@ -597,7 +583,10 @@ void cellLeastSquares::calcFaceGradCoeffs() const
     auto& cellStencils =
         compactListListCRef(stencil().cellsStencil());
     auto& faceStencils =
-        compactListListCRef(faceGradStencil());
+        compactListListCRef
+        (
+            internalFaces ? faceGradStencil() : fGradStencil()
+        );
     auto& faceQuadPoints =
         compactListListCRef(quadrature().faceQuadPoints());
 
@@ -627,11 +616,33 @@ void cellLeastSquares::calcFaceGradCoeffs() const
     List<CompactListList<vector>>& faceBoundaryDataCoeffs =
         autoPtrRef(faceBoundaryDataCoeffsPtr_);
 
-    // Loop over internal faces
-    for (label faceI = 0; faceI < mesh.nInternalFaces(); ++faceI)
+    // Build the cell coefficients here, on all processors. Their construction
+    // exchanges data between processors, and the loops below request them
+    // only on processors with internal faces to build or with plain boundary
+    // faces, which would leave the exchanges of the processors out of step
+    cellGradCoeffs();
+
+    // A face between two materials has a neighbour-side stencil. Its
+    // gradient here is the owner cell's polynomial alone: averaging it with
+    // the neighbour's would mix the strains of two materials, which differ
+    // across the interface. The neighbour's polynomial is the neighbour side
+    // (calcInterfaceNeighbourFaceGradCoeffs)
+    auto& interfaceNeighbourStencils =
+        compactListListCRef(stencil().interfaceNeighbourFacesStencil());
+
+    // Loop over internal faces. Without internal faces their coefficients
+    // are left empty
+    const label nInternalCoeffFaces =
+        internalFaces ? mesh.nInternalFaces() : 0;
+    internalFaceGradCoeffs_ = internalFaces;
+
+    for (label faceI = 0; faceI < nInternalCoeffFaces; ++faceI)
     {
         const label ownCellI = owner[faceI];
         const label neiCellI = neighbour[faceI];
+        const bool materialInterface =
+            interfaceNeighbourStencils[faceI].size() > 0;
+        const scalar ownWeight = materialInterface ? 1.0 : 0.5;
 
         const labelUList& ownStencil = cellStencils[ownCellI];
         const labelUList& neiStencil = cellStencils[neiCellI];
@@ -680,10 +691,15 @@ void cellLeastSquares::calcFaceGradCoeffs() const
                 const label faceStencilI =
                     faceCellToIndex[ownStencil[cellI]];
 
-                coeffs[faceStencilI] += 0.5*coeff;
+                coeffs[faceStencilI] += ownWeight*coeff;
                 ownSum += coeff;
             }
-            coeffs[ownIndex] -= 0.5*ownSum;
+            coeffs[ownIndex] -= ownWeight*ownSum;
+
+            if (materialInterface)
+            {
+                continue;
+            }
 
             // Get neighbour side coefficients
             cellGradCoeffsAtPoint(neiCellI, quadPoint, neiCoeffs);
@@ -1063,6 +1079,24 @@ void cellLeastSquares::calcFaceGradCoeffs() const
         return average;
     };
 
+    // Least-squares systems of the boundary faces that have lost rank
+    label nSingular = 0;
+    point singularLocation(point::zero);
+
+    const auto checkRank =
+    [&](const QRSolution& qrs, const point& location)
+    {
+        if (qrs.rankDeficient)
+        {
+            if (nSingular == 0)
+            {
+                singularLocation = location;
+            }
+
+            ++nSingular;
+        }
+    };
+
     // Calculate one-sided face-gradient coefficients on symmetry patches.
     // Each physical neighbour is accompanied by its reflected cell, and the
     // owner cell itself supplies one additional reflected observation.
@@ -1252,6 +1286,7 @@ void cellLeastSquares::calcFaceGradCoeffs() const
             );
 
             const QRSolution qrs = QRSolve(Q, W);
+            checkRank(qrs, faceCentres[faceI]);
             const Eigen::MatrixXd& A = qrs.A;
             labelList rowSizes
             (
@@ -1436,6 +1471,7 @@ void cellLeastSquares::calcFaceGradCoeffs() const
             // boundary-point equations together in one weighted least-squares
             // system.
             const QRSolution qrs = QRSolve(Q, W);
+            checkRank(qrs, faceCentres[faceI]);
             const Eigen::MatrixXd& A = qrs.A;
 
             labelList cellRowSizes
@@ -1543,6 +1579,17 @@ void cellLeastSquares::calcFaceGradCoeffs() const
                 coefficients[ownIndex] -= coefficientSum;
             }
         }
+    }
+
+    if (nSingular > 0)
+    {
+        adaptiveStencil_.singularSystemsError
+        (
+            "boundary face",
+            nSingular,
+            singularLocation,
+            polynomialOrder_
+        );
     }
 
     // Calculate one-sided face-gradient coefficients on plain boundary faces,
@@ -1655,11 +1702,108 @@ void cellLeastSquares::makeStencils() const
         new leastSquaresStencil
         (
             mesh_,
+            dict_,
             haloDepthScale_,
             faceNn,
             cellNn
         )
     );
+
+    // Stencils are final before they are used by anyone else, as the matrix
+    // sparsity and coefficient storage depend on their size
+    if (adaptiveStencil_.active())
+    {
+        adaptStencils();
+    }
+}
+
+
+void cellLeastSquares::adaptStencils() const
+{
+    leastSquaresStencil& stencilRef = autoPtrRef(stencilPtr_);
+
+    // The data of the stencil search is kept until the stencils are final
+    stencilRef.retainSearchData();
+
+    // The stencils are built here, by all processors together. When the
+    // enlargement is applied again below, only the processors with enlarged
+    // stencils ask for their sizes, and the others would not take part in
+    // the parallel build
+    stencilRef.cellsStencil();
+
+    const auto stencilSize =
+    [&](const label cellI) -> label
+    {
+        return compactListListCRef(stencilRef.cellsStencil())[cellI].size();
+    };
+
+    const auto setSizes =
+    [&](const labelUList& cells, const labelUList& sizes)
+    {
+        stencilRef.setStencilSizes(leastSquaresStencil::CELLS, cells, sizes);
+    };
+
+    if (adaptedCellExtraCellsPtr_.valid())
+    {
+        // The stencils are built again, e.g. after mesh motion: the
+        // enlargement decided on the first build is applied as it is
+        adaptiveStencil_.reapply
+        (
+            autoPtrRef(adaptedCellExtraCellsPtr_),
+            stencilSize,
+            setSizes
+        );
+    }
+    else
+    {
+        adaptedCellExtraCellsPtr_.set(new labelList());
+        scalarField estimate;
+
+        adaptiveStencil_.adapt
+        (
+            "cell",
+            mesh_.nCells(),
+            [&](adaptiveStencil::conditioning& request)
+            {
+                calcCellCoeffs(&request);
+            },
+            stencilSize,
+            setSizes,
+            [](labelList&)
+            {
+                // A cell stencil belongs to one processor
+            },
+            autoPtrRef(adaptedCellExtraCellsPtr_),
+            estimate
+        );
+
+        adaptiveStencil_.checkEstimates
+        (
+            "cell",
+            estimate,
+            mesh_.cellCentres(),
+            polynomialOrder_
+        );
+
+        if (debug)
+        {
+            scalarField size(mesh_.nCells());
+            forAll(size, cellI)
+            {
+                size[cellI] = stencilSize(cellI);
+            }
+
+            adaptiveStencil::writeCellField(mesh_, "cellStencilSize", size);
+            adaptiveStencil::writeCellField
+            (
+                mesh_,
+                "cellConditionEstimate",
+                estimate
+            );
+        }
+    }
+
+    stencilRef.releaseSearchData();
 }
 
 
@@ -1737,7 +1881,21 @@ cellLeastSquares::QRSolution cellLeastSquares::QRSolve
            * Bhat.diagonal().transpose().array()
          ).matrix();
 
-     result.A = Rbar.colPivHouseholderQr().solve(QbarBhat);
+     const Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qrRbar(Rbar);
+
+     // Adapted stencils must determine the polynomial. A singular system is
+     // not solved, as the run stops when all systems have been checked. The
+     // rank is that of the system with the polynomial terms scaled to unit
+     // norm, so that the scaling of the terms is not taken for a loss of rank
+     if (adaptiveStencil_.active() && adaptiveStencil::rankDeficient(Rbar))
+     {
+         result.rankDeficient = true;
+         result.A = Eigen::MatrixXd::Zero(Np, Q.cols());
+
+         return result;
+     }
+
+     result.A = qrRbar.solve(QbarBhat);
 
      if (calcConditionNumber_)
      {
@@ -1758,7 +1916,10 @@ cellLeastSquares::QRSolution cellLeastSquares::QRSolve
 }
 
 
-void cellLeastSquares::calcCellCoeffs() const
+void cellLeastSquares::calcCellCoeffs
+(
+    adaptiveStencil::conditioning* conditioningPtr
+) const
 {
     if (debug)
     {
@@ -1767,9 +1928,12 @@ void cellLeastSquares::calcCellCoeffs() const
 
     if
     (
-        cellGradCoeffsPtr_.valid()
-     || cellSecondGradCoeffsPtr_.valid()
-     || cellThirdGradCoeffsPtr_.valid()
+        !conditioningPtr
+     && (
+            cellGradCoeffsPtr_.valid()
+         || cellSecondGradCoeffsPtr_.valid()
+         || cellThirdGradCoeffsPtr_.valid()
+        )
     )
     {
         FatalErrorInFunction
@@ -1791,24 +1955,27 @@ void cellLeastSquares::calcCellCoeffs() const
         rowSizes[cI] = stencils[cI].size();
     }
 
-    // Allocate CompactListList for gradient interpolation coefficients
-    cellGradCoeffsPtr_.set(new CompactListList<vector>(rowSizes));
-    CompactListList<vector>& cellGradCoeffs =
-        autoPtrRef(cellGradCoeffsPtr_);
+    // Coefficients are not stored if only the condition number estimates
+    // are requested
+    if (!conditioningPtr)
+    {
+        // Allocate CompactListList for gradient interpolation coefficients
+        cellGradCoeffsPtr_.set(new CompactListList<vector>(rowSizes));
 
-    if (polynomialOrder() >= 2)
-    {
-        cellSecondGradCoeffsPtr_.set
-        (
-            new CompactListList<symmTensor>(rowSizes)
-        );
-    }
-    if (polynomialOrder() >= 3)
-    {
-        cellThirdGradCoeffsPtr_.set
-        (
-            new CompactListList<symmTensor3rdOrder>(rowSizes)
-        );
+        if (polynomialOrder() >= 2)
+        {
+            cellSecondGradCoeffsPtr_.set
+            (
+                new CompactListList<symmTensor>(rowSizes)
+            );
+        }
+        if (polynomialOrder() >= 3)
+        {
+            cellThirdGradCoeffsPtr_.set
+            (
+                new CompactListList<symmTensor3rdOrder>(rowSizes)
+            );
+        }
     }
 
     // Calculate Taylor series exponents, exponents differs for 2D and 3D case
@@ -2019,8 +2186,18 @@ void cellLeastSquares::calcCellCoeffs() const
         }
     };
 
+    // Least-squares systems that have lost rank
+    label nSingular = 0;
+    point singularLocation(point::zero);
+
     forAll(stencils, cellI)
     {
+        // Condition number estimate is requested for active stencils only
+        if (conditioningPtr && !conditioningPtr->active[cellI])
+        {
+            continue;
+        }
+
         const labelUList stencil = stencils[cellI];
         const vector& cellC = CI[cellI];
         const label ownerGlobalCellID = globalCells.toGlobal(cellI);
@@ -2106,9 +2283,36 @@ void cellLeastSquares::calcCellCoeffs() const
             W.diagonal()[cI] = weightFunc().weight(d, maxDist);
         }
 
+        if (conditioningPtr)
+        {
+            conditioningPtr->estimate[cellI] =
+                adaptiveStencil_.conditionEstimate
+                (
+                    Q,
+                    W,
+                    exponents,
+                    twoD
+                );
+
+            continue;
+        }
+
         QRSolution qrs = QRSolve(Q, W);
 
         const Eigen::MatrixXd& A = qrs.A;
+
+        if (qrs.rankDeficient)
+        {
+            if (nSingular == 0)
+            {
+                singularLocation = cellC;
+            }
+
+            ++nSingular;
+        }
+
+        CompactListList<vector>& cellGradCoeffs =
+            autoPtrRef(cellGradCoeffsPtr_);
 
         if (calcConditionNumber_)
         {
@@ -2222,7 +2426,18 @@ void cellLeastSquares::calcCellCoeffs() const
         }
     }
 
-    if (calcConditionNumber_)
+    if (nSingular > 0)
+    {
+        adaptiveStencil_.singularSystemsError
+        (
+            "cell",
+            nSingular,
+            singularLocation,
+            polynomialOrder_
+        );
+    }
+
+    if (calcConditionNumber_ && !conditioningPtr)
     {
         Info<< "Writing " << cellConditionNumber().name() << " to time = "
             << mesh.time().value() << endl;
@@ -2259,17 +2474,24 @@ cellLeastSquares::cellLeastSquares
     (
         dict.lookupOrDefault<scalar>("haloDepthScale", polynomialOrder_*2.5)
     ),
+    dict_(dict),
     weightFunctionCoeffs_(dict.subDict("weightFunctionCoeffs")),
     includePatchInStencils_(includePatchInStencils),
     calcConditionNumber_
     (
         dict.lookupOrDefault<Switch>("calcConditionNumber", false)
     ),
+    adaptiveStencil_(dict, minNn()),
+    adaptedCellExtraCellsPtr_(),
+    internalFaceGradStencil_(false),
+    internalFaceGradCoeffs_(false),
     cellGradCoeffsPtr_(),
     cellSecondGradCoeffsPtr_(),
     cellThirdGradCoeffsPtr_(),
     faceGradStencilPtr_(),
     faceGradCoeffsPtr_(),
+    interfaceNeighbourFaceGradStencilPtr_(),
+    interfaceNeighbourFaceGradCoeffsPtr_(),
     faceBoundaryDataStencilPtr_(),
     faceBoundaryDataCoeffsPtr_(),
     cellConditionNumberPtr_()
@@ -2323,9 +2545,17 @@ const leastSquaresStencil& cellLeastSquares::stencil() const
 
 const CompactListList<label>& cellLeastSquares::faceGradStencil() const
 {
+    // External callers (e.g. the implicit high-order operators) need the
+    // addressing of all faces. A stencil built for fGrad without the internal
+    // faces is replaced; the boundary-face addressing is the same in both
+    if (faceGradStencilPtr_.valid() && !internalFaceGradStencil_)
+    {
+        faceGradStencilPtr_.clear();
+    }
+
     if (faceGradStencilPtr_.empty())
     {
-        makeFaceGradStencil();
+        makeFaceGradStencil(true);
     }
 
     return autoPtrRef(faceGradStencilPtr_);
@@ -2335,12 +2565,77 @@ const CompactListList<label>& cellLeastSquares::faceGradStencil() const
 const List<CompactListList<vector>>&
 cellLeastSquares::faceGradCoeffs() const
 {
+    // External callers need the coefficients of all faces: coefficients
+    // built for fGrad without the internal faces are replaced
+    if (faceGradCoeffsPtr_.valid() && !internalFaceGradCoeffs_)
+    {
+        faceGradCoeffsPtr_.clear();
+        faceBoundaryDataStencilPtr_.clear();
+        faceBoundaryDataCoeffsPtr_.clear();
+    }
+
     if (faceGradCoeffsPtr_.empty())
     {
-        calcFaceGradCoeffs();
+        calcFaceGradCoeffs(true);
     }
 
     return autoPtrRef(faceGradCoeffsPtr_);
+}
+
+
+const CompactListList<label>& cellLeastSquares::fGradStencil() const
+{
+    if (faceGradStencilPtr_.empty())
+    {
+        makeFaceGradStencil(false);
+    }
+
+    return autoPtrRef(faceGradStencilPtr_);
+}
+
+
+const List<CompactListList<vector>>& cellLeastSquares::fGradCoeffs() const
+{
+    if (faceGradCoeffsPtr_.empty())
+    {
+        calcFaceGradCoeffs(false);
+    }
+
+    return autoPtrRef(faceGradCoeffsPtr_);
+}
+
+
+const CompactListList<label>*
+cellLeastSquares::interfaceNeighbourFaceGradStencilPtr() const
+{
+    if (!returnReduce(!stencil().materialInterfaceFace().empty(), orOp<bool>()))
+    {
+        return nullptr;
+    }
+
+    if (interfaceNeighbourFaceGradStencilPtr_.empty())
+    {
+        calcInterfaceNeighbourFaceGradCoeffs();
+    }
+
+    return &interfaceNeighbourFaceGradStencilPtr_();
+}
+
+
+const List<CompactListList<vector>>*
+cellLeastSquares::interfaceNeighbourFaceGradCoeffsPtr() const
+{
+    if (!returnReduce(!stencil().materialInterfaceFace().empty(), orOp<bool>()))
+    {
+        return nullptr;
+    }
+
+    if (interfaceNeighbourFaceGradCoeffsPtr_.empty())
+    {
+        calcInterfaceNeighbourFaceGradCoeffs();
+    }
+
+    return &interfaceNeighbourFaceGradCoeffsPtr_();
 }
 
 
@@ -2363,6 +2658,8 @@ void cellLeastSquares::clear() const
     cellThirdGradCoeffsPtr_.clear();
     faceGradStencilPtr_.clear();
     faceGradCoeffsPtr_.clear();
+    interfaceNeighbourFaceGradStencilPtr_.clear();
+    interfaceNeighbourFaceGradCoeffsPtr_.clear();
     faceBoundaryDataStencilPtr_.clear();
     faceBoundaryDataCoeffsPtr_.clear();
     cellConditionNumberPtr_.clear();
@@ -2379,6 +2676,101 @@ void cellLeastSquares::fGrad
 }
 
 
+void cellLeastSquares::calcInterfaceNeighbourFaceGradCoeffs() const
+{
+    if
+    (
+        interfaceNeighbourFaceGradCoeffsPtr_.valid()
+     || interfaceNeighbourFaceGradStencilPtr_.valid()
+    )
+    {
+        FatalErrorInFunction
+            << "Pointer already set!" << abort(FatalError);
+    }
+
+    const fvMesh& mesh = mesh_;
+    const globalIndex& globalCells = stencil().globalCells();
+    const labelUList& neighbour = mesh.neighbour();
+    auto& cellStencils = compactListListCRef(stencil().cellsStencil());
+    auto& interfaceNeighbourStencils =
+        compactListListCRef(stencil().interfaceNeighbourFacesStencil());
+    auto& faceQuadPoints =
+        compactListListCRef(quadrature().faceQuadPoints());
+
+    labelList stencilRowSizes(mesh.nFaces(), 0);
+    for (label faceI = 0; faceI < mesh.nInternalFaces(); ++faceI)
+    {
+        if (interfaceNeighbourStencils[faceI].size() > 0)
+        {
+            const label neiCellI = neighbour[faceI];
+            stencilRowSizes[faceI] = cellStencils[neiCellI].size() + 1;
+        }
+    }
+
+    interfaceNeighbourFaceGradStencilPtr_.set
+    (
+        new CompactListList<label>(stencilRowSizes)
+    );
+    CompactListList<label>& neiFaceStencils =
+        autoPtrRef(interfaceNeighbourFaceGradStencilPtr_);
+
+    interfaceNeighbourFaceGradCoeffsPtr_.set
+    (
+        new List<CompactListList<vector>>(mesh.nFaces())
+    );
+    List<CompactListList<vector>>& faceCoeffs =
+        autoPtrRef(interfaceNeighbourFaceGradCoeffsPtr_);
+
+    // Build the cell coefficients here, on all processors: their
+    // construction exchanges data between processors, and the loop below
+    // requests them only on processors with faces between two materials
+    cellGradCoeffs();
+
+    for (label faceI = 0; faceI < mesh.nInternalFaces(); ++faceI)
+    {
+        if (interfaceNeighbourStencils[faceI].size() == 0)
+        {
+            continue;
+        }
+
+        // The neighbour cell's polynomial: its cell stencil, followed by the
+        // cell itself
+        const label neiCellI = neighbour[faceI];
+        const labelUList& neiStencil = cellStencils[neiCellI];
+        const UList<point>& quadPoints = faceQuadPoints[faceI];
+        const label nCoeffs = neiStencil.size() + 1;
+
+        labelUList dstStencil = neiFaceStencils[faceI];
+        forAll(neiStencil, cellI)
+        {
+            dstStencil[cellI] = neiStencil[cellI];
+        }
+        dstStencil[nCoeffs - 1] = globalCells.toGlobal(neiCellI);
+
+        faceCoeffs[faceI] =
+            CompactListList<vector>(labelList(quadPoints.size(), nCoeffs));
+
+        vectorField neiCoeffs(neiStencil.size());
+
+        forAll(quadPoints, qpI)
+        {
+            UList<vector> coeffs = faceCoeffs[faceI][qpI];
+
+            cellGradCoeffsAtPoint(neiCellI, quadPoints[qpI], neiCoeffs);
+
+            vector neiSum = vector::zero;
+            forAll(neiStencil, cellI)
+            {
+                coeffs[cellI] = neiCoeffs[cellI];
+                neiSum += neiCoeffs[cellI];
+            }
+
+            coeffs[nCoeffs - 1] = -neiSum;
+        }
+    }
+}
+
+
 void cellLeastSquares::fGrad
 (
     const volVectorField& vf,
@@ -2386,6 +2778,16 @@ void cellLeastSquares::fGrad
 ) const
 {
     this->fGrad<vector>(vf, result);
+}
+
+
+void cellLeastSquares::fGradInterfaceNeighbour
+(
+    const volVectorField& vf,
+    CompactListList<tensor>& result
+) const
+{
+    this->fGradInterfaceNeighbour<vector>(vf, result);
 }
 
 

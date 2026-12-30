@@ -221,6 +221,75 @@ movingLeastSquares::fGrad
 
 
 template<class Type>
+void movingLeastSquares::fGradInterfaceNeighbour
+(
+    const GeometricField<Type, fvPatchField, volMesh>& vf,
+    CompactListList<typename outerProduct<vector, Type>::type>& result
+) const
+{
+    typedef typename outerProduct<vector, Type>::type GradType;
+
+    if (interfaceNeighbourFaceGradCoeffsPtr_.empty())
+    {
+        calcInterfaceNeighbourFaceCoeffs();
+    }
+
+    const globalIndex& globalCells = stencil().globalCells();
+    const Map<FixedList<label, 2>>& remoteLoc = stencil().remoteCellLocation();
+    auto& stencils =
+        compactListListCRef(stencil().interfaceNeighbourFacesStencil());
+#ifdef FOAMEXTEND
+    List<CompactListList<vector>>& fGradCoeffs =
+        const_cast<List<CompactListList<vector>>&>
+        (
+            interfaceNeighbourFaceGradCoeffsPtr_()
+        );
+#else
+    const List<CompactListList<vector>>& fGradCoeffs =
+        interfaceNeighbourFaceGradCoeffsPtr_();
+#endif
+
+    const Field<Type>& vfI = vf.internalField();
+    const List<Field<Type>> remoteField = stencil().remoteFieldPerProc(vfI);
+
+    // The neighbour side is stored for internal faces only: on a processor
+    // interface face, each processor evaluates its own side as the owner
+    for (label faceI = 0; faceI < mesh_.nInternalFaces(); ++faceI)
+    {
+        const UList<label>& stencil = stencils[faceI];
+
+        if (stencil.empty())
+        {
+            continue;
+        }
+
+        auto& coeffs = fGradCoeffs[faceI];
+
+        forAll(result[faceI], qpI)
+        {
+            GradType sum = pTraits<GradType>::zero;
+
+            forAll(stencil, cI)
+            {
+                sum +=
+                    coeffs[qpI][cI]
+                  *fieldValue
+                    (
+                        stencil[cI],
+                        globalCells,
+                        remoteLoc,
+                        vfI,
+                        remoteField
+                    );
+            }
+
+            result[faceI][qpI] = sum;
+        }
+    }
+}
+
+
+template<class Type>
 void movingLeastSquares::fGrad
 (
     const GeometricField<Type, fvPatchField, volMesh>& vf,
@@ -381,17 +450,19 @@ void movingLeastSquares::fGrad
             }
         }
 
-        // For fixed-value patches we need to add ghost point contribution
+        // For the patches included in the coefficient calculation, which fix
+        // the value, we need to add ghost point contribution
         // Ghost point is not in stencil!
         const fvPatchField<Type>& pf = vf.boundaryField()[patchI];
 
-        if (pf.fixesValue())
+        if (includePatchInStencils_[patchI])
         {
-            if (!includePatchInStencils_[patchI])
+            if (!pf.fixesValue())
             {
                 FatalErrorInFunction
-                    << "Patch " << patchI << " fixes value but it is not "
-                    << "considered during coefficient calculations!"
+                    << "Patch " << patchI << " was included in the "
+                    << "coefficient calculations as a fixed-value patch, but "
+                    << "field " << vf.name() << " does not fix its value there"
                     << abort(FatalError);
             }
 

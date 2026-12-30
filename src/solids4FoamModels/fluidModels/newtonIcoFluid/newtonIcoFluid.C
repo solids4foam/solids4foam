@@ -1436,15 +1436,12 @@ newtonIcoFluid::newtonIcoFluid
     }
 
 #ifndef OPENFOAM_COM
-    // On the other forks leastSquaresS4f shares one set of least-squares
-    // vectors between U and p, whose boundary masks differ, so the wall
-    // pressure gradient would not be that of the verified recipe
+    // The momentum-balance wall pressure has been verified on OpenFOAM.com only
     if (momentumBalanceWallPressure_)
     {
         FatalErrorInFunction
-            << "momentumBalanceWallPressure is only supported on OpenFOAM.com:"
-            << " on this fork leastSquaresS4f shares one set of least-squares"
-            << " vectors between U and p" << exit(FatalError);
+            << "momentumBalanceWallPressure is only supported on OpenFOAM.com,"
+            << " where it has been verified" << exit(FatalError);
     }
 #endif
 
@@ -3444,8 +3441,19 @@ label newtonIcoFluid::precondition
     (
         fvm::laplacian(turbulence_->nuEff(), dU)
       - fvm::ddt(dU)
-      - fvm::div(phi, dU, "jacobian-div(phi,U)")
     );
+
+    if (convection_)
+    {
+        UEqn -= fvm::div(phi, dU, "jacobian-div(phi,U)");
+    }
+    else
+    {
+        // Without the convection term the matrix is symmetric. Allocate the
+        // lower triangle, so that the linear solver of dU is an asymmetric
+        // one whether the convection term is included or not
+        UEqn.lower();
+    }
 
     if
     (

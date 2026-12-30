@@ -25,8 +25,8 @@ License
 #include "bound.H"
 #include "solidTractionFvPatchVectorField.H"
 #include "fixedDisplacementZeroShearFvPatchVectorField.H"
-#include "symmetryFvPatchFields.H"
-#include "slipFvPatchFields.H"
+#include "normalDisplacementZeroShearFvPatchVectorField.H"
+#include "basicSymmetryFvPatchFields.H"
 #include "compatibilityFunctions.H"
 #include "hofvm.H"
 
@@ -288,16 +288,18 @@ void nonLinGeomUpdatedLagSolid::enforceTractionBoundaries
             (
                 D.boundaryField()[patchI]
             )
-         || isA<symmetryFvPatchVectorField>
+         || isA<normalDisplacementZeroShearFvPatchVectorField>
             (
                 D.boundaryField()[patchI]
             )
-         || isA<slipFvPatchVectorField>
+         || isA<basicSymmetryFvPatchVectorField>
             (
                 D.boundaryField()[patchI]
             )
         )
         {
+            // basicSymmetry covers symmetry, symmetryPlane, solidSymmetry and
+            // slip patches
             const vectorField& nPatch = nCurrent.boundaryField()[patchI];
 
             // Set shear traction to zero
@@ -395,7 +397,7 @@ bool nonLinGeomUpdatedLagSolid::evolveImplicitSegregated()
         solidModel::setCellDisps(DDEqn);
 
         // Solve the linear system and store the residual
-        currentResidualNorm = mag(DDEqn.solve().initialResidual());
+        currentResidualNorm = solveResidualNorm(DDEqn);
 
         // Norm of the solution correction
         deltaXNorm =
@@ -677,6 +679,8 @@ void Foam::solidModels::nonLinGeomUpdatedLagSolid::correctStress()
 
         addSmoothedHydrostaticStress(sigma(), impK_, &J_);
 
+        solveImplicitGradientFields();
+
         return;
     }
 
@@ -691,6 +695,8 @@ void Foam::solidModels::nonLinGeomUpdatedLagSolid::correctStress()
         mesh().time().deltaTValue(),
         sigma()
     );
+
+    solveImplicitGradientFields();
 }
 
 
@@ -957,7 +963,10 @@ nonLinGeomUpdatedLagSolid::nonLinGeomUpdatedLagSolid
             "for example:\n\n"
             "    rTol    1e-06;\n"
             "    aTol    1e-50;\n"
-            "    sTol    1e-10;\n";
+            "    sTol    1e-10;\n\n"
+            "For criteria close to those of the removed entries, set aTol to "
+            "the\nvalue of solutionTolerance and sTol to that of "
+            "alternativeTolerance.\n";
 
         if (solutionAlg() == solutionAlgorithm::PETSC_SNES)
         {
@@ -1103,12 +1112,6 @@ bool nonLinGeomUpdatedLagSolid::evolve()
     {
         return evolveSnes();
     }
-    // else if (solutionAlg() == solutionAlgorithm::IMPLICIT_COUPLED)
-    // {
-    //     // Not yet implmented, although coupledUnsLinGeomLinearElasticSolid
-    //     // could be combined with PETSc to achieve this.. todo!
-    //     return evolveImplicitCoupled();
-    // }
     else if (solutionAlg() == solutionAlgorithm::IMPLICIT_SEGREGATED)
     {
         return evolveImplicitSegregated();
@@ -1156,6 +1159,8 @@ label nonLinGeomUpdatedLagSolid::initialiseJacobian(Mat& jac)
         // where the stencils are unchanged by construction; a case with
         // sufficient mesh deformation to re-order a stencil would require the
         // Jacobian to be re-created after mesh motion
+        checkHighOrderMaterials();
+
         return hofvm::initialiseJacobian
         (
             jac,
@@ -1309,15 +1314,7 @@ label nonLinGeomUpdatedLagSolid::formResidual
         // Compute the positive face-interpolated reciprocal of the approximate
         // momentum equation diagonal. This is the solid analogue of rAUf in
         // pressure-velocity coupling and has units of [Pa].
-        {
-            fvVectorMatrix approxMomJ
-            (
-                fvm::laplacian(impKf_, DD, "laplacian(DDD,DD)")
-              - rho()*fvm::d2dt2(DD)
-            );
-            approxMomJ.relax();
-            rAUf() = -1.0/(fvc::interpolate(approxMomJ.A())*one);
-        }
+        updateRAUf(impKf_, DD, "laplacian(DDD,DD)");
 
         // Calculate pressure equation residual
         scalarField pressureResidual
@@ -1336,6 +1333,13 @@ label nonLinGeomUpdatedLagSolid::formResidual
             pressureResidual, f, blockSize_ - 1
         );
     }
+
+    // Enforce the boundary conditions again, now that gradDD, relFinv and sigma
+    // have been updated from x, so that conditions that build their boundary
+    // value from the stress (tractionBoundarySnGrad), such as
+    // fixedDisplacementZeroShear, do not use the stress of the previous
+    // residual evaluation
+    DD.correctBoundaryConditions();
 
     // Unit normal vectors at the faces
     const surfaceVectorField n(mesh().Sf()/mesh().magSf());
@@ -1480,15 +1484,7 @@ label nonLinGeomUpdatedLagSolid::formJacobian
             // Compute the positive face-interpolated reciprocal of the
             // approximate momentum equation diagonal (solid analogue of
             // rAUf), [Pa]
-            {
-                fvVectorMatrix approxMomJ
-                (
-                    fvm::laplacian(impKf_, DD, "laplacian(DDD,DD)")
-                  - rho()*fvm::d2dt2(DD)
-                );
-                approxMomJ.relax();
-                rAUf() = -1.0/(fvc::interpolate(approxMomJ.A())*one);
-            }
+            updateRAUf(impKf_, DD, "laplacian(DDD,DD)");
 
             fvScalarMatrix approxPressureJ
             (
@@ -1588,6 +1584,12 @@ label nonLinGeomUpdatedLagSolid::formJacobian
             );
         }
 
+        // The residual holds the cell averages of the inertia and damping
+        // terms. Their coupling to the stencil cells
+        // (hofvm::cellAverageIntoPETScMatrix) is not added to this matrix,
+        // as it is in the total Lagrangian and linear geometry models: it
+        // has not been verified for the updated Lagrangian model. This
+        // affects only the convergence rate of the linear solver
         fvVectorMatrix transientJ
         (
           - rho()*hofvm::d2dt2(DD)

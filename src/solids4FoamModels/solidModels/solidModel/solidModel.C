@@ -38,6 +38,11 @@ License
 #include "compatibilityFunctions.H"
 #include "NewmarkBetaD2dt2Scheme.H"
 #include "hofvc.H"
+#include "cellZoneInterface.H"
+#include "processorFvPatch.H"
+#ifndef FOAMEXTEND
+    #include "PstreamBuffers.H"
+#endif
 #include "fvm.H"
 #include "fvc.H"
 #include "fvMatrices.H"
@@ -162,6 +167,32 @@ Foam::surfaceScalarField& Foam::solidModel::rAUf()
     }
 
     return autoPtrRef(rAUfPtr_);
+}
+
+
+void Foam::solidModel::updateRAUf
+(
+    const surfaceScalarField& impKf,
+    const volVectorField& D,
+    const word& laplacianName
+)
+{
+    // Dimensional consistency factor
+    const dimensionedScalar one
+    (
+        "one", dimensionSet(-2, 4, 4, 0, 0, 0, 0), 1.0
+    );
+
+    fvVectorMatrix approxMomJ(fvm::laplacian(impKf, D, laplacianName));
+
+    if (!timeStepIndependentPressureStabilisation_)
+    {
+        approxMomJ -= rho()*fvm::d2dt2(D);
+    }
+
+    approxMomJ.relax();
+
+    rAUf() = -1.0/(fvc::interpolate(approxMomJ.A())*one);
 }
 
 
@@ -471,8 +502,16 @@ namespace
 
         forAll(includePatchInStencils, patchI)
         {
+            // solidSpringDashpot reports that it fixes the value, but it is a
+            // Robin condition: its value uses the stress of the previous
+            // evaluation. Extrapolating to it, as to a traction patch, keeps
+            // the high-order residual a function of the cell unknowns only
             includePatchInStencils[patchI] =
-                field.boundaryField()[patchI].fixesValue();
+                field.boundaryField()[patchI].fixesValue()
+             && !Foam::isA<Foam::solidSpringDashpotFvPatchVectorField>
+                (
+                    field.boundaryField()[patchI]
+                );
         }
 
         return includePatchInStencils;
@@ -1334,10 +1373,16 @@ Foam::solidModel::solidModel
             )
         )
     ),
+    meshObjectsDeleter_
+    (
+        meshOwnerPtr_.valid()
+      ? &meshOwnerPtr_()
+      : nullptr
+    ),
     meshPtr_
     (
         meshOwnerPtr_.valid()
-      ? meshOwnerPtr_.ptr()
+      ? &meshOwnerPtr_()
       : &const_cast<dynamicFvMesh&>(runTime.lookupObject<dynamicFvMesh>(region))
     ),
     dualMeshPtr_(),
@@ -1513,6 +1558,13 @@ Foam::solidModel::solidModel
         dimensionedSymmTensor("zero", dimForce/dimArea, symmTensor::zero)
     ),
     sigmaQuadPtr_(),
+    gradDQuadNeiPtr_(),
+    gradDQuadNei0Ptr_(),
+    sigmaQuadNeiPtr_(),
+    materialInterfaceOwnerWeightPtr_(),
+    materialInterfaceStabMultiplierPtr_(),
+    interfaceTractionWeighting_(-1),
+    interfaceStabilisationScale_(-1),
     curTimeIndex_(-1),
     rhoPtr_(),
     g_
@@ -1540,6 +1592,13 @@ Foam::solidModel::solidModel
     momentumStabilisationPtr_(),
     pressureStabilisationPtr_(),
     rAUfPtr_(),
+    timeStepIndependentPressureStabilisation_
+    (
+        solidModelDict().lookupOrDefault<Switch>
+        (
+            "timeStepIndependentPressureStabilisation", false
+        )
+    ),
     mixedPressureScale_(1.0),
     infoFrequency_
     (
@@ -1609,7 +1668,8 @@ Foam::solidModel::solidModel
     sigmaHydPtr_(),
     useBoundaryFaceValuesSigmaHydPtr_(),
     gradSigmaHydPtr_(),
-    smoothingVolumetricResponsePtr_()
+    smoothingVolumetricResponsePtr_(),
+    implicitGradientFields_()
 #ifdef OPENFOAM_COM
     ,
     fvOptions_(fv::options::New(*meshPtr_))
@@ -1645,6 +1705,10 @@ Foam::solidModel::solidModel
             (
                 D_.boundaryField()[patchI]
             )
+         || isA<normalDisplacementZeroShearFvPatchVectorField>
+            (
+                D_.boundaryField()[patchI]
+            )
          || isA<solidSpringDashpotFvPatchVectorField>
             (
                 D_.boundaryField()[patchI]
@@ -1667,6 +1731,10 @@ Foam::solidModel::solidModel
                 DD_.boundaryField()[patchI]
             )
          || isA<fixedDisplacementZeroShearFvPatchVectorField>
+            (
+                DD_.boundaryField()[patchI]
+            )
+         || isA<normalDisplacementZeroShearFvPatchVectorField>
             (
                 DD_.boundaryField()[patchI]
             )
@@ -2721,9 +2789,9 @@ Foam::tmp<Foam::vectorField> Foam::solidModel::faceZoneAcceleration
 
 void Foam::solidModel::rollOverQuadratureHistory()
 {
-    // The high-order discretisation, and hence gradDQuad(), does not exist on
-    // foam-extend
-#ifndef FOAMEXTEND
+    // The gradients at the face quadrature points become the previous-time
+    // ones, on the owner side and on the neighbour side of the faces between
+    // two materials
     if (gradDQuadPtr_.valid())
     {
         if (gradDQuad0Ptr_.empty())
@@ -2733,7 +2801,16 @@ void Foam::solidModel::rollOverQuadratureHistory()
 
         copyQuadGradient(gradDQuad(), gradDQuad0Ptr_());
     }
-#endif
+
+    if (gradDQuadNeiPtr_.valid())
+    {
+        if (gradDQuadNei0Ptr_.empty())
+        {
+            gradDQuadNei0Ptr_.set(new CompactListList<tensor>());
+        }
+
+        copyQuadGradient(gradDQuadNei(), gradDQuadNei0Ptr_());
+    }
 }
 
 
@@ -3001,9 +3078,179 @@ Foam::solidModel::mechanicalManager() const
         (
             restartKinematicsAvailable_
         );
+
+        makeImplicitGradientFields();
     }
 
     return mechanicalManagerPtr_();
+}
+
+
+void Foam::solidModel::makeImplicitGradientFields() const
+{
+    const wordList names
+    (
+        mechanicalManagerPtr_->implicitGradientFieldNames()
+    );
+
+    implicitGradientFields_.setSize(names.size());
+
+    forAll(names, fieldI)
+    {
+        // Read on a restart, and otherwise zero, with zero flux on every
+        // boundary that is not a constraint
+        implicitGradientFields_.set
+        (
+            fieldI,
+            new volScalarField
+            (
+                IOobject
+                (
+                    names[fieldI],
+                    mesh().time().timeName(),
+                    mesh(),
+                    IOobject::READ_IF_PRESENT,
+                    IOobject::AUTO_WRITE
+                ),
+                mesh(),
+                dimensionedScalar("zero", dimless, 0.0),
+                zeroGradientFvPatchScalarField::typeName
+            )
+        );
+
+        Info<< "Solving the implicit-gradient field " << names[fieldI]
+            << " for the mechanical constitutive laws" << endl;
+    }
+}
+
+
+void Foam::solidModel::solveImplicitGradientFields()
+{
+    forAll(implicitGradientFields_, fieldI)
+    {
+        volScalarField& phi = implicitGradientFields_[fieldI];
+
+        volScalarField source
+        (
+            IOobject
+            (
+                phi.name() + "Source",
+                mesh().time().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE,
+                false
+            ),
+            mesh(),
+            dimensionedScalar("zero", phi.dimensions(), 0.0),
+            zeroGradientFvPatchScalarField::typeName
+        );
+
+        volScalarField lengthSqr
+        (
+            IOobject
+            (
+                phi.name() + "LengthSqr",
+                mesh().time().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE,
+                false
+            ),
+            mesh(),
+            dimensionedScalar("zero", dimArea, 0.0),
+            zeroGradientFvPatchScalarField::typeName
+        );
+
+        volScalarField coefficient
+        (
+            IOobject
+            (
+                phi.name() + "Coefficient",
+                mesh().time().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE,
+                false
+            ),
+            mesh(),
+            dimensionedScalar("one", dimless, 1.0),
+            zeroGradientFvPatchScalarField::typeName
+        );
+
+        mechanicalManager().implicitGradientSource
+        (
+            phi.name(),
+            primitiveFieldRef(source),
+            primitiveFieldRef(lengthSqr),
+            primitiveFieldRef(coefficient)
+        );
+
+        // The processor and other coupled patches take the neighbours' values
+        lengthSqr.correctBoundaryConditions();
+
+        // The harmonic mean, which is zero where either cell's is
+        surfaceScalarField lengthSqrf
+        (
+            IOobject
+            (
+                phi.name() + "LengthSqrf",
+                mesh().time().timeName(),
+                mesh(),
+                IOobject::NO_READ,
+                IOobject::NO_WRITE,
+                false
+            ),
+            mesh(),
+            dimensionedScalar("zero", dimArea, 0.0)
+        );
+
+        const labelUList& own = mesh().owner();
+        const labelUList& nei = mesh().neighbour();
+        const scalarField& lengthSqrI = lengthSqr.internalField();
+        scalarField& lengthSqrfI = primitiveFieldRef(lengthSqrf);
+
+        forAll(lengthSqrfI, faceI)
+        {
+            const scalar a = lengthSqrI[own[faceI]];
+            const scalar b = lengthSqrI[nei[faceI]];
+
+            lengthSqrfI[faceI] = a + b > 0 ? 2.0*a*b/(a + b) : 0.0;
+        }
+
+        forAll(lengthSqrf.boundaryField(), patchI)
+        {
+            const fvPatchScalarField& pLengthSqr =
+                lengthSqr.boundaryField()[patchI];
+
+            const scalarField a(pLengthSqr.patchInternalField());
+            scalarField b(a);
+
+            if (pLengthSqr.coupled())
+            {
+                b = pLengthSqr.patchNeighbourField();
+            }
+
+            scalarField& pLengthSqrf = boundaryFieldRef(lengthSqrf)[patchI];
+
+            forAll(pLengthSqrf, faceI)
+            {
+                const scalar s = a[faceI] + b[faceI];
+
+                pLengthSqrf[faceI] =
+                    s > 0 ? 2.0*a[faceI]*b[faceI]/s : 0.0;
+            }
+        }
+
+        fvScalarMatrix phiEqn
+        (
+            fvm::Sp(coefficient, phi)
+          - fvm::laplacian(lengthSqrf, phi, "laplacian(" + phi.name() + ")")
+         == source
+        );
+
+        phiEqn.solve();
+    }
 }
 
 
@@ -3065,16 +3312,834 @@ void Foam::solidModel::gradQuad
     CompactListList<tensor>& gradDQuad
 ) const
 {
-    // The framework has no quadrature-point gradient for more than one
-    // material
-    if (mechanicalManager().nLaws() > 1)
+    checkHighOrderMaterials();
+
+    // With more than one material the least-squares stencils keep to one
+    // material, and a face between two materials is reconstructed from its
+    // owner's (its neighbour's side: gradQuadInterfaceNeighbour)
+    hofvc::fGrad(D, gradDQuad);
+}
+
+
+void Foam::solidModel::checkHighOrderMaterials() const
+{
+    if (mechanicalManager().nLaws() < 2)
     {
-        FatalErrorInFunction
-            << "The face quadrature gradient is not implemented for more than "
-            << "one material." << exit(FatalError);
+        return;
     }
 
-    hofvc::fGrad(D, gradDQuad);
+    // With more than one material, hofvm assembles both sides of an internal
+    // interface face into the high-order Jacobian, each with its own stencil
+    // and material stiffness, weighted as the interface traction is;
+    // processor interface faces are assembled from this processor's side.
+    // The weights and the interface stabilisation come from the high-order
+    // residual
+    if (highOrderJacobian() && !highOrderResidual())
+    {
+        FatalErrorInFunction
+            << "highOrderJacobian with more than one material needs "
+            << "highOrderResidual true" << exit(FatalError);
+    }
+
+    if
+    (
+        highOrderJacobian()
+     && !displacementLeastSquares().interfaceNeighbourFaceGradCoeffsPtr()
+    )
+    {
+        FatalErrorInFunction
+            << "highOrderJacobian is not supported with more than one "
+            << "material by this reconstruction scheme: it provides no "
+            << "neighbour-side coefficients for the material interface "
+            << "faces." << nl
+            << "    Set highOrderJacobian false, or use movingLeastSquares, "
+            << "kExactLeastSquares or pointLeastSquares"
+            << exit(FatalError);
+    }
+
+    if (highOrderResidual() && !supportsMaterialInterfaceQuad())
+    {
+        FatalErrorInFunction
+            << "The " << type() << " solid model does not support more "
+            << "than one material with the high-order face quadrature"
+            << exit(FatalError);
+    }
+}
+
+
+bool Foam::solidModel::materialInterfaceQuad() const
+{
+    return highOrderResidual() && mechanicalManager().nLaws() > 1;
+}
+
+
+Foam::CompactListList<Foam::tensor>& Foam::solidModel::gradDQuadNei() const
+{
+    if (gradDQuadNeiPtr_.empty())
+    {
+        // One row per face, sized as the face's quadrature points on a face
+        // between two materials and empty on every other face
+        auto& faceQuadPts = compactListListCRef
+        (
+            displacementLeastSquares().quadrature().faceQuadPoints()
+        );
+        auto& interfaceStencils = compactListListCRef
+        (
+            displacementLeastSquares().stencil()
+           .interfaceNeighbourFacesStencil()
+        );
+
+        labelList rowSizes(faceQuadPts.size(), 0);
+        for (label faceI = 0; faceI < mesh().nInternalFaces(); ++faceI)
+        {
+            if (interfaceStencils[faceI].size() > 0)
+            {
+                rowSizes[faceI] = faceQuadPts[faceI].size();
+            }
+        }
+
+        // Built from its row sizes, which sets the row count on every fork
+        // (OpenFOAM.org stores it apart from the offsets), so that sizes()
+        // of this list and of its copies holds one entry per face
+        gradDQuadNeiPtr_.set(new CompactListList<tensor>(rowSizes));
+        gradDQuadNeiPtr_().m() = tensor::zero;
+    }
+
+    return autoPtrRef(gradDQuadNeiPtr_);
+}
+
+
+const Foam::CompactListList<Foam::tensor>&
+Foam::solidModel::gradDQuadNei0() const
+{
+    if (gradDQuadNei0Ptr_.empty())
+    {
+        // From the previous-time displacement, as gradDQuad0() is, so that a
+        // restart starts from the right history
+        gradDQuadNei0Ptr_.set
+        (
+            new CompactListList<tensor>(gradDQuadNei().sizes())
+        );
+        gradQuadInterfaceNeighbour(D_.oldTime(), gradDQuadNei0Ptr_());
+    }
+
+    return autoPtrRef(gradDQuadNei0Ptr_);
+}
+
+
+Foam::CompactListList<Foam::symmTensor>&
+Foam::solidModel::sigmaQuadNei() const
+{
+    if (sigmaQuadNeiPtr_.empty())
+    {
+        sigmaQuadNeiPtr_.set
+        (
+            new CompactListList<symmTensor>(gradDQuadNei().sizes())
+        );
+        sigmaQuadNeiPtr_().m() = symmTensor::zero;
+    }
+
+    return autoPtrRef(sigmaQuadNeiPtr_);
+}
+
+
+void Foam::solidModel::gradQuadInterfaceNeighbour
+(
+    const volVectorField& D,
+    CompactListList<tensor>& gradDQuadNei
+) const
+{
+    displacementLeastSquares().fGradInterfaceNeighbour(D, gradDQuadNei);
+}
+
+
+const Foam::integrationPointTopology&
+Foam::solidModel::interfaceNeighbourTopology() const
+{
+    return mechanicalManager().interfaceNeighbourTopologyFor(gradDQuadNei());
+}
+
+
+namespace
+{
+    // The interface traction weightings, in the order of their indices
+    const char* const interfaceWeightingNames[] =
+    {
+        "average", "harmonic", "stiffnessWeighted", "stiffer", "softer"
+    };
+    const Foam::label nInterfaceWeightings = 5;
+    enum interfaceWeighting
+    {
+        averageWeighting,
+        harmonicWeighting,
+        stiffnessWeighting,
+        stifferWeighting,
+        softerWeighting
+    };
+
+    // The owner side's weight on a face between two materials, from the two
+    // sides' stiffness scales. Every weighting is symmetric in the two
+    // sides, so that the result does not depend on which is the owner, nor
+    // on the order of the materials
+    Foam::scalar interfaceOwnWeight
+    (
+        const Foam::label weighting,
+        const Foam::scalar aOwn,
+        const Foam::scalar aNei
+    )
+    {
+        if (weighting == harmonicWeighting)
+        {
+            // The more compliant side counts more
+            return aNei/(aOwn + aNei);
+        }
+        else if (weighting == stiffnessWeighting)
+        {
+            // The stiffer side counts more
+            return aOwn/(aOwn + aNei);
+        }
+        else if (weighting == stifferWeighting && aOwn != aNei)
+        {
+            return (aOwn > aNei) ? 1.0 : 0.0;
+        }
+        else if (weighting == softerWeighting && aOwn != aNei)
+        {
+            return (aOwn < aNei) ? 1.0 : 0.0;
+        }
+
+        return 0.5;
+    }
+
+
+    // Replace each processor face's value in boundaryValues (indexed by
+    // boundary face, from nInternalFaces) by the value of the same face on
+    // the other processor. Every rank sends on every processor patch, then
+    // receives on every one, so this cannot deadlock however the patches are
+    // ordered, and is collective-safe whether or not a rank has any
+    // material interface
+    template<class Type>
+    void swapProcessorFaceValues
+    (
+        const Foam::fvMesh& mesh,
+        Foam::Field<Type>& boundaryValues
+    )
+    {
+        using namespace Foam;
+
+        const label nInternalFaces = mesh.nInternalFaces();
+
+#ifdef FOAMEXTEND
+        // foam-extend has no PstreamBuffers: send on every patch with a
+        // blocking (buffered) send, then receive
+        forAll(mesh.boundary(), patchI)
+        {
+            const fvPatch& patch = mesh.boundary()[patchI];
+
+            if (isA<processorFvPatch>(patch))
+            {
+                const label start = patch.patch().start() - nInternalFaces;
+
+                Field<Type> sendValues(patch.size());
+                forAll(sendValues, i)
+                {
+                    sendValues[i] = boundaryValues[start + i];
+                }
+
+                refCast<const processorFvPatch>(patch).send
+                (
+                    Pstream::commsTypes::blocking,
+                    sendValues
+                );
+            }
+        }
+
+        forAll(mesh.boundary(), patchI)
+        {
+            const fvPatch& patch = mesh.boundary()[patchI];
+
+            if (isA<processorFvPatch>(patch))
+            {
+                const label start = patch.patch().start() - nInternalFaces;
+
+                Field<Type> receiveValues(patch.size());
+                refCast<const processorFvPatch>(patch).receive
+                (
+                    Pstream::commsTypes::blocking,
+                    receiveValues
+                );
+
+                forAll(receiveValues, i)
+                {
+                    boundaryValues[start + i] = receiveValues[i];
+                }
+            }
+        }
+#else
+        PstreamBuffers pBufs(Pstream::commsTypes::nonBlocking);
+
+        forAll(mesh.boundary(), patchI)
+        {
+            const fvPatch& patch = mesh.boundary()[patchI];
+
+            if (isA<processorFvPatch>(patch))
+            {
+                const label start = patch.patch().start() - nInternalFaces;
+
+                Field<Type> sendValues(patch.size());
+                forAll(sendValues, i)
+                {
+                    sendValues[i] = boundaryValues[start + i];
+                }
+
+                UOPstream os
+                (
+                    refCast<const processorFvPatch>(patch).neighbProcNo(),
+                    pBufs
+                );
+                os << sendValues;
+            }
+        }
+
+        pBufs.finishedSends();
+
+        forAll(mesh.boundary(), patchI)
+        {
+            const fvPatch& patch = mesh.boundary()[patchI];
+
+            if (isA<processorFvPatch>(patch))
+            {
+                const label start = patch.patch().start() - nInternalFaces;
+
+                UIPstream is
+                (
+                    refCast<const processorFvPatch>(patch).neighbProcNo(),
+                    pBufs
+                );
+                Field<Type> receiveValues(is);
+
+                forAll(receiveValues, i)
+                {
+                    boundaryValues[start + i] = receiveValues[i];
+                }
+            }
+        }
+#endif
+    }
+
+
+    // The cell stiffness and the normal distance from the cell centre to the
+    // face of every boundary face's own side, and the same of the other side
+    // for processor faces, exchanged, so that both processors of a face
+    // hold the same pair
+    void processorFaceSides
+    (
+        const Foam::fvMesh& mesh,
+        const Foam::scalarField& K,
+        Foam::scalarField& ownK,
+        Foam::scalarField& ownDelta,
+        Foam::scalarField& otherK,
+        Foam::scalarField& otherDelta
+    )
+    {
+        using namespace Foam;
+
+        const label nBoundaryFaces = mesh.nFaces() - mesh.nInternalFaces();
+
+        ownK.setSize(nBoundaryFaces, 0.0);
+        ownDelta.setSize(nBoundaryFaces, 0.0);
+
+        forAll(mesh.boundary(), patchI)
+        {
+            const fvPatch& patch = mesh.boundary()[patchI];
+
+            if (!isA<processorFvPatch>(patch))
+            {
+                continue;
+            }
+
+            const label start = patch.patch().start() - mesh.nInternalFaces();
+            const labelUList& faceCells = patch.faceCells();
+            const vectorField& Cf = patch.Cf();
+            const vectorField nf(patch.nf());
+            const vectorField& C = mesh.C();
+
+            forAll(patch, i)
+            {
+                ownK[start + i] = K[faceCells[i]];
+                ownDelta[start + i] =
+                    max(mag(nf[i] & (Cf[i] - C[faceCells[i]])), VSMALL);
+            }
+        }
+
+        otherK = ownK;
+        otherDelta = ownDelta;
+        swapProcessorFaceValues(mesh, otherK);
+        swapProcessorFaceValues(mesh, otherDelta);
+    }
+}
+
+
+Foam::label Foam::solidModel::interfaceTractionWeighting() const
+{
+    if (interfaceTractionWeighting_ == -1)
+    {
+        const word weighting
+        (
+            highOrderCoeffsDict().lookupOrDefault<word>
+            (
+                "interfaceTractionWeighting",
+                "average"
+            )
+        );
+
+        for (label i = 0; i < nInterfaceWeightings; ++i)
+        {
+            if (weighting == interfaceWeightingNames[i])
+            {
+                interfaceTractionWeighting_ = i;
+            }
+        }
+
+        if (interfaceTractionWeighting_ == -1)
+        {
+            FatalIOErrorInFunction(highOrderCoeffsDict())
+                << "Unknown interfaceTractionWeighting '" << weighting << "'."
+                << nl << "    Valid weightings are average, harmonic, "
+                << "stiffnessWeighted, stiffer and softer"
+                << exit(FatalIOError);
+        }
+    }
+
+    return interfaceTractionWeighting_;
+}
+
+
+void Foam::solidModel::combineInterfaceTraction
+(
+    surfaceVectorField& traction,
+    const surfaceVectorField& neighbourTraction,
+    const volScalarField& impK
+) const
+{
+    const label weighting = interfaceTractionWeighting();
+
+    // The internal interface faces are those with neighbour-side points
+    const labelList rowSizes(gradDQuadNei().sizes());
+    const labelUList& own = mesh().owner();
+    const labelUList& nei = mesh().neighbour();
+    const vectorField& Cf = mesh().faceCentres();
+    const vectorField& C = mesh().C();
+    const vectorField& Sf = mesh().faceAreas();
+    const scalarField& K = impK;
+
+    vectorField& tractionI = primitiveFieldRef(traction);
+    const vectorField& neiTractionI = neighbourTraction;
+
+    // The owner weight of each interface face, which the high-order Jacobian
+    // (hofvm) is given so that it combines the two sides alike
+    if (materialInterfaceOwnerWeightPtr_.empty())
+    {
+        materialInterfaceOwnerWeightPtr_.set
+        (
+            new surfaceScalarField
+            (
+                IOobject
+                (
+                    "materialInterfaceOwnerWeight",
+                    mesh().time().timeName(),
+                    mesh(),
+                    IOobject::NO_READ,
+                    IOobject::NO_WRITE,
+                    false
+                ),
+                mesh(),
+                dimensionedScalar("half", dimless, 0.5)
+            )
+        );
+    }
+    surfaceScalarField& ownWeightField = materialInterfaceOwnerWeightPtr_();
+    ownWeightField = dimensionedScalar("half", dimless, 0.5);
+    scalarField& ownWeightI = primitiveFieldRef(ownWeightField);
+
+    for (label faceI = 0; faceI < mesh().nInternalFaces(); ++faceI)
+    {
+        if (rowSizes[faceI] == 0)
+        {
+            continue;
+        }
+
+        // Each side's stiffness scale: K over the normal distance from its
+        // cell centre to the face
+        const vector n(Sf[faceI]/mag(Sf[faceI]));
+        const label ownCellI = own[faceI];
+        const label neiCellI = nei[faceI];
+        const scalar aOwn =
+            K[ownCellI]/max(mag(n & (Cf[faceI] - C[ownCellI])), VSMALL);
+        const scalar aNei =
+            K[neiCellI]/max(mag(n & (C[neiCellI] - Cf[faceI])), VSMALL);
+
+        const scalar ownWeight = interfaceOwnWeight(weighting, aOwn, aNei);
+        ownWeightI[faceI] = ownWeight;
+
+        tractionI[faceI] =
+            ownWeight*tractionI[faceI]
+          + (1.0 - ownWeight)*neiTractionI[faceI];
+    }
+
+    // Processor faces between two materials: each processor holds its own
+    // side's traction; the other side's is exchanged, negated as the other
+    // processor's face normal is opposite. Both processors take the weights
+    // from the same pair of exchanged values, and the processor with the
+    // lower number computes them, so that the two tractions are exactly
+    // opposite. The exchange is collective: every rank takes part, including
+    // one with no faces, whose interface face list is empty
+    const boolList& interfaceFace =
+        displacementLeastSquares().stencil().materialInterfaceFace();
+
+    const label nInternalFaces = mesh().nInternalFaces();
+    vectorField otherTraction
+    (
+        mesh().nFaces() - nInternalFaces,
+        vector::zero
+    );
+
+    forAll(mesh().boundary(), patchI)
+    {
+        const label start = mesh().boundary()[patchI].patch().start();
+
+        forAll(traction.boundaryField()[patchI], i)
+        {
+            otherTraction[start - nInternalFaces + i] =
+                traction.boundaryField()[patchI][i];
+        }
+    }
+
+    swapProcessorFaceValues(mesh(), otherTraction);
+
+    scalarField ownK, ownDelta, otherK, otherDelta;
+    processorFaceSides(mesh(), K, ownK, ownDelta, otherK, otherDelta);
+
+    forAll(mesh().boundary(), patchI)
+    {
+        const fvPatch& patch = mesh().boundary()[patchI];
+
+        if (!isA<processorFvPatch>(patch))
+        {
+            continue;
+        }
+
+        const bool lowerProc =
+            Pstream::myProcNo()
+          < refCast<const processorFvPatch>(patch).neighbProcNo();
+        const label start = patch.patch().start();
+        vectorField& patchTraction = boundaryFieldRef(traction)[patchI];
+        scalarField& patchOwnWeight = boundaryFieldRef(ownWeightField)[patchI];
+
+        forAll(patch, i)
+        {
+            if (!interfaceFace[start + i])
+            {
+                continue;
+            }
+
+            const label bI = start - nInternalFaces + i;
+            const scalar aOwn = ownK[bI]/ownDelta[bI];
+            const scalar aOther = otherK[bI]/otherDelta[bI];
+
+            // The lower processor's side weight, the same on both
+            const scalar lowerWeight =
+                lowerProc
+              ? interfaceOwnWeight(weighting, aOwn, aOther)
+              : interfaceOwnWeight(weighting, aOther, aOwn);
+
+            // This processor's side weight, which the high-order Jacobian
+            // applies to this side's coefficients
+            const scalar sideWeight =
+                lowerProc ? lowerWeight : 1.0 - lowerWeight;
+            patchOwnWeight[i] = sideWeight;
+
+            patchTraction[i] =
+                sideWeight*patchTraction[i]
+              - (1.0 - sideWeight)*otherTraction[bI];
+        }
+    }
+}
+
+
+void Foam::solidModel::interfaceSeriesStiffness
+(
+    surfaceScalarField& impKf,
+    const volScalarField& impK
+) const
+{
+    const labelList material(cellMaterialID(mesh()));
+    const labelUList& own = mesh().owner();
+    const labelUList& nei = mesh().neighbour();
+    const vectorField& Cf = mesh().faceCentres();
+    const vectorField& C = mesh().C();
+    const vectorField& Sf = mesh().faceAreas();
+    const scalarField& K = impK;
+
+    scalarField& impKfI = primitiveFieldRef(impKf);
+
+    for (label faceI = 0; faceI < mesh().nInternalFaces(); ++faceI)
+    {
+        const label ownCellI = own[faceI];
+        const label neiCellI = nei[faceI];
+
+        if (material[ownCellI] == material[neiCellI])
+        {
+            continue;
+        }
+
+        const vector n(Sf[faceI]/mag(Sf[faceI]));
+        const scalar deltaOwn = mag(n & (Cf[faceI] - C[ownCellI]));
+        const scalar deltaNei = mag(n & (C[neiCellI] - Cf[faceI]));
+
+        impKfI[faceI] =
+            (deltaOwn + deltaNei)
+           /max(deltaOwn/K[ownCellI] + deltaNei/K[neiCellI], VSMALL);
+    }
+
+    // Processor faces between two materials, from the exchanged pair of
+    // stiffnesses and distances: the sums are symmetric in the two sides, so
+    // both processors compute the same value
+    // cellZoneInterfaceCoupled sizes the row of every patch, so a processor
+    // patch's row has one entry per face
+    const List<boolList> coupledInterface(cellZoneInterfaceCoupled(mesh()));
+
+    scalarField ownK, ownDelta, otherK, otherDelta;
+    processorFaceSides(mesh(), K, ownK, ownDelta, otherK, otherDelta);
+
+    forAll(mesh().boundary(), patchI)
+    {
+        const fvPatch& patch = mesh().boundary()[patchI];
+
+        if (!isA<processorFvPatch>(patch))
+        {
+            continue;
+        }
+
+        const label start = patch.patch().start() - mesh().nInternalFaces();
+        scalarField& patchImpKf = boundaryFieldRef(impKf)[patchI];
+
+        forAll(patch, i)
+        {
+            if (!coupledInterface[patchI][i])
+            {
+                continue;
+            }
+
+            const label bI = start + i;
+
+            patchImpKf[i] =
+                (ownDelta[bI] + otherDelta[bI])
+               /max
+                (
+                    ownDelta[bI]/ownK[bI] + otherDelta[bI]/otherK[bI],
+                    VSMALL
+                );
+        }
+    }
+}
+
+
+Foam::scalar Foam::solidModel::interfaceStabilisationScale() const
+{
+    if (interfaceStabilisationScale_ < 0)
+    {
+        if (momentumStabilisation().type() == "multiple")
+        {
+            FatalErrorInFunction
+                << "The multiple momentum stabilisation is not supported "
+                << "with more than one material and the high-order face "
+                << "quadrature: on the faces between two materials its "
+                << "penalty would be rescaled by its outer scaleFactor "
+                << "alone." << nl
+                << "    With high order it can combine only alpha models, "
+                << "which is the same as one alpha model whose scaleFactor "
+                << "is the outer scaleFactor times the sum of theirs: use "
+                << "that" << exit(FatalError);
+        }
+
+        const scalar interfaceScale
+        (
+            highOrderCoeffsDict().lookupOrDefault<scalar>
+            (
+                "interfaceStabilisationScaleFactor",
+                1.0
+            )
+        );
+        const scalar scale = momentumStabilisation().scaleFactor();
+
+        if (interfaceScale <= 0 || scale <= 0)
+        {
+            FatalIOErrorInFunction(highOrderCoeffsDict())
+                << "With more than one material, the momentum stabilisation "
+                << "is all that holds the two sides of a material interface "
+                << "together, so its scaleFactor (" << scale << ") and "
+                << "interfaceStabilisationScaleFactor (" << interfaceScale
+                << ") must be positive" << exit(FatalIOError);
+        }
+
+        interfaceStabilisationScale_ = interfaceScale;
+    }
+
+    return interfaceStabilisationScale_;
+}
+
+
+void Foam::solidModel::addInterfaceStabilisation
+(
+    surfaceVectorField& traction,
+    const surfaceScalarField& impKf
+) const
+{
+    const scalar interfaceScale = interfaceStabilisationScale();
+    const scalar scale = momentumStabilisation().scaleFactor();
+
+    // faceVector holds scale times a term that does not depend on scale, for
+    // every stabilisation type but multiple, which is refused in
+    // interfaceStabilisationScale(): add the difference
+    const scalar extra = interfaceScale/scale - 1.0;
+
+    // The factor interfaceScale/scale on the interface faces, which the
+    // high-order Jacobian (hofvm::insertAlphaStabIntoPETScMatrix) is given so
+    // that it scales those faces alike
+    {
+        if (materialInterfaceStabMultiplierPtr_.empty())
+        {
+            materialInterfaceStabMultiplierPtr_.set
+            (
+                new surfaceScalarField
+                (
+                    IOobject
+                    (
+                        "materialInterfaceStabMultiplier",
+                        mesh().time().timeName(),
+                        mesh(),
+                        IOobject::NO_READ,
+                        IOobject::NO_WRITE,
+                        false
+                    ),
+                    mesh(),
+                    dimensionedScalar("one", dimless, 1.0)
+                )
+            );
+        }
+        surfaceScalarField& mult = materialInterfaceStabMultiplierPtr_();
+        mult = dimensionedScalar("one", dimless, 1.0);
+        const boolList& interfaceFaces =
+            displacementLeastSquares().stencil().materialInterfaceFace();
+        scalarField& mI = primitiveFieldRef(mult);
+        forAll(mI, faceI)
+        {
+            if (!interfaceFaces.empty() && interfaceFaces[faceI])
+            {
+                mI[faceI] = interfaceScale/scale;
+            }
+        }
+
+        // Processor faces between two materials, which the residual scales
+        // below as well
+        if (!interfaceFaces.empty())
+        {
+            forAll(mesh().boundary(), patchI)
+            {
+                const fvPatch& patch = mesh().boundary()[patchI];
+
+                if (!isA<processorFvPatch>(patch))
+                {
+                    continue;
+                }
+
+                const label start = patch.patch().start();
+                scalarField& patchMult = boundaryFieldRef(mult)[patchI];
+
+                forAll(patchMult, i)
+                {
+                    if (interfaceFaces[start + i])
+                    {
+                        patchMult[i] = interfaceScale/scale;
+                    }
+                }
+            }
+        }
+    }
+
+    if (mag(interfaceScale - scale) < SMALL*scale)
+    {
+        return;
+    }
+
+    // The interface faces are those with neighbour-side points
+    const labelList rowSizes(gradDQuadNei().sizes());
+    const vectorField& stabI = momentumStabilisation().faceVector();
+    const scalarField& impKfI = impKf;
+    vectorField& tractionI = primitiveFieldRef(traction);
+
+    for (label faceI = 0; faceI < mesh().nInternalFaces(); ++faceI)
+    {
+        if (rowSizes[faceI] > 0)
+        {
+            tractionI[faceI] += extra*impKfI[faceI]*stabI[faceI];
+        }
+    }
+
+    // Processor faces between two materials. impKf is the same on both
+    // processors and the jump is opposite, so the two stay opposite
+    const boolList& interfaceFace =
+        displacementLeastSquares().stencil().materialInterfaceFace();
+
+    if (interfaceFace.empty())
+    {
+        return;
+    }
+
+    const surfaceVectorField& stab = momentumStabilisation().faceVector();
+
+    forAll(mesh().boundary(), patchI)
+    {
+        const fvPatch& patch = mesh().boundary()[patchI];
+
+        if (!isA<processorFvPatch>(patch))
+        {
+            continue;
+        }
+
+        const label start = patch.patch().start();
+        const scalarField& patchImpKf = impKf.boundaryField()[patchI];
+        const vectorField& patchStab = stab.boundaryField()[patchI];
+        vectorField& patchTraction = boundaryFieldRef(traction)[patchI];
+
+        forAll(patch, i)
+        {
+            if (interfaceFace[start + i])
+            {
+                patchTraction[i] += extra*patchImpKf[i]*patchStab[i];
+            }
+        }
+    }
+}
+
+
+const Foam::surfaceScalarField*
+Foam::solidModel::materialInterfaceOwnerWeight() const
+{
+    return
+        materialInterfaceOwnerWeightPtr_.empty()
+      ? nullptr
+      : &materialInterfaceOwnerWeightPtr_();
+}
+
+
+const Foam::surfaceScalarField*
+Foam::solidModel::materialInterfaceStabMultiplier() const
+{
+    return
+        materialInterfaceStabMultiplierPtr_.empty()
+      ? nullptr
+      : &materialInterfaceStabMultiplierPtr_();
 }
 
 
@@ -3321,7 +4386,7 @@ Foam::tmp<Foam::volScalarField> Foam::solidModel::shearModulus() const
 
 void Foam::solidModel::end()
 {
-    solidProperties_.IOobject::rename
+    solidProperties_.rename
     (
         solidProperties().IOobject::name() + ".withDefaultValues"
     );
@@ -3329,7 +4394,7 @@ void Foam::solidModel::end()
 
     if (!thermalPtr_.empty())
     {
-        thermal().IOobject::rename
+        thermal().rename
         (
             thermal().IOobject::name() + ".withDefaultValues"
         );
@@ -3435,6 +4500,38 @@ Foam::autoPtr<Foam::solidModel> Foam::solidModel::New
     autoPtr<solidModel> modelPtr(ctorPtr(runTime, runRegion));
 
     // Asked here, once the model is fully constructed and its override can be
+    // seen, so that a solid model which cannot do this refuses the option
+    // rather than silently ignoring it
+    if (modelPtr->timeStepIndependentPressureStabilisation_)
+    {
+        if (!modelPtr->supportsTimeStepIndependentPressureStabilisation())
+        {
+            FatalErrorIn("solidModel::New(Time&, const word&)")
+                << "timeStepIndependentPressureStabilisation is set in the "
+                << modelType << " coefficients, and this solid model does "
+                << "not support it." << nl
+                << "    It is supported by the total Lagrangian and linear "
+                << "geometry total displacement models, with solvePressure. "
+                << "Remove timeStepIndependentPressureStabilisation, or use "
+                << "one of those."
+                << exit(FatalError);
+        }
+
+        if (!modelPtr->solvePressure())
+        {
+            FatalErrorIn("solidModel::New(Time&, const word&)")
+                << "timeStepIndependentPressureStabilisation requires the "
+                << "mixed displacement-pressure formulation. Set "
+                << "solvePressure in the " << modelType << " coefficients, "
+                << "or remove timeStepIndependentPressureStabilisation."
+                << exit(FatalError);
+        }
+
+        Info<< "    The pressure stabilisation does not depend on the time "
+            << "step" << endl;
+    }
+
+    // Asked here, once the model is fully constructed and its override can be
     // seen, so that a solid model which cannot smooth the hydrostatic stress
     // refuses a case that asks for it rather than silently ignoring it. A
     // model that can has the request validated here too, rather than at the
@@ -3477,6 +4574,50 @@ Foam::autoPtr<Foam::solidModel> Foam::solidModel::New
         }
 
         modelPtr->smoothHydrostaticStress();
+    }
+
+    // Likewise for the implicit-gradient fields: a model that does not solve
+    // them would leave them at their initial values
+    if
+    (
+        hasMechProps
+     && modelPtr->mechanicalManager().implicitGradientFieldNames().size()
+    )
+    {
+        const wordList names
+        (
+            modelPtr->mechanicalManager().implicitGradientFieldNames()
+        );
+
+        if (!modelPtr->supportsImplicitGradientFields())
+        {
+            FatalErrorIn("solidModel::New(Time&, const word&)")
+                << "The mechanical constitutive laws read the "
+                << "implicit-gradient fields " << names << ", and solid model "
+                << modelType << " cannot solve them." << nl
+                << "    They are solved by the updated Lagrangian, total "
+                << "Lagrangian and linear geometry total displacement "
+                << "models, with the cell-centred stress."
+                << exit(FatalError);
+        }
+
+        if
+        (
+            modelPtr->solutionAlg()
+         != solutionAlgorithm::IMPLICIT_SEGREGATED
+        )
+        {
+            FatalErrorIn("solidModel::New(Time&, const word&)")
+                << "The mechanical constitutive laws read the "
+                << "implicit-gradient fields " << names << ", and the "
+                << modelType << " solution algorithm is "
+                << solutionAlgorithmNames_[modelPtr->solutionAlg()] << "."
+                << nl
+                << "    The fields are solved once per outer iteration, "
+                << "lagged, which only the implicitSegregated algorithm "
+                << "converges."
+                << exit(FatalError);
+        }
     }
 
     return modelPtr;
@@ -3612,6 +4753,11 @@ void Foam::solidModel::clearLeastSquaresData()
 {
     gradDQuadPtr_.clear();
     sigmaQuadPtr_.clear();
+    gradDQuadNeiPtr_.clear();
+    gradDQuadNei0Ptr_.clear();
+    sigmaQuadNeiPtr_.clear();
+    materialInterfaceOwnerWeightPtr_.clear();
+    materialInterfaceStabMultiplierPtr_.clear();
     leastSquaresReconstruction::New(mesh()).clear();
 }
 

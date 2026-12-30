@@ -9,9 +9,10 @@
 # to the repository.
 # A manual run builds and pushes only the OpenFOAM version that it selects.
 #
-# OpenFOAM-v2612 is compiled from source, which takes hours, so it is built only
-# by a manual run. A pull request that changes its Dockerfile, or the layers on
-# top of it, should be checked with a manual run on its branch.
+# OpenFOAM-v2612, OpenFOAM-v2606 and foam-extend-4.1-upstream are compiled from
+# source, which takes hours, so they are built only by manual runs. A pull
+# request that changes their Dockerfiles, or the layers on top of them, should
+# be checked with a manual run on its branch.
 name: Docker base images
 
 on:
@@ -23,7 +24,9 @@ on:
         type: choice
         options:
           - v2612
+          - v2606
           - v2512
+          - foam-extend-4.1-upstream
           - all
         default: v2612
       push:
@@ -55,6 +58,8 @@ jobs:
       images: ${{ steps.select.outputs.images }}
     env:
       # source: whether OpenFOAM is compiled from source
+      # bashrc: the file to source, for the check of the images
+      # user: the user of the images
       ALL_IMAGES: |
         [
           {
@@ -62,6 +67,17 @@ jobs:
             "repository": "philippic/openfoam-v2612",
             "tag": "ubuntu-24.04",
             "dockerfile": ".docker/base/Dockerfile.openfoamv2612-ubuntu24.04",
+            "bashrc": "/usr/lib/openfoam/openfoam2612/etc/bashrc",
+            "user": "root",
+            "source": true
+          },
+          {
+            "version": "v2606",
+            "repository": "philippic/openfoam-v2606",
+            "tag": "ubuntu-24.04",
+            "dockerfile": ".docker/base/Dockerfile.openfoamv2606-ubuntu24.04",
+            "bashrc": "/usr/lib/openfoam/openfoam2606/etc/bashrc",
+            "user": "root",
             "source": true
           },
           {
@@ -69,7 +85,18 @@ jobs:
             "repository": "philippic/openfoam-v2512",
             "tag": "ubuntu-24.04",
             "dockerfile": ".docker/base/Dockerfile.openfoamv2512-ubuntu24.04",
+            "bashrc": "/usr/lib/openfoam/openfoam2512/etc/bashrc",
+            "user": "root",
             "source": false
+          },
+          {
+            "version": "foam-extend-4.1-upstream",
+            "repository": "philippic/foam-extend-4.1-upstream",
+            "tag": "ubuntu-20.04",
+            "dockerfile": ".docker/base/Dockerfile.foamextend41-upstream-ubuntu20.04",
+            "bashrc": "/home/dockeruser/foam/foam-extend-4.1/etc/bashrc",
+            "user": "dockeruser",
+            "source": true
           }
         ]
       VERSION: ${{ inputs.version || 'all' }}
@@ -106,6 +133,7 @@ jobs:
       BASE_IMAGE: ${{ matrix.image.repository }}:${{ matrix.image.tag }}
       PETSC_IMAGE: ${{ matrix.image.repository }}:${{ matrix.image.tag }}-petsc-no-openmp-system-blas
       GMSH_IMAGE: ${{ matrix.image.repository }}:${{ matrix.image.tag }}-petsc-no-openmp-system-blas-gmsh
+      FINAL_USER: ${{ matrix.image.user }}
 
     steps:
       - uses: actions/checkout@v4
@@ -126,20 +154,23 @@ jobs:
 
       - name: Build the PETSc image
         run: |
-          docker build --build-arg BASE="${BASE_IMAGE}" -t "${PETSC_IMAGE}" \
+          docker build --build-arg BASE="${BASE_IMAGE}" \
+              --build-arg FINAL_USER="${FINAL_USER}" -t "${PETSC_IMAGE}" \
               -f .docker/base/Dockerfile.petsc .docker/base
 
       - name: Build the Gmsh image
         run: |
-          docker build --build-arg BASE="${PETSC_IMAGE}" -t "${GMSH_IMAGE}" \
+          docker build --build-arg BASE="${PETSC_IMAGE}" \
+              --build-arg FINAL_USER="${FINAL_USER}" -t "${GMSH_IMAGE}" \
               -f .docker/base/Dockerfile.gmsh .docker/base
 
       - name: Check the images
         run: |
           docker images
-          docker run --rm "${GMSH_IMAGE}" bash -c \
-              'source /usr/lib/openfoam/openfoam*/etc/bashrc; \
-               set -e; echo "OpenFOAM-${WM_PROJECT_VERSION}"; \
+          docker run --rm -e BASHRC="${{ matrix.image.bashrc }}" \
+              "${GMSH_IMAGE}" bash -c \
+              'source "${BASHRC}"; \
+               set -e; echo "${WM_PROJECT}-${WM_PROJECT_VERSION}"; \
                command -v simpleFoam; grep PRETTY /etc/os-release; \
                test -f "${PETSC_DIR}/lib/libpetsc.so"; gmsh --version'
 

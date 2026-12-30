@@ -2264,6 +2264,9 @@ Foam::scalar Foam::fluidSolidInterface::updateResidual()
             Foam::sqrt(gSum(magSqr(residuals()[interfaceI])));
         scalar residualNorm2 = residualNorm1;
 
+        // Checked here as NaN can be lost in the maximum over the interfaces
+        checkFiniteNorm("FSI residual norm", residualNorm1);
+
         if (residualNorm1 > maxResidualsNorm_[interfaceI])
         {
             maxResidualsNorm_[interfaceI] = residualNorm1;
@@ -2492,6 +2495,9 @@ Foam::scalar Foam::fluidSolidInterface::updateResidual()
         // floor (it does not vanish as the iterations converge) and is only
         // reported.
         const scalar leakage = gSum(mag(leak))/(fluxScale + SMALL);
+
+        checkFiniteNorm("Robin pressure residual", pressureResidual);
+        checkFiniteNorm("Robin leakage-flux residual", leakage);
 
         robinKinematicConsistency_ =
             robinKinematicConsistency_
@@ -3004,7 +3010,7 @@ void Foam::fluidSolidInterface::writeFields(const Time& runTime)
 
 void Foam::fluidSolidInterface::end()
 {
-    this->IOobject::rename(this->IOobject::name()+".withDefaultValues");
+    this->rename(this->IOobject::name() + ".withDefaultValues");
     this->regIOobject::write();
     solid().end();
     fluid().end();

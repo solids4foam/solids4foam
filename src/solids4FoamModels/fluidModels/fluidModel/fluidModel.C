@@ -782,6 +782,7 @@ Foam::fluidModel::fluidModel
             )
         )
     ),
+    meshObjectsDeleter_(&meshPtr_()),
     fluidProperties_(subDict(type + "Coeffs")),
     pisoPtr_(),
     pimplePtr_(),
@@ -1397,7 +1398,7 @@ bool Foam::fluidModel::read()
 
 void Foam::fluidModel::end()
 {
-    this->IOobject::rename(this->IOobject::name()+".withDefaultValues");
+    this->rename(this->IOobject::name() + ".withDefaultValues");
     this->regIOobject::write();
 }
 // ************************************************************************* //

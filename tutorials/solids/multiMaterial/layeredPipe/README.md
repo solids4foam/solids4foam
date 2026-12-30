@@ -153,6 +153,108 @@ processors whose boundary is the material interface
 from the `inner` cellSet), or with `./Allrun parallel simple` on two
 processors whose boundary cuts across it (`system/decomposeParDict.simple`).
 
+The case can also be run with the high-order face-quadrature discretisation,
+by copying `constant/solidProperties.highOrder`,
+`system/fvSchemes.highOrder` and `system/fvSolution.highOrder` over
+`constant/solidProperties`, `system/fvSchemes` and `system/fvSolution`. A face
+between the two materials is then evaluated from each side, each side
+reconstructed only from cells of its own material and evaluated by its own
+law, and the face traction is a weighted mean of the two sides' tractions
+(`interfaceTractionWeighting`: `average`, the default, `harmonic`,
+`stiffnessWeighted`, `stiffer` or `softer`). The two sides are held together by
+the momentum stabilisation, which on these faces uses
+`interfaceStabilisationScaleFactor` (default 1) in place of its own
+`scaleFactor`: with a weaker penalty the Krylov solver can stall. The result
+does not depend on the order in which the materials are listed. A material
+interface may lie on a processor boundary, as with the `interface`
+decomposition: each processor then evaluates its own side, and the two sides'
+tractions are exchanged, giving the serial answer. A material interface on a
+cyclic patch is not supported, nor is the `multiple` momentum stabilisation.
+
+With `highOrderJacobian true` the Krylov solver is preconditioned with the
+high-order Jacobian, which assembles each side of an interface face with its
+own stencil and stiffness, weighted as the two sides' tractions are, and scales
+the stabilisation of the interface faces as the residual does. On a processor
+face each processor assembles its own side only, with its own material and
+weight, so in parallel the Jacobian is approximate there; it is a
+preconditioner, so the answer does not change.
+`regressionTest.sh` runs it with the three schemes, in serial and with the
+`interface` decomposition.
+
+Whether it is worth using depends on how much of the run the Krylov solver
+takes. Measured on this case with OpenFOAM.com v2606 (two ranks with block
+Jacobi in parallel), the linear iterations of the whole solve are:
+
+| Scheme | Jacobian | serial | `interface` | `simple` |
+| --- | --- | --- | --- | --- |
+| `movingLeastSquares` | compact | 22 | 46 | 248 |
+| `movingLeastSquares` | high-order | 1 | 40 | 192 |
+| `kExactLeastSquares` | compact | 20 | 90 | 260 |
+| `kExactLeastSquares` | high-order | 1 | 45 | 160 |
+| `pointLeastSquares` | compact | 20 | 90 | 256 |
+| `pointLeastSquares` | high-order | 1 | 45 | 248 |
+
+In serial the high-order Jacobian leaves one iteration, as the problem is
+linear; in parallel it removes up to a half of them, and almost none with
+`pointLeastSquares` on the `simple` decomposition, as block Jacobi drops the
+coupling between the ranks and a processor face is assembled from one side
+only. Assembling it costs more than the compact Jacobian, and on this small
+case, with one load step, the run took longer with it in every
+configuration, by about 1.1 to 1.7 times in serial and 1.3 to 2 times in
+parallel. It pays off in serial when the compact Jacobian needs many
+iterations, as it does more and more as the stiffness contrast grows. In
+parallel the compact Jacobian is the better default.
+
+The parallel counts above are with `./Allrun parallel blockJacobi`. By default
+`./Allrun parallel` uses hypre BoomerAMG with the high-order variant (see
+below), and it suits the compact Jacobian much better: on two ranks the compact
+Jacobian then takes 65 to 70 iterations with every scheme and either
+decomposition, and the high-order Jacobian between 26 and several hundred.
+
+The high-order variant uses `kExactLeastSquares`, and `pointLeastSquares` works
+equally well with more than one material. `movingLeastSquares` also runs, but
+can converge more slowly at a material interface: on a manufactured solution
+on a hex mesh with a planar interface, at polynomial order 3 with 65 extra
+stencil cells (`faceStencilExtraCells`), its displacement error falls at about
+order 2.5 where the other two keep order 4. The cause is that the one-sided
+fit at an interface face is rank-deficient: its stencil, which keeps to one
+material, has three cell layers there, and a cubic needs four. With 68 or more
+extra cells on that mesh the order returns to 4 (with 80, order 4.0 and an
+error within 7 % of the one-material error). These figures are for that mesh
+and polynomial order; with `movingLeastSquares` at an interface, check that
+the extra cells give the one-sided stencils enough layers for the polynomial
+order, or use `kExactLeastSquares` or `pointLeastSquares`.
+This tutorial cannot show the difference, as on its mesh every scheme's error
+is set by the second-order faceted representation of the circular interface.
+
+In serial, the high-order variant preconditions its Krylov solver with an LU
+factorisation of the compact Jacobian (`pc_type bjacobi` with `sub_pc_type lu`,
+which on one processor is a full LU). In parallel, block Jacobi factorises only
+each processor's block, so it weakens as processors are added, and the Krylov
+iterations grow from about 20 to over a thousand. Where PETSc is built with
+hypre, `./Allrun parallel` therefore preconditions the high-order variant with
+hypre BoomerAMG: it copies `system/fvSolution.highOrderParallel` over
+`system/fvSolution` for the run, and copies `system/fvSolution.highOrder` back
+afterwards. It does so only when `system/fvSolution` is the unedited
+`system/fvSolution.highOrder`. Where PETSc has no hypre, the `Allrun` says so
+and keeps block Jacobi; `./Allrun parallel blockJacobi` keeps it by choice.
+
+The table gives the wall times of the high-order variant (`kExactLeastSquares`,
+one loading step) on meshes refined from this case, on an Apple M1 Ultra Mac
+Studio (20 cores, 64 GB, macOS) with OpenFOAM v2512, PETSc 3.22 and hypre 2.31.
+The parallel runs use four processors and the `scotch` decomposition.
+
+| Cells | Processors | Block Jacobi with LU | BoomerAMG |
+| --- | --- | --- | --- |
+| 24 000 | 1 | 3.3 s (19 iterations) | 5.6 s (70 iterations) |
+| 96 000 | 1 | 10.2 s (19 iterations) | 19.7 s (70 iterations) |
+| 96 000 | 4 | 80.8 s (1543 iterations) | 7.6 s (67 iterations) |
+
+So in serial use LU, and in parallel use BoomerAMG. `movingLeastSquares`
+gives the same picture (on 96 000 cells, 13.2 s against 20.0 s in serial, and
+64.2 s against 7.7 s on four processors), and the displacements of the two
+preconditioners agree to within 1e-6 of the largest displacement.
+
 ```note
 For multi-material cases, solids4foam expects to find a cellZone for each
 material defined in constant/mechanicalProperties, where the cellZone name is

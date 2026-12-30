@@ -101,8 +101,22 @@ Common `IQNILS` controls in `constant/fsiProperties` include:
 - `separatePressureTransfer`: optionally transfer the fluid viscous traction
   and pressure separately and apply the pressure along the solid face normals
   (see [Pressure transfer](#pressure-transfer)).
-- `qrSolveTolerance`: relative cutoff used to ignore nearly singular
-  directions during the triangular back-substitution.
+- `qrFilterTolerance` and `qrSolveTolerance`: cutoffs for secants that nearly
+  depend on newer ones. Both compare the part of a secant that is orthogonal
+  to the newer ones with the norm of the secant, so the small secants of the
+  last iterations are not dropped for their size. They differ in what they do:
+  - `qrFilterTolerance` (off by default) is a modelling choice, e.g. `1e-3`.
+    It leaves the secant out before the factorisation, and prints this, so
+    the older secants can still use the direction it would have taken. The
+    newest secant is always kept.
+  - `qrSolveTolerance` (default `1e-10`) is a guard against division by
+    round-off in the back-substitution. It sets the coefficient of the secant
+    to zero after the factorisation, without printing, and the direction is
+    lost for that update.
+
+  With the same columns, `qrSolveTolerance` only acts if it is larger than
+  `qrFilterTolerance` or if the filter is off. To limit nearly dependent
+  secants, set one of the two.
 - `reorthogonalizeCouplingColumns`: optionally apply a second
   Gram-Schmidt-style correction while assembling the QR system.
 - `predictSolid`: optionally solve the solid once before the outer FSI loop.
@@ -120,6 +134,20 @@ reused.
 
 Implementation:
 `IQNILSCouplingInterface/IQNILSCouplingInterface.{H,C}`
+
+### `NewtonQuasiMonolithic`
+
+Quasi-monolithic coupling: the fluid and solid equations and the interface
+conditions are solved together, with one PETSc SNES Newton solve per time step.
+The fluid mesh is moved to a predicted interface position before the solve. It
+is available with OpenFOAM.com and PETSc only, and needs the `newtonIcoFluid`
+fluid model and a velocity-based solid model.
+
+See `newtonQuasiMonolithicCouplingInterface/README.md` for the method and its
+settings.
+
+Implementation:
+`newtonQuasiMonolithicCouplingInterface/newtonQuasiMonolithicCouplingInterface.{H,C}`
 
 ### `oneWayCoupling`
 
@@ -227,11 +255,43 @@ Velocity-based solvers are path dependent: the interior mesh is advanced from
 its current state each time step, so under periodic or long-running motion the
 interior mesh can drift cycle after cycle and periodic quantities of interest
 may not become stationary. A displacement-based solver, e.g.
-`displacementLaplacian` with the same `diffusivity`, always solves from the
-reference points, so the mesh for a given interface position does not depend
-on how the interface got there. It is recommended for periodic or
-long-running FSI cases; add a `0/fluid/pointDisplacement` file, with
+`displacementLaplacian` with the same `diffusivity`, solves for the total
+displacement from the reference points, so the motion does not accumulate. Its
+equation is discretised on the current mesh, so the mesh still depends weakly
+on the previous one. A displacement-based solver is recommended for periodic
+or long-running FSI cases; add a `0/fluid/pointDisplacement` file, with
 `fixedValue` on the FSI patches, in place of `pointMotionU`.
+
+Do not use the `inverseDistance` diffusivity, alone or in `quadratic`, with the
+Laplacian motion solvers in coupled cases with OpenFOAM.com v2312 to v2512, or
+with v2612: there it is about 1/SMALL on the faces of its patches, and these
+faces dominate the normalisation of the linear solver residual, so the solver
+stops too early, usually after one iteration even with a tight tolerance. The
+interior mesh then lags the interface, which slows the coupling or stops it
+from converging; a warning is given. OpenFOAM.com v2606, OpenFOAM.org and
+foam-extend use the distance of the adjacent cell there, as v2612 does with
+`inverseDistance (<patches>) zeroGradient`. `inverseFaceDistance` takes the
+distance of the adjacent cell on these faces in every version. In a
+manufactured FSI solution with 64 cells along the interface it reduces the mean
+number of coupling iterations per time step from 115 to 41 with Aitken and from
+47 to 6 with Robin-Neumann coupling, with the same errors to within 1%.
+`solids4foamSolidModel` is not affected: it limits the diffusivity before using
+it.
+
+The solver solves once per coupling iteration, so the non-orthogonal correction
+of `laplacian(diffusivity,cellDisplacement)` comes from the previous iteration.
+In the `mokLidDrivenCavity` tutorial, on a strongly non-orthogonal 128 x 128
+mesh, this lagged correction does not settle: with the mesh fixed on the side
+walls the mesh motion diverges, and with the mesh sliding along them the
+coupling stalls. With an `uncorrected` scheme the tutorial settings complete
+with either wall condition there, although with fixed walls and stricter
+coupling settings the coupling still stalls on the finest meshes. This is a
+case-specific workaround, shown only for that tutorial, not a general
+recommendation: dropping the correction changes the mesh equation, not only its
+convergence, so the moved mesh, its quality and the coupled results can change.
+Before using it in another case, check the mesh quality through the largest
+deformation (e.g. `checkMesh` on the written times), and check the results
+against a `corrected` run where one completes.
 
 The `displacement` coupler sets the interface value from the current geometry,
 `points + increment - points0`, rather than accumulating increments, so it is

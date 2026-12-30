@@ -71,12 +71,28 @@ Description
     of the patch (e.g. a corner of the Turek-Hron flag) each face takes the
     value from the quadratic fits of the faces on its own side of the edge,
     so that the point has one value per side. Mixing the two sides would
-    give an O(1/h) error on the faces next to the edge. Where the faces do
-    not determine a quadratic fit, the value is extrapolated linearly from
-    the face and its other points instead. On axisymmetric (wedge) meshes
-    the point values on a wedge plane are rotated to that plane, and those
-    on the axis keep their axial component only. The surface gradient of a
-    face is that of the Gauss theorem with the point values.
+    give an O(1/h) error on the faces next to the edge. Where the faces
+    do not determine a quadratic fit, e.g. across a strip that is two faces
+    wide between two sharp edges, its coefficients would depend on the
+    distortion of the faces only, and make the term arbitrarily sensitive to
+    the velocity. The fit is therefore filtered by the sum of the magnitudes
+    of the coefficients of its estimates: it is used as it is up to a sum of
+    16, that at a corner from which the faces halve in size in both
+    directions (7 for faces of one size), and is replaced smoothly, up to a
+    sum of 32, by the fit with damped second derivatives, which is still
+    exact for a linear field, or, where the faces do not determine a linear
+    field either, by a fit along the strip. The term does not depend on the
+    order of the points of the faces, and for given stencils it varies
+    continuously as the wall moves, but the stencils and the sharp edges
+    change when the angle between two faces passes 45 degrees. The debug
+    switch wallNormalMomentumFitGeometry prints the number of filtered fits
+    and the largest coefficient sums each time the wall moves. On faces with
+    filtered fits the term is not first-order accurate.
+
+    On axisymmetric (wedge) meshes the point values on a wedge plane are
+    rotated to that plane, and those on the axis keep their axial component
+    only. The surface gradient of a face is that of the Gauss theorem with the
+    point values.
 
     On a patch with faces on more than one processor and with edge or
     sharp-edge points, the quadratic fits and the values on each side of a

@@ -962,6 +962,26 @@ void newLeastSquaresVolPointInterpolation::makeProcBndFaces() const
 
                 toNeighbProc << patchPoints << patchPointFaces;
             }
+        }
+    }
+
+    // All sends are posted before any receive, so the exchange completes
+    // whatever the order of the processor patches on each processor
+    forAll(mesh().boundaryMesh(), patchI)
+    {
+        if
+        (
+            mesh().boundaryMesh()[patchI].type()
+         == processorPolyPatch::typeName
+        )
+        {
+            const processorPolyPatch& procPatch =
+                refCast<const processorPolyPatch>
+                (
+                    mesh().boundaryMesh()[patchI]
+                );
+
+            const labelList& meshPoints = procPatch.meshPoints();
 
             labelList ngbPatchPoints;
             labelListList ngbPatchPointFaces;
@@ -4002,6 +4022,19 @@ bool newLeastSquaresVolPointInterpolation::updateMesh(const mapPolyMesh&) const
     return true;
 #endif
 }
+
+
+#ifdef FOAMEXTEND
+bool newLeastSquaresVolPointInterpolation::deleteObject() const
+{
+    // Not mesh().thisDb(): see leastSquaresReconstruction::deleteObject()
+    return db().checkOut
+    (
+        const_cast<newLeastSquaresVolPointInterpolation&>(*this)
+    );
+}
+#endif
+
 
 const labelListList& newLeastSquaresVolPointInterpolation::pointBndFaces() const
 {

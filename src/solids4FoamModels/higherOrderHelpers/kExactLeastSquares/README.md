@@ -17,17 +17,17 @@ and their roles in the reconstruction procedure.
 
 - `valueAtPoint()`
   - Evaluates a scalar or vector reconstruction associated with one cell at a
-    requested point $\boldsymbol{x}$.
+    requested point $$\boldsymbol{x}$$.
 - `cellValueCoeffsAtPoint()`
   - Constructs scalar coefficients that multiply the owner and stencil-cell
-    averages to obtain the reconstructed value at $\boldsymbol{x}$.
-  - It converts the derivative-coefficient rows stored for cell $P$ into scalar
+    averages to obtain the reconstructed value at $$\boldsymbol{x}$$.
+  - It converts the derivative-coefficient rows stored for cell $$P$$ into scalar
     value coefficients at the requested point $$\boldsymbol{x}$$.
 - `cellGradCoeffsAtPoint()`
   - Constructs vector coefficients that multiply stencil-minus-owner cell
     average differences to obtain the reconstructed gradient
     at $$\boldsymbol{x}$$.
-  - It converts the derivative-coefficient rows stored for cell $P$ into vector
+  - It converts the derivative-coefficient rows stored for cell $$P$$ into vector
     coefficients at the requested point $$\boldsymbol{x}$$.
 - `faceGradStencil()` and `makeFaceGradStencil()`
   - Lazily provide and construct the merged global-cell addressing required
@@ -38,16 +38,20 @@ and their roles in the reconstruction procedure.
 - `calcCellCoeffs()`
   - Solves the weighted k-exact least-squares systems and stores the
     cell-centred first-, second- and third-derivative coefficient rows.
+- `cellDerivatives()` and `gradAtPoint()`
+  - Evaluate the derivatives of every cell reconstruction at its cell centre,
+    and the gradient of one cell reconstruction at a point from them. Used by
+    `fGrad()` at internal and processor faces.
 
 ### General
 
-The derivation is presented for one scalar field component $u$. For the
+The derivation is presented for one scalar field component $$u$$. For the
 displacement field, the same reconstruction and the same geometrical
-coefficients are applied independently to $u_x$, $u_y$, and $u_z$.
+coefficients are applied independently to $$u_x$$, $$u_y$$, and $$u_z$$.
 
 ### Stored cell value
 
-The value stored in cell $P$ is the cell volume average
+The value stored in cell $$P$$ is the cell volume average
 
 $$
 \overline{u}_P
@@ -62,8 +66,8 @@ $$
 \overline{u}_P \neq u(\boldsymbol{x}_P).
 $$
 
-The polynomial $u_P^R(\boldsymbol{x})$ is the reconstruction associated
-with cell $P$. Introduce the coordinates relative to the centroid of $P$:
+The polynomial $$u_P^R(\boldsymbol{x})$$ is the reconstruction associated
+with cell $$P$$. Introduce the coordinates relative to the centroid of $$P$$:
 
 $$
 \boldsymbol{r}
@@ -77,7 +81,7 @@ r_y=y-y_P,
 r_z=z-z_P.
 $$
 
-The reconstruction is constructed so that its average over $P$ is exactly
+The reconstruction is constructed so that its average over $$P$$ is exactly
 the stored value:
 
 $$
@@ -89,8 +93,9 @@ $$
 
 ### Cell moments
 
-The volume-normalised central moments of cell $P$ are denoted by $M^P$.
+The volume-normalised central moments of cell $$P$$ are denoted by $$M^P$$.
 For example,
+
 $$
 M_{xx}^P
 =
@@ -112,7 +117,7 @@ M_{xxy}^P
 \int_{\Omega_P}r_x^2r_y\,\mathrm{d}\Omega.
 $$
 
-The first-order moments are zero because $\boldsymbol{x}_P$ is the volume
+The first-order moments are zero because $$\boldsymbol{x}_P$$ is the volume
 centroid:
 
 $$
@@ -128,6 +133,7 @@ error in this identity on a particular mesh.
 
 Using derivative components instead of compact second- and third-order
 derivative tensor notation, the reconstruction through third order is
+
 $$
 \begin{aligned}
 u_P^R(\boldsymbol{x})={}&\overline{u}_P
@@ -182,6 +188,7 @@ u_P^R(\boldsymbol{x})={}&\overline{u}_P
 $$
 
 or like this:
+
 $$
 \begin{aligned}
   u_P^R(\boldsymbol{x})={}&\overline{u}_P
@@ -201,6 +208,7 @@ $$
 $$
 
 The second-order derivative tensor contains all second derivatives:
+
 $$
 \boldsymbol{H}_P
 =
@@ -218,7 +226,7 @@ $$
 \qquad i,j,k\in\{x,y,z\}.
 $$
 
-The moment tensors and the compact notation $\boldsymbol{r}^{3}$ mean
+The moment tensors and the compact notation $$\boldsymbol{r}^{3}$$ mean
 
 $$
 \boldsymbol{M}^{(2)}_P
@@ -270,23 +278,24 @@ $$
 
 For the third-order tensors, the colon therefore denotes contraction over all
 three indices. Because the derivatives are symmetric, the sums contain three
-equal contributions for terms such as $u_{xxy,P}$ and six equal contributions
-for $u_{xyz,P}$. After multiplication by $1/6$, their factors in the explicit
-equation are consequently $1/2$ and $1$, respectively.
+equal contributions for terms such as $$u_{xxy,P}$$ and six equal contributions
+for $$u_{xyz,P}$$. After multiplication by $$1/6$$, their factors in the explicit
+equation are consequently $$1/2$$ and $$1$$, respectively.
 
-For $p=1$, only the first line is retained. For $p=2$, the linear and
-quadratic terms are retained. For $p=3$, all terms are retained. In a 2D
-case, every term containing $z$ is omitted.
+For $$p=1$$, only the first line is retained. For $$p=2$$, the linear and
+quadratic terms are retained. For $$p=3$$, all terms are retained. In a 2D
+case, every term containing $$z$$ is omitted.
 
 Every bracket containing a second- or third-order monomial has zero average
-over cell $P$. Consequently, the average of the complete reconstruction is
-exactly $\overline{u}_P$.
+over cell $$P$$. Consequently, the average of the complete reconstruction is
+exactly $$\overline{u}_P$$.
 
 ### Stencil-coefficient notation used in this README
 
-Uppercase $C$ denotes the geometry-dependent coefficients stored by the
-code. For stencil cell $N\in\mathcal{S}_P$, the derivative coefficients are
+Uppercase $$C$$ denotes the geometry-dependent coefficients stored by the
+code. For stencil cell $$N\in\mathcal{S}_P$$, the derivative coefficients are
 written as
+
 $$
 C_{x,N}^P,
 \quad
@@ -331,10 +340,10 @@ $$
 
 The same rule applies to every derivative component. In the code:
 
-- `cellGradCoeffs()` stores $C_{x,N}^P,C_{y,N}^P,C_{z,N}^P$, $$\to \mathbf{C}_x^P=(C_{x,N}^P,C_{y,N}^P,C_{z,N}^P)$$;
-- `cellSecondGradCoeffs()` stores $C_{xx,N}^P,C_{xy,N}^P,\ldots,C_{zz,N}^P$,
+- `cellGradCoeffs()` stores $$C_{x,N}^P,C_{y,N}^P,C_{z,N}^P$$, $$\to \mathbf{C}_x^P=(C_{x,N}^P,C_{y,N}^P,C_{z,N}^P)$$;
+- `cellSecondGradCoeffs()` stores $$C_{xx,N}^P,C_{xy,N}^P,\ldots,C_{zz,N}^P$$,
    $$\to \mathbf{C}_{xx}^P=(C_{xx,N}^P,C_{xy,N}^P,\ldots,C_{zz,N}^P)$$;
-- `cellThirdGradCoeffs()` stores $C_{xxx,N}^P,C_{xxy,N}^P,\ldots,C_{zzz,N}^P$ ,
+- `cellThirdGradCoeffs()` stores $$C_{xxx,N}^P,C_{xxy,N}^P,\ldots,C_{zzz,N}^P$$ ,
    $$\to \mathbf{C}_{xxx}^P=(C_{xxx,N}^P,C_{xxy,N}^P,\ldots,C_{zzz,N}^P)$$.
 
 ## `valueAtPoint`
@@ -381,7 +390,7 @@ call the templated `evaluateAtPoint()` function. `evaluateAtPoint()` then calls
 second- and third-derivative coefficient rows and the cell moments into scalar
 value coefficients at the requested point. `evaluateAtPoint()` multiplies
 these coefficients by the owner value and the stencil-cell values to obtain
-$u_P^R(\boldsymbol{x})$.
+$$u_P^R(\boldsymbol{x})$$.
 
 `valueAtPoint()` does not construct `grad()`, `secondGrad()` or `thirdGrad()`
 field objects over the complete mesh. However, on first use, it may construct
@@ -410,7 +419,8 @@ void kExactLeastSquares::cellValueCoeffsAtPoint
 ```
 
 This function does not use field values. It converts the derivative-coefficient
-rows stored for cell $P$ into scalar value coefficients at the requested point $$\boldsymbol{x}$$.
+rows stored for cell $$P$$ into scalar value coefficients at the requested point
+$$\boldsymbol{x}$$.
 
 Let
 
@@ -418,11 +428,11 @@ $$
 \boldsymbol{r}=\boldsymbol{x}-\boldsymbol{x}_P.
 $$
 
-For stencil cell $N\in\mathcal{S}_P$, the stored derivative coefficients are:
+For stencil cell $$N\in\mathcal{S}_P$$, the stored derivative coefficients are:
 
-- $\boldsymbol{C}_{x,N}^P$, the first-derivative coefficient vector;
-- $\boldsymbol{C}_{xx,N}^P$, the second-derivative coefficient tensor;
-- $\boldsymbol{C}_{xxx,N}^P$, the third-derivative coefficient tensor.
+- $$\boldsymbol{C}_{x,N}^P$$, the first-derivative coefficient vector;
+- $$\boldsymbol{C}_{xx,N}^P$$, the second-derivative coefficient tensor;
+- $$\boldsymbol{C}_{xxx,N}^P$$, the third-derivative coefficient tensor.
 
 For example,
 
@@ -438,7 +448,7 @@ $$
 
 ### Value coefficient for stencil cell \(N\)
 
-The scalar coefficient multiplying the value stored in stencil cell $N$ is
+The scalar coefficient multiplying the value stored in stencil cell $$N$$ is
 
 $$
 \begin{aligned}
@@ -459,10 +469,10 @@ $$
 
 In the implementation:
 
-- `gradCoeffs[stencilI]` is $\boldsymbol{C}_{x,N}^P$;
-- `secondDerivativeCoeff` is $\boldsymbol{C}_{xx,N}^P$;
-- `thirdDerivativeCoeff` is $\boldsymbol{C}_{xxx,N}^P$;
-- `coeffs[stencilI]` receives the resulting $C_N^P(\boldsymbol{x})$.
+- `gradCoeffs[stencilI]` is $$\boldsymbol{C}_{x,N}^P$$;
+- `secondDerivativeCoeff` is $$\boldsymbol{C}_{xx,N}^P$$;
+- `thirdDerivativeCoeff` is $$\boldsymbol{C}_{xxx,N}^P$$;
+- `coeffs[stencilI]` receives the resulting $$C_N^P(\boldsymbol{x})$$.
 
 The moment-contraction helper functions calculate only the moment parts of the
 second- and third-order contributions. The corresponding point-dependent parts
@@ -526,7 +536,7 @@ $$
 $$
 
 entries. If the stencil ordering is
-$\mathcal{S}_P=[N_1,N_2,\ldots,N_n]$, the output ordering is
+$$\mathcal{S}_P=[N_1,N_2,\ldots,N_n]$$, the output ordering is
 
 $$
 \left[
@@ -538,7 +548,7 @@ C_P^P(\boldsymbol{x})
 \right].
 $$
 
-Thus, the first $n$ entries retain the stencil ordering and the last entry is
+Thus, the first $$n$$ entries retain the stencil ordering and the last entry is
 the owner coefficient. All coefficients are scalar, so the same list
 reconstructs a scalar field or each component of a vector field.
 
@@ -552,10 +562,10 @@ C_P^P(\boldsymbol{x})
 $$
 
 Consequently, a constant field is reconstructed exactly up to round-off. The
-individual stencil coefficients $C_N^P(\boldsymbol{x})$ are not generally zero;
+individual stencil coefficients $$C_N^P(\boldsymbol{x})$$ are not generally zero;
 constant preservation follows from the sum of all absolute coefficients being
 one, or equivalently from
-$\overline{u}_N-\overline{u}_P=0$ in the difference form.
+$$\overline{u}_N-\overline{u}_P=0$$ in the difference form.
 
 ### How the coefficients are used
 
@@ -585,8 +595,8 @@ void kExactLeastSquares::cellGradCoeffsAtPoint
 ```
 
 This function does not use field values. It converts the derivative-coefficient
-rows stored for cell $P$ into vector gradient coefficients at the requested
-point $\boldsymbol{x}$.
+rows stored for cell $$P$$ into vector gradient coefficients at the requested
+point $$\boldsymbol{x}$$.
 
 Let
 
@@ -595,7 +605,7 @@ $$
 $$
 
 Differentiating the cell reconstruction with respect to
-$\boldsymbol{x}$ gives
+$$\boldsymbol{x}$$ gives
 
 $$
 \begin{aligned}
@@ -608,12 +618,12 @@ $$
 $$
 
 The moment corrections do not appear in this equation because
-$\boldsymbol{M}_P^{(2)}$ and $\boldsymbol{M}_P^{(3)}$ are constant for cell
-$P$. Their derivatives with respect to $\boldsymbol{x}$ are zero.
+$$\boldsymbol{M}_P^{(2)}$$ and $$\boldsymbol{M}_P^{(3)}$$ are constant for cell
+$$P$$. Their derivatives with respect to $$\boldsymbol{x}$$ are zero.
 
 ### Gradient coefficient for stencil cell \(N\)
 
-For each stencil cell $N\in\mathcal{S}_P$, the function calculates
+For each stencil cell $$N\in\mathcal{S}_P$$, the function calculates
 
 $$
 \begin{aligned}
@@ -629,23 +639,23 @@ $$
 
 Here:
 
-- $\boldsymbol{C}_{x,N}^P$ is the first-derivative coefficient vector;
-- $\boldsymbol{C}_{xx,N}^P$ is the second-derivative coefficient tensor;
-- $\boldsymbol{C}_{xxx,N}^P$ is the third-derivative coefficient tensor;
-- $\boldsymbol{C}_N^P(\boldsymbol{x})$ is the resulting vector coefficient
-  for the gradient at $\boldsymbol{x}$.
+- $$\boldsymbol{C}_{x,N}^P$$ is the first-derivative coefficient vector;
+- $$\boldsymbol{C}_{xx,N}^P$$ is the second-derivative coefficient tensor;
+- $$\boldsymbol{C}_{xxx,N}^P$$ is the third-derivative coefficient tensor;
+- $$\boldsymbol{C}_N^P(\boldsymbol{x})$$ is the resulting vector coefficient
+  for the gradient at $$\boldsymbol{x}$$.
 
 In the implementation:
 
-- `gradCoeffs[cI]` is $\boldsymbol{C}_{x,N}^P$;
-- `(*secondGradCoeffsPtr)[cellI][cI] & r` evaluates $\boldsymbol{C}_{xx,N}^P\boldsymbol{\cdot}\boldsymbol{r}$;
-- `0.5*(((*thirdGradCoeffsPtr)[cellI][cI] & r) & r)` evaluates $\frac{1}{2}\boldsymbol{C}_{xxx,N}^P:
-  (\boldsymbol{r}\otimes\boldsymbol{r})$;
-- `coeffs[cI]` receives $\boldsymbol{C}_N^P(\boldsymbol{x})$.
+- `gradCoeffs[cI]` is $$\boldsymbol{C}_{x,N}^P$$;
+- `(*secondGradCoeffsPtr)[cellI][cI] & r` evaluates $$\boldsymbol{C}_{xx,N}^P\boldsymbol{\cdot}\boldsymbol{r}$$;
+- `0.5*(((*thirdGradCoeffsPtr)[cellI][cI] & r) & r)` evaluates $$\frac{1}{2}\boldsymbol{C}_{xxx,N}^P:
+  (\boldsymbol{r}\otimes\boldsymbol{r})$$;
+- `coeffs[cI]` receives $$\boldsymbol{C}_N^P(\boldsymbol{x})$$.
 
-For $p=1$, only the first-derivative coefficient is used, so the reconstructed
-gradient is constant inside cell $P$. For $p=2$, the second-derivative term
-makes the gradient linear in $\boldsymbol{r}$. For $p=3$, the third-derivative
+For $$p=1$$, only the first-derivative coefficient is used, so the reconstructed
+gradient is constant inside cell $$P$$. For $$p=2$$, the second-derivative term
+makes the gradient linear in $$\boldsymbol{r}$$. For $$p=3$$, the third-derivative
 term adds quadratic variation.
 
 ### Difference form
@@ -693,7 +703,7 @@ $$
 $$
 
 entries. If the stencil ordering is
-$\mathcal{S}_P=[N_1,N_2,\ldots,N_n]$, the output ordering is
+$$\mathcal{S}_P=[N_1,N_2,\ldots,N_n]$$, the output ordering is
 
 $$
 \left[
@@ -721,6 +731,7 @@ $$
 
 For displacement, the same operation is applied component-wise and produces
 the displacement-gradient tensor:
+
 $$
 \nabla\boldsymbol{D}_P^R(\boldsymbol{x})
 =
@@ -733,7 +744,7 @@ $$
 $$
 
 Although the helper accepts any point, it is intended for points inside or
-close to owner cell $P$, particularly face quadrature points.
+close to owner cell $$P$$, particularly face quadrature points.
 
 ## `faceGradStencil`
 
@@ -742,7 +753,7 @@ reconstruction stencil can contain cells owned by another processor.
 
 ### Grad stencil for internal faces
 
-For an internal face $f$ with owner cell $P$ and neighbour cell $N$,
+For an internal face $$f$$ with owner cell $$P$$ and neighbour cell $$N$$,
 `makeFaceGradStencil()` constructs
 
 $$
@@ -754,7 +765,7 @@ $$
 \cup\mathcal{S}_N.
 $$
 
-The global IDs of $P$ and $N$ are inserted explicitly, followed by all entries
+The global IDs of $$P$$ and $$N$$ are inserted explicitly, followed by all entries
 from the two cell stencils. A `labelHashSet` removes duplicate global IDs.
 The resulting IDs are sorted before storage, so the face-stencil ordering is
 deterministic but does not separately identify owner-side and neighbour-side
@@ -794,8 +805,8 @@ void kExactLeastSquares::calcCellCoeffs() const;
 The function fills:
 
 - `cellGradCoeffsPtr_` for every polynomial order;
-- `cellSecondGradCoeffsPtr_` when $p\ge2$;
-- `cellThirdGradCoeffsPtr_` when $p\ge3$.
+- `cellSecondGradCoeffsPtr_` when $$p\ge2$$;
+- `cellThirdGradCoeffsPtr_` when $$p\ge3$$.
 
 Each stored row follows the ordering of
 `stencil().cellsStencil()[cellI]`. The owner cell is not appended because the
@@ -827,7 +838,7 @@ $$
 #### How to read the multi-index notation
 
 The multi-index is only a compact bookkeeping notation. The three numbers
-$(i,j,k)$ are the powers of $r_x$, $r_y$ and $r_z$. The same three numbers
+$$(i,j,k)$$ are the powers of $$r_x$$, $$r_y$$ and $$r_z$$. The same three numbers
 also identify the derivative associated with that polynomial term:
 
 $$
@@ -842,15 +853,15 @@ $$
 
 Examples are:
 
-| $(i,j,k)$ | Polynomial term | Derivative | $i!j!k!$ |
+| $$(i,j,k)$$ | Polynomial term | Derivative | $$i!j!k!$$ |
 |---:|---:|---:|---:|
-| $(1,0,0)$ | $r_x$ | $u_x$ | 1 |
-| $(2,0,0)$ | $r_x^2$ | $u_{xx}$ | 2 |
-| $(1,1,0)$ | $r_xr_y$ | $u_{xy}$ | 1 |
-| $(2,1,0)$ | $r_x^2r_y$ | $u_{xxy}$ | 2 |
-| $(1,1,1)$ | $r_xr_yr_z$ | $u_{xyz}$ | 1 |
+| $$(1,0,0)$$ | $$r_x$$ | $$u_x$$ | 1 |
+| $$(2,0,0)$$ | $$r_x^2$$ | $$u_{xx}$$ | 2 |
+| $$(1,1,0)$$ | $$r_xr_y$$ | $$u_{xy}$$ | 1 |
+| $$(2,1,0)$$ | $$r_x^2r_y$$ | $$u_{xxy}$$ | 2 |
+| $$(1,1,1)$$ | $$r_xr_yr_z$$ | $$u_{xyz}$$ | 1 |
 
-For example, $\boldsymbol{\alpha}=(2,1,0)$ simply means:
+For example, $$\boldsymbol{\alpha}=(2,1,0)$$ simply means:
 
 $$
 \boldsymbol{r}^{\boldsymbol{\alpha}}=r_x^2r_y,
@@ -863,20 +874,20 @@ $$
 In practical terms, the polynomial basis is just the following list of terms.
 In 2D:
 
-- $p=1$: $r_x,\ r_y$;
-- $p=2$: add $r_x^2,\ r_xr_y,\ r_y^2$;
-- $p=3$: add $r_x^3,\ r_x^2r_y,\ r_xr_y^2,\ r_y^3$.
+- $$p=1$$: $$r_x,\ r_y$$;
+- $$p=2$$: add $$r_x^2,\ r_xr_y,\ r_y^2$$;
+- $$p=3$$: add $$r_x^3,\ r_x^2r_y,\ r_xr_y^2,\ r_y^3$$.
 
 In 3D:
 
-- $p=1$: $r_x,\ r_y,\ r_z$;
-- $p=2$: add $r_x^2,\ r_xr_y,\ r_xr_z,\ r_y^2,\ r_yr_z,\ r_z^2$;
-- $p=3$: add $r_x^3,\ r_x^2r_y,\ r_x^2r_z,\ r_xr_y^2,\$
-  $r_xr_yr_z,r_xr_z^2,\ r_y^3,\ r_y^2r_z,\ r_yr_z^2,\ r_z^3$.
+- $$p=1$$: $$r_x,\ r_y,\ r_z$$;
+- $$p=2$$: add $$r_x^2,\ r_xr_y,\ r_xr_z,\ r_y^2,\ r_yr_z,\ r_z^2$$;
+- $$p=3$$: add $$r_x^3,\ r_x^2r_y,\ r_x^2r_z,\ r_xr_y^2,
+  \ r_xr_yr_z,\ r_xr_z^2,\ r_y^3,\ r_y^2r_z,\ r_yr_z^2,\ r_z^3$$.
 
 These lists show only the monomial part of each basis function. The
 second- and third-order cell moments are still subtracted to make the basis
-mean-free over owner cell $P$.
+mean-free over owner cell $$P$$.
 
 `generateExponents()` generates all non-constant monomials satisfying
 
@@ -884,11 +895,11 @@ $$
 1\le|\boldsymbol{\alpha}|\le p.
 $$
 
-Each generated $(i,j,k)$ identifies one row of the least-squares matrix and
+Each generated $$(i,j,k)$$ identifies one row of the least-squares matrix and
 one derivative that will be reconstructed.
 
-Terms are grouped by total polynomial degree. In 2D, $k=0$ and all terms
-containing $z$ are omitted. The number of non-constant terms, returned by
+Terms are grouped by total polynomial degree. In 2D, $$k=0$$ and all terms
+containing $$z$$ are omitted. The number of non-constant terms, returned by
 `minNn()`, is
 
 $$
@@ -907,22 +918,22 @@ $$
 
 | Order | Number of 2D terms | Number of 3D terms |
 |---:|---:|---:|
-| $p=1$ | 2 | 3 |
-| $p=2$ | 5 | 9 |
-| $p=3$ | 9 | 19 |
+| $$p=1$$ | 2 | 3 |
+| $$p=2$$ | 5 | 9 |
+| $$p=3$$ | 9 | 19 |
 
 The constant monomial is excluded. Its coefficient is fixed by the requirement
-that the reconstruction average over owner cell $P$ equals
-$\overline{u}_P$.
+that the reconstruction average over owner cell $$P$$ equals
+$$\overline{u}_P$$.
 
 `rowOf()` returns the matrix row associated with a requested exponent
-$(i,j,k)$. `calcDerivativeRows()` records the rows required to construct the
+$$(i,j,k)$$. `calcDerivativeRows()` records the rows required to construct the
 second- and third-derivative tensors. Consequently, the code does not depend on
 manually assumed row positions.
 
 #### Cell-average equations
 
-The mean-free reconstruction associated with owner cell $P$ can be written as
+The mean-free reconstruction associated with owner cell $$P$$ can be written as
 
 $$
 u_P^R(\boldsymbol{x})
@@ -957,8 +968,8 @@ M_P^{\boldsymbol{\alpha}}
 \boldsymbol{r}^{\boldsymbol{\alpha}}\,\mathrm{d}\Omega.
 $$
 
-For stencil cell $N$, take the volume average of this reconstruction over
-$\Omega_N$ and subtract the owner-cell average:
+For stencil cell $$N$$, take the volume average of this reconstruction over
+$$\Omega_N$$ and subtract the owner-cell average:
 
 $$
 \overline{u}_N-\overline{u}_P
@@ -989,8 +1000,8 @@ $$
 \boldsymbol{r}^{\boldsymbol{\alpha}}\,\mathrm{d}\Omega
 $$
 
-denotes an average over stencil cell $N$, but $\boldsymbol{r}$ is still
-measured from the owner centroid $\boldsymbol{x}_P$. This distinction is why
+denotes an average over stencil cell $$N$$, but $$\boldsymbol{r}$$ is still
+measured from the owner centroid $$\boldsymbol{x}_P$$. This distinction is why
 both the neighbour-cell centre offset and the neighbour central moments are
 needed.
 
@@ -1008,7 +1019,7 @@ $$
 \boldsymbol{x}-\boldsymbol{x}_N.
 $$
 
-Inside cell $N$,
+Inside cell $$N$$,
 
 $$
 \boldsymbol{r}
@@ -1018,8 +1029,8 @@ $$
 
 This change of origin is the exact place where the binomial expansion is
 needed. The reconstruction polynomial uses coordinates measured from
-$\boldsymbol{x}_P$, but the moments of cell $N$ are stored using coordinates
-measured from $\boldsymbol{x}_N$. The binomial expansion converts between
+$$\boldsymbol{x}_P$$, but the moments of cell $$N$$ are stored using coordinates
+measured from $$\boldsymbol{x}_N$$. The binomial expansion converts between
 these two coordinate systems.
 
 For a linear term,
@@ -1035,7 +1046,7 @@ d_{PN,x}+\left\langle\xi_{N,x}\right\rangle_N
 \end{aligned}
 $$
 
-because the first central moment $\left\langle\xi_{N,x}\right\rangle_N$ is zero.
+because the first central moment $$\left\langle\xi_{N,x}\right\rangle_N$$ is zero.
 
 For a pure quadratic term,
 
@@ -1084,10 +1095,10 @@ d_{PN,x}^2d_{PN,y}
 $$
 
 The code must perform the same expansion for every combination of powers
-$(i,j,k)$. This is why `averageMonomial()` contains one loop for each
+$$(i,j,k)$$. This is why `averageMonomial()` contains one loop for each
 coordinate direction.
 
-Applying the binomial expansion independently in the $x$, $y$ and $z$
+Applying the binomial expansion independently in the $$x$$, $$y$$ and $$z$$
 directions gives
 
 $$
@@ -1111,26 +1122,26 @@ $$
 
 This equation explains the three nested loops in `averageMonomial()`:
 
-- index $a$ expands the power in the $x$ direction;
-- index $b$ expands the power in the $y$ direction;
-- index $c$ expands the power in the $z$ direction.
+- index $$a$$ expands the power in the $$x$$ direction;
+- index $$b$$ expands the power in the $$y$$ direction;
+- index $$c$$ expands the power in the $$z$$ direction.
 
-For the owner cell, $\boldsymbol{d}_{PP}=\boldsymbol{0}$, so every term of
+For the owner cell, $$\boldsymbol{d}_{PP}=\boldsymbol{0}$$, so every term of
 the sum except the last one vanishes and the owner-cell average is the
-central moment $M_P^{(i,j,k)}$ itself. `calcCellCoeffs()` therefore stores
+central moment $$M_P^{(i,j,k)}$$ itself. `calcCellCoeffs()` therefore stores
 the owner-cell averages once per cell, before the stencil loop, directly from
 `centralMoment()`. For each stencil cell and each polynomial term it then
-calls `averageMonomial()` once, with cell $N$ and $\boldsymbol{d}_{PN}$, to
+calls `averageMonomial()` once, with cell $$N$$ and $$\boldsymbol{d}_{PN}$$, to
 calculate the neighbour-cell average.
 
 The difference between the neighbour-cell average and the stored owner-cell
-average becomes one entry of the matrix $\boldsymbol{Q}_P$ after
+average becomes one entry of the matrix $$\boldsymbol{Q}_P$$ after
 division by the distance scaling and factorial.
 
 #### Complete 2D quadratic example
 
-For $p=2$ in 2D, the cell-average equation associated with one stencil cell
-$N$ is
+For $$p=2$$ in 2D, the cell-average equation associated with one stencil cell
+$$N$$ is
 
 $$
 \begin{aligned}
@@ -1157,7 +1168,7 @@ d_{PN,y}^2+M_{yy}^N-M_{yy}^P
 $$
 
 This is the explicit, non-multi-index form of one least-squares equation.
-The corresponding column of the matrix $\boldsymbol{Q}_P$ is
+The corresponding column of the matrix $$\boldsymbol{Q}_P$$ is
 
 $$
 \boldsymbol{Q}_{P,\cdot N}
@@ -1200,13 +1211,13 @@ $$
 $$
 
 reproduces the complete equation for
-$\overline{u}_N-\overline{u}_P$ above. Every additional stencil cell supplies
-another column of $\boldsymbol{Q}_P$, or equivalently another equation in the
-least-squares system. For $p=3$, the procedure is identical, but the cubic
+$$\overline{u}_N-\overline{u}_P$$ above. Every additional stencil cell supplies
+another column of $$\boldsymbol{Q}_P$$, or equivalently another equation in the
+least-squares system. For $$p=3$$, the procedure is identical, but the cubic
 terms additionally use the third-order moments.
 
-For the owner cell, $\boldsymbol{d}_{PP}=\boldsymbol{0}$, so the owner-cell
-average is $M_P^{(i,j,k)}$ and is read from `centralMoment()` directly, as
+For the owner cell, $$\boldsymbol{d}_{PP}=\boldsymbol{0}$$, so the owner-cell
+average is $$M_P^{(i,j,k)}$$ and is read from `centralMoment()` directly, as
 described above. First-order central moments are set to zero because
 cell centres are volume centroids. Second- and third-order moments are read
 from `fvMeshQuadrature` and exchanged when a stencil contains remote cells.
@@ -1233,7 +1244,7 @@ h_P^{|\boldsymbol{\alpha}|}
 \left(D^{\boldsymbol{\alpha}}u\right)_P.
 $$
 
-For exponent row $\boldsymbol{\alpha}=(i,j,k)$ and stencil column $N$, the
+For exponent row $$\boldsymbol{\alpha}=(i,j,k)$$ and stencil column $$N$$, the
 matrix assembled in the code is
 
 $$
@@ -1267,14 +1278,14 @@ $$
 \overline{u}_N-\overline{u}_P.
 $$
 
-The code stores $\boldsymbol{Q}_P$ with $N_p$ rows and
-$N_n=|\mathcal{S}_P|$ columns. It requires
+The code stores $$\boldsymbol{Q}_P$$ with $$N_p$$ rows and
+$$N_n=|\mathcal{S}_P|$$ columns. It requires
 
 $$
 N_n\ge N_p.
 $$
 
-The factor $h_P^{|\boldsymbol{\alpha}|}$ makes the matrix rows associated with
+The factor $$h_P^{|\boldsymbol{\alpha}|}$$ makes the matrix rows associated with
 different derivative orders dimensionally comparable. The derivatives are
 unscaled again before their coefficients are stored.
 
@@ -1306,7 +1317,7 @@ $$
 \right\|_2.
 $$
 
-`QRSolve()` returns the matrix $\boldsymbol{A}_P$ such that
+`QRSolve()` returns the matrix $$\boldsymbol{A}_P$$ such that
 
 $$
 \boldsymbol{s}_P
@@ -1326,10 +1337,14 @@ not formed explicitly. If `calcConditionNumber` is enabled, the condition
 number of the square upper factor is calculated and written to the
 `cellConditionNumber` field.
 
+With the optional `adaptiveStencilCoeffs` dictionary, the cell stencils with a
+poor condition number estimate are enlarged before these systems are solved.
+See [`../adaptiveStencil/README.md`](../adaptiveStencil/README.md).
+
 #### Unscaling and storing derivative coefficients
 
-For derivative $\boldsymbol{\alpha}$, row $\boldsymbol{\alpha}$ of
-$\boldsymbol{A}_P$ gives
+For derivative $$\boldsymbol{\alpha}$$, row $$\boldsymbol{\alpha}$$ of
+$$\boldsymbol{A}_P$$ gives
 
 $$
 \left(D^{\boldsymbol{\alpha}}u\right)_P
@@ -1357,7 +1372,7 @@ h_P^{|\boldsymbol{\alpha}|}
 }.
 $$
 
-The first-derivative rows are divided by $h_P$ and stored as
+The first-derivative rows are divided by $$h_P$$ and stored as
 
 $$
 \boldsymbol{C}_{x,N}^P
@@ -1371,13 +1386,13 @@ $$
 
 in `cellGradCoeffsPtr_`.
 
-For $p\ge2$, the second-derivative rows are divided by $h_P^2$ and stored as
-the `symmTensor` $\boldsymbol{C}_{xx,N}^P$ in `cellSecondGradCoeffsPtr_`.
+For $$p\ge2$$, the second-derivative rows are divided by $$h_P^2$$ and stored as
+the `symmTensor` $$\boldsymbol{C}_{xx,N}^P$$ in `cellSecondGradCoeffsPtr_`.
 
-For $p\ge3$, the third-derivative rows are divided by $h_P^3$ and stored as
-the `symmTensor3rdOrder` $\boldsymbol{C}_{xxx,N}^P$ in `cellThirdGradCoeffsPtr_`.
+For $$p\ge3$$, the third-derivative rows are divided by $$h_P^3$$ and stored as
+the `symmTensor3rdOrder` $$\boldsymbol{C}_{xxx,N}^P$$ in `cellThirdGradCoeffsPtr_`.
 
-In 2D, every stored component containing a $z$ derivative is explicitly set
+In 2D, every stored component containing a $$z$$ derivative is explicitly set
 to zero. Each coefficient table has one row per local owner cell, and each row
 has exactly the size and ordering of that cell's stencil. No additional owner
 entry is stored.
@@ -1390,12 +1405,18 @@ operators.
 
 ## `calcFaceGradCoeffs`
 
-`calcFaceGradCoeffs()` constructs the geometry-dependent operators used by
-`fGrad()` to evaluate gradients at face quadrature points.
+`calcFaceGradCoeffs()` constructs the geometry-dependent operators that
+evaluate gradients at face quadrature points.
 
 ```cpp
-void kExactLeastSquares::calcFaceGradCoeffs() const;
+void kExactLeastSquares::calcFaceGradCoeffs(const bool internalFaces) const;
 ```
+
+`fGrad()` uses the coefficients of the boundary faces only, and builds them
+with `internalFaces` set to `false`. The internal-face coefficients are built
+only for `faceGradCoeffs()`, which the implicit high-order operators in
+`hofvm` use (see
+[Face gradients from cell derivatives](#face-gradients-from-cell-derivatives)).
 
 The function does not use values of the reconstructed field. It constructs and
 caches:
@@ -1410,9 +1431,9 @@ Internal face and fixed-value boundary faces require different constructions.
 
 ### Internal faces
 
-Consider an internal face $f$ with owner cell $P$, neighbour cell $R$, and
-quadrature point $\boldsymbol{x}_{f,q}$. A generic cell in either
-reconstruction stencil is denoted by $N$.
+Consider an internal face $$f$$ with owner cell $$P$$, neighbour cell $$R$$, and
+quadrature point $$\boldsymbol{x}_{f,q}$$. A generic cell in either
+reconstruction stencil is denoted by $$N$$.
 
 The owner-side reconstruction gives
 
@@ -1538,12 +1559,12 @@ so the face gradient of a constant field is zero.
 For each internal face:
 
 - `faceGradStencil()[faceI][stencilI]` stores the global cell ID;
-- `faceGradCoeffs()[faceI][qpI][stencilI]` stores the corresponding $\boldsymbol{C}_N^{f,q}$;
+- `faceGradCoeffs()[faceI][qpI][stencilI]` stores the corresponding $$\boldsymbol{C}_N^{f,q}$$;
 - the shared `stencilI` index associates each global cell with its coefficient.
 
 The owner-side and neighbour-side labels are needed only while constructing
-the operator. After the contributions have been merged, `fGrad()` only needs
-the global cell ID and its final coefficient.
+the operator. After the contributions have been merged, only the global cell
+ID and its final coefficient are needed.
 
 #### Why fixed-value boundary faces are different
 
@@ -1561,11 +1582,11 @@ $$
 \nabla u_P^R(\boldsymbol{x}_{f,q}).
 $$
 
-There is no factor $1/2$ because the prescribed boundary value is an
+There is no factor $$1/2$$ because the prescribed boundary value is an
 observation used to determine the owner polynomial, not a second gradient to
 be averaged with the owner gradient.
 
-For every owner cell $P$ touching a selected fixed-value patch, the function
+For every owner cell $$P$$ touching a selected fixed-value patch, the function
 collects all prescribed quadrature points on all selected faces of that cell.
 One address is stored as
 
@@ -1573,7 +1594,7 @@ One address is stored as
 {meshFaceID, quadraturePointID}
 ```
 
-Using all points belonging to $P$ means that a corner cell touching two
+Using all points belonging to $$P$$ means that a corner cell touching two
 fixed-value faces uses the prescribed data from both faces in the same
 reconstruction.
 
@@ -1586,8 +1607,9 @@ values. `fGrad()` obtains those values later through
 
 ### Boundary equations
 
-Let $c$ denote one prescribed boundary quadrature point with location
-$\boldsymbol{x}_c$ and prescribed value $u_c^D$. Define
+Let $$c$$ denote one prescribed boundary quadrature point with location
+$$\boldsymbol{x}_c$$ and prescribed value $$u_c^D$$. Define
+
 $$
 b_c
 =
@@ -1604,7 +1626,7 @@ D_{c\boldsymbol{\alpha}}
 s_{\boldsymbol{\alpha}}^P,
 $$
 
-where $\boldsymbol{s}_P$ is the scaled-derivative vector introduced in the
+where $$\boldsymbol{s}_P$$ is the scaled-derivative vector introduced in the
 `calcCellCoeffs()` section. The boundary matrix entry is
 
 $$
@@ -1655,7 +1677,7 @@ r_{c,x}u_{x,P}
 $$
 
 The left-hand side is known: it is the prescribed value at boundary point
-$c$ minus the stored average of owner cell $P$. The quantities multiplying the
+$$c$$ minus the stored average of owner cell $$P$$. The quantities multiplying the
 unknown derivatives form one boundary observation.
 
 The code solves for the scaled derivative vector
@@ -1702,22 +1724,23 @@ u_c^D-\overline{u}_P
 \boldsymbol{D}_{c,P}\boldsymbol{s}_P.
 $$
 
-The factors $1/2$ appear only for the pure second derivatives $u_{xx}$ and
-$u_{yy}$ because $2!=2$. The mixed derivative $u_{xy}$ has no factor $1/2$
-because its factorial denominator is $1!1!=1$.
+The factors $$1/2$$ appear only for the pure second derivatives $$u_{xx}$$ and
+$$u_{yy}$$ because $$2!=2$$. The mixed derivative $$u_{xy}$$ has no factor $$1/2$$
+because its factorial denominator is $$1!1!=1$$.
 
-In 3D, the same row additionally contains the $z$, $xz$, $yz$, and $zz$
+In 3D, the same row additionally contains the $$z$$, $$xz$$, $$yz$$, and $$zz$$
 terms.
 
 Every collected prescribed quadrature point supplies one row of
-$\boldsymbol{D}_P$ and one entry of the known-data vector
-$\boldsymbol{b}_P$.
+$$\boldsymbol{D}_P$$ and one entry of the known-data vector
+$$\boldsymbol{b}_P$$.
 
 #### Combined cell and boundary least-squares system
 
 The cell equations used in `calcCellCoeffs()` are rebuilt for the boundary
 cell. The prescribed boundary-point equations are then appended to them. The
 complete known-data vector is
+
 $$
 \boldsymbol{y}_P
 =
@@ -1728,9 +1751,10 @@ $$
 \end{bmatrix},
 $$
 
-where $\Delta\overline{\boldsymbol{u}}_P$ contains the stencil-cell average
-differences and $\boldsymbol{b}_P$ contains the prescribed boundary-value
+where $$\Delta\overline{\boldsymbol{u}}_P$$ contains the stencil-cell average
+differences and $$\boldsymbol{b}_P$$ contains the prescribed boundary-value
 differences. The combined polynomial matrix and weight matrix are
+
 $$
 \boldsymbol{Q}_P^{\mathrm{aug}}
 =
@@ -1753,8 +1777,8 @@ $$
 \end{bmatrix}.
 $$
 
-The first $N_n$ columns of $\boldsymbol{Q}_P^{\mathrm{aug}}$ represent
-stencil-cell average equations. The following $N_c$ columns represent
+The first $$N_n$$ columns of $$\boldsymbol{Q}_P^{\mathrm{aug}}$$ represent
+stencil-cell average equations. The following $$N_c$$ columns represent
 prescribed boundary-point equations. This column-oriented storage is the
 orientation expected by `QRSolve()`.
 
@@ -1780,7 +1804,7 @@ penalty is used. The same distance-based `weightFunction` is applied to both
 cell and boundary observations.
 
 `QRSolve()` directly calculates the combined coefficient matrix
-$\boldsymbol{A}_P^{\mathrm{aug}}$. The scaled derivatives are therefore
+$$\boldsymbol{A}_P^{\mathrm{aug}}$$. The scaled derivatives are therefore
 
 $$
 \boldsymbol{s}_P
@@ -1791,6 +1815,7 @@ $$
 
 The implementation uses a weighted QR decomposition. Splitting
 the columns according to their input data gives
+
 $$
 \boldsymbol{A}_P^{\mathrm{aug}}
 =
@@ -1806,8 +1831,8 @@ the prescribed boundary-value differences.
 
 #### Gradient evaluation at a boundary quadrature point
 
-For every target quadrature point $\boldsymbol{x}_{f,q}$, the matrix
-$\boldsymbol{L}_{f,q}$ differentiates the scaled mean-free polynomial:
+For every target quadrature point $$\boldsymbol{x}_{f,q}$$, the matrix
+$$\boldsymbol{L}_{f,q}$$ differentiates the scaled mean-free polynomial:
 
 $$
 \nabla u_P^R(\boldsymbol{x}_{f,q})
@@ -1823,8 +1848,8 @@ $$
 \boldsymbol{L}_{f,q}\boldsymbol{A}_P^{\mathrm{aug}}.
 $$
 
-This matrix is named `gradientMap` in the code. Its first $N_n$ columns
-multiply stencil-cell differences, and its following $N_c$ columns multiply
+This matrix is named `gradientMap` in the code. Its first $$N_n$$ columns
+multiply stencil-cell differences, and its following $$N_c$$ columns multiply
 prescribed boundary-value differences.
 
 Before conversion to absolute values, the gradient is
@@ -1916,3 +1941,136 @@ Boundary patches not selected by `includePatchInStencils_` are not processed
 by this boundary augmentation. Processor-face gradients are handled
 separately in `fGrad()` by exchanging the two one-sided reconstructed
 gradients and averaging them.
+
+## Face gradients from cell derivatives
+
+`fGrad()` evaluates the gradient at internal-face and processor-face
+quadrature points without the merged internal-face coefficients
+$$\boldsymbol{C}_N^{f,q}$$ of `calcFaceGradCoeffs()`. It first evaluates the
+derivatives of every cell reconstruction at its cell centre, and then
+evaluates the owner-side and neighbour-side gradients at each quadrature point
+from these derivatives.
+
+This gives the same face gradient as the merged coefficients, up to
+round-off, because both evaluate the same two one-sided reconstructions, in a
+different order. The internal-face coefficients are not stored for `fGrad()`,
+and the work per quadrature point does not depend on the size of the merged
+face stencil.
+
+### `cellDerivatives`
+
+```cpp
+template<class Type>
+void cellLeastSquares::cellDerivatives
+(
+    const UList<Type>& vfI,
+    const List<Field<Type>>& remoteField,
+    Field<typename outerProduct<vector, Type>::type>& cellGrad,
+    List<symmTensor>& cellSecondGrad,
+    List<symmTensor3rdOrder>& cellThirdGrad
+) const;
+```
+
+For every local cell $$P$$, the function applies the stored derivative
+coefficients of `calcCellCoeffs()` to the field values:
+
+$$
+(\nabla u)_P
+=
+\sum_{N\in\mathcal{S}_P}
+\boldsymbol{C}_{x,N}^P
+\left(\overline{u}_N-\overline{u}_P\right),
+$$
+
+$$
+(\nabla\nabla u)_P
+=
+\sum_{N\in\mathcal{S}_P}
+\boldsymbol{C}_{xx,N}^P
+\left(\overline{u}_N-\overline{u}_P\right),
+$$
+
+$$
+(\nabla\nabla\nabla u)_P
+=
+\sum_{N\in\mathcal{S}_P}
+\boldsymbol{C}_{xxx,N}^P
+\left(\overline{u}_N-\overline{u}_P\right).
+$$
+
+Values of stencil cells on other processors are taken from `remoteField`,
+which `fGrad()` exchanges once before the call.
+
+In the implementation:
+
+- `cellGrad[cellI]` is $$(\nabla u)_P$$; for a vector field it is the
+  gradient tensor;
+- `cellSecondGrad[nCmpt*cellI + cmpt]` is $$(\nabla\nabla u)_P$$ of field
+  component `cmpt`, where `nCmpt` is the number of field components;
+- `cellThirdGrad[nCmpt*cellI + cmpt]` is $$(\nabla\nabla\nabla u)_P$$ of field
+  component `cmpt`.
+
+`cellSecondGrad` is empty for $$p=1$$, and `cellThirdGrad` is empty for $$p<3$$.
+
+### `gradAtPoint`
+
+```cpp
+template<class Type>
+inline typename outerProduct<vector, Type>::type
+cellLeastSquares::gradAtPoint
+(
+    const label cellI,
+    const point& x,
+    const Field<typename outerProduct<vector, Type>::type>& cellGrad,
+    const List<symmTensor>& cellSecondGrad,
+    const List<symmTensor3rdOrder>& cellThirdGrad
+) const;
+```
+
+With $$\boldsymbol{r}=\boldsymbol{x}-\boldsymbol{x}_P$$, the function returns
+the gradient of the reconstruction of cell $$P$$ at $$\boldsymbol{x}$$:
+
+$$
+\nabla u_P^R(\boldsymbol{x})
+=
+(\nabla u)_P
++(\nabla\nabla u)_P\mathbin{\boldsymbol{\cdot}}\boldsymbol{r}
++\frac{1}{2}
+(\nabla\nabla\nabla u)_P:
+\left(\boldsymbol{r}\otimes\boldsymbol{r}\right).
+$$
+
+This is the equation of `cellGradCoeffsAtPoint()` with the field values
+already applied. Inserting the sums of `cellDerivatives` gives
+
+$$
+\nabla u_P^R(\boldsymbol{x})
+=
+\sum_{N\in\mathcal{S}_P}
+\boldsymbol{C}_N^P(\boldsymbol{x})
+\left(\overline{u}_N-\overline{u}_P\right),
+$$
+
+which is the owner-side reconstruction used for the internal-face
+coefficients.
+
+### Use in `fGrad`
+
+- Internal face $$f$$ with owner $$P$$ and neighbour $$R$$: the gradient at
+  $$\boldsymbol{x}_{f,q}$$ is
+  $$\frac{1}{2}\nabla u_P^R(\boldsymbol{x}_{f,q})
+  +\frac{1}{2}\nabla u_R^R(\boldsymbol{x}_{f,q})$$,
+  with both terms from `gradAtPoint()`.
+- Processor face: the owner-side gradient
+  $$\nabla u_P^R(\boldsymbol{x}_{f,q})$$ from `gradAtPoint()` is exchanged and
+  averaged with the gradient from the other processor. No additional
+  communication is needed.
+- Boundary faces use their stored coefficients. On fixed-value and symmetry
+  faces these coefficients also contain prescribed boundary values or
+  mirrored cells.
+
+For `fGrad()`, `makeFaceGradStencil()` and `calcFaceGradCoeffs()` are called
+with `internalFaces` set to `false` and leave the internal-face entries empty.
+`faceGradStencil()` and `faceGradCoeffs()`, which the implicit high-order
+operators in `hofvm` use, return the entries of all faces: if only the
+boundary faces were built, they are rebuilt with the internal faces.

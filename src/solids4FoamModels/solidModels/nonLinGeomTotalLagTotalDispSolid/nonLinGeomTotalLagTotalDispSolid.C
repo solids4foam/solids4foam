@@ -26,8 +26,8 @@ License
 #include "solidTractionFvPatchVectorField.H"
 #include "solidSpringDashpotFvPatchVectorField.H"
 #include "fixedDisplacementZeroShearFvPatchVectorField.H"
-#include "symmetryFvPatchFields.H"
-#include "slipFvPatchFields.H"
+#include "normalDisplacementZeroShearFvPatchVectorField.H"
+#include "basicSymmetryFvPatchFields.H"
 #include "compatibilityFunctions.H"
 #include "hofvm.H"
 
@@ -335,14 +335,69 @@ void nonLinGeomTotalLagTotalDispSolid::enforceTractionBoundaries
             const scalarField& magSfCurrentPatch =
                 magSfCurrent.boundaryField()[patchI];
 
-            // The spring and dashpot act per unit reference area
-            forceP =
-                magSfCurrentPatch
-               *springPatch.springDashpotTraction
+            const vectorField& nPatch = nCurrent.boundaryField()[patchI];
+
+            if (highOrderResidual())
+            {
+                // The face quadrature weights include the reference face
+                // area, which the spring and dashpot act on. The additional
+                // traction and pressure act on the current area, and are
+                // treated as for solidTraction
+                auto& faceQuadWeights = compactListListCRef
                 (
-                    nCurrent.boundaryField()[patchI],
-                    D.mesh().boundary()[patchI].magSf()/magSfCurrentPatch
+                    displacementLeastSquares().quadrature().faceQuadWeights()
                 );
+                auto& faceGradD = compactListListCRef(gradDQuad());
+
+                autoPtr<CompactListList<vector>> springTractionPtr
+                (
+                    springPatch.springDashpotTractionQuadrature()
+                );
+                auto& springTraction =
+                    compactListListCRef(springTractionPtr());
+
+                const vectorField& addedTraction = springPatch.traction();
+                const scalarField& pressure = springPatch.pressure();
+
+                const vectorField nRef
+                (
+                    mesh().boundary()[patchI].Sf()
+                   /mesh().boundary()[patchI].magSf()
+                );
+                const label start = mesh().boundaryMesh()[patchI].start();
+
+                forAll(forceP, faceI)
+                {
+                    const label faceID = start + faceI;
+
+                    forceP[faceI] =
+                       -pressure[faceI]*nPatch[faceI]*magSfCurrentPatch[faceI];
+
+                    forAll(faceQuadWeights[faceID], pointI)
+                    {
+                        const tensor F(I + faceGradD[faceID][pointI].T());
+                        const vector areaMap(cof(F) & nRef[faceI]);
+
+                        forceP[faceI] +=
+                            faceQuadWeights[faceID][pointI]
+                           *(
+                                springTraction[faceI][pointI]
+                              + mag(areaMap)*addedTraction[faceI]
+                            );
+                    }
+                }
+            }
+            else
+            {
+                // The spring and dashpot act per unit reference area
+                forceP =
+                    magSfCurrentPatch
+                   *springPatch.springDashpotTraction
+                    (
+                        nPatch,
+                        D.mesh().boundary()[patchI].magSf()/magSfCurrentPatch
+                    );
+            }
         }
         else if
         (
@@ -350,16 +405,18 @@ void nonLinGeomTotalLagTotalDispSolid::enforceTractionBoundaries
             (
                 D.boundaryField()[patchI]
             )
-         || isA<symmetryFvPatchVectorField>
+         || isA<normalDisplacementZeroShearFvPatchVectorField>
             (
                 D.boundaryField()[patchI]
             )
-         || isA<slipFvPatchVectorField>
+         || isA<basicSymmetryFvPatchVectorField>
             (
                 D.boundaryField()[patchI]
             )
         )
         {
+            // basicSymmetry covers symmetry, symmetryPlane, solidSymmetry and
+            // slip patches
             const vectorField& nPatch = nCurrent.boundaryField()[patchI];
 
             // Set shear traction to zero
@@ -496,7 +553,7 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveImplicitSegregated()
         solidModel::setCellDisps(DEqn);
 
         // Solve the linear system and store the residual
-        currentResidualNorm = mag(DEqn.solve().initialResidual());
+        currentResidualNorm = solveResidualNorm(DEqn);
 
         // Norm of the solution correction
         deltaXNorm =
@@ -696,6 +753,19 @@ bool nonLinGeomTotalLagTotalDispSolid::evolveSnes()
         // Calculate the cell centre stress using run-time selectable
         // mechanical law
         correctStress();
+
+        // solidSpringDashpot builds its boundary value from the stress, which
+        // the high-order residual does not update, so evaluate it again. The
+        // residual does not use this value; the output and pointD do
+        forAll(D().boundaryField(), patchI)
+        {
+            fvPatchVectorField& DP = boundaryFieldRef(D())[patchI];
+
+            if (isA<solidSpringDashpotFvPatchVectorField>(DP))
+            {
+                DP.evaluate();
+            }
+        }
     }
 
     // Interpolate cell displacements to vertices
@@ -759,6 +829,8 @@ void Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::correctStress()
             volumetricResponse()
         );
 
+        solveImplicitGradientFields();
+
         return;
     }
 
@@ -782,6 +854,8 @@ void Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::correctStress()
 
         addSmoothedHydrostaticStress(sigma(), impK_, &J_);
 
+        solveImplicitGradientFields();
+
         return;
     }
 
@@ -796,6 +870,8 @@ void Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::correctStress()
         mesh().time().deltaTValue(),
         sigma()
     );
+
+    solveImplicitGradientFields();
 }
 
 
@@ -826,6 +902,35 @@ void Foam::solidModels::nonLinGeomTotalLagTotalDispSolid::correctStressQuad()
         mesh().time().deltaTValue(),
         sigmaQuad()
     );
+
+    // The neighbour side of the material interfaces, each point evaluated
+    // by the face neighbour's law with its own kinematics
+    if (materialInterfaceQuad())
+    {
+        quadDeformationGradient(gradDQuadNei(), FQuadNeiPtr_);
+        quadInverseAndJacobian(FQuadNeiPtr_(), FinvQuadNeiPtr_, JQuadNeiPtr_);
+
+        quadDeformationGradient(gradDQuadNei0(), FQuadNei0Ptr_);
+        quadInverseAndJacobian
+        (
+            FQuadNei0Ptr_(),
+            FinvQuadNei0Ptr_,
+            JQuadNei0Ptr_
+        );
+
+        mechanicalManager().updateStressFiniteStrain
+        (
+            interfaceNeighbourTopology(),
+            FQuadNeiPtr_().m(),
+            FQuadNei0Ptr_().m(),
+            FinvQuadNeiPtr_().m(),
+            FinvQuadNei0Ptr_().m(),
+            JQuadNeiPtr_().m(),
+            JQuadNei0Ptr_().m(),
+            mesh().time().deltaTValue(),
+            sigmaQuadNei().m()
+        );
+    }
 }
 
 
@@ -1157,6 +1262,13 @@ nonLinGeomTotalLagTotalDispSolid::nonLinGeomTotalLagTotalDispSolid
             << exit(FatalIOError);
     }
 
+    // The two sides of a material interface are held together by the
+    // stabilisation, with the series stiffness of the two materials
+    if (materialInterfaceQuad())
+    {
+        interfaceSeriesStiffness(impKf_, impK_);
+    }
+
     // Force all required old-time fields to be created
     fvm::d2dt2(D());
 
@@ -1365,12 +1477,6 @@ bool nonLinGeomTotalLagTotalDispSolid::evolve()
     {
         return evolveSnes();
     }
-    // else if (solutionAlg() == solutionAlgorithm::IMPLICIT_COUPLED)
-    // {
-    //     // Not yet implmented, although coupledUnsLinGeomLinearElasticSolid
-    //     // could be combined with PETSc to achieve this.. todo!
-    //     return evolveImplicitCoupled();
-    // }
     else if (solutionAlg() == solutionAlgorithm::IMPLICIT_SEGREGATED)
     {
         return evolveImplicitSegregated();
@@ -1410,6 +1516,8 @@ label nonLinGeomTotalLagTotalDispSolid::initialiseJacobian(Mat& jac)
 {
     if (highOrderJacobian())
     {
+        checkHighOrderMaterials();
+
         return hofvm::initialiseJacobian
         (
             jac,
@@ -1490,6 +1598,11 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
 
         // Update gradient of displacement at face quadrature points
         gradQuad(D, gradDQuad());
+
+        if (materialInterfaceQuad())
+        {
+            gradQuadInterfaceNeighbour(D, gradDQuadNei());
+        }
     }
     else
     {
@@ -1568,15 +1681,7 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
         // Compute the positive face-interpolated reciprocal of the approximate
         // momentum equation diagonal. This is the solid analogue of rAUf in
         // pressure-velocity coupling and has units of [Pa].
-        {
-            fvVectorMatrix approxMomJ
-            (
-                fvm::laplacian(impKf_, D, "laplacian(DD,D)")
-              - rho()*fvm::d2dt2(D)
-            );
-            approxMomJ.relax();
-            rAUf() = -1.0/(fvc::interpolate(approxMomJ.A())*one);
-        }
+        updateRAUf(impKf_, D, "laplacian(DD,D)");
 
         // Calculate pressure equation residual. The pressure stands in for
         // the law's volumetric response, dU/dJ, which correctStress() has just
@@ -1627,6 +1732,23 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
         // integrating the first Piola-Kirchhoff stress over the face
         // quadrature points
         traction = hofvc::surfaceIntegrate(sigmaQuad(), gradDQuad(), mesh);
+
+        // On a material interface, the weighted mean of the two sides'
+        // nominal tractions
+        if (materialInterfaceQuad())
+        {
+            combineInterfaceTraction
+            (
+                traction,
+                hofvc::surfaceIntegrate
+                (
+                    sigmaQuadNei(),
+                    gradDQuadNei(),
+                    mesh
+                )(),
+                impK_
+            );
+        }
     }
 
     //fvc::div(J_*Finv_ & sigma(), "div(sigma)");
@@ -1639,6 +1761,13 @@ label nonLinGeomTotalLagTotalDispSolid::formResidual
     // change the converged answer
     updateMomentumStabilisation(D, gradD());
     traction += impKf_*momentumStabilisation().faceVector();
+
+    // On a material interface, the stronger stabilisation that holds the two
+    // sides together
+    if (materialInterfaceQuad())
+    {
+        addInterfaceStabilisation(traction, impKf_);
+    }
 
     // Calculate the force at the faces
     surfaceVectorField force
@@ -1772,15 +1901,7 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
             // Compute the positive face-interpolated reciprocal of the
             // approximate momentum equation diagonal (solid analogue of rAUf),
             // [Pa]
-            {
-                fvVectorMatrix approxMomJ
-                (
-                    fvm::laplacian(impKf_, D, "laplacian(DD,D)")
-                  - rho()*fvm::d2dt2(D)
-                );
-                approxMomJ.relax();
-                rAUf() = -1.0/(fvc::interpolate(approxMomJ.A())*one);
-            }
+            updateRAUf(impKf_, D, "laplacian(DD,D)");
 
             fvScalarMatrix approxPressureJ
             (
@@ -1858,7 +1979,8 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
             *this,
             reconstruction,
             D,
-            mu
+            mu,
+            materialInterfaceOwnerWeight()
         );
 
         hofvm::laplacianTransposeIntoPETScMatrix
@@ -1867,7 +1989,8 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
             *this,
             reconstruction,
             D,
-            mu
+            mu,
+            materialInterfaceOwnerWeight()
         );
 
         hofvm::laplacianTraceIntoPETScMatrix
@@ -1876,7 +1999,8 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
             *this,
             reconstruction,
             D,
-            lambda
+            lambda,
+            materialInterfaceOwnerWeight()
         );
 
         if (momentumStabilisation().supportsHighOrderResidual())
@@ -1888,7 +2012,8 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
                 reconstruction,
                 D,
                 impKf_,
-                momentumStabilisation().scaleFactor()
+                momentumStabilisation().scaleFactor(),
+                materialInterfaceStabMultiplier()
             );
         }
 
@@ -1901,6 +2026,11 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
         {
             transientJ -= dampingCoeff()*rho()*fvmDdtVectorCompat(D);
         }
+
+        // With highOrderResidual, the residual holds the cell averages of the
+        // inertia and damping terms. Keep their diagonal coefficients, so
+        // that the coupling to the stencil cells can be added below
+        const scalarField timeTermsDiag(transientJ.diag());
 
 #ifdef OPENFOAM_COM
         // Add the linearisation of the implicit fvOptions terms (Sp*D) in the
@@ -1916,6 +2046,16 @@ label nonLinGeomTotalLagTotalDispSolid::formJacobian
         (
             transientJ, jac, 0, 0, solidModel::twoD() ? 2 : 3
         );
+
+        // Without highOrderResidual, the residual has the cell-centre values
+        // of these terms, so the diagonal coefficients above are complete
+        if (highOrderResidual())
+        {
+            hofvm::cellAverageIntoPETScMatrix
+            (
+                jac, *this, reconstruction, timeTermsDiag
+            );
+        }
     }
     else
     {

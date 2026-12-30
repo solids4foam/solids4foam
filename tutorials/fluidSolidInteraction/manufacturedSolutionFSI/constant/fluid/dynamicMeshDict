@@ -20,6 +20,8 @@ dynamicFvMesh   dynamicMotionSolverFvMesh;
 
 motionSolver    displacementLaplacian;
 
-diffusivity     quadratic inverseDistance (interface);
+// With several OpenFOAM.com versions, inverseDistance is about 1/SMALL on the
+// interface faces, which stops the mesh motion solver after one iteration
+diffusivity     quadratic inverseFaceDistance (interface);
 
 // ************************************************************************* //

@@ -45,6 +45,8 @@ solvers
 
             snes_lag_preconditioner_persists true;
             snes_lag_preconditioner "-2";
+            snes_lag_jacobian_persists true;
+            snes_lag_jacobian "-2";
         }
     }
     pFinal

@@ -61,6 +61,7 @@ SourceFiles
 #include "tensorList.H"
 #include "symmTensor3rdOrder.H"
 #include "weightFunction.H"
+#include "adaptiveStencil.H"
 #include "fvMeshQuadrature.H"
 #include "compatibilityFunctions.H"
 #include "leastSquaresStencil.H"
@@ -108,6 +109,9 @@ private:
         //- Halo depth scaling used when building the stencil
         const scalar haloDepthScale_;
 
+        //- Scheme dictionary, from which the stencil reads its settings
+        const dictionary dict_;
+
         //- Weight function coefficients dictionary
         const dictionary weightFunctionCoeffs_;
 
@@ -118,6 +122,23 @@ private:
         //- Calculate the condition number field for cells and faces
         //  Very expensive but useful, use only for debugging purposes
         const Switch calcConditionNumber_;
+
+        //- Adaptive enlargement of poorly conditioned stencils
+        const adaptiveStencil adaptiveStencil_;
+
+        //- Extra cells requested for each face stencil by the adaptive
+        //  enlargement. Set once the stencils have been adapted and kept
+        //  when the stencils are cleared, so that the same enlargement is
+        //  applied when they are built again
+        mutable autoPtr<labelList> adaptedFaceExtraCellsPtr_;
+
+        //- Extra cells requested for each neighbour-side face stencil of the
+        //  material interfaces by the adaptive enlargement
+        mutable autoPtr<labelList> adaptedInterfaceNeighbourExtraCellsPtr_;
+
+        //- Extra cells requested for each cell stencil by the adaptive
+        //  enlargement
+        mutable autoPtr<labelList> adaptedCellExtraCellsPtr_;
 
         //- Cell centre interpolation coefficients
         mutable autoPtr<CompactListList<scalar>>  cellInterpCoeffsPtr_;
@@ -137,6 +158,12 @@ private:
         //- QR Gradient face Gauss points coefficients
         mutable autoPtr<List<CompactListList<vector>>> faceGradCoeffsPtr_;
 
+        //- Gradient coefficients at the face quadrature points of the
+        //  neighbour side of the material interfaces, over
+        //  stencil().interfaceNeighbourFacesStencil(); empty for other faces
+        mutable autoPtr<List<CompactListList<vector>>>
+            interfaceNeighbourFaceGradCoeffsPtr_;
+
         //- Cell condition number field of the least squares system
         mutable autoPtr<volScalarField> cellConditionNumberPtr_;
 
@@ -150,6 +177,10 @@ private:
         {
             Eigen::MatrixXd A;
             scalar cond = 0.0;
+
+            //- The least-squares system has lost rank. Checked only if the
+            //  stencils are adapted
+            bool rankDeficient = false;
         };
 
         struct derivativeRows
@@ -221,17 +252,56 @@ private:
         //- Make the cell and face stencil pointer
         void makeStencils() const;
 
+        //- Enlarge the face and cell stencils with a poor condition number
+        void adaptStencils() const;
+
+        //- Enlarge the stencils of one family with a poor condition number
+        //  and return the extra cells requested for them and the estimates
+        //  of the final stencils. If the extra cells are already decided,
+        //  they are applied as they are
+        void adaptStencilFamily
+        (
+            const leastSquaresStencil::stencilFamily family,
+            const word& stencilType,
+            const bool decided,
+            labelList& extraCells,
+            scalarField& estimate
+        ) const;
+
         //- Make the fvMeshQuadrature pointer
         void makeQuadrature() const;
 
         //- Make the weight function
         void makeWeightFunction() const;
 
-        //- Calculate interpolation coefficients for the cell centres
-        void calcCellCoeffs() const;
+        //- Calculate interpolation coefficients for the cell centres.
+        //  If conditioning is requested, only the condition number estimates
+        //  of the least-squares systems are calculated
+        void calcCellCoeffs
+        (
+            adaptiveStencil::conditioning* conditioningPtr = nullptr
+        ) const;
 
         //- Calculate interpolation coefficients for the faces quadrature points
         void calcFaceCoeffs() const;
+
+        //- Calculate the gradient coefficients at the face quadrature points
+        //  of the neighbour side of the material interfaces
+        void calcInterfaceNeighbourFaceCoeffs() const;
+
+        //- Calculate the gradient coefficients at the quadrature points of
+        //  every face with a non-empty stencil in faceStencils, optionally
+        //  writing the face condition number. If conditioning is requested,
+        //  only the condition number estimates of the least-squares systems
+        //  are calculated; the estimate for a face is the largest one of its
+        //  quadrature points
+        void calcFaceGradCoeffs
+        (
+            const CompactListList<label>& faceStencils,
+            List<CompactListList<vector>>& faceGradCoeffs,
+            const bool conditionNumber,
+            adaptiveStencil::conditioning* conditioningPtr = nullptr
+        ) const;
 
         //- Calculate value coefficients for one cell at a specified point
         //  Stencil-cell coefficients are followed by the owner coefficient
@@ -352,6 +422,16 @@ private:
         //- Return the face quadrature points gradient coefficients
         virtual const List<CompactListList<vector>>& faceGradCoeffs() const;
 
+        //- Neighbour-side interface face-gradient stencil, or nullptr with one
+        //  material
+        virtual const CompactListList<label>*
+        interfaceNeighbourFaceGradStencilPtr() const;
+
+        //- Neighbour-side interface face-gradient coefficients, or nullptr
+        //  with one material
+        virtual const List<CompactListList<vector>>*
+        interfaceNeighbourFaceGradCoeffsPtr() const;
+
         // Read-only access to the cell-centre coefficient tables. These allow
         // a solver to assemble its own high-order operators directly, rather
         // than going through the evaluation functions below. Row cellI is
@@ -424,6 +504,25 @@ private:
 
         //- Gradient of vector field at face quadrature points
         virtual void fGrad
+        (
+            const volVectorField& vf,
+            CompactListList<tensor>& result
+        ) const;
+
+        //- Gradient of field at the face quadrature points of the neighbour
+        //  side of the material interfaces. result has a row per face, sized
+        //  as the face's quadrature points for a face between two materials
+        //  and empty otherwise
+        template<class Type>
+        void fGradInterfaceNeighbour
+        (
+            const GeometricField<Type, fvPatchField, volMesh>& vf,
+            CompactListList<typename outerProduct<vector, Type>::type>& result
+        ) const;
+
+        //- Gradient of vector field at the face quadrature points of the
+        //  neighbour side of the material interfaces
+        virtual void fGradInterfaceNeighbour
         (
             const volVectorField& vf,
             CompactListList<tensor>& result

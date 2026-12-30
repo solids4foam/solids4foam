@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Opt-in verification of taylorCouetteFlow:
+#   ./Allverify [options]   the rigid rotation exactness check, then the
+#                           Taylor-Couette order studies with exact and with
+#                           rotating wall data
+#   ./Allverify --studies exactness|order|wall [options]
+#                           some of them
+# See scripts/taylor_couette_order_check.py --help for the options
+
+# The tutorial, and so its verification, runs on OpenFOAM.com only
+source solids4FoamScripts.sh
+solids4Foam::caseDoesNotRunWithFoamExtend
+solids4Foam::caseDoesNotRunWithOpenFOAMOrg
+
+# newtonIcoFluid needs PETSc, built with hypre for the pressure preconditioner
+solids4Foam::requirePetscWithHypreOrExitSilently
+
+set -euo pipefail
+
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "ERROR: python3 is required for taylorCouetteFlow verification." >&2
+    exit 2
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+exec python3 -u "${SCRIPT_DIR}/scripts/taylor_couette_order_check.py" "$@"

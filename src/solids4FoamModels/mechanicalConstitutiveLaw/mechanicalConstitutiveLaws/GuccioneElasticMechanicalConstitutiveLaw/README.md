@@ -143,7 +143,7 @@ The mixed formulation is chosen by the solid model, not by this dictionary.
 
 - `pressureDisplacement`, `impKcoeff`,
   `calculateStressInLocalCoordinateSystem`, `writeS0N0R` and `tangentEps` are
-  no longer read. They are not reported as errors, so remove them from
+  no longer read. They are ignored with a warning, so remove them from
   migrated cases. The local coordinate system variant of `Q` is gone.
 - `bulkModulus` is always required, including for
   `coupledPressureDisplacementSolid`, where the legacy law set it to `GREAT`.

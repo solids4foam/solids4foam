@@ -16,10 +16,12 @@ New `Make/options` files should include it using the repository-relative
 `SOLIDS4FOAM_ROOT`, following the existing build files.
 
 The `Make/options` of the utilities and boundary conditions inside tutorial
-cases search upwards from the case for the solids4foam root (one uses a
-relative path). They use `SOLIDS4FOAM_ROOT` from the environment instead when
-it is set, so that a copy of a case outside the solids4foam tree can still
-build them:
+cases search upwards from the case for the solids4foam root, unless
+`SOLIDS4FOAM_ROOT` is set in the environment. For a copy of a case outside the
+solids4foam tree, the installed `solids4FoamScripts.sh`, which the `Allrun`
+scripts source, sets it to the source tree that was built. The build stops with
+an error if the root is not found, e.g. when a library is built without
+`Allrun`; set it by hand then:
 
 ```bash
 export SOLIDS4FOAM_ROOT=/path/to/solids4foam

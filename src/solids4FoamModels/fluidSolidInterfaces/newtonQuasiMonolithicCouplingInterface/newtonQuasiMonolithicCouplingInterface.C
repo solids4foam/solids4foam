@@ -4497,7 +4497,12 @@ label newtonQuasiMonolithicCouplingInterface::formJacobian
 
             // Update the SNES to use Pmat_ for preconditioning
             Mat currentJac;
+#if PETSC_VERSION_GE(3, 21, 0)
             SNESJacobianFn *jacFunc;
+#else
+            // PETSc 3.20 and older have no SNESJacobianFn type
+            PetscErrorCode (*jacFunc)(SNES, Vec, Mat, Mat, void*);
+#endif
             void *jacCtx;
             CHKERRQ
             (

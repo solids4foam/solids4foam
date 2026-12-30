@@ -128,7 +128,7 @@ as the stress being small relative to Young's modulus or similar material
 properties. For example, if the Young's modulus is 200 GPa, then stresses of the
 order of 1 kPa are 8 orders of magnitude smaller and can be considered small in
 most cases. Similarly, if expected strains are in the order of 0.1 (10$$\%$$),
-then strains less than $10^{-9}$ can be considered small in most cases.
+then strains less than $$10^{-9}$$ can be considered small in most cases.
 
 Before examining the results, it is worth considering the effect of numerical
 errors in this case, i.e., discretisation, iteration, and round-off errors. As

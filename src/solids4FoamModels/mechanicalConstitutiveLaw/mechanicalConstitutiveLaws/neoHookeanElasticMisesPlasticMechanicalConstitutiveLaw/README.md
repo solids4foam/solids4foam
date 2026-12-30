@@ -75,10 +75,21 @@ from this law's dictionary. The number of rows decides the algorithm:
 | 3 or more | Nonlinear hardening | Local Newton iteration |
 
 For two rows, `Hp` is the slope between them and
-`DLambda = fTrial/(2*muBar*(1 + Hp/(3*muBar)))`. The Newton iteration uses a
+`DLambda = fTrial/(2*muBar*(1 + J*Hp/(3*muBar)))`. The Newton iteration uses a
 forward-difference derivative and stops when the correction, relative to the
 largest `mag(bEbarTrial)` over this law's points on all processors, falls
 below `NewtonLoopTol`; a warning is printed if `NewtonMaxIter` is reached.
+
+Outside the range of the table the yield stress is as `outOfBounds` sets it:
+constant with `clamp` or `warn`. The closed form for two rows does not hold
+there, so a step whose end it does not describe is returned by the Newton
+iteration, with the correction taken relative to `mag(bEbarTrial)` at the
+point. For two rows, the iteration keeps an interval that holds the solution
+and takes its midpoint where a Newton step leaves the interval or is too
+large, so that a steep table does not make it cycle. With `repeat` and a
+softening table the yield stress jumps upwards at the end of the table, so a
+step can have no solution; the iteration then warns that it does not converge,
+and the stress lies off the yield surface.
 
 ### Model options
 

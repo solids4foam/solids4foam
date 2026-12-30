@@ -77,7 +77,7 @@ and the regression test checks both against the same references.
 
 The vertical displacement of point A (on the top, wetted surface of the plate,
  at $$(4\,0\,0)$$ in the tutorial coordinates; the plate occupies
- $$-0.4 \le y \le 0$$) is recorded in `postProcessing/0/solidPointDisplacement_displacement.dat`
+ $$-0.4 \le y \le 0$$) is recorded in `postProcessing/0/solidPointDisplacement_pointDisp.dat`
  using a function object defined in `system/controlDict`. The forces acting
  on the fluid–solid interface are also recorded in
 `postProcessing/fluid/forces/0/force.dat` via the `forces` function object.
@@ -126,15 +126,15 @@ whereas the solids4foam prediction is $$-0.219\,\mathrm{m}$$.
 in the solid part at the final time step, from [1].  Mesh spacing  0.025 m**
 
 ![.](images/cavityFlexibleBottom-TukovicEtAl-displacement.png)
-**Figure 6: Displacement of point A and force at the plate
-as a funcion of cell size [1]**
+**Figure 7: Displacement of point A and force at the plate
+as a function of cell size [1]**
 
 ## Verification and Convergence Study
 
 The opt-in [`verification/`](verification/) directory holds a mesh study. It
 doubles the in-plane divisions
 of both meshes through the four spacings used in [1], runs each level to a
-steady response, and compares the steady displacement at $$(4, -1, 0.5)$$ and
+steady response, and compares the steady displacement of point A and
 the steady interface force with the published values:
 
 ```bash

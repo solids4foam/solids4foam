@@ -226,6 +226,15 @@ Foam::fileName Foam::mechanicalConstitutiveLawStateIO::globalCasePath
 }
 
 
+Foam::word Foam::mechanicalConstitutiveLawStateIO::restartTimeName
+(
+    const fvMesh& mesh
+)
+{
+    return mesh.time().timeName(mesh.time().startTime().value());
+}
+
+
 Foam::label Foam::mechanicalConstitutiveLawStateIO::serialCellCount
 (
     const string& note

@@ -55,7 +55,7 @@ the force.
 
 The two finer meshes of the original study, with 2 122 and 4 042 cells, are
 available in the
-[solids4foam tutorial archive](https://www.solids4foam.com/tutorials/archive/)
+[solids4foam tutorial archive](https://github.com/solids4foam/solids4foam.github.io/tree/master/tutorials/archive)
 ([medium](https://www.solids4foam.com/tutorials/archive/compressedSpheres-mediumMesh.tar.xz),
 [fine](https://www.solids4foam.com/tutorials/archive/compressedSpheres-fineMesh.tar.xz)).
 These meshes are stored with dimensions in mm, so after extracting one into

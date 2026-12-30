@@ -195,10 +195,12 @@ mass dominates its inertia and the coupling is very strong:
   it only passes the previous time step's converged residual),
   roughly the wall stiffness over the added mass divided by $$\Delta t^2$$;
   it must shrink with $$\Delta t^2$$ when the time step is refined;
-- `relMinSignificant 1e-2`, `qrSolveTolerance 1e-3` and
-  `reorthogonalizeCouplingColumns yes` filter and regularise the
-  least-squares update; without them round-off or a near-singular update
-  could tangle the fluid mesh;
+- `relMinSignificant 1e-2` drops the secant modes that are small relative to
+  the newest one, which otherwise let round-off blow up the least-squares
+  update;
+- `qrSolveTolerance 1e-3` and `reorthogonalizeCouplingColumns yes` guard the
+  least-squares update against nearly dependent secant modes; with the
+  settings of this tutorial no mode is below the tolerance;
 - `couplingReuse 0`: re-using the secant modes of previous time steps made
   the coupling diverge or stall on some meshes and platforms;
 - `outerCorrTolerance 1e-4`, relative to the largest interface displacement,
@@ -256,7 +258,10 @@ solves fail to converge with every preconditioner tried (see
 `verification/README.md`).
 
 `Allrun` builds the small `setPoiseuilleFlow` utility, which sets the initial
-Poiseuille flow in the fluid; `Allclean` removes its build files.
+Poiseuille flow in the fluid. The executable is kept in the case, in
+`setPoiseuilleFlow/bin`, so that copies of the case can run at the same time.
+`Allrun` stops if the utility does not build, does not run or does not set the
+fields; `Allclean` removes its build files.
 
 ## Expected results
 

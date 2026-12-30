@@ -1,0 +1,32 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      taylorCouetteProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// The cylinders of the taylorCouetteVelocity condition. The radii must match
+// system/blockMeshDict, and the pressure gradients in 0.orig/p are for these
+// values: recompute them if they change
+
+// Cylinder radii (m)
+innerRadius     0.5;
+outerRadius     1;
+
+// Cylinder angular velocities (rad/s), anticlockwise about the z axis
+innerOmega      1;
+outerOmega      0;
+
+// ************************************************************************* //

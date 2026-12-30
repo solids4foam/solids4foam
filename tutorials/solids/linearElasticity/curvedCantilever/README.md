@@ -60,7 +60,7 @@ $$
 =-\frac{P}{N}\left(r+\frac{a^2b^2}{r^3}-\frac{a^2+b^2}{r}\right)\cos (\theta).
 $$
 
-where $a$ is beam inner radius, $b$ is beam outer radius and $P$ is applied
+where $$a$$ is beam inner radius, $$b$$ is beam outer radius and $$P$$ is applied
 shear force.
 
 The analytical solution is generated alongside solution fields using the

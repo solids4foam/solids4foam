@@ -322,6 +322,28 @@ the specific solution algorithms:
   correction manner. These semi-coupled approaches are similar to the coupled
   approaches used in fluid solvers, e.g. `pUCoupledFoam` in foam-extend.
 
+### Under-Relaxation of the Segregated Approach
+
+The outer iterations can be under-relaxed in two ways in
+`system/fvSolution`:
+
+- `relaxationFactors/fields` relaxes the displacement after each solution of
+  the linear system.
+- `relaxationFactors/equations` relaxes the linear system itself. It adds to the
+  diagonal, so it can stabilise cases with contact.
+
+Prefer the first, and add the second only when a case does not converge without
+it. On OpenFOAM.com and OpenFOAM.org, an `equations` entry for `D` or `DD` with
+any factor, even `1`, also slows down the displacement components that a patch
+leaves free when it fixes only some of them, such as a symmetry plane or
+`fixedDisplacementZeroShear`. OpenFOAM's `fvMatrix::relax` adds the largest of
+the boundary coefficients to all components of the diagonal and removes only
+the smallest. The slowdown grows as the mesh is refined. In the first time step
+of the `stripFooting` tutorial with OpenFOAM v2606, a `D` equation factor of `1`
+needs 16 times as many outer iterations as no `equations` entry on a mesh of
+50 x 40 cells, 29 times on 100 x 80 and 53 times on 200 x 160. The converged
+solution is the same. foam-extend does not show this slowdown.
+
 ```note
 Most solid models in solids4foam are discretised using the cell-centred finite
  volume method; however, vertex-centred solid models are also available.
@@ -452,11 +474,6 @@ Known limitations, at the time of writing:
 - With the `backward` `d2dt2` scheme, a restart with a different `deltaT` has
   been reported to give different results from a continuous run
   ([#490](https://github.com/solids4foam/solids4foam/issues/490)).
-- The old-old levels `D_0_0` and `DD_0_0` are requested, but were found to
-  be missing from the time directories written by a continued run (OpenFOAM
-  v2412, `backward` `d2dt2`), so a further restart from those times starts
-  the `backward` scheme from incomplete old-time data
-  ([#555](https://github.com/solids4foam/solids4foam/issues/555)).
 - `nonLinGeomUpdatedLagSolid` does not reproduce a continuous run exactly, and
   with `highOrderResidual` it stops rather than continue a run
   ([#837](https://github.com/solids4foam/solids4foam/issues/837)); see its own

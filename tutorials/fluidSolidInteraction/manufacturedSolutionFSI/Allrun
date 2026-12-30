@@ -9,6 +9,7 @@ Usage: ./Allrun [coupling]
 
 coupling: aitken (default), Dirichlet-Neumann with Aitken relaxation
           robin,            Robin-Neumann with fixed relaxation
+          iqnils,           Dirichlet-Neumann with IQN-ILS
 
 The mesh and time step are set in system/caseParameters.
 EOF
@@ -22,7 +23,7 @@ fi
 COUPLING="${1:-aitken}"
 
 case "$COUPLING" in
-    aitken)
+    aitken|iqnils)
         INTERFACE=dirichletNeumann
         ;;
     robin)

@@ -204,4 +204,13 @@ bool Foam::pointPointLeastSquaresVectors::updateMesh
     return true;
 }
 
+
+#ifdef FOAMEXTEND
+bool Foam::pointPointLeastSquaresVectors::deleteObject() const
+{
+    // Not mesh().thisDb(): see leastSquaresReconstruction::deleteObject()
+    return db().checkOut(const_cast<pointPointLeastSquaresVectors&>(*this));
+}
+#endif
+
 // ************************************************************************* //

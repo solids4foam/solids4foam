@@ -59,6 +59,7 @@ SourceFiles
 #include "fvMatricesFwd.H"
 #include "PackedBoolList.H"
 #include "meshDual.H"
+#include "meshObjectsDeleter.H"
 #include "twoDPointCorrectorS4f.H"
 #include "checkConvergence.H"
 #include "boolIOList.H"
@@ -87,6 +88,7 @@ namespace Foam
 
 // Forward declaration
 class mechanicalConstitutiveLawManager;
+class integrationPointTopology;
 
 /*---------------------------------------------------------------------------* \
                            Class solidModel Declaration
@@ -124,6 +126,9 @@ private:
 
         //- Pointer to the mesh if we created it
         autoPtr<dynamicFvMesh> meshOwnerPtr_;
+
+        //- Deletes the mesh objects directly before the mesh, if we created it
+        meshObjectsDeleter meshObjectsDeleter_;
 
         //- Pointer to the mesh
         //  This always points to the mesh we use (owned or borrowed)
@@ -227,6 +232,34 @@ private:
         //  In use by high-order discretisation
         mutable autoPtr<CompactListList<symmTensor>> sigmaQuadPtr_;
 
+        //- The neighbour side of the material interfaces, with more than one
+        //  material: the displacement gradient, now and at the previous time
+        //  step, and the stress at the quadrature points of the faces between
+        //  two materials, each reconstructed from, and evaluated by, the face
+        //  neighbour's material. gradDQuad and sigmaQuad hold the owner side.
+        //  One row per face; only the rows of the interface faces are
+        //  non-empty
+        mutable autoPtr<CompactListList<tensor>> gradDQuadNeiPtr_;
+        mutable autoPtr<CompactListList<tensor>> gradDQuadNei0Ptr_;
+        mutable autoPtr<CompactListList<symmTensor>> sigmaQuadNeiPtr_;
+
+        //- With more than one material, the owner side's weight of each face
+        //  between two materials as the interface traction combines the two
+        //  sides (on a processor face, this processor's side), and the factor
+        //  by which the interface stabilisation scales the momentum
+        //  stabilisation of those faces. Filled by the residual and passed to
+        //  the high-order Jacobian; 0.5 and 1 on the other faces
+        mutable autoPtr<surfaceScalarField> materialInterfaceOwnerWeightPtr_;
+        mutable autoPtr<surfaceScalarField> materialInterfaceStabMultiplierPtr_;
+
+        //- The interfaceTractionWeighting of highOrderCoeffs, as an index
+        //  into the weightings, read on first use (-1 until then)
+        mutable label interfaceTractionWeighting_;
+
+        //- The interfaceStabilisationScaleFactor of highOrderCoeffs, read
+        //  and checked on first use (-1 until then)
+        mutable scalar interfaceStabilisationScale_;
+
         //- Time-step index used to determine when it is a new time-step
         mutable label curTimeIndex_;
 
@@ -249,6 +282,10 @@ private:
         //  Used as the stabilisation diffusivity in the pressure equation,
         //  analogous to rAUf in pressure-velocity coupling
         mutable autoPtr<surfaceScalarField> rAUfPtr_;
+
+        //- Leave the inertia out of rAUf, so that the pressure stabilisation
+        //  does not depend on the time step
+        const Switch timeStepIndependentPressureStabilisation_;
 
         //- Scale of the pressure unknown and pressure rows of the mixed
         //  PETSc system (setMixedPressureScale)
@@ -365,6 +402,10 @@ private:
             //- The law's volumetric response, dU/dJ, before smoothing
             autoPtr<volScalarField> smoothingVolumetricResponsePtr_;
 
+        //- The implicit-gradient fields the laws read, owned and solved by
+        //  the solid model. See solveImplicitGradientFields()
+        mutable PtrList<volScalarField> implicitGradientFields_;
+
 #ifdef OPENFOAM_COM
         //- fvOptions
         fv::options& fvOptions_;
@@ -432,6 +473,11 @@ private:
         //- Return a reference to setCellDisplacements
         const setCellDisplacements& setCellDisps() const;
 
+        //- Make the implicit-gradient fields the laws read, once the
+        //  framework is built and before any law is evaluated, so that the
+        //  first evaluation finds them
+        void makeImplicitGradientFields() const;
+
         //- Disallow default bitwise copy construct
         solidModel(const solidModel&);
 
@@ -487,12 +533,141 @@ protected:
 
         //- Displacement gradient at the face quadrature points.
         //
-        //  hofvc::fGrad() for one material; not implemented for more than one
+        //  hofvc::fGrad(). With more than one material the stencils keep to
+        //  one material, and a face between two materials is reconstructed
+        //  here from its owner's: see materialInterfaceQuad()
         void gradQuad
         (
             const volVectorField& D,
             CompactListList<tensor>& gradDQuad
         ) const;
+
+        // Material interfaces with the high-order face quadrature
+        //
+        //  With more than one material, a face between two materials is
+        //  evaluated from each side: the owner side in gradDQuad and
+        //  sigmaQuad, and the neighbour side in gradDQuadNei and sigmaQuadNei,
+        //  each reconstructed only from cells of its own material and
+        //  evaluated by its own law, with its own history. The face traction
+        //  is the weighted mean of the two sides' tractions
+        //  (combineInterfaceTraction), so that neither material is preferred
+        //  and the result does not depend on the order of the materials. The
+        //  two sides are held together by the momentum stabilisation, whose
+        //  stiffness on these faces is the series stiffness of the two
+        //  materials (interfaceSeriesStiffness), and whose scale factor on
+        //  these faces is interfaceStabilisationScaleFactor
+        //  (addInterfaceStabilisation). On a processor face each processor
+        //  evaluates its own side, as that face's owner, and the other
+        //  side's traction, stiffness and distance are exchanged across the
+        //  processor patch, so that both processors form the same, opposite,
+        //  traction
+
+            //- Is the high-order face quadrature used with more than one
+            //  material?
+            bool materialInterfaceQuad() const;
+
+            //- Refuse what is not supported with more than one material: the
+            //  high-order Jacobian, and the high-order face quadrature in a
+            //  model that does not evaluate both sides of the interfaces
+            void checkHighOrderMaterials() const;
+
+            //- Does this solid model evaluate the neighbour side of the
+            //  material interfaces? A model that does not is refused more
+            //  than one material with the high-order face quadrature
+            virtual bool supportsMaterialInterfaceQuad() const
+            {
+                return false;
+            }
+
+            //- Displacement gradient at the neighbour-side quadrature points
+            CompactListList<tensor>& gradDQuadNei() const;
+
+            //- Displacement gradient at the neighbour-side quadrature points,
+            //  at the previous time step
+            const CompactListList<tensor>& gradDQuadNei0() const;
+
+            //- Stress at the neighbour-side quadrature points
+            CompactListList<symmTensor>& sigmaQuadNei() const;
+
+            //- Calculate the displacement gradient at the neighbour-side
+            //  quadrature points
+            void gradQuadInterfaceNeighbour
+            (
+                const volVectorField& D,
+                CompactListList<tensor>& gradDQuadNei
+            ) const;
+
+            //- The integration-point topology of the neighbour side, for the
+            //  mechanical law manager's flat-list updates
+            const integrationPointTopology& interfaceNeighbourTopology() const;
+
+            //- The interfaceTractionWeighting, read and checked on first
+            //  use, as an index into the weightings
+            label interfaceTractionWeighting() const;
+
+            //- Replace the traction on each face between two materials,
+            //  which holds the owner side's, by the weighted mean of the two
+            //  sides' tractions. The weights are set by
+            //  interfaceTractionWeighting in highOrderCoeffs, from each
+            //  side's stiffness scale a = K/delta, with K = impK and delta
+            //  the normal distance from the cell centre to the face:
+            //  - average (default): one half each
+            //  - harmonic: proportional to 1/a, the more compliant side
+            //    counting more
+            //  - stiffnessWeighted: proportional to a, the stiffer side
+            //    counting more
+            //  - stiffer, softer: that side's traction alone
+            //  All are symmetric in the two sides, so the result does not
+            //  depend on the order of the materials
+            void combineInterfaceTraction
+            (
+                surfaceVectorField& traction,
+                const surfaceVectorField& neighbourTraction,
+                const volScalarField& impK
+            ) const;
+
+            //- Set impKf on the faces between two materials to the series
+            //  stiffness of the two sides, |n & d|/(delta_o/K_o + delta_n/K_n),
+            //  which is impK where the two materials are the same
+            void interfaceSeriesStiffness
+            (
+                surfaceScalarField& impKf,
+                const volScalarField& impK
+            ) const;
+
+            //- The interfaceStabilisationScaleFactor, read and checked on
+            //  first use. The momentum stabilisation must be a single
+            //  model: in high order a "multiple" can combine only alpha
+            //  models, its scaleFactor is the outer factor alone, and one
+            //  alpha model with the combined scaleFactor is the same
+            scalar interfaceStabilisationScale() const;
+
+            //- Set the momentum stabilisation on each face between two
+            //  materials to interfaceStabilisationScaleFactor (in
+            //  highOrderCoeffs, default 1) times impKf times the jump between
+            //  the two sides' reconstructions over the cell-centre distance,
+            //  in place of the stabilisation's own scaleFactor. Each side's
+            //  traction depends only on its own material's cells, so this
+            //  penalty is all that couples the two sides. With the small
+            //  scaleFactor used inside a material (e.g. 0.1) the jump is
+            //  barely constrained and the Krylov solver stalls (k-exact);
+            //  with 1, the penalty matches the two-point coupling of the
+            //  approximate Jacobian, impKf/delta, on these faces
+            void addInterfaceStabilisation
+            (
+                surfaceVectorField& traction,
+                const surfaceScalarField& impKf
+            ) const;
+
+            //- The interface owner weights of the last residual evaluation,
+            //  for the high-order Jacobian; null with one material and
+            //  before the first residual evaluation
+            const surfaceScalarField* materialInterfaceOwnerWeight() const;
+
+            //- The interface stabilisation multipliers of the last residual
+            //  evaluation, for the high-order Jacobian; null with one
+            //  material and before the first residual evaluation
+            const surfaceScalarField* materialInterfaceStabMultiplier() const;
 
         //- Refuse a multi-material run whose gradient scheme is not
         //  material-aware.
@@ -557,6 +732,42 @@ protected:
 
         //- Storage for the law's volumetric response on the smoothing path
         volScalarField& smoothingVolumetricResponse();
+
+        //- Can this solid model solve the implicit-gradient fields the laws
+        //  read? Only one that calls solveImplicitGradientFields() after
+        //  each cell-centred stress update can. Checked by New(), so that a
+        //  model which cannot refuses such a law rather than running it with
+        //  the fields frozen at their initial values
+        virtual bool supportsImplicitGradientFields() const
+        {
+            return false;
+        }
+
+        //- Can this solid model leave the inertia out of the coefficient of
+        //  its pressure stabilisation?
+        //
+        //  No unless the model says otherwise. Only one that solves for the
+        //  pressure (solvePressure) and sets the coefficient with
+        //  updateRAUf() can. Checked by New(), so that a model which cannot
+        //  refuses timeStepIndependentPressureStabilisation rather than
+        //  ignoring it
+        virtual bool supportsTimeStepIndependentPressureStabilisation() const
+        {
+            return false;
+        }
+
+        //- Solve each implicit-gradient field a law reads,
+        //
+        //      phi - div(l^2 grad(phi)) = source,
+        //
+        //  with the source the current state the law names, from the stress
+        //  update just made, and zero flux on the boundary. In the cells of
+        //  a law that does not read it, source and l are zero; the face
+        //  diffusivity is the harmonic mean of the cells' l^2, so no flux
+        //  crosses into them. The laws read the solution at the next
+        //  evaluation, lagged by one outer iteration, as Whelan et al.
+        //  (2025) and Peerlings et al. (1996) solve it
+        void solveImplicitGradientFields();
 
         //- Smooth the hydrostatic stress and add it to sigma, which on entry
         //  holds the isochoric stress, with smoothingVolumetricResponse()
@@ -738,6 +949,17 @@ protected:
 
         //- Return non-const access to rAUf (lazy construction)
         surfaceScalarField& rAUf();
+
+        //- Set rAUf to the face-interpolated reciprocal of the diagonal of
+        //  the approximate momentum equation for the primary displacement
+        //  field (D, or DD for incremental models). The equation contains the
+        //  inertia unless timeStepIndependentPressureStabilisation is on
+        void updateRAUf
+        (
+            const surfaceScalarField& impKf,
+            const volVectorField& D,
+            const word& laplacianName
+        );
 
         //- Make rhoD2dt2D
         void makeRhoD2dt2D() const;

@@ -177,6 +177,11 @@ public:
             //  mesh, or a FatalError if there is none
             static word autoSelectType(const dynamicFvMesh& mesh);
 
+            //- Warn if the mesh motion diffusivity is so large on the faces
+            //  of a patch that it prevents the mesh motion from being
+            //  converged, as inverseDistance (about 1/SMALL there) does
+            static void checkDiffusivity(const dynamicFvMesh& mesh);
+
         // Edit
 
             //- Set the motion of the given fluid interface patch for the next

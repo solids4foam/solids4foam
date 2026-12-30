@@ -49,21 +49,29 @@ echo "Final probe |D| in [${MAG_D_MIN}, ${MAG_D_MAX}] m"
 echo "============================================================"
 echo
 
+# Copy the tutorial, without its regression cases, into the empty directory
+# $1 and clean the copy: runApplication skips an application whose log
+# exists, so the logs and results of an ordinary tutorial run must not be
+# carried over
+copy_clean_case() {
+    local dest="$1"
+    local item
+
+    for item in "${SCRIPT_DIR}"/*; do
+        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
+        cp -a "${item}" "${dest}/" || return 1
+    done
+    ( cd "${dest}" && ./Allclean > /dev/null 2>&1 ) || return 1
+}
+
 prepare_case() {
     rm -rf "${CASE_DIR}"
     mkdir -p "${CASE_DIR}"
-
-    for item in "${SCRIPT_DIR}"/*; do
-        base_item=$(basename "${item}")
-        if [[ "${base_item}" == "regressionTests" ]]; then
-            continue
-        fi
-        cp -a "${item}" "${CASE_DIR}/"
-    done
+    copy_clean_case "${CASE_DIR}"
 }
 
 prepare_case
-"${SOLIDS4FOAM_SED}" -i 's/^writePrecision.*/writePrecision  14;/' "${CASE_DIR}/system/controlDict"
+"${SOLIDS4FOAM_SED}" -i 's/^writePrecision.*/writePrecision  14;/' "${CASE_DIR}/system/controlDict.displacement"
 ( cd "${CASE_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 ) || true
 
 if solids4Foam::regressionCaseSkipped "${CASE_DIR}/${ALLRUN_LOGFILE}"; then
@@ -215,11 +223,8 @@ run_mixed_framework() {
     local d="${REGRESSION_ROOT}/pressure"
 
     rm -rf "${d}"; mkdir -p "${d}"
-    for item in "${SCRIPT_DIR}"/*; do
-        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
-        cp -a "${item}" "${d}/"
-    done
-    "${SOLIDS4FOAM_SED}" -i 's/^writePrecision.*/writePrecision  14;/' "${d}/system/controlDict"
+    copy_clean_case "${d}" || return 1
+    "${SOLIDS4FOAM_SED}" -i 's/^writePrecision.*/writePrecision  14;/' "${d}/system/controlDict.displacement"
 
     ( cd "${d}" && ./Allrun pressure > "${ALLRUN_LOGFILE}" 2>&1 ) || true
 
@@ -313,18 +318,14 @@ RESTART_FIELD_TOL=1e-5
 run_mixed_restart() {
     local full="${REGRESSION_ROOT}/pressureRestartFull"
     local rest="${REGRESSION_ROOT}/pressureRestart"
-    local dict="${full}/system/controlDict"
+    local dict="${full}/system/controlDict.displacement"
     local props="${full}/constant/solidProperties.pressure"
 
     # Called under 'if !', where set -e does not apply: every step returns on
     # failure. Cleaned first: a copied solver log would stop the solver from
     # being run
     rm -rf "${full}" && mkdir -p "${full}" || return 1
-    for item in "${SCRIPT_DIR}"/*; do
-        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
-        cp -a "${item}" "${full}/" || return 1
-    done
-    ( cd "${full}" && ./Allclean > /dev/null 2>&1 ) || true
+    copy_clean_case "${full}" || return 1
 
     solids4Foam::setDictEntry "${dict}" endTime "${RESTART_END_TIME}" \
         && solids4Foam::setDictEntry "${dict}" writeInterval 0.01 \
@@ -376,18 +377,15 @@ run_field_framework() {
     local d="${REGRESSION_ROOT}/field"
 
     rm -rf "${d}"; mkdir -p "${d}"
-    for item in "${SCRIPT_DIR}"/*; do
-        [[ "$(basename "${item}")" == "regressionTests" ]] && continue
-        cp -a "${item}" "${d}/"
-    done
-    "${SOLIDS4FOAM_SED}" -i 's/^writePrecision.*/writePrecision  14;/' "${d}/system/controlDict"
+    copy_clean_case "${d}" || return 1
+    "${SOLIDS4FOAM_SED}" -i 's/^writePrecision.*/writePrecision  14;/' "${d}/system/controlDict.displacement"
 
     # Drop the constant and its ramp, and name the side case for Ta
     "${SOLIDS4FOAM_SED}" -i \
         -e '/^ *activeTension /d' \
         -e '/^ *rampTime /d' \
         -e 's/^\( *\)passiveMechanicalLaw$/\1inputCaseDirectories { Ta "TaCase"; }\n\1passiveMechanicalLaw/' \
-        "${d}/constant/mechanicalProperties"
+        "${d}/constant/mechanicalProperties.displacement"
 
     # The side case shares the mesh and settings, and holds Ta = 60 kPa*t
     # at every time step, as the constant 60 kPa ramped over 1 s
@@ -455,6 +453,187 @@ EOF
 }
 
 if [[ -n "${magD}" ]] && ! run_field_framework; then
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
+# The published mixed configuration (./Allrun petscSnesPressure)
+# ------------------------------------------------------------
+# The analytic fibre definition of the benchmark (the case's own
+# setAnalyticLand2015FibreField utility), a bulk modulus of 160 MPa, quasi-static load steps, the
+# mixed formulation and the generalised even-order Laplacian pressure
+# stabilisation with m = 2. To keep the test quick, it runs the first 10 of
+# the 100 load steps (endTime 0.1, 16 s against 104 s for the full run). There
+# the apices of the default mesh (1 620 cells) have moved up by 1.49751 mm
+# (endocardium) and 1.30615 mm (epicardium) (OpenFOAM v2512 Linux, with
+# PETSc). Every load step must converge with no failed linear solve, and both
+# apex displacements must stay within 0.2 % of the recorded values, as for the
+# other mixed arms. The full run, ./Allrun petscSnesPressure, gives the apices
+# quoted in the README
+PUBLISHED_END_TIME=0.1
+ENDO_APEX_DZ_REF=1.49751
+EPI_APEX_DZ_REF=1.30615
+APEX_REL_TOL=2e-3
+
+# The transmural coordinate t of every cell must be the root of the ellipsoid
+# equation g(C, t) = 0 of setAnalyticLand2015FibreField, in [0, 1],
+# with no point clamped to a surface. Unlike the tangency of the fibres, which
+# holds by construction for any t, this checks t itself. Prints the largest
+# |g| and returns nonzero on failure
+check_analytic_t() {
+    local d="$1"
+    local dict="${d}/system/setAnalyticLand2015FibreFieldDict"
+
+    ( cd "${d}" && postProcess -func writeCellCentres -time 0 \
+        > log.writeCellCentres 2>&1 ) || return 1
+    [[ -f "${d}/0/C" && -f "${d}/0/t" ]] || return 1
+
+    local nClamped
+    nClamped=$(awk -F': ' '/points clamped to a surface/ {print $2}' \
+        "${d}/log.setAnalyticLand2015FibreField")
+    [[ "${nClamped}" == "0" ]] || return 1
+
+    awk -v dict="${dict}" '
+        BEGIN {
+            while ((getline line < dict) > 0) {
+                n = split(line, w, /[ \t;]+/)
+                if (w[1] ~ /^r(Short|Long)(Endo|Epi)$/) r[w[1]] = w[2] + 0
+            }
+            if (!(r["rShortEndo"] > 0 && r["rShortEpi"] > 0 \
+                && r["rLongEndo"] > 0 && r["rLongEpi"] > 0)) exit 2
+        }
+        FNR == 1 { file++; state = 0; k = 0 }
+        state == 0 && /^internalField/ { state = 1; next }
+        state == 1 && /^\(/ { state = 2; next }
+        state == 2 && /^\)/ { state = 3; next }
+        state == 2 {
+            k++
+            if (file == 1) {
+                gsub(/[()]/, "")
+                x[k] = $1; y[k] = $2; z[k] = $3
+            } else {
+                t[k] = $1 + 0
+            }
+            nCells[file] = k
+        }
+        END {
+            if (nCells[1] < 1 || nCells[1] != nCells[2]) exit 2
+            maxG = 0
+            for (i = 1; i <= nCells[1]; i++) {
+                if (t[i] < 0 || t[i] > 1) exit 1
+                rs = r["rShortEndo"] + (r["rShortEpi"] - r["rShortEndo"])*t[i]
+                rl = r["rLongEndo"] + (r["rLongEpi"] - r["rLongEndo"])*t[i]
+                g = (x[i]^2 + y[i]^2)/rs^2 + z[i]^2/rl^2 - 1
+                if (g < 0) g = -g
+                if (g > maxG) maxG = g
+            }
+            printf "%.3g\n", maxG
+            exit !(maxG <= 1e-9)
+        }
+    ' "${d}/0/C" "${d}/0/t"
+}
+
+run_published_mixed() {
+    local d="${REGRESSION_ROOT}/petscSnesPressure"
+
+    rm -rf "${d}"; mkdir -p "${d}"
+    copy_clean_case "${d}" || return 1
+    "${SOLIDS4FOAM_SED}" -i 's/^writePrecision.*/writePrecision  14;/' \
+        "${d}/system/controlDict.petscSnesPressure"
+    solids4Foam::setDictEntry "${d}/system/controlDict.petscSnesPressure" \
+        endTime "${PUBLISHED_END_TIME}"
+
+    ( cd "${d}" && ./Allrun petscSnesPressure > "${ALLRUN_LOGFILE}" 2>&1 ) || true
+
+    if solids4Foam::regressionCaseSkipped "${d}/${ALLRUN_LOGFILE}"; then
+        echo "SKIP: published mixed arm (the tutorial skipped here)"
+        return 0
+    fi
+
+    # The fibre field must be the analytic one, a unit vector tangent to the
+    # ellipsoids
+    if ! grep -q "Analytic Land et al. (2015) fibre field" \
+        "${d}/log.setAnalyticLand2015FibreField" 2>/dev/null
+    then
+        echo "FAIL: the published mixed arm did not use the analytic fibre field"
+        return 1
+    fi
+    local fn
+    fn=$(awk -F'= ' '/max \|f \. n\|/ {print $2}' \
+        "${d}/log.setAnalyticLand2015FibreField")
+    if [[ -z "${fn}" ]] || ! awk "BEGIN {exit !(${fn} <= 1e-12)}"; then
+        echo "FAIL: the analytic fibres are not tangent to the ellipsoids (${fn})"
+        return 1
+    fi
+    echo "PASS: analytic fibre field (max |f . n| = ${fn})"
+
+    local maxG
+    if ! maxG=$(check_analytic_t "${d}"); then
+        echo "FAIL: t is not the root of the ellipsoid equation in [0, 1]," \
+            "or a point was clamped (max |g(C, t)| = ${maxG:-unknown})"
+        return 1
+    fi
+    echo "PASS: t is the ellipsoid root in every cell (max |g| = ${maxG})"
+
+    if ! grep -q "Mixed system pressure scale (volume average of impK)" \
+        "${d}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: the published mixed arm did not scale the mixed system"
+        return 1
+    fi
+
+    if ! grep -q "^End" "${d}/${SOLVER_LOGFILE}"; then
+        echo "FAIL: the published mixed arm did not run to completion"
+        return 1
+    fi
+
+    # Every load step converged, and no linear solve failed
+    if grep -qE "Nonlinear solve did not converge|SNES convergence error" \
+        "${d}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: a load step of the published mixed arm did not converge"
+        return 1
+    fi
+    local nfail
+    nfail=$(grep -c "Linear solve did not converge" "${d}/${SOLVER_LOGFILE}" || true)
+    if (( nfail > 0 )); then
+        echo "FAIL: ${nfail} failed linear solve(s) in the published mixed arm"
+        return 1
+    fi
+    echo "PASS: every load step converged, with no failed linear solve"
+
+    # The apex displacements (mm), from the final Dz (m) of the apex probes
+    local ok=0 entry name probe ref val
+    for entry in "endocardial endoApex ${ENDO_APEX_DZ_REF}" \
+                 "epicardial epiApex ${EPI_APEX_DZ_REF}"; do
+        IFS=' ' read -r name probe ref <<< "${entry}"
+        probe="${d}/postProcessing/0/solidPointDisplacement_${probe}.dat"
+        val=$(awk 'END {printf "%.5f", 1000*$4}' "${probe}" 2>/dev/null) || true
+        if [[ -n "${val}" ]] \
+        && awk "BEGIN {exit !((${val} - ${ref})^2 <= (${APEX_REL_TOL}*${ref})^2)}"
+        then
+            printf "PASS: %s apex displacement at t = %s: %s mm" \
+                "${name}" "${PUBLISHED_END_TIME}" "${val}"
+            printf " (reference %s mm)\n" "${ref}"
+        else
+            printf "FAIL: %s apex displacement at t = %s: %s mm" \
+                "${name}" "${PUBLISHED_END_TIME}" "${val}"
+            printf " (reference %s mm)\n" "${ref}"
+            ok=1
+        fi
+    done
+
+    # The mid-wall line was sampled
+    if ! ls "${d}"/postProcessing/sampleMidLine/*/midLine_D.xy > /dev/null 2>&1
+    then
+        echo "FAIL: the mid-wall line was not sampled"
+        return 1
+    fi
+
+    return ${ok}
+}
+
+if ! run_published_mixed; then
     failures=$((failures + 1))
 fi
 

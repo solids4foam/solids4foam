@@ -103,6 +103,11 @@ public:
         //- Update after topo change:
         //  Delete the least square vectors when mesh changes
         virtual bool updateMesh(const mapPolyMesh&) const;
+
+#ifdef FOAMEXTEND
+        //- Delete the object from the registry
+        virtual bool deleteObject() const;
+#endif
 };
 
 

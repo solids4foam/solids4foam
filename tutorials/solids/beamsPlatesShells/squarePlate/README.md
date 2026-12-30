@@ -138,8 +138,9 @@ w = \frac{4\,p\,a^4}{\pi^5 D}
 \Biggr].
 $$
 
-where $p$ is the applied pressure, $D$ is the plate bending stiffness, $a$ is
-the plate length (in the $x$-direction) and $\alpha_m=\pi m b/(2a)$.
+where $$p$$ is the applied pressure, $$D$$ is the plate bending stiffness,
+$$a$$ is the plate length (in the $$x$$-direction) and
+$$\alpha_m=\pi m b/(2a)$$.
 
 ```c++
 functions

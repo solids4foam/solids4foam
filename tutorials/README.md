@@ -13,7 +13,7 @@ The tutorials are organised into the following subdirectories:
 
 - `solids/` – solid mechanics cases
 - `fluids/` – fluid mechanics cases
-- `fluidSolidInteraction/` – monolithic FSI cases
+- `fluidSolidInteraction/` – fluid-solid interaction cases
 - `thermoFluidSolidInteraction/` – thermo-mechanical and coupled problems
 
 Lumped-parameter (0D) circulation networks, solved on their own or coupled to
@@ -98,6 +98,30 @@ top-level script with `--smoke-tests` and `--regression-only`. Each passes
 its options on, e.g. `-j`, `-list` or, for `tutorials/Alltest`,
 `-skip-regression-cases`, which skips the same cases as the default run.
 
+#### Skipped tests
+
+Some cases cannot run everywhere: they do not support every OpenFOAM version,
+or they need PETSc or a tool such as `cartesianMesh`. `Alltest` reports such a
+test as `SKIP`, with its reason, and not as `PASS`. The summary at the end gives
+the numbers of passed, skipped and failed tests, and lists the failed, the
+skipped and the partly skipped ones. A partly skipped test passes: it made some
+checks and left others out. Only failures change the exit status.
+
+`Alltest` recognises a skip from the output of the scripts:
+
+- **`Allrun`** prints a declared message and exits before it runs anything, e.g.
+  with `solids4Foam::requirePetscOrExitSilently` or
+  `solids4Foam::caseDoesNotRunWithOpenFOAMOrg`. For a missing command, print
+  `<command> command not found, which is required for this case`. All the
+  messages are in `solids4Foam::skipReason`, in
+  `applications/scripts/solids4FoamScripts.sh`.
+- **`regressionTest.sh`** prints a line starting with `PASS` for each check it
+  makes, and a line starting with `SKIP:` for what it leaves out. Without any
+  `PASS` line, a test that returns 0 is reported as skipped.
+
+In the smoke test, a case also fails if it calls a command that is not found
+without declaring it, or if it runs no application at all.
+
 #### Smoke tests
 
 The smoke test runs every tutorial for one time step.
@@ -159,6 +183,12 @@ benchmarks. These are deliberately not included in `Alltest`. For example,
 see its local README for usage and resource requirements. Each
 `verification/` directory also has an `Allclean` that removes its generated
 cases and results.
+
+Commit only the scripts and case files, the reference data they need, and a
+README with the results, the figures it shows and the conclusions. Do not commit
+logs, other generated output, superseded results, research records or large
+datasets: see the
+[contribution guide](https://github.com/solids4foam/solids4foam/blob/development/CONTRIBUTING.md#step-2-make-your-changes).
 
 ---
 

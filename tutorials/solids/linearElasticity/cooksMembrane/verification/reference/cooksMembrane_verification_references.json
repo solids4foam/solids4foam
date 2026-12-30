@@ -15,5 +15,20 @@
   "legacy_study": {
     "repository": "solid-benchmarks/linearElasticity/cooksMembrane",
     "mesh_cells_per_side": [3, 6, 12, 24, 48, 96, 192, 384]
+  },
+  "approaches": {
+    "petscSnesPressure": {
+      "case_name": "nearly incompressible linear-elastic Cook's membrane, mixed displacement-pressure (petscSnesPressure)",
+      "allrun_arguments": ["petscSnesPressure"],
+      "default_levels": [3, 6, 12, 24, 48, 96],
+      "primary_reference": {
+        "label": "Bijelonja et al. (2006), finest digitised value",
+        "displacement_m": 0.00773,
+        "relative_tolerance": 0.01
+      },
+      "published_mesh_series": [
+        {"label": "Bijelonja et al. (2006)", "file": "Bijelonja2006.csv", "column": "displacement_m"}
+      ]
+    }
   }
 }

@@ -20,6 +20,7 @@ License
 #include "leastSquaresScheme.H"
 #include "compatibilityFunctions.H"
 #include "wedgePolyPatch.H"
+#include "exchangeProcessorPatchFields.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -300,27 +301,6 @@ Type leastSquaresScheme::evaluateCellValueCoeffs
 
 
 template<class Type>
-void leastSquaresScheme::exchangeProcessorPatchField
-(
-    const processorFvPatch& procPatch,
-    const Field<Type>& sendField,
-    Field<Type>& receiveField
-) const
-{
-    if (Pstream::myProcNo() < procPatch.neighbProcNo())
-    {
-        procPatch.send(Pstream::commsTypes::blocking, sendField);
-        procPatch.receive(Pstream::commsTypes::blocking, receiveField);
-    }
-    else
-    {
-        procPatch.receive(Pstream::commsTypes::blocking, receiveField);
-        procPatch.send(Pstream::commsTypes::blocking, sendField);
-    }
-}
-
-
-template<class Type>
 void leastSquaresScheme::evaluateFaceCentreValues
 (
     const GeometricField<Type, fvPatchField, volMesh>& vf,
@@ -384,6 +364,10 @@ void leastSquaresScheme::evaluateFaceCentreValues
     auto& ownerBoundary = Foam::boundaryFieldRef(ownerValues);
     auto& neighbourBoundary = Foam::boundaryFieldRef(neighbourValues);
 
+    // The owner-side values of the processor faces, sent to the neighbouring
+    // processors once all are evaluated
+    List<Field<Type>> sendValues(mesh_.boundary().size());
+
     forAll(mesh_.boundary(), patchI)
     {
         const fvPatch& patch = mesh_.boundary()[patchI];
@@ -408,15 +392,7 @@ void leastSquaresScheme::evaluateFaceCentreValues
 
         if (isA<processorFvPatch>(patch))
         {
-            const processorFvPatch& procPatch =
-                refCast<const processorFvPatch>(patch);
-
-            exchangeProcessorPatchField
-            (
-                procPatch,
-                patchOwnerValues,
-                patchNeighbourValues
-            );
+            sendValues[patchI] = patchOwnerValues;
         }
         else
         {
@@ -424,6 +400,19 @@ void leastSquaresScheme::evaluateFaceCentreValues
             // Use a neutral value; boundary-condition policy belongs to the
             // caller, for example alphaStab.
             patchNeighbourValues = patchOwnerValues;
+        }
+    }
+
+    // The neighbour side of a processor face is the other processor's
+    // owner-side value
+    List<Field<Type>> receiveValues;
+    exchangeProcessorPatchFields(mesh_, sendValues, receiveValues);
+
+    forAll(mesh_.boundary(), patchI)
+    {
+        if (isA<processorFvPatch>(mesh_.boundary()[patchI]))
+        {
+            neighbourBoundary[patchI] = receiveValues[patchI];
         }
     }
 }
@@ -681,6 +670,80 @@ tmp<volVectorField> leastSquaresScheme::cellAverageValues
 ) const
 {
     return evaluateCellAverageValues<vector>(vf);
+}
+
+
+autoPtr<CompactListList<vector>>
+leastSquaresScheme::extrapolatedPatchFaceQuadValues
+(
+    const volVectorField& vf,
+    const label patchI
+) const
+{
+    // Build the coefficient tables on every processor before the loop over
+    // the faces, which may be empty on some of them, as building them can
+    // require communication
+    (void)ownerFaceCentreValueCoeffs();
+
+    auto& cellStencils = compactListListCRef(stencil().cellsStencil());
+    auto& quadPoints = compactListListCRef(quadrature().faceQuadPoints());
+
+    const leastSquaresStencil& cellStencil = stencil();
+    const globalIndex& globalCells = cellStencil.globalCells();
+    const Map<FixedList<label, 2>>& remoteLocation =
+        cellStencil.remoteCellLocation();
+
+    const vectorField& vfI = vf.internalField();
+    const List<Field<vector>> remoteField =
+        cellStencil.remoteFieldPerProc(vfI);
+
+    const fvPatch& patch = mesh_.boundary()[patchI];
+    const labelUList& faceCells = patch.faceCells();
+    const label start = patch.patch().start();
+
+    labelList nPoints(patch.size(), 0);
+
+    forAll(nPoints, patchFaceI)
+    {
+        nPoints[patchFaceI] = quadPoints[start + patchFaceI].size();
+    }
+
+    autoPtr<CompactListList<vector>> tresult
+    (
+        new CompactListList<vector>(nPoints)
+    );
+    CompactListList<vector>& result = tresult();
+
+    scalarList coeffs;
+
+    forAll(nPoints, patchFaceI)
+    {
+        const label cellI = faceCells[patchFaceI];
+
+        coeffs.setSize(cellStencils[cellI].size() + 1);
+
+        for (label pointI = 0; pointI < nPoints[patchFaceI]; ++pointI)
+        {
+            cellValueCoeffsAtPoint
+            (
+                cellI,
+                quadPoints[start + patchFaceI][pointI],
+                coeffs
+            );
+
+            result[patchFaceI][pointI] = evaluateCellValueCoeffs
+            (
+                cellI,
+                coeffs,
+                globalCells,
+                remoteLocation,
+                vfI,
+                remoteField
+            );
+        }
+    }
+
+    return tresult;
 }
 
 

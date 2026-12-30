@@ -1,0 +1,153 @@
+# Build solids4foam with Clang on OpenFOAM-v2512
+#
+# Every other build job compiles with GCC, which accepts some code that Clang
+# rejects. Such code has reached development three times with every CI job
+# green, each time found by a developer building with Apple clang on macOS:
+#   - #420: member access into a forward-declared class in an inline template
+#   - #520: an ambiguous tmp<Field> to Field conversion in reduce(..., maxOp)
+#   - #784: an explicit specialisation after instantiation, which only a unity
+#           build can expose, and only for some bucket counts
+# See issue #456.
+#
+# This job is a compile-only check: it builds the library, the applications
+# and the utilities with Clang, and runs no tutorials. The OpenFOAM libraries
+# come from the GCC-built OpenFOAM.com Debian packages. On Linux, Clang uses
+# GCC's libstdc++, so they link with the Clang-built solids4foam objects. The
+# package has no linux64Clang platform directories, so the GCC ones are
+# linked to those names.
+#
+# Two jobs run in parallel and differ in how the library is compiled:
+#   - conventional: each source is its own translation unit, as in the
+#     default build a developer gets on macOS. Errors such as #420 depend on
+#     what is already visible in the translation unit, so only this build
+#     shows them reliably: in a unity bucket an earlier source can include
+#     the full class definition and hide them;
+#   - unity: the sources are grouped into buckets, each compiled as one
+#     translation unit, which exposes errors such as #784. The number of
+#     buckets is fixed, so that a failure does not depend on the number of
+#     cores of the runner. #784 appeared with any number of buckets from 1 to
+#     12.
+# Both builds use Ubuntu's PETSc package (petsc-dev, PETSc 3.19 with MUMPS and
+# HYPRE on Ubuntu 24.04), so the code inside USE_PETSC (the SNES solid and
+# fluid models, foamPetscSnesHelper and the solvers that use them) is compiled
+# with Clang too. The conventional job takes about 15 minutes and the unity
+# job about 6.
+#
+# Not covered: Apple clang itself (this is LLVM Clang, which may differ in
+# defaults and warnings), other OpenFOAM versions and forks, and the macOS-only
+# shell code in the build scripts.
+name: Build with Clang
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # Skipped only when every changed file matches: a change to a README
+    # together with code is still built
+    paths-ignore:
+      - '**/*.md'
+      - '.github/review/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.agents/**'
+      - '.claude/**'
+      - 'tutorials/**'
+
+# A new push to a pull request cancels the run for the previous push
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The GITHUB_TOKEN is only needed to read the repository
+permissions:
+  contents: read
+
+jobs:
+  build-clang:
+    name: Clang ${{ matrix.build }} build on OpenFOAM-v2512 with PETSc
+    # Draft pull requests are not built, as in buildAndTest.yml
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    # Ubuntu 24.04 runners come with Clang 18 as clang++
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: conventional
+            unity: "0"
+          - build: unity
+            unity: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OpenFOAM-v2512
+        run: |
+          set -euo pipefail
+          curl -fsSL https://dl.openfoam.com/pubkey.gpg \
+            | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/openfoam.gpg
+          echo "deb [arch=amd64] https://dl.openfoam.com/repos/deb noble main" \
+            | sudo tee /etc/apt/sources.list.d/openfoam.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openfoam2512-dev petsc-dev
+          # The Clang build looks for the OpenFOAM libraries under
+          # platforms/linux64ClangDPInt32Opt, and for the wmake tools, such as
+          # wmkdepend, under platforms/tools/linux64Clang
+          cd /usr/lib/openfoam/openfoam2512/platforms
+          sudo ln -s linux64GccDPInt32Opt linux64ClangDPInt32Opt
+          sudo ln -s linux64Gcc tools/linux64Clang
+          test -x tools/linux64Clang/wmkdepend
+          clang++ --version
+          # Ubuntu's PETSc, built with the same system Open MPI as OpenFOAM
+          test -f /usr/lib/petsc/include/petscversion.h
+          grep -E '^#define PETSC_VERSION_(MAJOR|MINOR|SUBMINOR) ' \
+            /usr/lib/petsc/include/petscversion.h
+
+      - name: Allwmake
+        shell: bash -l {0}
+        run: |
+          source /usr/lib/openfoam/openfoam2512/etc/bashrc WM_COMPILER=Clang
+          # After the bashrc, which is not written for "set -e"
+          set -eo pipefail
+          echo "WM_OPTIONS = ${WM_OPTIONS}, compiler = $(wmake -show-cxx)"
+          [[ "${WM_COMPILER}" == Clang ]]
+          export PETSC_DIR=/usr/lib/petsc
+          export S4F_NO_FILE_FIXES=1
+          export S4F_UNITY_BUILD=${{ matrix.unity }}
+          export S4F_UNITY_NBUCKETS=8
+          ./Allwmake -j 2>&1 | tee log.build
+
+      # Allwmake fails on errors in its logs; check that it also built the
+      # library and the solver, and that the library was built with PETSc
+      - name: Check the build
+        shell: bash -l {0}
+        run: |
+          source /usr/lib/openfoam/openfoam2512/etc/bashrc WM_COMPILER=Clang
+          status=0
+          for f in "${FOAM_USER_LIBBIN}/libsolids4FoamModels.so" \
+                   "${FOAM_USER_APPBIN}/solids4Foam"
+          do
+              if [[ -e "${f}" ]]
+              then
+                  echo "Found ${f}"
+              else
+                  echo "::error::Not built: ${f}"
+                  status=1
+              fi
+          done
+          if ldd "${FOAM_USER_LIBBIN}/libsolids4FoamModels.so" | grep -q libpetsc
+          then
+              echo "libsolids4FoamModels.so links PETSc"
+          else
+              echo "::error::libsolids4FoamModels.so was built without PETSc"
+              status=1
+          fi
+          exit "${status}"
+
+      - name: Upload the build log
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: log.build.Clang.${{ matrix.build }}
+          path: log.build
+          retention-days: 10

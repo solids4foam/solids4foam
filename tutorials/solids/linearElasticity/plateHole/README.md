@@ -72,6 +72,7 @@ where $$r=\sqrt{x^2+y^2}$$ and $$\theta=\tan^{-1}(y/x)$$ are the
 usual polar co-ordinates.
 $$R$$ is the hole radius.
 Stresses in cylindrical coordinates:
+
 $$
 \sigma_r = \frac{T}{2}\left( 1-\frac{a^2}{r^2}\right)
 + \frac{T}{2} \left( 1+\frac{3a^4}{r^4} - \frac{4a^2}{r^2} \right)cos(2\theta),
@@ -88,6 +89,7 @@ $$
 $$
 
 Displacement field in cartesian coordinates:
+
 $$
 u_x = \frac{Ta}{8\mu}\left( \frac{r}{a}(\kappa+1)\cos\theta+\frac{2a}{r}
 \left((1+\kappa)\cos(\theta)+\cos (3\theta)\right)
@@ -189,6 +191,23 @@ Subsequently, the tutorial-local library in the `src` directory is compiled,
 the mesh is created with `blockMesh`, followed by running the solver
 `solids4Foam`.
 
+The high-order approach fits cubic polynomials over stencils with 15 extra
+cells (`faceStencilExtraCells`) and uses adaptive stencils
+(`adaptiveStencilCoeffs` in `constant/solidProperties.highOrder`): the few
+stencils next to the boundaries that are poorly conditioned at that size are
+enlarged, 40 of the 2070 face stencils and 30 of the 1000 cell stencils.
+Without the option the linear solver does not converge with 15 extra cells,
+and a larger stencil is needed everywhere (25 extra cells converge). See
+`src/solids4FoamModels/higherOrderHelpers/adaptiveStencil/README.md`.
+
+This set-up is faster than 25 extra cells in every stencil, but slightly less
+accurate. With the mesh refined to 64,000 cells, the run takes 7.6 s instead
+of 9.0 s (15 % less), the mean displacement error at the cell centres is
+7.1e-12 m instead of 6.3e-12 m (13 % more), and the mean error of the least
+accurate stress component is 5.2 Pa instead of 4.1 Pa (29 % more). On the
+1000 cells of the tutorial the largest displacement error is 2.5e-8 m
+instead of 2.1e-8 m.
+
 Any approach can be run in parallel by adding `parallel` as the second argument,
 for example:
 
@@ -197,6 +216,14 @@ for example:
 ./Allrun petscSnes parallel
 ./Allrun highOrder parallel
 ```
+
+`regressionTest.sh` also runs the high-order approach on three processors
+whose processor patches are in a cyclic order: each processor borders the other
+two, and after `decomposePar` the two processor patches of a processor are
+swapped where needed, so that processor 0 lists processor 1 first, processor 1
+lists processor 2 first and processor 2 lists processor 0 first. The run is
+bounded in time, so that an exchange between processors that deadlocks with
+this order fails the test instead of blocking it.
 
 The script also supports pressure-displacement solution options (foam-extend
 only):

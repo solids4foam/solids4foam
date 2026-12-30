@@ -22,15 +22,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [ "${1:-}" = "stokes" ]
 then
-    # newtonIcoFluid needs PETSc
-    solids4Foam::requirePetscOrExitSilently
+    # newtonIcoFluid needs PETSc, built with hypre for the pressure
+    # preconditioner
+    solids4Foam::requirePetscWithHypreOrExitSilently
     shift
     exec python3 -u "${SCRIPT_DIR}/scripts/stokes_order_check.py" "$@"
 fi
 
 if [ "${1:-}" = "navierStokes" ]
 then
-    solids4Foam::requirePetscOrExitSilently
+    solids4Foam::requirePetscWithHypreOrExitSilently
     shift
     exec python3 -u "${SCRIPT_DIR}/scripts/stokes_order_check.py" \
         --convection "$@"

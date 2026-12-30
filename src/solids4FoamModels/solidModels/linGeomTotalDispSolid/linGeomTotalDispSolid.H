@@ -141,9 +141,30 @@ class linGeomTotalDispSolid
         //- Update the cell-centred stress
         void correctStress();
 
+        //- This model evaluates both sides of the material interfaces with
+        //  the high-order face quadrature
+        virtual bool supportsMaterialInterfaceQuad() const
+        {
+            return true;
+        }
+
         //- This model smooths the hydrostatic stress on request, in
         //  correctStress(), in its implicit segregated algorithm
         virtual bool supportsHydrostaticSmoothing() const
+        {
+            return true;
+        }
+
+        //- This model solves the implicit-gradient fields the laws read, in
+        //  correctStress()
+        virtual bool supportsImplicitGradientFields() const
+        {
+            return true;
+        }
+
+        //- The inertia can be left out of the coefficient of the pressure
+        //  stabilisation
+        virtual bool supportsTimeStepIndependentPressureStabilisation() const
         {
             return true;
         }

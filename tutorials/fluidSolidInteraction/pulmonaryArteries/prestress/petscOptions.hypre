@@ -56,3 +56,5 @@
 # Construct the preconditioner once and store it since it does not change
 -snes_lag_preconditioner_persists true
 -snes_lag_preconditioner -2
+-snes_lag_jacobian_persists true
+-snes_lag_jacobian -2

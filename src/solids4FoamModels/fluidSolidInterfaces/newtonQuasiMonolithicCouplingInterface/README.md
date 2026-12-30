@@ -138,7 +138,7 @@ dynamicFvMesh   dynamicMotionSolverFvMesh;
 
 motionSolver    velocityLaplacian;
 
-diffusivity     quadratic inverseDistance (interface);
+diffusivity     quadratic inverseFaceDistance (interface);
 ```
 
 a `0/fluid/pointMotionU` with a `fixedValue` condition on the interface patch,

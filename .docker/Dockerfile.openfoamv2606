@@ -1,0 +1,27 @@
+################################################################################
+# Dockerfile to build solids4foam with OpenFOAM-v2606
+# philip.cardiff@ucd.ie, December 2026
+################################################################################
+
+# Set the base image
+FROM philippic/openfoam-v2606:ubuntu-24.04-petsc-no-openmp-system-blas
+
+# File Author / Maintainer
+LABEL maintainer="Philip Cardiff <philip.cardiff@ucd.ie>"
+
+# Change default shell to bash
+SHELL ["/bin/bash", "-c"]
+
+# Add solids4Foam
+COPY . /usr/lib/solids4foam
+
+# Compile solids4Foam
+# The image is built from scratch and never incrementally, so the unity
+# build is used: see src/solids4FoamModels/README.md
+RUN source /usr/lib/openfoam/openfoam2606/etc/bashrc && \
+    cd /usr/lib/solids4foam && \
+    S4F_UNITY_BUILD=1 ./Allwmake -j -s
+
+# Clean log files
+RUN cd /usr/lib/solids4foam && \
+    find . -name log.* | xargs rm
