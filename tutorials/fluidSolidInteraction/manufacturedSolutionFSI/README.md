@@ -96,6 +96,7 @@ the case otherwise.
 ```bash
 ./Allrun          # Dirichlet-Neumann coupling with Aitken relaxation
 ./Allrun robin    # Robin-Neumann coupling
+./Allrun iqnils   # Dirichlet-Neumann coupling with IQN-ILS
 ```
 
 The default mesh has 16 cells along the interface: 16 x 8 square cells in
@@ -109,11 +110,23 @@ runs `solids4Foam`.
 - `aitken`: `newMovingWallVelocity` and `fixedFluxPressure` on the fluid
   interface, Aitken relaxation (initial factor 0.05);
 - `robin`: `elasticWallVelocity` and `elasticWallPressure` on the fluid
-  interface (`fixedRelaxation` with factor 1).
+  interface (`fixedRelaxation` with factor 1);
+- `iqnils`: the interface conditions of `aitken`, with the IQN-ILS quasi-Newton
+  update and the stricter convergence test `requireAllResidualMeasures yes`. It
+  completes on the meshes with 16, 32 and 64 cells along the interface, with
+  10, 13 and 15 coupling iterations per time step on average; it is not part
+  of the verification study below.
 
-Both use an outer coupling tolerance of 1e-6. The inlet velocity, the outlet
-velocity gradient and the outlet pressure are exact; the inlet and wall
+All three use an outer coupling tolerance of 1e-6. The inlet velocity, the
+outlet velocity gradient and the outlet pressure are exact; the inlet and wall
 pressures are `fixedFluxPressure`.
+
+The mesh motion diffusivity is `quadratic inverseFaceDistance (interface)`.
+With `inverseDistance`, several OpenFOAM.com versions stop the mesh motion
+solver after one iteration, and the couplings need up to twice as many
+iterations on this mesh, for errors within 1%. The page of the fluid-solid
+interfaces names the versions
+(`src/solids4FoamModels/fluidSolidInterfaces/README.md`).
 
 The case is set up for second-order accuracy in space and time:
 
@@ -147,9 +160,10 @@ The case is set up for second-order accuracy in space and time:
 
 ## Expected Results
 
-`./regressionTest.sh` runs the coarse case with both couplings and checks the
-L2 errors of `U`, `p`, `D` and `intTrac` at $$t = 0.4$$ against the reference
-errors of the `development` branch, with a relative tolerance of 2%. It is
+`./regressionTest.sh` runs the coarse case with the three couplings and checks
+the L2 errors of `U`, `p`, `D` and `intTrac` at $$t = 0.4$$ against the
+reference errors of the `development` branch, with a relative tolerance of 2%;
+`iqnils` uses the references of `aitken`. It is
 part of `tutorials/Alltest-regression`. Its references change when #756 is
 merged, as the solid then uses `tractionPatchSurfaceGradient`.
 
@@ -228,8 +242,7 @@ The verification paper also runs this case with the quasi-monolithic
 coupling of `newtonIcoFluid` and the velocity-form total Lagrangian solid,
 and with the `flat` variant. The quasi-monolithic runs need solver changes
 that are not on the `development` branch, so they are not part of this
-tutorial. IQN-ILS with
-the default settings of this case does not converge on the 32-cell mesh.
+tutorial.
 
 ---
 

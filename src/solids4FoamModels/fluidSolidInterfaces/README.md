@@ -101,8 +101,22 @@ Common `IQNILS` controls in `constant/fsiProperties` include:
 - `separatePressureTransfer`: optionally transfer the fluid viscous traction
   and pressure separately and apply the pressure along the solid face normals
   (see [Pressure transfer](#pressure-transfer)).
-- `qrSolveTolerance`: relative cutoff used to ignore nearly singular
-  directions during the triangular back-substitution.
+- `qrFilterTolerance` and `qrSolveTolerance`: cutoffs for secants that nearly
+  depend on newer ones. Both compare the part of a secant that is orthogonal
+  to the newer ones with the norm of the secant, so the small secants of the
+  last iterations are not dropped for their size. They differ in what they do:
+  - `qrFilterTolerance` (off by default) is a modelling choice, e.g. `1e-3`.
+    It leaves the secant out before the factorisation, and prints this, so
+    the older secants can still use the direction it would have taken. The
+    newest secant is always kept.
+  - `qrSolveTolerance` (default `1e-10`) is a guard against division by
+    round-off in the back-substitution. It sets the coefficient of the secant
+    to zero after the factorisation, without printing, and the direction is
+    lost for that update.
+
+  With the same columns, `qrSolveTolerance` only acts if it is larger than
+  `qrFilterTolerance` or if the filter is off. To limit nearly dependent
+  secants, set one of the two.
 - `reorthogonalizeCouplingColumns`: optionally apply a second
   Gram-Schmidt-style correction while assembling the QR system.
 - `predictSolid`: optionally solve the solid once before the outer FSI loop.
@@ -247,6 +261,22 @@ equation is discretised on the current mesh, so the mesh still depends weakly
 on the previous one. A displacement-based solver is recommended for periodic
 or long-running FSI cases; add a `0/fluid/pointDisplacement` file, with
 `fixedValue` on the FSI patches, in place of `pointMotionU`.
+
+Do not use the `inverseDistance` diffusivity, alone or in `quadratic`, with the
+Laplacian motion solvers in coupled cases with OpenFOAM.com v2312 to v2512, or
+with v2612: there it is about 1/SMALL on the faces of its patches, and these
+faces dominate the normalisation of the linear solver residual, so the solver
+stops too early, usually after one iteration even with a tight tolerance. The
+interior mesh then lags the interface, which slows the coupling or stops it
+from converging; a warning is given. OpenFOAM.com v2606, OpenFOAM.org and
+foam-extend use the distance of the adjacent cell there, as v2612 does with
+`inverseDistance (<patches>) zeroGradient`. `inverseFaceDistance` takes the
+distance of the adjacent cell on these faces in every version. In a
+manufactured FSI solution with 64 cells along the interface it reduces the mean
+number of coupling iterations per time step from 115 to 41 with Aitken and from
+47 to 6 with Robin-Neumann coupling, with the same errors to within 1%.
+`solids4foamSolidModel` is not affected: it limits the diffusivity before using
+it.
 
 The solver solves once per coupling iteration, so the non-orthogonal correction
 of `laplacian(diffusivity,cellDisplacement)` comes from the previous iteration.
