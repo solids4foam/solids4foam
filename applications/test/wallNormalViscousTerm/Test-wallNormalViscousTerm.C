@@ -60,6 +60,7 @@ Description
 #include "fvCFD.H"
 #include "wallNormalMomentum.H"
 #include "compatibilityFunctions.H"
+#include "meshObjectsDeleter.H"
 #include "wedgePolyPatch.H"
 #include "syncTools.H"
 #include "OFstream.H"
@@ -171,6 +172,9 @@ int main(int argc, char *argv[])
     #include "setRootCase.H"
     #include "createTime.H"
     #include "createMesh.H"
+
+    // Declared after the mesh, so that it runs before the mesh is deleted
+    const meshObjectsDeleter deleteMeshObjects(&mesh);
 
     const bool variableMu = args.optionFound("variableMu");
     const bool twoD = (mesh.nSolutionD() == 2);

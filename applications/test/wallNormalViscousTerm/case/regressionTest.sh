@@ -36,7 +36,8 @@ rm -rf "${ROOT}"
 mkdir -p "${ROOT}"
 
 # To stderr, so that the message is shown also when called inside a command
-# substitution
+# substitution. There, exit leaves only the substitution, so a file records the
+# failure for the end of the test
 function failed()
 {
     {
@@ -45,6 +46,7 @@ function failed()
         echo "Regression test FAILED"
         echo "============================================================"
     } >&2
+    touch "${ROOT}/FAILED"
     exit 1
 }
 
@@ -688,6 +690,8 @@ then
 else
     echo "SKIP: parallel check (no mpirun)" | tee -a "${CHECKS}"
 fi
+
+[[ ! -e "${ROOT}/FAILED" ]] || failed "a run or a check above failed"
 
 echo "============================================================"
 echo "Regression test PASSED"

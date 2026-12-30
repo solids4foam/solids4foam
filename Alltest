@@ -1267,6 +1267,12 @@ else
     echo "Some tests FAILED"
 fi
 
+# For a script that judges the results: one line per test,
+# "<kind><tab><result><tab><case>: <reason>"
+if [[ -n "${S4F_TEST_RESULTS:-}" ]]; then
+    printf '%s\n' "${RESULTS[@]}" > "${S4F_TEST_RESULTS}"
+fi
+
 if (( regressionStatus != 0 || smokeStatus != 0 )); then
     exit 1
 fi

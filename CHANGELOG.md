@@ -522,6 +522,16 @@ release. For complete commit-level details and contributor information, see the
   law from the displacement increment of the time step (see the model README
   for its limitations). The `beamInCrossFlow` tutorial runs the SNES form
   with `./Allrun diffusionElasticSnes`.
+- The CI can test the current foam-extend-4.1 source, in the new image
+  `philippic/foam-extend-4.1-upstream`, which has only the changes that
+  `optionalFixes` asks for. The image of the other foam-extend jobs has the
+  `v4.1` release with more changes, which hid the crash at the end of a run on
+  later builds. The job is started by hand, before a release or to check a
+  change: `buildAndRegressionTest.yml` with `versions` set to
+  `foam-extend-4.1-upstream`. It also fails if a program ends with a non-zero
+  exit code in a test that passes.
+- If `S4F_FAILED_RUNS` is set, `solids4Foam::runApplication` and `runParallel`
+  record in the file that it names each run that ends with a non-zero exit code.
 - Coloured finite-difference Jacobian for the cell-centred PETSc SNES solid
   models (`linearGeometryTotalDisplacement`,
   `nonLinearGeometryTotalLagrangianTotalDisplacement`,
@@ -2600,6 +2610,9 @@ release. For complete commit-level details and contributor information, see the
 - `fixedDisplacementZeroShear` converges at finite strain with PETSc SNES in
   `nonLinearGeometryUpdatedLagrangian`: the residual updates the boundary
   conditions again after the stress, as the other models do (#386).
+- The regression test of the wall-normal viscous term
+  (`applications/test/wallNormalViscousTerm`) fails if one of its runs or
+  parallel comparisons fails. It printed `FAIL`, but passed.
 - `normalDisplacementZeroShear` is treated as `fixedDisplacementZeroShear` in
   every solid model. The finite-strain models and `meshMotionTotalDisplacement`
   left a shear force on the patch, which gave wrong results without a warning,
