@@ -46,11 +46,28 @@ checkAndReport()
 }
 
 
+# Functions for foam-extend
+. ./foamExtendFunctions.sh
+
+
 # Different checks required for each version of OpenFOAM/foam; no fixes are
 # required for OpenFOAM.com
 result=0
 if [ "$WM_PROJECT" = "foam" ]
 then
+    # This fixes a segmentation error when the mesh topology changes with the
+    # foam-extend v4.1 release. Later builds must keep their own file, as they
+    # delete the mesh objects only when the mesh itself is deleted
+    if [ "$S4F_NO_FILE_FIXES" != "1" ] && clearGeomDeletesMeshObjects
+    then
+        checkAndReport \
+            "foam-extend-4.1" \
+            "meshObjectBase.H" \
+            "$FOAM_SRC/foam/meshes/MeshObject" \
+            "$FOAM_SRC/foam"
+        if [ $? -ne 0 ]; then result=1; fi
+    fi
+
     # This fixes segmentation errors related to point fields when mesh
     # topological changes occur
     checkAndReport \

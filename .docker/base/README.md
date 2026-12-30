@@ -105,10 +105,15 @@ docker build --build-arg BASE="${TAG}" \
 ```
 
 The OpenFOAM-9 and foam-extend-4.1 images change the OpenFOAM source with the
-files in `patches`. These hold the fixes in `optionalFixes`, and three changes
-that solids4foam does not need: `backwardDdtScheme.C` for OpenFOAM-9, and
-`EulerDdtScheme.C` and `meshObjectBase.H` for foam-extend-4.1. They are kept
-because the published images, with which the regression tests run, contain them.
+files in `patches`. These hold the fixes in `optionalFixes`, and two changes
+that solids4foam does not need: `backwardDdtScheme.C` for OpenFOAM-9 and
+`EulerDdtScheme.C` for foam-extend-4.1. They are kept because the published
+images, with which the regression tests run, contain them.
+
+The foam-extend-4.1 images hold the `v4.1` release (October 2019), which needs
+the `meshObjectBase.H` fix. With this fix, no mesh object is deleted, so tests
+with these images do not show faults in the deletion of mesh objects, which can
+occur with later foam-extend-4.1 builds.
 
 A rebuilt image can give slightly different results, for example with newer
 system packages. Run the regression tests with it before publishing it under
