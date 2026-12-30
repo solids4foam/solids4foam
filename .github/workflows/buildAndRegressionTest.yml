@@ -174,7 +174,8 @@ jobs:
 
   # Started by hand only. The steps are those of the job above
   foam-extend-upstream:
-    name: Build and regression test on ${{ matrix.container-image.name }}
+    # Not from the matrix, which is not expanded when the job is skipped
+    name: Build and regression test on foam-extend-4.1-upstream-PETSc
     if: inputs.versions == 'foam-extend-4.1-upstream'
     runs-on: ubuntu-22.04
     timeout-minutes: 150
