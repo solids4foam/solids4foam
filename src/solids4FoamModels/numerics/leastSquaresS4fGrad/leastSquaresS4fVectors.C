@@ -364,7 +364,8 @@ Foam::leastSquaresS4fVectors::leastSquaresS4fVectors
         mesh,
         dimensionedVector("zero", dimless/dimLength, vector::zero)
     ),
-    nRankDeficientWarned_(0)
+    nRankDeficientWarned_(0),
+    upToDate_(false)
 {
     calcLeastSquaresVectors();
 }
@@ -698,6 +699,8 @@ void Foam::leastSquaresS4fVectors::calcLeastSquaresVectors() const
     // Replace the face stencil where it is rank-deficient
     calcWideStencilVectors(dd);
 
+    upToDate_ = true;
+
     DebugInfo
         << "Finished calculating least square gradient vectors" << nl;
 }
@@ -744,7 +747,7 @@ void Foam::leastSquaresS4fVectors::makeDistributedWideStencil
     wideMap_.reset(new mapDistribute(cellIDs, wideStencil_, compactMap));
 
     const Field<label> ownMaterials(materialID);
-    const Field<label> materials(wideStencilValues(ownMaterials));
+    const Field<label> materials(collectWideStencilValues(ownMaterials));
 
     forAll(wideCells_, i)
     {
@@ -938,7 +941,7 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
             makeDistributedWideStencil(materialID);
         }
 
-        remoteCentres = wideStencilValues(mesh.C().primitiveField());
+        remoteCentres = collectWideStencilValues(mesh.C().primitiveField());
     }
 #endif
 
@@ -1339,20 +1342,22 @@ void Foam::leastSquaresS4fVectors::calcWideStencilVectors
 
 
 #ifdef OPENFOAM_NOT_EXTEND
-
 bool Foam::leastSquaresS4fVectors::movePoints()
-{
-    calcLeastSquaresVectors();
-    return true;
-}
-
 #else
-
 bool Foam::leastSquaresS4fVectors::movePoints() const
+#endif
 {
-    calcLeastSquaresVectors();
+    // The vectors are calculated at their next use, and not here: the
+    // foam-extend-4.1 release calls this function before fvMesh has cleared
+    // its interpolation weights, and mesh.weights() would be those of the
+    // previous configuration
+    upToDate_ = false;
+
     return true;
 }
+
+
+#ifndef OPENFOAM_NOT_EXTEND
 
 bool Foam::leastSquaresS4fVectors::updateMesh(const mapPolyMesh&) const
 {
@@ -1370,6 +1375,6 @@ bool Foam::leastSquaresS4fVectors::deleteObject() const
     );
 }
 
-#endif // ifdef OPENFOAM_NOT_EXTEND
+#endif // ifndef OPENFOAM_NOT_EXTEND
 
 // ************************************************************************* //

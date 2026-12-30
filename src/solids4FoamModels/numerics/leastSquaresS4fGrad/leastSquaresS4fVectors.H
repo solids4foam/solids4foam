@@ -30,6 +30,19 @@ Description
     this class derives there from the base class of the mesh objects, which
     takes a name, and defines New() itself.
 
+    When the mesh moves, the vectors are not calculated in movePoints() but at
+    their next use. The mesh is not complete inside movePoints(): the
+    foam-extend-4.1 release moves the mesh objects before fvMesh clears its
+    interpolation weights, so that mesh.weights() still returns the weights
+    of the previous configuration there.
+
+    The functions that return stored data (pVectors(), nVectors(),
+    wideCells(), wideStencil(), wideStencilValues() and wideVectors()) may
+    therefore recalculate the vectors after a mesh move. The calculation
+    includes parallel communication, so every processor must call them at the
+    same point: not inside a loop over local faces or patches, and not under a
+    condition that differs between processors.
+
 SourceFiles
     leastSquaresS4fVectors.C
 
@@ -105,11 +118,54 @@ class leastSquaresS4fVectors
         //  if this number grows
         mutable label nRankDeficientWarned_;
 
+        //- False if the mesh has moved since the vectors were calculated
+        mutable bool upToDate_;
+
 
     // Private Member Functions
 
         //- Construct Least-squares gradient vectors
         void calcLeastSquaresVectors() const;
+
+        //- Calculate the vectors if the mesh has moved since they were
+        //  calculated. Every function that returns stored data calls this
+        //  first
+        void update() const
+        {
+            if (!upToDate_)
+            {
+                calcLeastSquaresVectors();
+            }
+        }
+
+        //- Collect values in the compact indexing of wideStencil_, without
+        //  updating the vectors: also used while they are calculated
+        template<class Type>
+        tmp<Field<Type>> collectWideStencilValues
+        (
+            const Field<Type>& values
+        ) const
+        {
+#ifdef OPENFOAM_COM
+            if (wideMap_.valid())
+            {
+                tmp<Field<Type>> tValues
+                (
+                    new Field<Type>(wideMap_().constructSize(), Zero)
+                );
+                Field<Type>& gathered = tValues.ref();
+
+                forAll(values, i)
+                {
+                    gathered[i] = values[i];
+                }
+
+                wideMap_().distribute(gathered);
+                return tValues;
+            }
+#endif
+            return tmp<Field<Type>>(values);
+        }
 
 #ifdef OPENFOAM_COM
         //- Build the wide stencil across processor interfaces, and its
@@ -179,12 +235,14 @@ public:
         //- Return reference to owner least square vectors
         const surfaceVectorField& pVectors() const
         {
+            update();
             return pVectors_;
         }
 
         //- Return reference to neighbour least square vectors
         const surfaceVectorField& nVectors() const
         {
+            update();
             return nVectors_;
         }
 
@@ -197,6 +255,7 @@ public:
         //- Return the cells using the wider point-cell stencil
         const labelList& wideCells() const
         {
+            update();
             return wideCells_;
         }
 
@@ -206,6 +265,7 @@ public:
         //  used to index a local cell field
         const labelListList& wideStencil() const
         {
+            update();
             return wideStencil_;
         }
 
@@ -213,30 +273,14 @@ public:
         template<class Type>
         tmp<Field<Type>> wideStencilValues(const Field<Type>& values) const
         {
-#ifdef OPENFOAM_COM
-            if (wideMap_.valid())
-            {
-                tmp<Field<Type>> tValues
-                (
-                    new Field<Type>(wideMap_().constructSize(), Zero)
-                );
-                Field<Type>& gathered = tValues.ref();
-
-                forAll(values, i)
-                {
-                    gathered[i] = values[i];
-                }
-
-                wideMap_().distribute(gathered);
-                return tValues;
-            }
-#endif
-            return tmp<Field<Type>>(values);
+            update();
+            return collectWideStencilValues(values);
         }
 
         //- Return the least-squares vectors of each cell in wideCells()
         const List<vectorList>& wideVectors() const
         {
+            update();
             return wideVectors_;
         }
 
@@ -255,7 +299,8 @@ public:
             scalar& lambdaMax
         );
 
-        //- Update the least square vectors when the mesh moves
+        //- Mark the vectors as out of date when the mesh moves. They are
+        //  calculated at their next use
 #ifdef OPENFOAM_NOT_EXTEND
         virtual bool movePoints();
 #else
