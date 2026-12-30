@@ -1,4 +1,4 @@
-# Functions for the foam-extend checks. Allcheck and Allreplace source this file.
+# Functions for the foam-extend checks of Allcheck and Allreplace
 #------------------------------------------------------------------------------
 
 # Return true if polyMesh::clearGeom() of the foam-extend installation deletes
@@ -19,9 +19,12 @@ clearGeomDeletesMeshObjects()
             # Ignore comments
             { sub(/\/\/.*/, "") }
 
-            /^[ \t]*void[ \t]+(Foam::)?polyMesh::clearGeom[ \t]*\(/ { answer = "no" }
+            # Each member function lasts until the next one starts. Skip strings
+            /^[^"]*polyMesh::~?[A-Za-z]+[ \t]*\(/ {
+                if (answer) exit
+                if (/polyMesh::clearGeom[ \t]*\(/) answer = "no"
+            }
             answer && /meshObjectBase::allDelete/ { answer = "yes" }
-            answer && /^}/ { exit }
 
             END { print answer }
         ' "$sourceFile")
@@ -32,8 +35,8 @@ clearGeomDeletesMeshObjects()
         echo
         echo "Cannot find the function polyMesh::clearGeom() in"
         echo "'$sourceFile',"
-        echo "so meshObjectBase.H is not checked or replaced. Only the v4.1 release of"
-        echo "foam-extend needs this file: see optionalFixes/README.md"
+        echo "so meshObjectBase.H is not checked or replaced. Only the v4.1"
+        echo "release of foam-extend needs it: see optionalFixes/README.md"
         echo
     fi
 

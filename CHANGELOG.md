@@ -1561,10 +1561,12 @@ release. For complete commit-level details and contributor information, see the
   foam-extend-4.1 (October 2019). Without it, cases with topological mesh
   changes, such as `crackingBeams`, can stop there with a segmentation fault at
   the first change of the mesh. `Allcheck` and `Allreplace` leave later
-  foam-extend-4.1 builds alone, as they do not need the file: the fault at the
-  end of a run, for which v2.4 asked for it, no longer occurs (see Fixed). If a
-  later build has the file, restore the foam-extend one, as described in
-  `optionalFixes/README.md` (#982).
+  foam-extend-4.1 builds alone, as these do not need the file for correct
+  results: the fault at the end of a run, for which v2.4 asked for it, no longer
+  occurs in the `solids4Foam` solver (see Fixed). Utilities of foam-extend
+  itself, such as `sample`, can still end with this fault there, after they have
+  written their results. If a later build has the file, restore the foam-extend
+  one, as described in `optionalFixes/README.md` (#982).
 - `foamPetscSnesSolver` takes an optional directory of the fvSolution in which
   its PETSc options are looked up (`fvSolutionLocation`), for a system that
   spans several regions: the quasi-monolithic coupling reads them from

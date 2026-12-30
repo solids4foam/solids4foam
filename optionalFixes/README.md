@@ -68,16 +68,23 @@ alone.
   become much slower. In cases with topological mesh changes, set
   `cacheAgglomeration no;` for `GAMG`, or use another linear solver.
 
-  Do not use this file with later builds. They do not need it, and it hides
-  faults there, as foam-extend then deletes no mesh object. solids4foam v2.4
-  asks for it with every build. If a later build has it, restore the foam-extend
-  file and rebuild, for a foam-extend installation from git with:
+  Do not use this file with later builds. They do not need it for correct
+  results or for the `solids4Foam` solver, and it hides faults there, as
+  foam-extend then deletes no mesh object. solids4foam v2.4 asks for it with
+  every build. If a later build has it, restore the foam-extend file and rebuild,
+  for a foam-extend installation from git with:
 
   ```bash
   cd $FOAM_SRC/foam
   git checkout -- meshes/MeshObject/meshObjectBase.H
   wmake libso
   ```
+
+  With later builds, some utilities of foam-extend itself, such as `sample`, end
+  with a segmentation fault after they print `End` and write their results. The
+  `Allrun` script of a tutorial that uses them then reports an error, for example
+  that of `pressurisedCylinder`. If the log of the utility contains `End`, its
+  results are complete and the error can be ignored.
 
 - `pointBoundaryMesh.C`: without this fix, cases involving topological mesh
   changes will have a segmentation fault. For example, when using
