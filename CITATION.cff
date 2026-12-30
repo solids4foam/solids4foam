@@ -36,7 +36,7 @@ preferred-citation:
   journal: "Journal of Open Source Software"
   year: 2025
   volume: 10
-  number: 108
-  pages: 7407
+  issue: 108
+  start: 7407
   doi: "10.21105/joss.07407"
   url: "https://doi.org/10.21105/joss.07407"
