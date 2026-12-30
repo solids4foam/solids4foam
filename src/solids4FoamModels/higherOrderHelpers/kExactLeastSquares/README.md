@@ -1337,6 +1337,10 @@ not formed explicitly. If `calcConditionNumber` is enabled, the condition
 number of the square upper factor is calculated and written to the
 `cellConditionNumber` field.
 
+With the optional `adaptiveStencilCoeffs` dictionary, the cell stencils with a
+poor condition number estimate are enlarged before these systems are solved.
+See [`../adaptiveStencil/README.md`](../adaptiveStencil/README.md).
+
 #### Unscaling and storing derivative coefficients
 
 For derivative $$\boldsymbol{\alpha}$$, row $$\boldsymbol{\alpha}$$ of

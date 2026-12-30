@@ -8,6 +8,23 @@ release. For complete commit-level details and contributor information, see the
 
 ### Added
 
+- Adaptive stencils for the high-order least-squares reconstructions
+  (`movingLeastSquares`, `kExactLeastSquares` and `pointLeastSquares`). With
+  the optional `adaptiveStencilCoeffs` dictionary (`maxConditionNumber`, and
+  optionally `maxExtraCells`), only the stencils with a poor condition number
+  estimate are enlarged, instead of a larger `faceStencilExtraCells` or
+  `cellStencilExtraCells` for the whole mesh. On the `plateHole` tutorial
+  with `polynomialOrder 3`, 15 extra cells stall the linear solver, and with
+  `maxConditionNumber 100` they converge in about as many iterations as 25
+  extra cells, with at most 3 % of the stencils enlarged. The enlarged
+  stencils are the same in serial and parallel runs. With this option, a
+  stencil that cannot determine the polynomial at any size tried, such as
+  one in a part of the mesh with fewer cells across its thickness than the
+  polynomial order plus one, stops the run with a message instead of a
+  stalled or diverged solver. The high-order approach of the `plateHole`
+  tutorial now uses 15 extra cells with the option, so its regression test
+  covers it (#983). See
+  `src/solids4FoamModels/higherOrderHelpers/adaptiveStencil/README.md`.
 - `hessenthalerFsi` gains an `./Allrun rbf` option, which moves the fluid mesh
   with the RBF mesh motion solver and its default boundary error blending. On
   the coarse mesh it runs to t = 1 s with a valid mesh, while without the

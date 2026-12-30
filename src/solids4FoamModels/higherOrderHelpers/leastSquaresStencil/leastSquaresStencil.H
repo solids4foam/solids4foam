@@ -39,6 +39,11 @@ Description
     When a walk reaches a cell beyond them, they are searched for again
     further out. Remote stencil entries are stored using global indices.
 
+    Stencils can be enlarged after they are built (see setStencilSizes), which
+    the adaptive enlargement of poorly conditioned stencils uses. An enlarged
+    stencil keeps the cells of the stencil as first built, and the nearest
+    further cells found by the same walk are added to them.
+
     Face-centred stencils are constructed first, and corresponding
     cell-centred stencils are subsequently assembled by combining the
     surrounding face stencils. Although constructing cell stencils directly
@@ -70,6 +75,8 @@ Author
 #include "orientedBoundBox.H"
 #include "CompactListList.H"
 #include "boolList.H"
+#include "FixedList.H"
+#include "Tuple2.H"
 #include "compatibilityFunctions.H"
 
 
@@ -85,6 +92,19 @@ class fvMesh;
 
 class leastSquaresStencil
 {
+public:
+
+    // Public data types
+
+        //- The lists of stencils
+        enum stencilFamily
+        {
+            FACES,
+            INTERFACE_NEIGHBOUR_FACES,
+            CELLS
+        };
+
+private:
 
     // Private data
 
@@ -189,6 +209,35 @@ class leastSquaresStencil
         //- Number of face stencils on this rank whose neighbour walk reached
         //  a remote cell that was not exchanged as a candidate
         mutable label nIncompleteWalks_;
+
+        //- Keep the data of the search for the remote stencil candidates
+        //  once the face stencils are built, so that stencils can be
+        //  enlarged (see retainSearchData)
+        mutable bool retainSearchData_;
+
+        //- Average depth of the first halo of each neighbouring processor
+        mutable List<scalar> neighbourHaloDepth_;
+
+        //- Number of first-halo depths within which the remote candidates
+        //  were last searched for
+        mutable scalar haloScale_;
+
+        //- Number of times the halo scale has been increased
+        mutable label nHaloIncreases_;
+
+        //- Whether the remote candidates are taken from the whole mesh
+        mutable bool wholeMeshHalo_;
+
+        //- All remote stencil candidates of each processor, in global
+        //  indices. Held only while the stencils are built and enlarged
+        mutable autoPtr<List<labelList>> remoteCandidatesPerProcPtr_;
+
+        //- Cell centres corresponding to remoteCandidatesPerProc
+        mutable autoPtr<List<vectorField>> remoteCandidateCentresPerProcPtr_;
+
+        //- The enlarged stencils of each family as they were first built, by
+        //  face or cell. Held only while the stencils are enlarged
+        mutable FixedList<Map<labelList>, 3> originalStencils_;
 
     // Private Member Functions
 
@@ -297,7 +346,69 @@ class leastSquaresStencil
             const label nbOfCandidates
         ) const;
 
-        //- Filter unused cells and store cells IDs and their cell centres
+        //- The cells from which the stencil of a face is walked, in global
+        //  indices: the cells of the face that are in the stencil's material
+        //  region (-1 for any), across a processor face too
+        labelList faceSeedCells
+        (
+            const label faceI,
+            const label stencilRegion
+        ) const;
+
+        //- Collect stencil candidates by walking through neighbours (of the
+        //  stencil's material region, -1 for any) from the seed cells, across
+        //  processor faces as within a processor, in complete layers until
+        //  there are nbOfCandidates of them. Returns the candidates, in
+        //  global indices, with their squared distance to centre, nearest
+        //  first. incomplete is set if the walk reached a remote cell that
+        //  was not exchanged as a candidate
+        void walkCandidates
+        (
+            const point& centre,
+            const labelUList& seedCells,
+            const label stencilRegion,
+            const label nbOfCandidates,
+            List<Tuple2<label, scalar>>& dist,
+            bool& incomplete
+        ) const;
+
+        //- Build the stencil of a face or cell with the requested size N
+        //  from its stencil as first built: the original cells are kept and
+        //  the nearest further candidates are added to them, with any
+        //  candidate as near as the last one added. If there are not enough
+        //  candidates, all of them are added
+        labelList buildEnlargedStencil
+        (
+            const stencilFamily family,
+            const label row,
+            const label N,
+            const labelUList& originalStencil
+        ) const;
+
+        //- Replace the given rows of a stencil list
+        static void replaceStencilRows
+        (
+            autoPtr<CompactListList<label>>& stencilsPtr,
+            const labelUList& rows,
+            const List<labelList>& newStencils
+        );
+
+        //- Search further out for the remote candidates, after
+        //  nIncomplete stencil walks reached a cell beyond them: a few times
+        //  twice as far, then over the whole mesh, which completes every walk
+        void increaseHaloScale(const label nIncomplete) const;
+
+        //- Exchange the remote stencil candidates within haloScale_
+        //  first-halo depths of this processor's faces: their global
+        //  indices, cell centres, neighbours and material regions
+        void exchangeRemoteCandidates() const;
+
+        //- Clear the data of the search for the remote stencil candidates
+        void clearSearchData() const;
+
+        //- Filter unused cells and store cells IDs and their cell centres.
+        //  The used cells are those of the face stencils and, once they are
+        //  built, of the cell stencils
         void filterUnusedCandidates
         (
             const List<labelList>& remoteCellsPerProc,
@@ -308,12 +419,8 @@ class leastSquaresStencil
         void calcFacesStencil() const;
 
         //- Build the face stencils once, with the remote candidates searched
-        //  for within haloScale first-halo depths of this processor's faces
-        void buildFacesStencils
-        (
-            const List<scalar>& neighbourHaloDepth,
-            const scalar haloScale
-        ) const;
+        //  for within haloScale_ first-halo depths of this processor's faces
+        void buildFacesStencils() const;
 
         //- Calculate cells stencil
         void calcCellsStencil() const;
@@ -391,6 +498,40 @@ public:
 
         //- Clear all data, call after mesh topology change
         void clear() const;
+
+    // Stencil enlargement
+
+        //- Keep the data of the search for the remote stencil candidates
+        //  once the stencils are built, so that they can be enlarged. Call
+        //  it before the stencils are first used, and releaseSearchData()
+        //  when all stencils have their final size
+        void retainSearchData();
+
+        //- Release the data kept by retainSearchData()
+        void releaseSearchData();
+
+        //- Give the stencils of the given faces, or cells, the requested
+        //  sizes. A stencil is rebuilt from the stencil as first built: its
+        //  cells are kept and the nearest further cells are added to them,
+        //  with any cell as near as the last one added, so the stencil can
+        //  be larger than requested. It is smaller than requested if there
+        //  are no more cells to add. A requested size that is not larger
+        //  than the size as first built gives back that stencil.
+        //  Collective: every processor must call it, also with no stencils
+        void setStencilSizes
+        (
+            const stencilFamily family,
+            const labelUList& rows,
+            const labelUList& sizes
+        );
+
+        //- Give the two processors of a processor face that share one face
+        //  stencil the same value for that face: the value of the processor
+        //  with the lower number. A face between two materials has a
+        //  stencil of its own on each processor, and its values are left
+        //  as they are, as are those of all other faces.
+        //  Collective: every processor must call it
+        void syncSharedFaceValues(labelList& faceValues) const;
 
     // Data exchange
 

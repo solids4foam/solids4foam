@@ -37,7 +37,16 @@ linearGeometryTotalDisplacementCoeffs
             polynomialOrder 3;
 
             // Extra cells in minimum size stencil
-            faceStencilExtraCells 25;
+            faceStencilExtraCells 15;
+
+            // Enlarge only the stencils with a condition number estimate
+            // above maxConditionNumber. Without this, 15 extra cells are too
+            // few for some stencils next to the boundaries, and the linear
+            // solver does not converge
+            adaptiveStencilCoeffs
+            {
+                maxConditionNumber 100;
+            }
 
             // Weight function for least square systems
             weightFunctionCoeffs
