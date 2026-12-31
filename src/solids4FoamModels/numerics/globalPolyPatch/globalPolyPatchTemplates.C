@@ -19,6 +19,7 @@ License
 
 #include "globalPolyPatch.H"
 #include "FieldSumOp.H"
+#include <climits>
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -27,13 +28,21 @@ namespace Foam
 
 // Sum a field over the processors. On OpenFOAM.com the components are summed
 // in one MPI_Allreduce; reduce of a Field instead serialises the whole field
-// at every level of a tree, which dominates the run on many processors, as
-// the couplings gather the interface several times per residual
+// at every level of a tree, which is slow on many processors, as the
+// couplings gather the interface several times per residual
 template<class Type>
 void sumReduceField(Field<Type>& f)
 {
 #ifdef OPENFOAM_COM
     typedef typename pTraits<Type>::cmptType cmptType;
+
+    // The number of components in a double, as it may exceed the largest label
+    if (double(f.size())*pTraits<Type>::nComponents > INT_MAX)
+    {
+        FatalErrorInFunction
+            << "A patch field of " << f.size() << " values is too large to be "
+            << "summed over the processors" << abort(FatalError);
+    }
 
     if (f.size())
     {
