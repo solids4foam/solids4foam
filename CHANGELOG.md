@@ -2554,10 +2554,9 @@ release. For complete commit-level details and contributor information, see the
   increment in each step, so it grew with the number of steps. v2.4 has the
   fault too.
   - On foam-extend, with one material, the error also moved the mesh, so
-    results change with this model. With the steps of the tutorials, most
-    change by about 1% or less, but the contact force of `cylinderCrush`
-    (hyperelastic) changes by up to 10%. Runs with many small steps could
-    give wrong results or stop.
+    results change with this model. With the steps of the tutorials, the
+    change is about 1% or less where the steps converge. Runs with many small
+    steps could give wrong results or stop.
   - On the other variants, and on foam-extend with several materials, only the
     output on these patches changes: `D`, the velocity and the acceleration,
     and the displacements that `solidDisplacements` and
