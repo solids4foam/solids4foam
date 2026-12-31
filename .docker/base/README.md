@@ -68,6 +68,9 @@ gh workflow run docker-base-images.yml --ref development \
     -f version=v2606 -f gmsh_only=true -f push=true
 ```
 
+This replaces the published image with Gmsh, whose system libraries can then be
+newer: run the regression tests with it afterwards.
+
 The CI tests these versions as follows; `buildAndTest.yml` and
 `buildAndRegressionTest.yml` list the jobs:
 

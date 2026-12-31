@@ -202,8 +202,10 @@ jobs:
       - name: Check the images
         run: |
           docker images
-          # Without the entry point of the opencfd images, on which the v2312
-          # image is built: it does not pass on the exit code of the commands
+          # Without the entry points of the images that others provide. That of
+          # the foam-extend image starts the command with sudo, which drops the
+          # variables set with -e, and that of the opencfd image, on which v2312
+          # is built, does not return the exit code of the command
           docker run --rm -e BASHRC="${{ matrix.image.bashrc }}" \
               --entrypoint bash "${GMSH_IMAGE}" -c \
               'source "${BASHRC}"; \

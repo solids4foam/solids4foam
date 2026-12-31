@@ -2475,6 +2475,10 @@ release. For complete commit-level details and contributor information, see the
   `solids4Foam::runParallel` marks a failed run in its log with `ERROR`, as
   `solids4Foam::runApplication` does, and `pipeClosedLoop` runs on 2 processes
   by default instead of 8.
+- `3dTube`: the regression test of a restart with the `backward` scheme uses
+  this scheme in the solid too, and the run must reach its end time. With
+  `backward` in the fluid only, it diverged in the second time step, and the
+  test compared the old-time velocity of the first step, which is zero.
 - `heartValveInDuct`: on macOS, `Allrun` refined the mesh twice although
   `REFINE_LEVELS` is 0 by default, as `seq 1 0` counts down there. The run then
   took much longer, and the regression test failed.
