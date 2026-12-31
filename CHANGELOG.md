@@ -390,8 +390,17 @@ website goes through a case step by step.
   first-order accurate. With a load that is applied smoothly, it stays second
   order. For sudden loads, use `BDF 2` in `d2dt2Schemes`, which needs a constant
   time step. It restores second order in the solid models that solve for the
-  total displacement. `nonLinearGeometryUpdatedLagrangian` did not reach second
-  order in our tests with either scheme, with a sudden or a smooth load (#867).
+  total displacement (#867). `nonLinearGeometryUpdatedLagrangian` does not reach
+  second order with either scheme, for another reason: see the next entry (#991).
+- The updated Lagrangian solid model (`nonLinearGeometryUpdatedLagrangian`)
+  calculates the momentum stabilisation from the displacement increment only, so
+  the stabilisation weakens as the time or load step is reduced: results can
+  depend on the step size, and the order of accuracy in time is reduced (#991).
+  The effect is largest in dynamic, bending-dominated plastic and nearly
+  incompressible cases, where very small steps can also stop the solver. Check
+  that results do not change with both the step size and the mesh, and prefer
+  `nonLinearGeometryTotalLagrangianTotalDisplacement` for elastic and
+  hyperelastic materials.
 - The quasi-monolithic FSI coupling computes the interface pressure with
   first-order accuracy where the interface tilts against the mesh. The
   `newtonIcoFluid` README, "Non-Orthogonal Walls and Interfaces", gives
