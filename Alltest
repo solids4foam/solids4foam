@@ -503,27 +503,28 @@ classify_smoke_test()
 
     output="$(cat)"
 
+    # firstMessage <extended regular expression>
+    # Print the first matching line of the output and the log files of the case
+    firstMessage()
+    {
+        {
+            echo "${output}"
+            find "${caseDir}" -type f -name 'log.*' \
+                -exec grep -ahE "$1" {} + || true
+        } | awk -v e="$1" '$0 ~ e && !n++ { print } END { exit !n }'
+    }
+
     if [[ -n "$(find "${caseDir}" -type f -name 'log.*' \
         -exec grep -lE 'FOAM FATAL|ERROR' {} +)" ]]
     then
-        printf 'FAIL\ta log file has an error, see the failed runs above'
-    elif reason="$(
-        {
-            echo "${output}"
-            find "${caseDir}" -type f -name 'log.*' \
-                -exec grep -ahE "${crashed}" {} + || true
-        } | awk -v e="${crashed}" '$0 ~ e && !n++ { print } END { exit !n }'
-    )"; then
+        reason="$(firstMessage "${notFound}|${crashed}")" \
+            || reason="a log file has an error, see the failed runs above"
+        printf 'FAIL\t%s' "${reason}"
+    elif reason="$(firstMessage "${crashed}")"; then
         printf 'FAIL\t%s' "${reason}"
     elif reason="$(solids4Foam::skipReason <<< "${output}")"; then
         printf 'SKIP\t%s' "${reason}"
-    elif reason="$(
-        {
-            echo "${output}"
-            find "${caseDir}" -type f -name 'log.*' \
-                -exec grep -ahE "${notFound}" {} + || true
-        } | awk -v e="${notFound}" '$0 ~ e && !n++ { print } END { exit !n }'
-    )"; then
+    elif reason="$(firstMessage "${notFound}")"; then
         printf 'FAIL\t%s' "${reason}"
     elif ! grep -q '^Running ' <<< "${output}" \
         && [[ -z "$(find "${caseDir}" -type f -name 'log.*' -size +0)" ]]
