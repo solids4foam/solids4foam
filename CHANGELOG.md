@@ -1420,6 +1420,11 @@ release. For complete commit-level details and contributor information, see the
   labelled `test-openfoamv2512`, `test-openfoamv2412` or `test-openfoamv2312`,
   for pull requests into master, and when run manually. Every pull request is
   built and tested on OpenFOAM-v2612.
+- The workflow `buildAndRegressionTest.yml` has the option `all supported
+  versions` for manual runs, which also runs the regression tests on
+  OpenFOAM-v2606, v2512, v2412 and v2312. `docker-base-images.yml` builds images
+  with Gmsh and `unzip` for v2412 and v2312, and can build only the Gmsh layer
+  of the other versions.
 - The new top-level `Alltest` is the single test driver. By default, it runs
   the regression tests and the one-time-step smoke test of the other
   tutorials, skipping, as `-skip-regression-cases` does, the cases whose
@@ -2464,6 +2469,15 @@ release. For complete commit-level details and contributor information, see the
   or more points, and of constant yield stress, are not affected. The law
   also warns when its plasticity Newton loop reaches `NewtonMaxIter`; the
   warning was never printed.
+- The smoke test of `Alltest` fails a case if a program ends with a non-zero
+  exit code or cannot start, also in parallel. It passed `pipeClosedLoop` on
+  machines with fewer than 8 slots, where `mpirun` did not start the solver.
+  `solids4Foam::runParallel` marks a failed run in its log with `ERROR`, as
+  `solids4Foam::runApplication` does, and `pipeClosedLoop` runs on 2 processes
+  by default instead of 8.
+- `heartValveInDuct`: on macOS, `Allrun` refined the mesh twice although
+  `REFINE_LEVELS` is 0 by default, as `seq 1 0` counts down there. The run then
+  took much longer, and the regression test failed.
 - The `tutorials/Alltest` smoke test also limits the solver settings in the
   variants of `fvSolution` and `solidProperties`, such as
   `solidProperties.segregated`. A case whose `Allrun` copied a variant over
