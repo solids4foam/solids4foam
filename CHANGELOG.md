@@ -394,12 +394,11 @@ website goes through a case step by step.
   second order with either scheme, for another reason: see the next entry (#991).
 - The updated Lagrangian solid model (`nonLinearGeometryUpdatedLagrangian`)
   calculates the momentum stabilisation from the displacement increment only, so
-  the stabilisation weakens as the time or load step is reduced: results can
-  depend on the step size, and the order of accuracy in time is reduced (#991).
-  The effect is largest in dynamic, bending-dominated plastic and nearly
-  incompressible cases, where very small steps can also stop the solver. Check
-  that results do not change with both the step size and the mesh, and prefer
-  `nonLinearGeometryTotalLagrangianTotalDisplacement` for elastic and
+  the stabilisation weakens as the time or load step is reduced (#991). Results
+  can depend on the step size, runs with very small steps can stop, and a
+  displacement prescribed with `fixedDisplacementZeroShear` may not be reached.
+  Check that results do not change with both the step size and the mesh, and
+  prefer `nonLinearGeometryTotalLagrangianTotalDisplacement` for elastic and
   hyperelastic materials.
 - The quasi-monolithic FSI coupling computes the interface pressure with
   first-order accuracy where the interface tilts against the mesh. The
