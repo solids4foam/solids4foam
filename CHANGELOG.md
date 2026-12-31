@@ -2201,6 +2201,15 @@ release. For complete commit-level details and contributor information, see the
   is now read from the time the run started at. The `perforatedPlate`
   regression test restarts the case with the high-order residual and checks
   it against the uninterrupted run.
+- `pimpleFluid` on OpenFOAM.com: on a moving mesh, the flux is relative to the
+  mesh motion in every pressure corrector, as in `pimpleFoam` and in
+  `pimpleFluid` on the other forks. It was absolute from the second corrector
+  on. Pressure conditions that read the flux, such as `windkesselPressure`, then
+  used the wrong flow rate on an outlet that moves, and the pressure drifted,
+  faster for smaller time steps. This is also in v2.4. Results do not change
+  where the patches of these conditions do not move, or without such
+  conditions. The new test case `applications/test/windkesselMovingOutlet`
+  compares the outlet pressure with the exact solution.
 - `newtonQuasiMonolithicCouplingInterface` compiles with PETSc 3.20 and
   older again: it used the `SNESJacobianFn` type, which PETSc added in 3.21.
   The new Clang CI job, which uses Ubuntu 24.04's PETSc 3.19, found it.

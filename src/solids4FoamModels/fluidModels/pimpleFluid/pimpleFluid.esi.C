@@ -836,13 +836,15 @@ bool pimpleFluid::evolve()
             options().correct(U);
 
             gradU() = fvc::grad(U);
+
+            // Correct Uf if the mesh is moving
+            fvc::correctUf(Uf, U, phi);
+
+            // Make the fluxes relative to the mesh motion, in every corrector:
+            // the pressure conditions that depend on the outlet flow rate,
+            // e.g. windkesselPressure, read phi in the next one
+            fvc::makeRelative(phi, U);
         }
-
-        // Correct Uf if the mesh is moving
-        fvc::correctUf(Uf, U, phi);
-
-        // Make the fluxes relative to the mesh motion
-        fvc::makeRelative(phi, U);
 
         if (pimple.turbCorr())
         {
