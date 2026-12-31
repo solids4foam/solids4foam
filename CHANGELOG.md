@@ -135,9 +135,10 @@ Taran, Željko Tuković, Chanikya Valeti and Andrew Whelan.
 Thank you also to the authors of
 [openHFDIB-DEM](https://github.com/techMathGroup/openHFDIB-DEM), Martin Isoz,
 Martin Kotouč Šourek, Ondřej Studeník and Petr Kočí ([Isoz et al.,
-2022](https://doi.org/10.1016/j.compfluid.2022.105538)): our immersed boundary
-code started from theirs, and has been largely rewritten since, with other
-methods.
+2022](https://doi.org/10.1016/j.compfluid.2022.105538)), and to Federico
+Municchi, the author of [openHFDIB](https://github.com/fmuni/openHFDIB), from
+which openHFDIB-DEM is derived. Our immersed boundary code started from
+openHFDIB-DEM, and has been largely rewritten since, with other methods.
 
 No single grant funds solids4foam. Research projects that fed into it were
 supported by the European Research Council (XenoSim, grant 101088740), Research
