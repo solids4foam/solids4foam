@@ -6,15 +6,74 @@
 # Source solids4Foam scripts
 source solids4FoamScripts.sh
 
+# Example usage
+# ./Allrun              # quasi-monolithic coupling, serial
+# ./Allrun parallel     # quasi-monolithic coupling, two processors
+# ./Allrun adaptive     # newtonIcoFluid alone with a variable time step, in
+#                       # the directory fluidOnly
+
 # The quasi-monolithic coupling requires PETSc and OpenFOAM.com, and the
 # preconditioner in system/fvSolution requires hypre
 solids4Foam::requirePetscWithHypreOrExitSilently
 solids4Foam::caseDoesNotRunWithFoamExtend
 solids4Foam::caseDoesNotRunWithOpenFOAMOrg
 
-# Create meshes
-solids4Foam::runApplication -s solid blockMesh -region solid
-solids4Foam::runApplication -s fluid blockMesh -region fluid
+variant=${1:-serial}
 
-# Run solver
-solids4Foam::runApplication solids4Foam
+case "${variant}" in
+    serial|parallel)
+        # Create meshes
+        solids4Foam::runApplication -s solid blockMesh -region solid
+        solids4Foam::runApplication -s fluid blockMesh -region fluid
+
+        # Run solver
+        if [[ "${variant}" == "parallel" ]]; then
+            solids4Foam::runApplication -s fluid decomposePar -region fluid
+            solids4Foam::runApplication -s solid decomposePar -region solid
+            solids4Foam::runParallel solids4Foam
+        else
+            solids4Foam::runApplication solids4Foam
+        fi
+        ;;
+    adaptive)
+        # The fluid region as a case of its own, with a rigid wall
+        rm -rf fluidOnly
+        mkdir -p fluidOnly/0 fluidOnly/constant fluidOnly/system
+        cp 0/fluid/U 0/fluid/p fluidOnly/0/
+        cp constant/g constant/physicsProperties fluidOnly/constant/
+        cp constant/fluid/* fluidOnly/constant/
+        cp system/controlDict fluidOnly/system/
+        cp system/fluid/* fluidOnly/system/
+        cp system/fluidOnly.fvSolution fluidOnly/system/fvSolution
+
+        cd fluidOnly || exit 1
+        foamDictionary -entry type -set fluid constant/physicsProperties
+        foamDictionary -entry dynamicFvMesh -set staticFvMesh \
+            constant/dynamicMeshDict
+
+        # The function objects sample the only region
+        for name in \
+            outletPressure outletFlowRate pressureProbes velocityProfile
+        do
+            foamDictionary -entry "functions.${name}.region" -set region0 \
+                system/controlDict
+        done
+
+        # The time step grows from 1 to 20 ms, in the ramp of the flow rate
+        foamDictionary -entry endTime -set 0.99 system/controlDict
+        foamDictionary -entry deltaT -set 1e-3 system/controlDict
+        foamDictionary -entry adjustTimeStep -add yes system/controlDict
+        foamDictionary -entry maxDeltaT -add 0.02 system/controlDict
+        foamDictionary -entry minDeltaT -add 1e-4 system/controlDict
+        foamDictionary -entry minTargetNIter -add 6 system/controlDict
+        foamDictionary -entry maxTargetNIter -add 9 system/controlDict
+
+        solids4Foam::runApplication blockMesh
+        solids4Foam::runApplication solids4Foam
+        ;;
+    *)
+        echo "Unknown option: ${variant}"
+        echo "Usage: ./Allrun [parallel|adaptive]"
+        exit 1
+        ;;
+esac

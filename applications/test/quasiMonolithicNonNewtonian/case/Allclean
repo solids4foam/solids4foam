@@ -6,5 +6,5 @@
 cleanCase
 foamCleanPolyMesh -region fluid
 foamCleanPolyMesh -region solid
-rm -rf postProcessing regressionTests
+rm -rf postProcessing regressionTests fluidOnly
 rm -f constant/fluid/fvOptions

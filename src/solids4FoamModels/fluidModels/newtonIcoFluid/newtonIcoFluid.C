@@ -121,7 +121,11 @@ void checkViscousStress
 #ifdef OPENFOAM_COM
 // Stop with an error if an active fvOption acts on the velocity by a
 // constraint or a correction, which the residual does not contain
-void checkFvOptions(const Foam::fv::optionList& options, const Foam::word& UName)
+void checkFvOptions
+(
+    const Foam::fv::optionList& options,
+    const Foam::word& UName
+)
 {
     using namespace Foam;
 
@@ -136,8 +140,7 @@ void checkFvOptions(const Foam::fv::optionList& options, const Foam::word& UName
 
     forAll(options, optionI)
     {
-        // Not const: isActive and applyToField are not const functions
-        fv::option& option = const_cast<fv::option&>(options[optionI]);
+        const fv::option& option = options[optionI];
 
         if
         (
@@ -992,9 +995,9 @@ void newtonIcoFluid::updateViscousCache() const
     // gradient from the snGrad of the velocity conditions, which a condition
     // may evaluate with the registered gradU() (a non-orthogonal or
     // continuity correction) that the last evaluation replaced, and a scheme
-    // may interpolate with the flux, which the residual sets after the
-    // evaluation. Later uses for the same state share the fields of that
-    // evaluation. Checked on all processors together, after the decision
+    // may interpolate with the flux, which is set again after the interface
+    // velocity is mapped. Later uses for the same state share the fields of
+    // that evaluation. Checked on all processors together, after the decision
     // above, in case a condition communicates in its snGrad
     if (valid && viscousCacheUnpacked_)
     {

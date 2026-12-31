@@ -17,6 +17,11 @@ source solids4FoamScripts.sh
 # equation for the prescribed flow rate, and the developed flow at the end of
 # the run with the exact power-law solution.
 #
+# parallel: the same on two processors, compared with the serial run.
+#
+# adaptive: the same flow with newtonIcoFluid alone and a time step that grows
+# from 1 to 20 ms, to check the Windkessel condition with variable time steps.
+#
 # pressureInletVelocity, meanVelocityForce: newtonIcoFluid does not support
 # this velocity condition and this fvOption, and must stop with an error.
 # ============================================================
@@ -27,6 +32,13 @@ source solids4FoamScripts.sh
 WINDKESSEL_TOL=1e-3
 GRADIENT_TOL=6e-3
 VELOCITY_TOL=5e-3
+
+# Largest difference of a probe pressure between the parallel and serial runs,
+# and largest error of the outlet pressure with adaptive time steps, relative
+# to the final pressure. The latter is 8.5e-5, and 2.3e-4 with coefficients for
+# a constant time step
+PARALLEL_TOL=1e-6
+ADAPTIVE_TOL=1.5e-4
 
 ALLRUN_LOGFILE="log.Allrun"
 
@@ -51,7 +63,31 @@ prepare_variant() {
 }
 
 run_variant() {
-    ( cd "$1" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 )
+    local case_dir=$1
+    shift
+    ( cd "${case_dir}" && ./Allrun "$@" > "${ALLRUN_LOGFILE}" 2>&1 )
+}
+
+# Largest error of an outlet pressure history, relative to its final exact
+# value, for Q = Qmax*min(t, 1), from the exact solution of
+#     p + R C dp/dt = (R + Rch) Q + C R Rch dQ/dt,  p(0) = 0
+windkessel_error() {
+    awk '
+        function ramp(t)
+        {
+            return (R + Rch)*Qmax*t - tau*R*Qmax*(1 - exp(-t/tau))
+        }
+        function exact(t)
+        {
+            if (t <= 1) return ramp(t)
+            return (R + Rch)*Qmax \
+              + (ramp(1) - Rch*Qmax - R*Qmax)*exp(-(t - 1)/tau)
+        }
+        BEGIN { R = 100; Rch = 20; C = 0.01; Qmax = 0.1; tau = R*C }
+        /^[ \t]*[0-9]/ {
+            e = $2 - exact($1); if (e < 0) e = -e; if (e > m) m = e; t = $1
+        }
+        END { if (NR < 20) m = 1e9; printf "%.3e\n", m/exact(t) }' "$1"
 }
 
 failed=0
@@ -105,26 +141,8 @@ for file in "${pressure}" "${probes}" "${profile}"; do
 done
 
 if [[ ${failed} -eq 0 ]]; then
-    # Exact outlet pressure for Q = Qmax*min(t, 1), from
-    #     p + R C dp/dt = (R + Rch) Q + C R Rch dQ/dt,  p(0) = 0
     check "channel: Windkessel outlet pressure" \
-        "$(awk '
-            function ramp(t)
-            {
-                return (R + Rch)*Qmax*t - tau*R*Qmax*(1 - exp(-t/tau))
-            }
-            function exact(t)
-            {
-                if (t <= 1) return ramp(t)
-                return (R + Rch)*Qmax \
-                  + (ramp(1) - Rch*Qmax - R*Qmax)*exp(-(t - 1)/tau)
-            }
-            BEGIN { R = 100; Rch = 20; C = 0.01; Qmax = 0.1; tau = R*C }
-            /^[ \t]*[0-9]/ {
-                e = $2 - exact($1); if (e < 0) e = -e; if (e > m) m = e; t = $1
-            }
-            END { printf "%.3e\n", m/exact(t) }' "${pressure}")" \
-        "${WINDKESSEL_TOL}"
+        "$(windkessel_error "${pressure}")" "${WINDKESSEL_TOL}"
 
     # Exact pressure gradient, k*(Um*(2*n + 1)/n)^n = 2, between the probes,
     # which are 2 m apart
@@ -144,6 +162,48 @@ if [[ ${failed} -eq 0 ]]; then
             }
             END {if (n < 10) m = 1; printf "%.3e\n", m}' "${profile}")" \
         "${VELOCITY_TOL}"
+fi
+
+# ------------------------------------------------------------
+# Parallel run
+# ------------------------------------------------------------
+
+parallel="${REGRESSION_ROOT}/parallel"
+prepare_variant "${parallel}"
+
+if ! run_variant "${parallel}" parallel; then
+    echo "FAIL: parallel: Allrun failed"
+    tail -n 20 "${parallel}/${ALLRUN_LOGFILE}" || true
+    failed=1
+elif [[ -s "${probes}" ]]; then
+    # The outlet pressure follows from the flow rate alone, so the pressure at
+    # the first probe is compared, which contains it and the flow
+    check "parallel: probe pressure against the serial run" \
+        "$(paste "${probes}" "${parallel}/${probes#"${channel}"/}" | awk '
+            /^[ \t]*[0-9]/ {
+                e = $5 - $2; if (e < 0) e = -e; if (e > m) m = e; p = $2; n++
+            }
+            END { if (n < 100) m = 1e9; printf "%.3e\n", m/p }')" \
+        "${PARALLEL_TOL}"
+fi
+
+# ------------------------------------------------------------
+# Adaptive time steps, with newtonIcoFluid alone
+# ------------------------------------------------------------
+
+adaptive="${REGRESSION_ROOT}/adaptive"
+history="outletPressure/0/surfaceFieldValue.dat"
+prepare_variant "${adaptive}"
+
+if ! run_variant "${adaptive}" adaptive; then
+    echo "FAIL: adaptive: Allrun failed"
+    tail -n 20 "${adaptive}/${ALLRUN_LOGFILE}" || true
+    failed=1
+else
+    check "adaptive: Windkessel outlet pressure" \
+        "$(windkessel_error \
+            "${adaptive}/fluidOnly/postProcessing/${history}"
+        )" "${ADAPTIVE_TOL}"
 fi
 
 # ------------------------------------------------------------

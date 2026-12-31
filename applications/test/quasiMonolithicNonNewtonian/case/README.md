@@ -57,7 +57,16 @@ $$
 With the viscosity of the fluid at rest, which `powerLaw` limits to `nuMax`,
 the pressure gradient would be 300 instead of 2.
 
-It then checks that `newtonIcoFluid` stops with an error for a
+Two further runs check the Windkessel condition:
+
+- `./Allrun parallel` runs the case on two processors, with the outlet on one of
+  them. The pressure at the first probe agrees with that of the serial run;
+- `./Allrun adaptive` runs the fluid alone with `newtonIcoFluid` and a time step
+  that grows from 1 to 20 ms, during the ramp of the flow rate. The largest
+  error of the outlet pressure is 0.008 %. It is 0.023 % with the
+  backward-scheme coefficients of a constant time step.
+
+The test then checks that `newtonIcoFluid` stops with an error for a
 `pressureInletVelocity` condition and a `meanVelocityForce` option, which it
 does not support.
 
