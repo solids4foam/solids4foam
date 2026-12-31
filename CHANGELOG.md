@@ -8,34 +8,54 @@ release. For complete commit-level details and contributor information, see the
 
 ### Summary of v3.0
 
-solids4foam v3.0 is a major release. It breaks compatibility with v2.4: some
-cases stop until their dictionaries are changed, and several new defaults change
+solids4foam v3.0 is a major release, with quasi-monolithic fluid-solid
+interaction, high-order and mixed solid schemes, more robust partitioned
+coupling, immersed boundaries and lumped-parameter models of blood circulation.
+Some v2.4 cases need changes before they run, and several new defaults change
 results.
 
 #### Main new features
 
-- **Mechanical laws:** a new framework, `mechanicalConstitutiveLaw`, replaces
-  the legacy `mechanicalModel`. Each law has its own documentation page, and
-  writes its history for a restart. New laws include `logStrain`,
-  `viscousHolzapfelOgden` and `isotropicFungElastic`, and damage and fracture
-  laws of Lemaitre, Gurson-Tvergaard-Needleman and phase-field type.
-- **Quasi-monolithic fluid-solid interaction:** the `NewtonQuasiMonolithic`
-  coupling solves the fluid and the solid together in one Newton solve, without
-  coupling iterations (OpenFOAM.com with PETSc). Eight tutorials can use it.
-- **Partitioned fluid-solid interaction:** `IQNILS` is more robust, also when it
-  reuses the modes of earlier time steps, and `movingWallPressure` works in
-  enclosed fluid domains.
-- **Time integration:** the `BDF` schemes of order 1 to 6 for fluids
-  (OpenFOAM.com) and solids, and the `NewmarkBeta` scheme for solids.
-- **High-order discretisation:** the `pointLeastSquares` scheme, several
-  materials, adaptive stencils, and a high-order residual for `newtonIcoFluid`.
-- **New modules (OpenFOAM.com):** `circulationModels`, for lumped-parameter
-  models of blood circulation, and `immersedBoundary`, also for fluid-solid
-  interaction.
+- **Quasi-monolithic fluid-solid interaction.** The new `NewtonQuasiMonolithic`
+  coupling solves the fluid and the solid together, with one Newton solve per
+  time step. There are no coupling iterations between them, and so no added-mass
+  instability.
+  - *When to use it:* when the partitioned couplings converge slowly or need
+    strong relaxation, because the solid is light, slender or very flexible, or
+    encloses the fluid, as in blood vessels.
+  - *What it needs:* OpenFOAM.com, and PETSc built with hypre for the tutorials.
+    The flow is laminar and incompressible, and the time step is fixed.
+  - *Where to start:* `./Allrun monolithic` in the `cavityFlexibleBottom`
+    tutorial, one of eight with this coupling, and the [user
+    guide](https://www.solids4foam.com/documentation/fluid-solid-interfaces/quasi-monolithic-fsi.html).
+- **High-order and mixed solid schemes.** With cubic reconstruction, the
+  displacement is fourth-order accurate on smooth problems, instead of second
+  order, so fewer cells can give the same accuracy. The high-order schemes now
+  support several materials, and adaptive stencils where the mesh is difficult,
+  also in parallel. The mixed displacement-pressure formulation
+  (`solvePressure`), which reduces locking in nearly incompressible materials
+  such as rubber and soft tissue, has better scaling, new stabilisation options
+  and more verification.
+- **More robust partitioned fluid-solid interaction.** `IQNILS` is more robust
+  when it reuses information from earlier time steps, Robin-Neumann coupling
+  includes the viscous wall terms, and `movingWallPressure` works in enclosed
+  fluid domains. A time step whose coupling does not converge now stops the run
+  instead of going on.
+- **Immersed boundaries (OpenFOAM.com).** Bodies with a prescribed motion, or a
+  deforming solid in fluid-solid interaction, move through a fixed fluid mesh.
+  The mesh needs about three cells or more across the thickness of each body.
+- **Blood circulation (OpenFOAM.com).** `circulationModels` has lumped-parameter
+  models of the heart, valves and vessels. They run alone or are coupled to the
+  inlets and outlets of a 3-D flow.
+  <!-- add the link to David Kelly's preprint when it is posted -->
+- **Time integration:** `BDF` schemes of order 1 to 6 for fluids (OpenFOAM.com)
+  and solids, and `NewmarkBeta` for solids.
 - **Boundary conditions:** `solidSpringDashpot` for elastic supports, and
-  `backflowStabilisedOutletVelocity` and `backflowStabilisedOutletPressure`.
-- **Tutorials:** about 50 new cases, among them the cardiac benchmarks of
-  Aróstica et al. (2025), many with a verification study.
+  outlet conditions that stabilise backflow.
+- **Tutorials:** about 50 new cases, many with a verification study.
+- **Material laws:** the laws are rewritten in a new framework. Most cases see
+  little difference, but new laws are easier to add, there are new damage and
+  fracture laws, and the laws write the history that a restart needs.
 
 #### Changes that break existing cases
 
@@ -49,8 +69,13 @@ through a case step by step.
   partitioned FSI. *What to do:* allow more iterations or adjust the tolerance.
   `stopOnError no` (solid) and `allowUnconvergedCoupling yes` (FSI) keep the old
   behaviour.
-- Seven mechanical laws and the Abaqus UMAT library are removed. *What to do:*
-  there is no replacement in v3.0.
+- Seven laws that no tutorial used, and the Abaqus UMAT interface, are not in
+  v3.0: `linearElasticCt`, `linearElasticFromFile`, `orthotropicLinearElastic`,
+  `GentElastic`, `StVenantKirchhoffOrthotropicElastic`, `YeohElastic` and
+  `viscoNeoHookeanElastic`. *What to do:* keep using v2.4 for cases that need
+  them. If you miss one, or would like a new law, ask in
+  [#457](https://github.com/solids4foam/solids4foam/issues/457): with the new
+  framework, laws are easy to add.
 - `HolzapfelGasserOgdenElastic` and `isotropicFungElastic` read other entries.
   *What to do:* change the entries of the law. The second is now a different
   material.
@@ -95,7 +120,22 @@ features remain available in v3.0. If you depend on something that works only
 with foam-extend, please tell us in
 [discussion #893](https://github.com/solids4foam/solids4foam/discussions/893).
 
+v2.4 gets no new features and, at most, fixes for critical faults, on a branch
+`maintenance-v2.4`.
+
 See also the [known issues](#known-issues-in-v30).
+
+#### Thanks
+
+Thank you to everyone who contributed to v3.0: Ivan Batistić, Philip Cardiff,
+Pablo Castrillo, Li Chen, David Kelly, Moritz Kirschner, Conor Moore, Aaron
+Mullen-Hales, Simão Nieto de Castro, Sairam Pamulaparthi Venkata, Amirhossein
+Taran, Željko Tuković, Chanikya Valeti and Andrew Whelan.
+
+No single grant funds solids4foam. Research projects that fed into it were
+supported by the European Research Council (XenoSim, grant 101088740), Research
+Ireland, Enterprise Ireland and the Croatian Science Foundation (HRZZ). See
+[Acknowledgements and Funding](https://www.solids4foam.com/about/funding/).
 
 ### Upgrade notes for v3.0
 
