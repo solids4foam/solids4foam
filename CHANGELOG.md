@@ -2484,7 +2484,10 @@ release. For complete commit-level details and contributor information, see the
   (first-step time schemes, restart fields not read, quantities recomputed
   on the deformed mesh), a plausible but different solution (#740). On
   OpenFOAM.com, decompose all regions in one call with `-copyUniform`, e.g.
-  `decomposePar -regions '(fluid solid)' -copyUniform -time <time>`. The
+  `decomposePar -regions '(fluid solid)' -copyUniform -time <time>`. With
+  versions older than v2512, this also needs the file
+  `constant/regionProperties` with the entry
+  `regions ( fluid (fluid) solid (solid) );`. The
   `perforatedPlate` regression test checks that a serial or parallel restart
   without the time state is refused.
 - `leastSquaresS4f` on OpenFOAM.org and foam-extend: each field now has its
@@ -2562,6 +2565,19 @@ release. For complete commit-level details and contributor information, see the
   written as `*.withDefaultValues`, but `Time` kept their old names, and so
   referred to them after they were deleted. The run could crash after `End`;
   its results were not affected (#849).
+- The `BDF` ddt scheme of order 3 to 6 on OpenFOAM-v2312: a run that was
+  itself continued from a written time wrote wrong values for the second and
+  older old-time levels, such as `U_0_0`, and a run continued from its results
+  used them. The affected runs are those that were restarted at least twice,
+  in serial or parallel, on a static mesh. OpenFOAM-v2312 keeps the copy of
+  the level that was read first registered, and writes it. Other versions, the
+  orders 1 and 2, the `backward` scheme and the displacement of the solid
+  models are not affected, and no release has the scheme yet.
+- `optionalFixes/README.md` describes how to restore the original
+  `backwardDdtScheme.C` of OpenFOAM.com if it was replaced for solids4foam v2.4
+  or older, and `Allcheck` (with `S4F_NO_FILE_FIXES=0`) prints a note if it
+  finds the replacement. With it, solid models that use the `backward` `d2dt2`
+  scheme give different results in the first time steps.
 - `womersleyTube`: `Allrun` now exits with the failing step's status when
   meshing, decomposition, the solver or reconstruction fails. It returned 0
   before, because the final optional plotting step set the status.

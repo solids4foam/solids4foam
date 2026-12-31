@@ -26,4 +26,8 @@ start with a gently ramped inflow, and runs it on two MPI processes.
   iterates but not the converged solution, and the run references read back
   must again equal those written.
 
+The test writes `constant/regionProperties` with the names of the two regions.
+OpenFOAM versions older than v2512 need this file for
+`decomposePar -regions '(fluid solid)'`.
+
 The test needs OpenFOAM.com built with PETSc, and is skipped otherwise.

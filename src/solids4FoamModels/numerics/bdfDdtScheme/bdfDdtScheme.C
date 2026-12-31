@@ -128,17 +128,31 @@ void bdfDdtScheme<Type>::touch(const GeoField& vf) const
 {
     level(vf, order_);
 
-    // On a restart OpenFOAM (v2412, for example) reads the old levels
-    // recursively and constructs each level below the first more than once.
-    // The copy it keeps cannot register under the name an earlier copy still
-    // holds, so it would not be written again, and a restart from a later
-    // write time would lose that level. Register such levels again.
+    // On a restart OpenFOAM reads the old levels recursively and constructs
+    // each level below the first more than once. The copy it keeps cannot
+    // register under the name an earlier copy still holds. OpenFOAM v2412 and
+    // later delete the earlier copy, so the level would not be written again,
+    // and a restart from a later write time would lose it. OpenFOAM v2312
+    // leaks the earlier copy, which stays registered and is written with the
+    // values it was read with. Register the levels in use instead.
     for (label k = 1; k <= order_; ++k)
     {
         const GeoField& f = level(vf, k);
 
         if (f.registerObject() && !f.registered())
         {
+            const objectRegistry& db = f.db();
+
+            // Only a registered field may take the name from a stale copy: an
+            // unregistered one may share it with the level of another field
+            if (vf.registered() && db.foundObject<GeoField>(f.name()))
+            {
+                const_cast<GeoField&>
+                (
+                    db.lookupObject<GeoField>(f.name())
+                ).checkOut();
+            }
+
             const_cast<GeoField&>(f).checkIn();
         }
     }
