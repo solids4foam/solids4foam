@@ -59,7 +59,9 @@ else
     # Exact solution, with the charging pressure pc = p - Rch*Q:
     #     R C dpc/dt + pc = R Q,  pc(0) = -Rch*Q0
     # Q0 is the flow rate at the start, before the outlet moves, and Q the one
-    # relative to the moving outlet
+    # relative to the moving outlet. R, Rch and tau = R*C are set in 0/p, the
+    # inlet velocity (1 m/s) in 0/U, the outlet velocity (0.1 m/s) in
+    # 0/pointMotionU, and the area of the outlet is 0.1 m^2
     error=$(awk '
         BEGIN { R = 100; Rch = 20; tau = 1; Q0 = 0.1; Q = 0.1 - 0.1*0.1 }
         /^[ \t]*[0-9]/ {
