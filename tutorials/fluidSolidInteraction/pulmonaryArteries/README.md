@@ -41,7 +41,9 @@ morphometry"*, figshare (2023),
 [doi:10.6084/m9.figshare.21919428](https://doi.org/10.6084/m9.figshare.21919428)
 [9], described in [10]. The dataset is available under the
 [Creative Commons Attribution 4.0 International licence](https://creativecommons.org/licenses/by/4.0/)
-(CC BY 4.0), which also applies to the derived surface.
+(CC BY 4.0), so sharing the derived surface requires credit to the authors, a
+link to the licence and a note of the changes. The notice beside the surface,
+`constant/triSurface/h08_capped.txt`, gives all three.
 
 The surface was changed for this tutorial: it was moved closer to the origin
 and remeshed, the ends of the vessels were modified, and they were closed with
