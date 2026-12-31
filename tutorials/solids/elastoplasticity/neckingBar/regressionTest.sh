@@ -152,23 +152,9 @@ fi
 
 echo
 
-# ------------------------------------------------------------
-# Restart, under finite strain
-# ------------------------------------------------------------
-# The other restart tests are small strain. This one is the updated Lagrangian
-# solid model, where the history is bEbar - the isochoric elastic left
-# Cauchy-Green tensor - whose undeformed value is the identity rather than
-# zero. That is the state most likely to be quietly wrong if a restart loses
-# it, because a field of zeros is not a neutral deformation but a degenerate
-# one, and the run would not obviously misbehave so much as produce nonsense.
-#
-# Deliberately short, and deliberately not a plasticity test: this bar does not
-# yield until well past halfway, and the plastic path is already covered by
-# perforatedPlate and stripFooting. What is uncovered, and what this covers, is
-# finite-strain history through a different solid model
 # solidPointDisplacementAlongLine is not compiled on foam-extend
 HAS_ALONG_LINE=true
-if [[ "${WM_PROJECT:-}" == "foam" ]]; then
+if [[ "$(solids4Foam::foamFlavour)" == "foamextend" ]]; then
     HAS_ALONG_LINE=false
 fi
 
@@ -195,6 +181,20 @@ same_output() {
     }'
 }
 
+# ------------------------------------------------------------
+# Restart, under finite strain
+# ------------------------------------------------------------
+# The other restart tests are small strain. This one is the updated Lagrangian
+# solid model, where the history is bEbar - the isochoric elastic left
+# Cauchy-Green tensor - whose undeformed value is the identity rather than
+# zero. That is the state most likely to be quietly wrong if a restart loses
+# it, because a field of zeros is not a neutral deformation but a degenerate
+# one, and the run would not obviously misbehave so much as produce nonsense.
+#
+# Deliberately short, and deliberately not a plasticity test: this bar does not
+# yield until well past halfway, and the plastic path is already covered by
+# perforatedPlate and stripFooting. What is uncovered, and what this covers, is
+# finite-strain history through a different solid model
 run_restart_test() {
     local d="${REGRESSION_ROOT}/restart"
 
