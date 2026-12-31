@@ -132,6 +132,13 @@ Pablo Castrillo, Li Chen, David Kelly, Moritz Kirschner, Conor Moore, Aaron
 Mullen-Hales, Simão Nieto de Castro, Sairam Pamulaparthi Venkata, Amirhossein
 Taran, Željko Tuković, Chanikya Valeti and Andrew Whelan.
 
+Thank you also to the authors of
+[openHFDIB-DEM](https://github.com/techMathGroup/openHFDIB-DEM), Martin Isoz,
+Martin Kotouč Šourek, Ondřej Studeník and Petr Kočí ([Isoz et al.,
+2022](https://doi.org/10.1016/j.compfluid.2022.105538)): our immersed boundary
+code started from theirs, and has been largely rewritten since, with other
+methods.
+
 No single grant funds solids4foam. Research projects that fed into it were
 supported by the European Research Council (XenoSim, grant 101088740), Research
 Ireland, Enterprise Ireland and the Croatian Science Foundation (HRZZ). See
