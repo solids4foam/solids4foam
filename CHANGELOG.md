@@ -336,6 +336,14 @@ website goes through a case step by step.
 - The total Lagrangian solid models apply tractions with first-order accuracy
   at large deformation by default. `tractionPatchSurfaceGradient yes` gives
   second order (#755).
+- On OpenFOAM.com, the `backward` scheme of `d2dt2Schemes` starts with a wrong
+  velocity in the second and third time steps. With a load that acts suddenly at
+  the start, the error lasts for the whole run, and the scheme is only
+  first-order accurate. With a load that is applied smoothly, it stays second
+  order. For sudden loads, use `BDF 2` in `d2dt2Schemes`, which needs a constant
+  time step. It restores second order in the solid models that solve for the
+  total displacement. `nonLinearGeometryUpdatedLagrangian` did not reach second
+  order in our tests with either scheme, with a sudden or a smooth load (#867).
 - The quasi-monolithic FSI coupling computes the interface pressure with
   first-order accuracy where the interface tilts against the mesh. The
   `newtonIcoFluid` README, "Non-Orthogonal Walls and Interfaces", gives
