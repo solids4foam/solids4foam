@@ -148,7 +148,10 @@ nonLinGeomUpdatedLagSolid::displacementIncrementFromCells() const
                     pDD
                 ).valueFraction();
 
-            extrapolated += f & (pDD - extrapolated);
+            // A named field, as the storage of a temporary operand could be
+            // reused for the result of the product
+            const vectorField difference(pDD - extrapolated);
+            extrapolated += f & difference;
         }
 
         boundaryFieldRef(result)[patchI] == extrapolated;
