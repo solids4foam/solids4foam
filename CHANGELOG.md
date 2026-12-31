@@ -1198,7 +1198,7 @@ release. For complete commit-level details and contributor information, see the
   processors with one MPI operation instead of a tree of messages that each
   hold the whole field. The results are the same. On a 3-D artery with 23,000
   interface faces and the quasi-monolithic coupling, the time per step falls
-  from 21 to 8.6 s on 64 cores.
+  from 17 to 12 s on 32 cores.
 - `src/solids4FoamModels/materialModels` is removed. The thermal model moves,
   unchanged, to `src/solids4FoamModels/thermalModel`; downstream code that
   includes its headers through `lnInclude` is not affected. The material
