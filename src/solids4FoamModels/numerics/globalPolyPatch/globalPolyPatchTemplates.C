@@ -22,6 +22,38 @@ License
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
+namespace Foam
+{
+
+// Sum a field over the processors. On OpenFOAM.com the components are summed
+// in one MPI_Allreduce; reduce of a Field instead serialises the whole field
+// at every level of a tree, which dominates the run on many processors, as
+// the couplings gather the interface several times per residual
+template<class Type>
+void sumReduceField(Field<Type>& f)
+{
+#ifdef OPENFOAM_COM
+    typedef typename pTraits<Type>::cmptType cmptType;
+
+    if (f.size())
+    {
+        reduce
+        (
+            reinterpret_cast<cmptType*>(f.data()),
+            int(f.size()*pTraits<Type>::nComponents),
+            sumOp<cmptType>(),
+            UPstream::msgType(),
+            UPstream::worldComm
+        );
+    }
+#else
+    reduce(f, FieldSumOp<Type>());
+#endif
+}
+
+} // End namespace Foam
+
+
 template<class Type>
 Foam::tmp<Foam::Field<Type> > Foam::globalPolyPatch::patchPointToGlobal
 (
@@ -69,8 +101,8 @@ Foam::tmp<Foam::Field<Type> > Foam::globalPolyPatch::patchPointToGlobal
         }
 
         // Global comm
-        reduce(gField, FieldSumOp<Type>());
-        reduce(nPoints, FieldSumOp<scalar>());
+        sumReduceField(gField);
+        sumReduceField(nPoints);
         gField /= nPoints;
     }
     else
@@ -169,7 +201,7 @@ Foam::tmp<Foam::Field<Type> > Foam::globalPolyPatch::patchFaceToGlobal
         }
 
         // Global comm
-        reduce(gField, FieldSumOp<Type>());
+        sumReduceField(gField);
     }
     else
     {

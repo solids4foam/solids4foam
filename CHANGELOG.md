@@ -1193,6 +1193,12 @@ release. For complete commit-level details and contributor information, see the
   passed. Cases with an expensive matrix assembly gain the most:
   `cylinderInChannel` with `newtonIcoFluid` and the monolithic
   `collapsibleChannel` and `mokLidDrivenCavity` run about 15 % faster.
+- The fluid-solid couplings scale better in parallel on OpenFOAM.com. Fields on
+  a global patch, such as the interface traction, are summed over the
+  processors with one MPI operation instead of a tree of messages that each
+  hold the whole field. The results are the same. On a 3-D artery with 23,000
+  interface faces and the quasi-monolithic coupling, the time per step falls
+  from 21 to 8.6 s on 64 cores.
 - `src/solids4FoamModels/materialModels` is removed. The thermal model moves,
   unchanged, to `src/solids4FoamModels/thermalModel`; downstream code that
   includes its headers through `lnInclude` is not affected. The material
