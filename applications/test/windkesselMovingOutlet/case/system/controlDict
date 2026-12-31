@@ -52,7 +52,7 @@ functions
     outletPressure
     {
         type            probes;
-        libs            (sampling);
+        libs            ("libsampling.so");
         writeControl    timeStep;
         writeInterval   1;
         fixedLocations  false;
