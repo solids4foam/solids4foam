@@ -18,6 +18,7 @@ License
 \*----------------------------------------------------------------------------*/
 
 #include "solidPointStress.H"
+#include "initialMeshPoints.H"
 #include "addToRunTimeSelectionTable.H"
 #include "volFields.H"
 #include "pointFields.H"
@@ -148,12 +149,15 @@ Foam::solidPointStress::solidPointStress
     // Create history file if not already created
     if (historyFilePtr_.empty())
     {
-        // Find the closest point
+        // Find the closest point in the initial configuration
+        const tmp<pointField> tinitialPoints(initialMeshPoints(mesh));
+        const pointField& initialPoints = tinitialPoints();
+
         scalar minDist = GREAT;
 
-        forAll(mesh.points(), pI)
+        forAll(initialPoints, pI)
         {
-            scalar dist = mag(mesh.points()[pI] - point);
+            scalar dist = mag(initialPoints[pI] - point);
 
             if (dist < minDist)
             {
@@ -175,9 +179,10 @@ Foam::solidPointStress::solidPointStress
         }
 
         // More than one processor can have the point so we will take the proc
-        // with the lowest processor number
-        const int globalMinProc = returnReduce(procNo, minOp<int>());
-        if (mag(globalMinProc - procNo) > SMALL)
+        // with the highest processor number; procNo is -1 on a processor
+        // without the point
+        const int globalMaxProc = returnReduce(procNo, maxOp<int>());
+        if (globalMaxProc != procNo)
         {
             pointID_ = -1;
         }

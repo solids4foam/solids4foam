@@ -18,6 +18,7 @@ License
 \*----------------------------------------------------------------------------*/
 
 #include "solidPointDisplacementAlongLine.H"
+#include "initialMeshPoints.H"
 #include "addToRunTimeSelectionTable.H"
 #include "volFields.H"
 #include "pointFields.H"
@@ -165,9 +166,11 @@ Foam::solidPointDisplacementAlongLine::solidPointDisplacementAlongLine
     const scalar minDist(dict.lookupOrDefault<scalar>("minDist", 1e-6));
     Info<< "    minDist: " << minDist << endl;
 
-    // Find the mesh points on the line on this processor
+    // Find the mesh points on the line on this processor, in the initial
+    // configuration
     const fvMesh& mesh = time_.lookupObject<fvMesh>(region_);
-    const pointField& points = mesh.points();
+    const tmp<pointField> tpoints(initialMeshPoints(mesh));
+    const pointField& points = tpoints();
 
     DynamicList<label> pointID;
 
