@@ -144,13 +144,13 @@ functions
 ```
 
 At the end of the loading (2.2 mm), the tutorial predicts (using
-foam-extend-4.1) a vertical force of 0.171 N on the upper surface of the half
-model (per 1 mm depth), a displacement magnitude of 0.975 mm at the monitored
-point, and a maximum cell equivalent stress of approximately 904 kPa. Halving
+foam-extend-4.1) a vertical force of 0.170 N on the upper surface of the half
+model (per 1 mm depth), a displacement magnitude of 0.982 mm at the monitored
+point, and a maximum cell equivalent stress of approximately 907 kPa. Halving
 the load step changes the force and the peak equivalent stress by less than
 1%.
 
-The peak equivalent stress is within approximately 2.5% of the value of
+The peak equivalent stress is within approximately 3% of the value of
 882 kPa reported by Pascon [3]. This is encouraging agreement rather than a
 like-for-like validation: Pascon [3] uses an incompressible Yeoh-type model
 with a different initial shear modulus ($$2c_1 = 0.625$$ MPa, compared with
