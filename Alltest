@@ -210,6 +210,7 @@ REGRESSION_TESTS=(
     "../applications/test/newMovingWallVelocity/case"
     "../applications/test/parallelPointDisplacement/case"
     "../applications/test/quasiMonolithicBodyForce/case"
+    "../applications/test/quasiMonolithicNonNewtonian/case"
     "../applications/test/quasiMonolithicParallelRestart/case"
     "../applications/test/wallNormalViscousTerm/case"
     "../applications/test/stabilisationFourierCheck/case"

@@ -2201,6 +2201,27 @@ release. For complete commit-level details and contributor information, see the
   is now read from the time the run started at. The `perforatedPlate`
   regression test restarts the case with the high-order residual and checks
   it against the uninterrupted run.
+- The quasi-monolithic coupling corrects the transport and turbulence models
+  of the fluid once per time step, as `newtonIcoFluid` does on its own. It
+  never did, so a non-Newtonian fluid kept the viscosity of the initial
+  velocity, often the zero-shear viscosity, for the whole run, without a
+  message. The new test case `applications/test/quasiMonolithicNonNewtonian`
+  compares a power-law channel flow with the exact solution.
+- `windkesselPressure` and other pressure conditions that depend on the outlet
+  flow rate work with `newtonIcoFluid` and with the quasi-monolithic coupling.
+  They read the flux of the previous residual evaluation, and the Newton solve
+  stalled. The new test case compares the outlet pressure with the exact
+  solution of the Windkessel equation.
+  `windkesselPressure` also uses the backward scheme for variable time steps,
+  with any fluid model; with a constant time step nothing changes.
+- `newtonIcoFluid` stops with an error for what its residual does not contain:
+  viscoelastic, Reynolds-stress and nonlinear eddy-viscosity models,
+  `fvOptions` that constrain or correct the velocity (such as
+  `meanVelocityForce`), and velocity or pressure conditions that need a flux
+  corrected by a pressure equation (such as `pressureInletVelocity`). They
+  were left out without a message. The quasi-monolithic coupling also warns
+  about conditions that switch with the direction of the flow, such as
+  `inletOutlet`.
 - `newtonQuasiMonolithicCouplingInterface` compiles with PETSc 3.20 and
   older again: it used the `SNESJacobianFn` type, which PETSc added in 3.21.
   The new Clang CI job, which uses Ubuntu 24.04's PETSc 3.19, found it.

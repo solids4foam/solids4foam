@@ -38,6 +38,126 @@ License
 namespace
 {
 
+// Stop with an error if a boundary condition of the velocity or the pressure
+// needs a flux that a pressure equation has corrected. The flux of
+// newtonIcoFluid is that of the velocity, including its boundary values, so a
+// velocity taken from the flux would keep its first value for the whole run,
+// and a correction of the flux would be lost
+void checkFluxConditions
+(
+    const Foam::volVectorField& U,
+    const Foam::volScalarField& p
+)
+{
+    using namespace Foam;
+
+    wordHashSet unsupported;
+    unsupported.insert("fluxCorrectedVelocity");
+    unsupported.insert("pressureInletVelocity");
+    unsupported.insert("pressureNormalInletOutletVelocity");
+    unsupported.insert("pressureDirectedInletVelocity");
+    unsupported.insert("pressureDirectedInletOutletVelocity");
+    unsupported.insert("pressurePIDControlInletVelocity");
+    unsupported.insert("flowRateOutletPressure");
+
+    forAll(U.boundaryField(), patchI)
+    {
+        const word UType(U.boundaryField()[patchI].type());
+        const word pType(p.boundaryField()[patchI].type());
+        const bool UUnsupported = unsupported.found(UType);
+
+        if (UUnsupported || unsupported.found(pType))
+        {
+            FatalErrorInFunction
+                << "The " << (UUnsupported ? UType : pType)
+                << " condition of "
+                << (UUnsupported ? U.name() : p.name()) << " on patch "
+                << U.mesh().boundary()[patchI].name()
+                << " is not supported by newtonIcoFluid: it needs a flux that "
+                << "a pressure equation corrects, while the flux of "
+                << "newtonIcoFluid is that of the velocity." << nl
+                << "    Use e.g. a zeroGradient velocity on a patch with a "
+                << "prescribed pressure" << exit(FatalError);
+        }
+    }
+}
+
+
+// Stop with an error if the turbulence or laminar model has a stress that is
+// not that of an effective viscosity, which the residual would leave out
+template<class TurbulenceModel>
+void checkViscousStress
+(
+    const TurbulenceModel& turbulence,
+    const Foam::fvMesh& mesh
+)
+{
+    using namespace Foam;
+
+    const word type(turbulence.type());
+
+    if
+    (
+        type == "Maxwell"
+     || type == "Giesekus"
+     || type == "PTT"
+     || mesh.foundObject<volSymmTensorField>("nonlinearStress")
+     || (
+            type != "laminar"
+         && type != "Stokes"
+         && mesh.foundObject<volSymmTensorField>("R")
+        )
+    )
+    {
+        FatalErrorInFunction
+            << "newtonIcoFluid does not support the " << type
+            << " model: the residual contains the viscous stress of an "
+            << "effective viscosity only, so the additional stress of this "
+            << "model would be left out" << exit(FatalError);
+    }
+}
+
+
+#ifdef OPENFOAM_COM
+// Stop with an error if an active fvOption acts on the velocity by a
+// constraint or a correction, which the residual does not contain
+void checkFvOptions(const Foam::fv::optionList& options, const Foam::word& UName)
+{
+    using namespace Foam;
+
+    wordHashSet unsupported;
+    unsupported.insert("meanVelocityForce");
+    unsupported.insert("patchMeanVelocityForce");
+    unsupported.insert("directionalPressureGradientExplicitSource");
+    unsupported.insert("velocityDampingConstraint");
+    unsupported.insert("limitVelocity");
+    unsupported.insert("vectorFixedValueConstraint");
+    unsupported.insert("vectorMapFieldConstraint");
+
+    forAll(options, optionI)
+    {
+        // Not const: isActive and applyToField are not const functions
+        fv::option& option = const_cast<fv::option&>(options[optionI]);
+
+        if
+        (
+            unsupported.found(option.type())
+         && option.active()
+         && option.applyToField(UName) != -1
+        )
+        {
+            FatalErrorInFunction
+                << "newtonIcoFluid does not support the fvOption "
+                << option.name() << " of type " << option.type()
+                << ": it constrains or corrects the velocity, while the "
+                << "residual contains the momentum sources of fvOptions only"
+                << exit(FatalError);
+        }
+    }
+}
+#endif
+
+
 void scaleFvScalarMatrix(Foam::fvScalarMatrix& matrix, const Foam::scalar scale)
 {
     matrix.diag() *= scale;
@@ -1504,6 +1624,13 @@ newtonIcoFluid::newtonIcoFluid
         // }
     // }
 
+    // Stop if a model or condition is given that the residual does not contain
+    checkFluxConditions(U(), p());
+    checkViscousStress(turbulence_(), this->mesh());
+#ifdef OPENFOAM_COM
+    checkFvOptions(options(), U().name());
+#endif
+
     const fvMesh& mesh = this->mesh();
     const surfaceScalarField& phi = this->phi();
     #include "CourantNo.H"
@@ -1889,6 +2016,12 @@ bool newtonIcoFluid::evolve()
         // Update U boundary conditions
         U.correctBoundaryConditions();
 
+        // Pressure conditions with their own time integration, e.g.
+        // windkesselPressure, store the old-time pressure and flow rate when
+        // they are first evaluated in a time-step: evaluate them with the
+        // accepted solution, before the predictor and the mesh motion
+        this->p().correctBoundaryConditions();
+
         {
             const Time& runTime = mesh.time();
             #include "CourantNo.H"
@@ -2073,15 +2206,7 @@ bool newtonIcoFluid::evolve()
 
 
     // Correct transport and turbulence models once per call to evolve
-    Info<< nl << "Correcting the transport model" << endl;
-    laminarTransport_.correct();
-
-    Info<< nl << "Correcting the turbulence model" << nl << endl;
-    turbulence_->correct();
-    Info<< endl;
-
-    // The effective viscosity may have changed
-    invalidateViscousCache();
+    correctViscosity();
 
 #else
 
@@ -2513,6 +2638,20 @@ void newtonIcoFluid::invalidateViscousCache() const
 
 #ifdef USE_PETSC
 
+void newtonIcoFluid::correctViscosity()
+{
+    Info<< nl << "Correcting the transport model" << endl;
+    laminarTransport_.correct();
+
+    Info<< nl << "Correcting the turbulence model" << nl << endl;
+    turbulence_->correct();
+    Info<< endl;
+
+    // The effective viscosity may have changed
+    invalidateViscousCache();
+}
+
+
 void newtonIcoFluid::unpackSolution(const Vec x)
 {
     volVectorField& U = const_cast<volVectorField&>(this->U());
@@ -2546,6 +2685,11 @@ void newtonIcoFluid::unpackSolution(const Vec x)
         invalidateViscousCache();
         viscousCacheGradUReplaced_ = false;
     }
+
+    // Pressure conditions that depend on the outlet flow rate, e.g.
+    // windkesselPressure, read phi: set it from the velocity of x before they
+    // are evaluated, so that the residual is a function of x alone
+    setResidualFlux();
 
     // Copy the scaled pressure unknown pHat from x into the physical
     // p field via p = pressureUnknownScale_ * pHat. When the scale is
@@ -3327,6 +3471,11 @@ label newtonIcoFluid::formJacobian
         fluidModel::twoD() ? 2 : 3,
         -pressureUnknownScale_
     );
+
+    // The assembly of the pressure matrix marks the pressure conditions as
+    // updated, so the next residual would keep their values for this x:
+    // evaluate them again, which clears the mark
+    p.correctBoundaryConditions();
 
     if (debug)
     {

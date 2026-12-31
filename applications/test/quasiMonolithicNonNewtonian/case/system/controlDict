@@ -1,0 +1,110 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      controlDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+application     solids4Foam;
+
+startFrom       startTime;
+
+startTime       0;
+
+stopAt          endTime;
+
+endTime         2;
+
+deltaT          0.02;
+
+writeControl    runTime;
+
+writeInterval   1;
+
+purgeWrite      0;
+
+writeFormat     ascii;
+
+writePrecision  8;
+
+writeCompression off;
+
+timeFormat      general;
+
+timePrecision   6;
+
+runTimeModifiable no;
+
+functions
+{
+    // Pressure and flow rate at the Windkessel outlet
+    outletPressure
+    {
+        type            surfaceFieldValue;
+        libs            (fieldFunctionObjects);
+        region          fluid;
+        writeControl    timeStep;
+        writeFields     no;
+        log             no;
+        regionType      patch;
+        name            outlet;
+        operation       areaAverage;
+        fields          (p);
+    }
+    outletFlowRate
+    {
+        $outletPressure;
+        operation       sum;
+        fields          (phi);
+    }
+
+    // Pressure in the developed flow, 3 m and 5 m from the inlet
+    pressureProbes
+    {
+        type            probes;
+        libs            (sampling);
+        region          fluid;
+        writeControl    timeStep;
+        fields          (p);
+        probeLocations
+        (
+            (3.1 0.5 0.05)
+            (5.1 0.5 0.05)
+        );
+    }
+
+    // Developed velocity profile
+    velocityProfile
+    {
+        type            sets;
+        libs            (sampling);
+        region          fluid;
+        writeControl    onEnd;
+        setFormat       raw;
+        interpolationScheme cell;
+        fields          (U);
+        sets
+        {
+            profile
+            {
+                type    midPoint;
+                axis    y;
+                start   (4.1 0 0.05);
+                end     (4.1 1 0.05);
+            }
+        }
+    }
+}
+
+// ************************************************************************* //
