@@ -30,6 +30,15 @@ Description
 Author
     Philip Cardiff, UCD.
 
+Based on
+    applications/utilities/mesh/conversion/foamMeshToAbaqus/foamMeshToAbaqus.C
+    of foam-extend-4.1, whose header says:
+        For copyright notice see file Copyright
+    Author named in the original: philip.cardiff@ucd.ie
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #include "fvCFD.H"

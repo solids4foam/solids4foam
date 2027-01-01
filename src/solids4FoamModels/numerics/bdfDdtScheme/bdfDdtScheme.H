@@ -287,6 +287,15 @@ SourceFiles
     bdfDdtScheme.C
     bdfDdtSchemes.C
 
+Partly based on
+    src/finiteVolume/finiteVolume/ddtSchemes/CrankNicolsonDdtScheme/
+        CrankNicolsonDdtScheme.H
+    of OpenFOAM-v2012, whose header says:
+        Copyright (C) 2011-2017 OpenFOAM Foundation
+        Copyright (C) 2020 OpenCFD Ltd.
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef bdfDdtScheme_H

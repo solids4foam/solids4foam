@@ -15,6 +15,18 @@ License
     You should have received a copy of the GNU General Public License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 
+Partly based on
+    FluidSolidInteraction/src/fluidSolidInteraction/solidSolvers/solidModels/
+        fvPatchFields/solidContact/contactModels/normalContactModels/
+        standardPenalty/standardPenalty.C
+    of the FluidSolidInteraction toolbox, whose header says:
+        For copyright notice see file Copyright
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+
+Notice in an earlier header of this file
+    Copyright (C) 2004-2007 Hrvoje Jasak
+
 \*---------------------------------------------------------------------------*/
 
 #include "pointStandardPenalty.H"

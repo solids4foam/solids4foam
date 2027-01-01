@@ -29,6 +29,20 @@ Author
     Philip Cardiff, UCD.
     Matthias Schnaithmann, Universitat Stuttgart.
 
+Partly based on
+    FluidSolidInteraction/src/fluidSolidInteraction/solidSolvers/solidModels/
+        fvPatchFields/solidContact/contactModels/frictionContactModels/
+        standardPenaltyFriction/standardPenaltyFriction.H
+    of the FluidSolidInteraction toolbox, whose header says:
+        For copyright notice see file Copyright
+    Author named in the original: Philip Cardiff UCD;
+        Matthias Schnaithmann Universitat Stuttgart
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+
+Notice in an earlier header of this file
+    Copyright (C) 2004-2007 Hrvoje Jasak
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef standardPenaltyFriction_H

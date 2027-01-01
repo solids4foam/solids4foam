@@ -18,6 +18,19 @@ License
 InClass
     frictionContactModel
 
+Based on
+    FluidSolidInteraction/src/fluidSolidInteraction/solidSolvers/solidModels/
+        fvPatchFields/solidContact/contactModels/frictionContactModels/
+        frictionContactModel/frictionContactModel.C
+    of the FluidSolidInteraction toolbox, whose header says:
+        For copyright notice see file Copyright
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
+Notice in an earlier header of this file
+    Copyright (C) 2004-2007 Hrvoje Jasak
+
 \*---------------------------------------------------------------------------*/
 
 #include "frictionContactModel.H"

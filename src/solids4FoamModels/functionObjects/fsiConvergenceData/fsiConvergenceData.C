@@ -18,6 +18,17 @@ License
 Author
     Zeljko Tukovic, FSB Zagreb.
 
+Based on
+    FluidSolidInteraction/src/utilities/functionObjects/pointHistory/
+        pointHistory.C
+    of the FluidSolidInteraction toolbox, whose header says:
+        For copyright notice see file Copyright
+    Author named in the original: Zeljko Tukovic,
+        FSB Zagreb. All rights reserved
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*----------------------------------------------------------------------------*/
 
 #include "fsiConvergenceData.H"

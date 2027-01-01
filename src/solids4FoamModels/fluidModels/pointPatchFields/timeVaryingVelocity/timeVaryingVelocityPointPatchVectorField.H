@@ -32,6 +32,9 @@ SourceFiles
 Author
     Philip Cardiff, UCD.
 
+Notice in an earlier header of this file
+    Copyright (C) 2011 OpenFOAM Foundation
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef timeVaryingVelocityPointPatchVectorField_H

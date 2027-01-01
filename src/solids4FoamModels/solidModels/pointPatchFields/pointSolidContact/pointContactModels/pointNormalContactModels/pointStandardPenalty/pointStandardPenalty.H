@@ -27,6 +27,9 @@ SourceFiles
 Author
     Philip Cardiff, UCD.
 
+Notice in an earlier header of this file
+    Copyright (C) 2004-2007 Hrvoje Jasak
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef pointStandardPenalty_H

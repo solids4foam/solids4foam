@@ -18,6 +18,17 @@ License
 InClass
     simpleCohesiveZoneFvPatchVectorField
 
+Partly based on
+    src/solidModels/arbitraryCrack/solidCohesiveFixedModeMix/
+        solidCohesiveFixedModeMixFvPatchVectorField.C
+    of foam-extend-3.1, whose header says:
+        For copyright notice see file Copyright
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+
+Notice in an earlier header of this file
+    Copyright (C) 2004-2007 Hrvoje Jasak
+
 \*---------------------------------------------------------------------------*/
 
 #include "simpleCohesiveZoneFvPatchVectorField.H"

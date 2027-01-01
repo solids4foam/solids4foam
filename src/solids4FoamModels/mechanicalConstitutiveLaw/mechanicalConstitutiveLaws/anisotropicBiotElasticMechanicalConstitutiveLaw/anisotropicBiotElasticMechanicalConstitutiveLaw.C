@@ -15,6 +15,10 @@ License
     You should have received a copy of the GNU General Public License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 
+Author
+    Original author: Tian Tang, DTU.
+    Ported to solids4foam by: Philip Cardiff, UCD.
+
 \*---------------------------------------------------------------------------*/
 
 #include "anisotropicBiotElasticMechanicalConstitutiveLaw.H"

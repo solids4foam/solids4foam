@@ -19,6 +19,14 @@ Description
     Face cracker mesh modifier.  This modifier takes a set of
     internal face labels and converts them into boundary faces.
 
+Based on
+    src/solidModels/arbitraryCrack/faceCracker/faceCracker.C
+    of foam-extend-3.1, whose header says:
+        For copyright notice see file Copyright
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #include "faceCracker.H"

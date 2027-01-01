@@ -18,6 +18,9 @@ License
 InClass
     solidContactPointPatchVectorField
 
+Notice in an earlier header of this file
+    Copyright (C) 2004-2007 Hrvoje Jasak
+
 \*---------------------------------------------------------------------------*/
 
 #ifdef OPENFOAM_NOT_EXTEND

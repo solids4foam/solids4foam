@@ -28,6 +28,19 @@ Author
 SourceFiles
     solidDirectionMixedFvPatchVectorField.C
 
+Based on
+    src/solidModels/fvPatchFields/solidDirectionMixed/
+        solidDirectionMixedFvPatchVectorField.H
+    of foam-extend-3.1, whose header says:
+        For copyright notice see file Copyright
+    Author named in the original: Philip Cardiff
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
+Notice in an earlier header of this file
+    Copyright (C) 2004-2007 Hrvoje Jasak
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef solidDirectionMixedFvPatchVectorField_H

@@ -104,6 +104,15 @@ Description
 SourceFiles
     bdfD2dt2Scheme.C
 
+Based on
+    src/finiteVolume/finiteVolume/d2dt2Schemes/EulerD2dt2Scheme/
+        EulerD2dt2Scheme.H
+    of OpenFOAM-v2012, whose header says:
+        Copyright (C) 2011-2016 OpenFOAM Foundation
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef bdfD2dt2Scheme_H

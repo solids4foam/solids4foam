@@ -32,6 +32,9 @@ SourceFile
 Author
     Philip Cardiff, UCD.
 
+Notice in an earlier header of this file
+    Copyright (C) 2011-2018 OpenFOAM Foundation
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef patchCorrectionVectors_H

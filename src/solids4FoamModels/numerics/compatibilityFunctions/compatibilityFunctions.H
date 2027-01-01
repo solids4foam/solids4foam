@@ -48,6 +48,13 @@ Description
 Author
     Philip Cardiff, UCD.
 
+Partly based on
+    src/OpenFOAM/include/stdFoam.H
+    of OpenFOAM-v2312, whose header says:
+        Copyright (C) 2017-2023 OpenCFD Ltd.
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef compatibilityFunctions_H

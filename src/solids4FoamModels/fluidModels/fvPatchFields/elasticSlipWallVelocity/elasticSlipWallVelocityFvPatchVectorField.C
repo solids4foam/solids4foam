@@ -15,6 +15,16 @@ License
     You should have received a copy of the GNU General Public License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 
+Based on
+    FluidSolidInteraction/src/fluidSolidInteraction/fluidSolvers/
+        fvPatchFields/elasticSlipWallVelocity/
+        elasticSlipWallVelocityFvPatchVectorField.C
+    of the FluidSolidInteraction toolbox, whose header says:
+        For copyright notice see file Copyright
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #include "elasticSlipWallVelocityFvPatchVectorField.H"
