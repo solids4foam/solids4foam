@@ -1589,6 +1589,11 @@ release. For complete commit-level details and contributor information, see the
   (`fluidModel`), so that function objects and boundary conditions find the
   fluid's fields and the fluid's `U` is written. This is a safeguard: a solid
   model on the fluid mesh creates these fields unregistered.
+- Files based on code from OpenFOAM, foam-extend or petsc4Foam say so again in
+  their headers, with the original file and its copyright notice, which earlier
+  header updates had removed. `solids4FoamChangeCopyright.sh` no longer removes
+  a copyright notice: it stops and leaves the file unchanged (see "Code from
+  other projects" in `CONTRIBUTING.md`).
 - The `meshObjectBase.H` optional fix is only for the `v4.1` release of
   foam-extend-4.1 (October 2019). Without it, cases with topological mesh
   changes, such as `crackingBeams`, can stop there with a segmentation fault at

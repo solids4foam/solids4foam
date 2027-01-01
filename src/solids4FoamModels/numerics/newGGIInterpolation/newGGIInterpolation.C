@@ -25,6 +25,15 @@ Author
 Contributor:
     Martin Beaudoin, Hydro-Quebec, (2008)
 
+Based on
+    src/foam/interpolations/GGIInterpolation/GGIInterpolation.C
+    of foam-extend-4.0, whose header says:
+        For copyright notice see file Copyright
+    Author named in the original: Hrvoje Jasak, Wikki Ltd.
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #include "newGGIInterpolationTemplate.H"

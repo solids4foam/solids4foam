@@ -26,6 +26,14 @@ Description
 SourceFiles
     petscErrorHandling.C
 
+Based on
+    modules/external-solver/src/petsc4Foam/utils/petscErrorHandling.H
+    of OpenFOAM-v2412, whose header says:
+        Copyright (C) 2023 Stefano Zampini
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef Foam_module_petscErrorHandling_H

@@ -15,6 +15,14 @@ License
     You should have received a copy of the GNU General Public License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 
+Based on
+    modules/external-solver/src/petsc4Foam/utils/petscErrorHandling.C
+    of OpenFOAM-v2412, whose header says:
+        Copyright (C) 2023 Stefano Zampini
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #ifdef USE_PETSC

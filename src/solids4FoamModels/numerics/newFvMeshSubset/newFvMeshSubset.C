@@ -23,6 +23,14 @@ Description
     MJ 23/03/05 on coupled faces change the patch of the face to the
     oldInternalFaces patch.
 
+Based on
+    src/finiteVolume/fvMesh/fvMeshSubset/fvMeshSubset.C
+    of foam-extend-4.1, whose header says:
+        For copyright notice see file Copyright
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #include "newFvMeshSubset.H"

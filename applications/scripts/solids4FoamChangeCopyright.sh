@@ -18,10 +18,26 @@
 #
 # Script
 #     solids4FoamChangeCopyright
-#     adapted from foamChangeCopyright in foam-extend-4.1
+#
+# Based on
+#     bin/foamChangeCopyright
+#     of foam-extend-4.1, which has no header. foam-extend is distributed
+#     under the GNU General Public License, version 3 or (at your option) any
+#     later version.
+#     It was modified for solids4foam.
 #
 # Description
-#     Updates the header of .H and .C files.
+#     Updates the header of .H and .C files: a header with the OpenFOAM or
+#     foam-extend banner is replaced by the solids4foam one, and white space at
+#     the ends of lines is removed.
+#
+#     A copyright notice is never removed. If the header that would be replaced
+#     holds one, the script changes nothing and exits with 2. The file is then
+#     probably based on code from elsewhere: see "Code from other projects" in
+#     CONTRIBUTING.md.
+#
+#     Exit codes: 0 if the file needed no change, 1 if it was changed or for
+#     wrong usage, 2 if it must be changed by hand.
 #
 #     To run the script on multiple files, use the following command:
 #
@@ -42,10 +58,7 @@ if [[ ! -f "$1" ]]; then
     exit 1
 fi
 
-# Read original file
-orig_file=$(< "$1")
-
-perl -0777 -p -i -e '
+mod_file=$(perl -0777 -p -e '
 s!(([#% ]*) *)(  =========.*?\n)\n.*?\n[#%]*\n.*?\n[#%]*\n.*?\n[#%]*\n!$1License
 $1    This file is part of solids4foam.
 $2
@@ -64,13 +77,27 @@ $1    along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 $2
 !s;
 s/[ \t]+$//mg;
-' $1
+' "$1") || exit 1
 
-# Read modified file
-mod_file=$(< "$1")
+# Read original file
+orig_file=$(< "$1")
+
+# Number of lines that mention a copyright. Both files are counted in full, as
+# only the header can lose lines. grep returns 1 when it finds none
+orig_notices=$(grep -a -i -c 'copyright' <<< "$orig_file" || true)
+mod_notices=$(grep -a -i -c 'copyright' <<< "$mod_file" || true)
+
+if [ "$mod_notices" -lt "$orig_notices" ]; then
+    echo "The header of $1 holds a copyright notice, which must be kept."
+    echo "The file has not been changed. Write the solids4foam header by hand"
+    echo "and quote the notice in it: see \"Code from other projects\" in"
+    echo "CONTRIBUTING.md"
+    exit 2
+fi
 
 # Compare original and modified file
 if [ "$orig_file" != "$mod_file" ]; then
+    printf '%s\n' "$mod_file" > "$1"
     echo "File header does not match the expected header"
     echo "The header has been updated!"
     exit 1;

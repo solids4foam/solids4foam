@@ -26,6 +26,15 @@ Description
 SourceFiles
     petscUtils.C
 
+Based on
+    modules/external-solver/src/petsc4Foam/utils/petscUtils.H
+    of OpenFOAM-v2412, whose header says:
+        Copyright (C) 2019-2020 OpenCFD Ltd.
+        Copyright (C) 2019 Simone Bna
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef Foam_module_petscUtils_H

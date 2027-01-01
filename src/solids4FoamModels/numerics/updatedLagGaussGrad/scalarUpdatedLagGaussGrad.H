@@ -26,6 +26,14 @@ Description
 SourceFiles
     scalarUpdatedLagGaussGrad.C
 
+Based on
+    src/finiteVolume/finiteVolume/gradSchemes/gaussGrad/scalarGaussGrad.H
+    of foam-extend-4.1, whose header says:
+        For copyright notice see file Copyright
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef scalarUpdatedLagGaussGrad_H

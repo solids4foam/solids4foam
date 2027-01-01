@@ -15,6 +15,15 @@ License
     You should have received a copy of the GNU General Public License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 
+Partly based on
+    modules/external-solver/src/petsc4Foam/utils/petscUtils.C
+    of OpenFOAM-v2412, whose header says:
+        Copyright (C) 2019-2020 OpenCFD Ltd.
+        Copyright (C) 2019 Simone Bna
+        Copyright (C) 2020 Stefano Zampini
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+
 \*---------------------------------------------------------------------------*/
 
 #ifdef USE_PETSC

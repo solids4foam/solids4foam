@@ -15,6 +15,15 @@ License
     You should have received a copy of the GNU General Public License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 
+Based on
+    src/meshTools/AMIInterpolation/AMIInterpolation/AMIMethod/
+        partialFaceAreaWeightAMI/partialFaceAreaWeightAMI.C
+    of OpenFOAM-7, whose header says:
+        Copyright (C) 2013-2018 OpenFOAM Foundation
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #ifdef OPENFOAM_ORG

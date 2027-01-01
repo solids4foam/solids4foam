@@ -21,6 +21,14 @@ Global
 Description
     Calculates and outputs the mean and maximum Courant Numbers.
 
+Based on
+    applications/solvers/multiphase/VoF/alphaCourantNo.H
+    of OpenFOAM-v2012, whose header says:
+        Copyright (C) 2011-2017 OpenFOAM Foundation
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 scalar maxAlphaCo

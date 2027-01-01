@@ -26,6 +26,15 @@ Author
     Tian Tang, Bekaert
     Peter De Jaeger, Bekaert
 
+Based on
+    src/foam/interpolations/GGIInterpolation/GGIInterpolationQuickRejectTests.C
+    of foam-extend-4.1, whose header says:
+        For copyright notice see file Copyright
+    Author named in the original: Martin Beaudoin, Hydro-Quebec, (2008)
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #include "boundBox.H"

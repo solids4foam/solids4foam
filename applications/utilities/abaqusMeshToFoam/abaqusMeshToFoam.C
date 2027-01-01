@@ -40,6 +40,14 @@ Description
 Author
     Philip Cardiff, UCD.
 
+Partly based on
+    applications/utilities/mesh/manipulation/mergeOrSplitBaffles/
+        mergeOrSplitBaffles.C
+    of foam-extend-4.1, whose header says:
+        For copyright notice see file Copyright
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+
 \*---------------------------------------------------------------------------*/
 
 #include "argList.H"
