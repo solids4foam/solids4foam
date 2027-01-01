@@ -442,7 +442,7 @@ bool nonLinGeomUpdatedLagSolid::evolveImplicitSegregated()
         // We add this before enforcing the traction condition as the stabilisation
         // is set to zero on traction boundaries
         updateMomentumStabilisation(DD(), gradDD());
-        traction += impKf_*momentumStabilisation().faceVector();
+        addMomentumStabilisation(traction);
 
         // Calculate the force at the faces
         surfaceVectorField force(magSfCurrent*traction);
@@ -977,6 +977,7 @@ nonLinGeomUpdatedLagSolid::nonLinGeomUpdatedLagSolid
     rImpK_(1.0/impK_),
     rKappaPtr_(),
     predictor_(solidModelDict().lookupOrDefault<Switch>("predictor", false)),
+    accumulatedStabPtr_(),
     blockSize_
     (
         solvePressure()
@@ -1029,6 +1030,40 @@ nonLinGeomUpdatedLagSolid::nonLinGeomUpdatedLagSolid
             << "nonLinearGeometryTotalLagrangianTotalDisplacement, which "
             << "can be continued with highOrderResidual."
             << exit(FatalError);
+    }
+
+    // Keep the momentum stabilisation of the earlier time steps
+    if
+    (
+        solidModelDict().lookupOrDefault<Switch>
+        (
+            "accumulateStabilisation", false
+        )
+    )
+    {
+        if (highOrderResidual())
+        {
+            FatalIOErrorInFunction(solidModelDict())
+                << "accumulateStabilisation is not supported with "
+                << "highOrderResidual" << exit(FatalIOError);
+        }
+
+        Info<< "    accumulateStabilisation is on. This option is experimental"
+            << endl;
+
+        // Before the stress is calculated below: a continued run needs the
+        // stress that was read
+        accumulatedStabPtr_.reset
+        (
+            new accumulatedStabilisation
+            (
+                sigma(),
+                impK_,
+                mechanicalManager().kappa(),
+                mechanicalManager().historyCells(),
+                restart()
+            )
+        );
     }
 
     // A multi-material run needs a material-aware gradient
@@ -1458,7 +1493,7 @@ label nonLinGeomUpdatedLagSolid::formResidual
     // configuration at the start of the time step; it vanishes on convergence,
     // so this does not change the converged answer
     updateMomentumStabilisation(DD, gradDD());
-    traction += impKf_*momentumStabilisation().faceVector();
+    addMomentumStabilisation(traction);
 
     // Calculate the force at the faces
     surfaceVectorField force
@@ -1803,8 +1838,36 @@ tmp<vectorField> nonLinGeomUpdatedLagSolid::tractionBoundarySnGrad
 }
 
 
+void nonLinGeomUpdatedLagSolid::addMomentumStabilisation
+(
+    surfaceVectorField& traction
+) const
+{
+    if (accumulatedStabPtr_.valid())
+    {
+        traction += accumulatedStabPtr_->traction
+        (
+            impKf_*momentumStabilisation().faceVector(), gradDD()
+        );
+    }
+    else
+    {
+        traction += impKf_*momentumStabilisation().faceVector();
+    }
+}
+
+
 void nonLinGeomUpdatedLagSolid::updateTotalFields()
 {
+    if (accumulatedStabPtr_.valid())
+    {
+        updateMomentumStabilisation(DD(), gradDD());
+        accumulatedStabPtr_->endTimeStep
+        (
+            impKf_*momentumStabilisation().faceVector(), gradDD(), sigma()
+        );
+    }
+
     // Density
     rho_ = rho_.oldTime()/relJ_;
 
@@ -1822,6 +1885,11 @@ void nonLinGeomUpdatedLagSolid::updateTotalFields()
     const vectorField oldPoints = mesh().allPoints();
 #endif
     moveMesh(oldPoints, pointDD());
+
+    if (accumulatedStabPtr_.valid())
+    {
+        accumulatedStabPtr_->storeTraction();
+    }
 
     if (highOrderResidual() || highOrderJacobian())
     {

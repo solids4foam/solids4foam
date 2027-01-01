@@ -1242,6 +1242,10 @@ public:
         //  material
         const mechanicalConstitutiveLaw& singleLaw() const;
 
+        //- The cells whose law, or a law it wraps, keeps history, such as a
+        //  plastic strain or a damage
+        boolList historyCells() const;
+
         //- True if every law can separate its isochoric stress from its
         //  volumetric response. Asked rather than assumed by anything that
         //  wants to exercise the split without demanding it - the unit test

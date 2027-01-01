@@ -85,6 +85,168 @@ else
 fi
 
 # ------------------------------------------------------------
+# accumulateStabilisation
+# ------------------------------------------------------------
+# With this option, the tip displacement must not depend on the number of load
+# increments. Without it, it changes by about a fifth from 30 to 120 increments.
+# A run that is continued from the plastic range, and a parallel run, must give
+# the same displacement, and a run cannot be continued without the
+# stabilisation of the earlier increments
+STABILISATION_STEP_REL_TOL=0.02
+STABILISATION_RESTART_REL_TOL=1e-6
+STABILISATION_PARALLEL_REL_TOL=1e-4
+
+# Create the case regressionTests/<$1> with the time step $2
+prepare_stabilisation_case() {
+    local d="${REGRESSION_ROOT}/$1"
+
+    rm -rf "${d}" || return 1
+    mkdir -p "${d}" || return 1
+    for item in 0 constant system; do
+        cp -a "${SCRIPT_DIR}/${item}" "${d}/" || return 1
+    done
+
+    ( cd "${d}" && solids4Foam::convertCaseFormat . \
+        > log.convertCaseFormat 2>&1 ) || return 1
+
+    "${SOLIDS4FOAM_SED}" -i \
+        "s/^deltaT .*/deltaT          $2;/; s/^writeInterval .*/writeInterval   6;/; s/^purgeWrite .*/purgeWrite      0;/; s/^writePrecision .*/writePrecision  16;/; s/^writeControl .*/writeControl    runTime;/" \
+        "${d}/system/controlDict" || return 1
+    "${SOLIDS4FOAM_SED}" -i \
+        "s/^    nCorrectors .*/    accumulateStabilisation yes;\n    restart                 yes;\n&/" \
+        "${d}/constant/solidProperties" || return 1
+
+    if ! grep -q "accumulateStabilisation yes;" \
+        "${d}/constant/solidProperties" \
+        || ! grep -q "^deltaT          $2;" "${d}/system/controlDict"
+    then
+        return 1
+    fi
+
+    ( cd "${d}" && blockMesh > log.blockMesh 2>&1 )
+}
+
+# Print the magnitude of the tip displacement of regressionTests/<$1> at the
+# end time, if it was reached. The output is in the directory of the start time
+stabilisation_tip() {
+    local file
+    file=$(find "${REGRESSION_ROOT}/$1/postProcessing" \
+        -name solidPointDisplacement_pointDisp.dat 2>/dev/null | head -n 1)
+
+    if [[ -n "${file}" ]]; then
+        awk '!/^#/ {t = $1; v = $5} END {if (t == 30) print v}' "${file}"
+    fi
+}
+
+# Compare the tip displacements $2 and $3, with the relative tolerance $4
+check_stabilisation_tip() {
+    if [[ -n "$2" && -n "$3" ]] && awk -v a="$2" -v b="$3" -v tol="$4" \
+        'BEGIN {exit !(a > 0 && (a - b)^2 <= (tol*a)^2)}'
+    then
+        echo "PASS: accumulateStabilisation: $1 (${3} vs ${2})"
+        return 0
+    fi
+
+    echo "FAIL: accumulateStabilisation: $1 ('${3}' vs '${2}')"
+    return 1
+}
+
+run_accumulated_stabilisation_test() {
+    local result=0
+
+    # Called under 'if !', where set -e does not apply
+    if [ "$CHECK_ONLY" = false ]; then
+        if ! prepare_stabilisation_case stabilisation30 1 \
+            || ! prepare_stabilisation_case stabilisation120 0.25
+        then
+            echo "FAIL: accumulateStabilisation: could not set up the cases"
+            return 1
+        fi
+
+        local name
+        for name in stabilisation30 stabilisation120; do
+            if ! ( cd "${REGRESSION_ROOT}/${name}" \
+                && solids4Foam > log.solids4Foam 2>&1 )
+            then
+                echo "FAIL: accumulateStabilisation: ${name} did not finish"
+                return 1
+            fi
+        done
+
+        # Continue from t = 24
+        local r="${REGRESSION_ROOT}/stabilisationRestart"
+        local m="${REGRESSION_ROOT}/stabilisationMissing"
+        rm -rf "${r}" "${m}"
+        cp -a "${REGRESSION_ROOT}/stabilisation30" "${r}" || return 1
+        rm -rf "${r}/30" "${r}/postProcessing"
+        "${SOLIDS4FOAM_SED}" -i \
+            "s/^startFrom .*/startFrom       latestTime;/" \
+            "${r}/system/controlDict" || return 1
+        cp -a "${r}" "${m}" || return 1
+        rm -f "${m}/24/stabilisationTraction"
+
+        ( cd "${r}" && solids4Foam > log.solids4Foam 2>&1 ) || true
+
+        if ( cd "${m}" && solids4Foam > log.solids4Foam 2>&1 ); then
+            echo "FAIL: accumulateStabilisation: continued without its data"
+            result=1
+        fi
+    fi
+
+    local tip_30
+    tip_30=$(stabilisation_tip stabilisation30)
+
+    check_stabilisation_tip "120 increments give the same as 30" \
+        "${tip_30}" "$(stabilisation_tip stabilisation120)" \
+        "${STABILISATION_STEP_REL_TOL}" || result=1
+
+    check_stabilisation_tip "a continued run gives the same" \
+        "${tip_30}" "$(stabilisation_tip stabilisationRestart)" \
+        "${STABILISATION_RESTART_REL_TOL}" || result=1
+
+    if grep -a -q "stabilisationTraction is not there" \
+        "${REGRESSION_ROOT}/stabilisationMissing/log.solids4Foam" 2>/dev/null
+    then
+        echo "PASS: accumulateStabilisation: refuses when its data is missing"
+    else
+        echo "FAIL: accumulateStabilisation: no message for the missing data"
+        result=1
+    fi
+
+    if ! command -v mpirun > /dev/null 2>&1; then
+        echo "SKIP: accumulateStabilisation in parallel (no mpirun)"
+        return ${result}
+    fi
+
+    if [ "$CHECK_ONLY" = false ]; then
+        local p="${REGRESSION_ROOT}/stabilisationParallel"
+        if ! prepare_stabilisation_case stabilisationParallel 1; then
+            echo "FAIL: accumulateStabilisation: could not set up the cases"
+            return 1
+        fi
+
+        cat > "${p}/system/decomposeParDict" << EOD
+FoamFile { version 2.0; format ascii; class dictionary; object decomposeParDict; }
+numberOfSubdomains 2;
+method simple;
+simpleCoeffs { n (2 1 1); delta 0.001; }
+EOD
+        ( cd "${p}" && decomposePar > log.decomposePar 2>&1 \
+            && mpirun -np 2 solids4Foam -parallel > log.par 2>&1 ) || true
+    fi
+
+    check_stabilisation_tip "a parallel run gives the same" \
+        "${tip_30}" "$(stabilisation_tip stabilisationParallel)" \
+        "${STABILISATION_PARALLEL_REL_TOL}" || result=1
+
+    return ${result}
+}
+
+if ! run_accumulated_stabilisation_test; then
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
 # A processor with no cells
 # ------------------------------------------------------------
 # The whole mesh is decomposed onto processor0 and processor1 is left empty.

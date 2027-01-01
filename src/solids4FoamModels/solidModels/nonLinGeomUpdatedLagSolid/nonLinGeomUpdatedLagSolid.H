@@ -43,6 +43,7 @@ SourceFiles
 #include "solidModel.H"
 #include "mechanicalConstitutiveLawManager.H"
 #include "foamPetscSnesHelper.H"
+#include "accumulatedStabilisation.H"
 #include "hofvc.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -106,6 +107,10 @@ class nonLinGeomUpdatedLagSolid
 
         //- Predict new time-step fields using the velocity field
         const Switch predictor_;
+
+        //- Keeps the momentum stabilisation of the earlier time steps, if
+        //  accumulateStabilisation is on
+        autoPtr<accumulatedStabilisation> accumulatedStabPtr_;
 
         //- Number of unknowns per cell, used by PETSc SNES solver
         const label blockSize_;
@@ -204,6 +209,9 @@ class nonLinGeomUpdatedLagSolid
             const surfaceVectorField& nCurrent,    // deformed unit normals
             const surfaceScalarField& magSfCurrent // deformed area magnitudes
         ) const;
+
+        //- Add the momentum stabilisation of DD to the traction at the faces
+        void addMomentumStabilisation(surfaceVectorField& traction) const;
 
         //- Evolve the solid solver using the segregated implicit approach
         bool evolveImplicitSegregated();
