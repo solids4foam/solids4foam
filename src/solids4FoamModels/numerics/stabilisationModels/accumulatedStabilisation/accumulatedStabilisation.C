@@ -27,14 +27,9 @@ License
 namespace Foam
 {
 
-namespace solidModels
-{
+// * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
 
-// * * * * * * * * * * * * * * * Local Functions * * * * * * * * * * * * * * //
-
-//- Rotation of a time step from the gradient of its displacement increment,
-//  from the spin at the middle of the step
-static tensor stepRotation(const tensor& gradDD)
+tensor accumulatedStabilisation::stepRotation(const tensor& gradDD)
 {
     const tensor halfW(0.5*skew(gradDD.T()));
 
@@ -42,8 +37,11 @@ static tensor stepRotation(const tensor& gradDD)
 }
 
 
-//- Rotate vectors with the steps at their faces
-static void rotate(vectorField& t, const tensorField& gradDD)
+void accumulatedStabilisation::rotate
+(
+    vectorField& t,
+    const tensorField& gradDD
+)
 {
     forAll(t, faceI)
     {
@@ -52,8 +50,7 @@ static void rotate(vectorField& t, const tensorField& gradDD)
 }
 
 
-//- Relax the earlier contributions t, and add those of the increment dt
-static void relaxAndAdd
+void accumulatedStabilisation::relaxAndAdd
 (
     vectorField& t,
     const scalarField& lambda,
@@ -72,8 +69,6 @@ static void relaxAndAdd
     }
 }
 
-
-// * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
 
 IOobject accumulatedStabilisation::restartIO
 (
@@ -356,10 +351,6 @@ void accumulatedStabilisation::storeTraction()
 #endif
 }
 
-
-// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
-
-} // End namespace solidModels
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 

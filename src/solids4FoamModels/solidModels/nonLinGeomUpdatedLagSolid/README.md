@@ -383,8 +383,9 @@ solver, which makes Jacobian-free Krylov-Newton methods a natural fit.
 
 ### Kept stabilisation
 
-The class `accumulatedStabilisation` holds the traction of the earlier time
-steps for `accumulateStabilisation`; its header describes the equations.
+The class `accumulatedStabilisation`, in `numerics/stabilisationModels`, holds
+the traction of the earlier time steps for `accumulateStabilisation`; its header
+describes the equations.
 `addMomentumStabilisation()` adds it to the traction in both solution paths,
 and `updateTotalFields()` updates it at the end of a time step, before and
 after the mesh moves. The relaxation is that of the last time step, so it does

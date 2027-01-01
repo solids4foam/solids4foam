@@ -16,7 +16,7 @@ License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 
 Class
-    Foam::solidModels::accumulatedStabilisation
+    Foam::accumulatedStabilisation
 
 Description
     Momentum stabilisation traction for an incremental solid model that moves
@@ -70,9 +70,6 @@ SourceFiles
 namespace Foam
 {
 
-namespace solidModels
-{
-
 /*---------------------------------------------------------------------------*\
                   Class accumulatedStabilisation Declaration
 \*---------------------------------------------------------------------------*/
@@ -117,6 +114,21 @@ class accumulatedStabilisation
 
 
     // Private Member Functions
+
+        //- Rotation of a time step from the gradient of its displacement
+        //  increment, from the spin at the middle of the step
+        static tensor stepRotation(const tensor& gradDD);
+
+        //- Rotate vectors with the steps at their faces
+        static void rotate(vectorField& t, const tensorField& gradDD);
+
+        //- Relax the earlier contributions t, and add those of the increment
+        static void relaxAndAdd
+        (
+            vectorField& t,
+            const scalarField& lambda,
+            const vectorField& dt
+        );
 
         //- Read object for a field that a continued run needs
         IOobject restartIO(const word& name, const bool write) const;
@@ -175,10 +187,6 @@ public:
         void storeTraction();
 };
 
-
-// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
-
-} // End namespace solidModels
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
