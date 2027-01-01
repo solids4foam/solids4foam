@@ -1594,6 +1594,9 @@ release. For complete commit-level details and contributor information, see the
   header updates had removed. `solids4FoamChangeCopyright.sh` no longer removes
   a copyright notice: it stops and leaves the file unchanged (see "Code from
   other projects" in `CONTRIBUTING.md`).
+- The header `pointInNonConvexCell.H` is removed. Its `pointInNonConvexCell`
+  was unused, and its test for a point in the tetrahedra of a cell, used by the
+  dual mesh on foam-extend, is rewritten in `dualMeshToMeshMap.C`.
 - The `meshObjectBase.H` optional fix is only for the `v4.1` release of
   foam-extend-4.1 (October 2019). Without it, cases with topological mesh
   changes, such as `crackingBeams`, can stop there with a segmentation fault at

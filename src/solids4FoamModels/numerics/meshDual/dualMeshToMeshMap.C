@@ -20,7 +20,6 @@ License
 #include "dualMeshToMeshMap.H"
 #include "polyMesh.H"
 #include "Random.H"
-#include "pointInNonConvexCell.H"
 #ifdef FOAMEXTEND
     #include "tetPolyMesh.H"
 #endif
@@ -30,6 +29,44 @@ License
 namespace Foam
 {
     defineTypeNameAndDebug(dualMeshToMeshMap, 0);
+
+#ifdef FOAMEXTEND
+    //- Return true if the point lies in at least one of the tetrahedra. For a
+    //  point on a face, the result depends on round-off
+    static bool pointInTets
+    (
+        const tetCellList& tets,
+        const pointField& tetPoints,
+        const point& p
+    )
+    {
+        forAll(tets, tetI)
+        {
+            const tetPointRef t = tets[tetI].tet(tetPoints);
+            const scalar V = t.mag();
+
+            // The face area vectors of a tetrahedron point outwards if its
+            // volume is positive, and inwards if it is negative
+            const scalar outwards = V < 0 ? -1 : 1;
+
+            // The point is inside if it is not in front of any of the faces.
+            // A tetrahedron without volume holds no points
+            if
+            (
+                mag(V) > VSMALL
+             && outwards*(t.Sa() & (p - t.b())) <= 0
+             && outwards*(t.Sb() & (p - t.a())) <= 0
+             && outwards*(t.Sc() & (p - t.a())) <= 0
+             && outwards*(t.Sd() & (p - t.a())) <= 0
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+#endif
 }
 
 
@@ -214,14 +251,7 @@ Foam::dualMeshToMeshMap::dualMeshToMeshMap
                     if
                     (
 #ifdef FOAMEXTEND
-                        pointInCellTetDecomp
-                        (
-                            mesh,
-                            tetMesh.tets(cellID),
-                            tetPoints,
-                            dFaceC,
-                            cellID
-                        )
+                        pointInTets(tetMesh.tets(cellID), tetPoints, dFaceC)
 #else
                         mesh.polyMesh::pointInCell
                         (
