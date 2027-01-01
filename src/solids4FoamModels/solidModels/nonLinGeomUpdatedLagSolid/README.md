@@ -146,6 +146,9 @@ Support and limits:
 - For a restart, the fields `stabilisationTraction` and
   `stabilisationRelaxation` are written if `restart yes` is set. A run cannot
   be continued with this option if they are missing.
+- The relaxation is that of J2 plasticity with an isotropic elastic law. It is
+  applied to every law with history, so also to laws that relax the stress in
+  another way.
 - It was not tested with cohesive zones, `solidRigidContact`, poroelastic or
   viscoelastic laws, or the `RhieChow` stabilisation.
 
@@ -382,7 +385,8 @@ steps for `accumulateStabilisation`; its header describes the equations.
 `addMomentumStabilisation()` adds it to the traction in both solution paths,
 and `updateTotalFields()` updates it at the end of a time step, before and
 after the mesh moves. The relaxation is that of the last time step, so it does
-not change during the corrector loop.
+not change during the corrector loop. The approximate Jacobian of the PETSc SNES
+path ignores the relaxation and the rotation of the kept traction.
 
 ### Traction boundary enforcement
 

@@ -47,6 +47,9 @@ Description
 
     lambda is zero in the cells of laws that declare no persistent state.
 
+    mu is taken from the implicit stiffness and the bulk modulus, as for
+    isotropic elasticity: impK = kappa + 4/3*mu.
+
     The traction and lambda are written for a restart.
 
 SourceFiles

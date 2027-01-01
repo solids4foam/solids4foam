@@ -52,6 +52,27 @@ static void rotate(vectorField& t, const tensorField& gradDD)
 }
 
 
+//- Relax the earlier contributions t, and add those of the increment dt
+static void relaxAndAdd
+(
+    vectorField& t,
+    const scalarField& lambda,
+    const vectorField& dt
+)
+{
+    forAll(t, faceI)
+    {
+        const scalar l = lambda[faceI];
+        const scalar r = Foam::exp(-l);
+
+        // The series avoids the round-off of 1 - r for a small lambda
+        const scalar phi = l > 1e-5 ? (1 - r)/l : 1 - 0.5*l;
+
+        t[faceI] = r*t[faceI] + phi*dt[faceI];
+    }
+}
+
+
 // * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
 
 IOobject accumulatedStabilisation::restartIO
@@ -271,25 +292,30 @@ tmp<surfaceVectorField> accumulatedStabilisation::traction
     surfaceVectorField& result = tresult();
 #endif
 
-    // Rotate the earlier contributions with the material
+    // Rotate the earlier contributions with the material, relax them, and add
+    // the contribution of the increment
     const surfaceTensorField gradDDf(linearInterpolate(gradDD));
+    const surfaceScalarField lambdaf(linearInterpolate(lambda_));
+
     vectorField& resultI = result;
     const tensorField& gradDDfI = gradDDf;
+    const scalarField& lambdafI = lambdaf;
+    const vectorField& incrementI = increment;
     rotate(resultI, gradDDfI);
+    relaxAndAdd(resultI, lambdafI, incrementI);
 
     forAll(result.boundaryField(), patchI)
     {
         vectorField patchResult(result.boundaryField()[patchI]);
         rotate(patchResult, gradDDf.boundaryField()[patchI]);
+        relaxAndAdd
+        (
+            patchResult,
+            lambdaf.boundaryField()[patchI],
+            increment.boundaryField()[patchI]
+        );
         boundaryFieldRef(result)[patchI] == patchResult;
     }
-
-    // Relax them, and add the contribution of the increment
-    const surfaceScalarField lambdaf(linearInterpolate(lambda_));
-    const surfaceScalarField r(exp(-lambdaf));
-    const surfaceScalarField phi((1.0 - r + SMALL)/(lambdaf + SMALL));
-
-    result = r*result + phi*increment;
 
     return tresult;
 }
