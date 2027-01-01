@@ -18,6 +18,13 @@ License
 Class
     eig3
 
+Based on
+    FluidSolidInteraction/src/fluidSolidInteraction/solidSolvers/solidModels/
+        eig3/eig3.C
+    of the FluidSolidInteraction toolbox, which took it from the public domain
+    Java library JAMA.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #include "eig3.H"

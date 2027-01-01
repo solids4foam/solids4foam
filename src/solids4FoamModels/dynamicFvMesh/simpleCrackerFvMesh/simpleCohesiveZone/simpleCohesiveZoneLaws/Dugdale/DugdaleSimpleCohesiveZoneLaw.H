@@ -24,6 +24,15 @@ Description
 SourceFiles
     DugdaleSimpleCohesiveZoneLaw.C
 
+Based on
+    applications/solvers/solidMechanics/deprecatedSolvers/materialModels/
+        cohesiveLaws/Dugdale/DugdaleCohesiveLaw.H
+    of foam-extend-3.1, whose header says:
+        For copyright notice see file Copyright
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef DugdaleSimpleCohesiveZoneLaw_H

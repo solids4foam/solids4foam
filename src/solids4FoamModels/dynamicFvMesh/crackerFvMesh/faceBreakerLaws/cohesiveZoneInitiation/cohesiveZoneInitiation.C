@@ -15,6 +15,13 @@ License
     You should have received a copy of the GNU General Public License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 
+Partly based on
+    applications/solvers/solidMechanics/elasticAcpSolidFoam/updateCrack.H
+    of foam-extend-4.1. It has no header; that of elasticAcpSolidFoam.C says:
+        For copyright notice see file Copyright
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+
 \*---------------------------------------------------------------------------*/
 
 #include "cohesiveZoneInitiation.H"
