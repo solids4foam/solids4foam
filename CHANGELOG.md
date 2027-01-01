@@ -618,6 +618,13 @@ release. For complete commit-level details and contributor information, see the
   `tractionPatchSurfaceGradient` (#756) and the outlet
   `fluxConsistentPatches` entry (#776). The coarse case is part of
   `tutorials/Alltest-regression`.
+- `nonLinearGeometryUpdatedLagrangian`: the option `accumulateStabilisation`
+  keeps the momentum stabilisation of the earlier time steps (#991). Without
+  it, the stabilisation acts on the displacement of one time step only, so
+  results can depend on the size of the step. The option is experimental and
+  off by default, and results without it do not change. It makes the model
+  stiffer on coarse meshes and can slow down contact cases. See
+  `src/solids4FoamModels/solidModels/nonLinGeomUpdatedLagSolid/README.md`.
 - `solids/poroelasticity/terzaghiConsolidation` tutorial: one-dimensional
   consolidation of a soil layer with `poroLinearGeometry`. Its regression test
   compares the pore pressure and the displacement with Terzaghi's exact

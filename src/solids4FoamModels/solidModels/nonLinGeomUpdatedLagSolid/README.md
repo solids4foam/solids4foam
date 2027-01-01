@@ -72,6 +72,7 @@ The following `solidModel` options are particularly relevant here:
 | `restart` | `false` | Writes extra fields needed for a consistent restart |
 | `writeResidualField` | `false` | Writes a residual field during output |
 | `stabilisation` | auto-created if absent | Has `momentum` and `pressure` |
+| `accumulateStabilisation` | `no` | Experimental; see the section below |
 | `cellDisplacements` | optional | Internal-cell displacement constraints |
 | `solvePressure` | `false` | Not supported; refused at construction |
 
@@ -83,6 +84,70 @@ residual; see
 For `stabilisation`, the code creates a default dictionary if none is
 provided. The default sub-model is `diffStencilLaplacian` with
 `scaleFactor 0.1` for both momentum and pressure.
+
+### Stabilisation of the earlier time steps
+
+The momentum stabilisation is calculated from `DD`, so by default it acts on
+the displacement of one time step only. It becomes weaker as the time or load
+step becomes smaller. Results can then depend on the size of the step, runs
+with very small steps can stop, and a displacement prescribed with
+`fixedDisplacementZeroShear` may not be reached
+([#991](https://github.com/solids4foam/solids4foam/issues/991)).
+
+With
+
+```text
+accumulateStabilisation yes;
+```
+
+in the coefficients dictionary, the model keeps the stabilisation traction of
+the earlier time steps and rotates it with the material. In materials without
+history, such as elastic and hyperelastic laws, this is the stabilisation of
+the total displacement. In materials with history, the kept traction relaxes at
+the rate at which plastic flow or damage relaxes the stress. Otherwise, the
+stabilisation, which is scaled with the elastic stiffness, would carry a part
+of the load.
+
+**This option is experimental and off by default.** Use it where the results
+change with the size of the time step:
+
+- dynamic cases, and cases with many small steps;
+- plasticity with bending, and softening after the peak load;
+- nearly incompressible rubber;
+- prescribed displacements with `fixedDisplacementZeroShear`.
+
+Measured effect of smaller steps:
+
+| Case | Steps | Without | With |
+| --- | --- | --- | --- |
+| `cooksMembrane` (plastic), tip | 30, 480 | 4.71, 6.10 mm | 4.46, 4.50 mm |
+| `neckingBar`, final force | 500, 2000 | 100.6, 94.1 N | 97.1, 97.4 N |
+| `notchedBarGTN`, force at 0.45 mm | 100, 400 | 18.8, 16.1 kN | 14.7, 15.1 kN |
+
+Known drawbacks:
+
+- The model becomes stiffer on coarse meshes, as the total Lagrangian model
+  with the same stabilisation. In `curvedBeams`, the largest vertical force is
+  40.8 N, against 39.3 N without the option and 39.0 N in the reference. A
+  `scaleFactor` of 0.05 instead of 0.1 for the momentum stabilisation reduces
+  this.
+- Contact can need more correctors: `pipeCrush` takes about 60% longer. In
+  `compressedSpheres`, the corrector loop stops converging at a compression of
+  2.3 mm with the default `scaleFactor`. It converges with 0.05.
+- The pressure differs more between neighbouring cells in the notched bars
+  before the peak load, by a factor of about 2 to 3.
+
+Support and limits:
+
+- It works with `implicitSegregated` and `PETScSNES`, in parallel, in
+  fluid-solid interaction and with contact.
+- `highOrderResidual` and a change of the mesh topology are not supported:
+  the run stops with a message.
+- For a restart, the fields `stabilisationTraction` and
+  `stabilisationRelaxation` are written if `restart yes` is set. A run cannot
+  be continued with this option if they are missing.
+- It was not tested with cohesive zones, `solidRigidContact`, poroelastic or
+  viscoelastic laws, or the `RhieChow` stabilisation.
 
 ### Convergence of the segregated loop
 
@@ -309,6 +374,15 @@ Any other algorithm value is treated as unsupported for this class.
 
 The PETSc path uses the same approximate Jacobian structure as the segregated
 solver, which makes Jacobian-free Krylov-Newton methods a natural fit.
+
+### Kept stabilisation
+
+The class `accumulatedStabilisation` holds the traction of the earlier time
+steps for `accumulateStabilisation`; its header describes the equations.
+`addMomentumStabilisation()` adds it to the traction in both solution paths,
+and `updateTotalFields()` updates it at the end of a time step, before and
+after the mesh moves. The relaxation is that of the last time step, so it does
+not change during the corrector loop.
 
 ### Traction boundary enforcement
 
