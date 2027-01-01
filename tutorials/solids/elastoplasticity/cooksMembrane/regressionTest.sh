@@ -12,9 +12,10 @@ solids4Foam::requireGnuSed
 
 # ============================================================
 # cooksMembrane regression test
-# Checks the top-right corner displacement in the elastoplastic case, and,
-# with mpirun, a parallel run in which one processor holds no cells (the
-# 2-D point correction, twoDPointCorrectorS4f).
+# Checks the top-right corner displacement in the elastoplastic case, the
+# displacement of a traction patch over many load increments in an elastic
+# version of the case, and, with mpirun, a parallel run in which one processor
+# holds no cells (the 2-D point correction, twoDPointCorrectorS4f).
 # ============================================================
 
 # The mesh-converged value is about 7.4 mm
@@ -246,6 +247,163 @@ EOD
 
     return 0
 }
+
+# ------------------------------------------------------------
+# Displacement of a traction patch over many load increments
+# ------------------------------------------------------------
+# An elastic version of the case with a larger load and small increments. The
+# displacement D of the loaded patch must follow the patch faces, which move
+# with the mesh, and the tip displacement must not depend on an error of the
+# patch displacement increment. An error that is added in each increment fails
+# both, the second one where the points are interpolated from the patch values
+# (foam-extend).
+ELASTIC_DELTA_T=0.25
+ELASTIC_TRACTION=9.375e+06
+
+# Largest distance between D and the displacement of the faces, relative to the
+# tip displacement
+PATCH_D_REL_TOL=0.01
+
+# The tip displacement of OpenFOAM.com v2512
+ELASTIC_TIP_REF=0.016621
+ELASTIC_TIP_REL_TOL=0.02
+
+run_patch_displacement_test() {
+    local d="${REGRESSION_ROOT}/patchDisplacement"
+
+    # Called under 'if !', where set -e does not apply
+    if [ "$CHECK_ONLY" = false ]; then
+        rm -rf "${d}" || return 1
+        mkdir -p "${d}" || return 1
+        for item in 0 constant system; do
+            cp -a "${SCRIPT_DIR}/${item}" "${d}/" || return 1
+        done
+
+        if ! ( cd "${d}" && solids4Foam::convertCaseFormat . \
+            > log.convertCaseFormat 2>&1 )
+        then
+            echo "FAIL: patch displacement: could not convert the case format"
+            return 1
+        fi
+
+        "${SOLIDS4FOAM_SED}" -i \
+            "s/^deltaT .*/deltaT          ${ELASTIC_DELTA_T};/; s/^writeInterval .*/writeInterval   120;/; s/^writePrecision .*/writePrecision  10;/" \
+            "${d}/system/controlDict" || return 1
+        "${SOLIDS4FOAM_SED}" -i \
+            "s/neoHookeanElasticMisesPlastic/neoHookeanElastic/" \
+            "${d}/constant/mechanicalProperties" || return 1
+        "${SOLIDS4FOAM_SED}" -i "s/312500/${ELASTIC_TRACTION}/" \
+            "${d}/constant/timeVsTraction" || return 1
+
+        if ! grep -q "neoHookeanElastic;" "${d}/constant/mechanicalProperties" \
+            || ! grep -q "${ELASTIC_TRACTION}" "${d}/constant/timeVsTraction" \
+            || ! grep -q "^deltaT          ${ELASTIC_DELTA_T};" \
+                "${d}/system/controlDict"
+        then
+            echo "FAIL: patch displacement: could not set up the case"
+            return 1
+        fi
+
+        if ! ( cd "${d}" && blockMesh > log.blockMesh 2>&1 \
+            && solids4Foam > log.solids4Foam 2>&1 )
+        then
+            echo "FAIL: patch displacement: the run failed"
+            grep -a -m1 -A3 "FOAM FATAL" "${d}/log.solids4Foam" || true
+            return 1
+        fi
+    fi
+
+    local tip
+    tip=$(awk '!/^#/ {t = $1; v = $5} END {if (t == 30) print v}' \
+        "${d}/${DISP_FILE}" 2>/dev/null)
+
+    if [[ -z "${tip}" ]]; then
+        echo "FAIL: patch displacement: could not extract the tip displacement"
+        return 1
+    fi
+
+    # Largest |D - (Cf - Cf at the start)| of the patch, with the face centres
+    # as the averages of the four points
+    local distance
+    distance=$(awk '
+        # Numbers in parentheses, e.g. "(1 2 3)" and "4(1 2 3 4)"
+        function split_list(s) {
+            sub(/^[^(]*[(]/, "", s); sub(/[)].*/, "", s)
+            return split(s, v, " ")
+        }
+        FNR == 1 {file++; n = 0}
+        file == 1 && $1 == "right" {in_patch = 1}
+        file == 1 && in_patch && $1 == "nFaces" {n_faces = $2 + 0}
+        file == 1 && in_patch && $1 == "startFace" {
+            start = $2 + 0; in_patch = 0
+        }
+        file == 2 && /^ *[0-9]+ *[(].*[)]/ {
+            if (n >= start && n < start + n_faces) {
+                if (split_list($0) != 4) {bad = 1}
+                for (i = 1; i <= 4; i++) face[n - start, i] = v[i]
+            }
+            n++
+        }
+        (file == 3 || file == 4) && /^ *[(][^()]+[)] *$/ {
+            split_list($0)
+            for (i = 1; i <= 3; i++) x[file, n, i] = v[i]
+            n++
+        }
+        file == 5 && $1 == "boundaryField" {in_boundary = 1}
+        file == 5 && in_boundary && $1 == "right" {in_right = 1}
+        file == 5 && in_right && $1 == "value" {in_value = 1}
+        file == 5 && in_value && /^ *[(][^()]+[)] *$/ && n < n_faces {
+            split_list($0)
+            sum = 0
+            for (i = 1; i <= 3; i++) {
+                u = 0
+                for (j = 1; j <= 4; j++) {
+                    p = face[n, j]
+                    u += (x[4, p, i] - x[3, p, i])/4
+                }
+                sum += (v[i] - u)^2
+            }
+            if (sum > max) max = sum
+            n++
+        }
+        END {if (!bad && n_faces > 0 && n == n_faces) print sqrt(max)}
+        ' "${d}/constant/polyMesh/boundary" "${d}/constant/polyMesh/faces" \
+        "${d}/constant/polyMesh/points" "${d}/30/polyMesh/points" "${d}/30/D" \
+        2>/dev/null)
+
+    if [[ -z "${distance}" ]]; then
+        echo "FAIL: patch displacement: could not compare D with the faces"
+        return 1
+    fi
+
+    local result=0
+
+    if awk "BEGIN {exit !(${distance} <= ${PATCH_D_REL_TOL}*${tip})}"; then
+        printf "PASS: patch displacement: D follows the faces (%.3g of %.6g m)\n" \
+            "${distance}" "${tip}"
+    else
+        printf "FAIL: patch displacement: D is %.3g m from the faces, tip %.6g m\n" \
+            "${distance}" "${tip}"
+        result=1
+    fi
+
+    if awk "BEGIN {exit !((${tip} - ${ELASTIC_TIP_REF})^2 \
+        <= (${ELASTIC_TIP_REL_TOL}*${ELASTIC_TIP_REF})^2)}"
+    then
+        printf "PASS: patch displacement: elastic tip displacement %.6g (%.6g)\n" \
+            "${tip}" "${ELASTIC_TIP_REF}"
+    else
+        printf "FAIL: patch displacement: elastic tip displacement %.6g (%.6g)\n" \
+            "${tip}" "${ELASTIC_TIP_REF}"
+        result=1
+    fi
+
+    return ${result}
+}
+
+if ! run_patch_displacement_test; then
+    failures=$((failures + 1))
+fi
 
 if [ "$CHECK_ONLY" = false ]; then
     if ! run_empty_processor_test; then

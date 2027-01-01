@@ -2547,6 +2547,24 @@ release. For complete commit-level details and contributor information, see the
   such a diffusivity with OpenFOAM.com v2312 to v2512 and v2612, but not with
   v2606, OpenFOAM.org or foam-extend. Use `inverseFaceDistance` instead, as the
   `manufacturedSolutionFSI` tutorial does.
+- `nonLinearGeometryUpdatedLagrangian`: the displacement `D` on traction and
+  contact patches no longer gains an error in each time or load step (#992).
+  The error came from the difference between the applied traction and the
+  traction of the stress on the patch. It was added to the displacement
+  increment in each step, so it grew with the number of steps. v2.4 has the
+  fault too.
+  - On foam-extend, with one material, the error also moved the mesh, so
+    results change with this model. With the steps of the tutorials, the
+    change is about 1% or less where the steps converge. Runs with many small
+    steps could give wrong results or stop.
+  - On the other variants, and on foam-extend with several materials, only the
+    output on these patches changes: `D`, the velocity and the acceleration,
+    and the displacements that `solidDisplacements` and
+    `solidForcesDisplacements` report. Fluid-solid interaction with the Robin
+    condition `elasticWallPressure` uses the acceleration.
+  - The same applies to the tangential displacement on
+    `fixedDisplacementZeroShear` and `normalDisplacementZeroShear` patches.
+  - The PETSc SNES algorithm was not affected on traction patches.
 - `IQNILS` with `combinedCouplingSystem yes` updates the acceleration and the
   pressure of the `elasticWallPressure` condition in every coupling iteration,
   and synchronises the interface displacement between processors. It did

@@ -117,7 +117,7 @@ COMPARISON_STOL=1e-10
 # The tolerance, 1e-6 of the largest value, allows for that, and is ten times
 # below the 1e-5 that a 0.001% change in a material constant makes
 REF_D_MAX=0.0066666666667579
-REF_D_MEAN=0.0011653710054151
+REF_D_MEAN=0.0011653368357179
 REF_D_REL_TOL=1e-6
 
 # The latest written time directory.
