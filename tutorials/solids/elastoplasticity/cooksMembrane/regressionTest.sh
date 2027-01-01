@@ -196,16 +196,9 @@ run_accumulated_stabilisation_test() {
     local tip_30
     tip_30=$(stabilisation_tip stabilisation30)
 
-    # On foam-extend, the displacement depends on the number of increments for
-    # another reason too: the mesh moves with an error of the displacement on
-    # traction patches, which each increment adds to
-    if [[ "$(solids4Foam::foamFlavour)" == "foamextend" ]]; then
-        echo "SKIP: accumulateStabilisation: 120 increments (foam-extend)"
-    else
-        check_stabilisation_tip "120 increments give the same as 30" \
-            "${tip_30}" "$(stabilisation_tip stabilisation120)" \
-            "${STABILISATION_STEP_REL_TOL}" || result=1
-    fi
+    check_stabilisation_tip "120 increments give the same as 30" \
+        "${tip_30}" "$(stabilisation_tip stabilisation120)" \
+        "${STABILISATION_STEP_REL_TOL}" || result=1
 
     check_stabilisation_tip "a continued run gives the same" \
         "${tip_30}" "$(stabilisation_tip stabilisationRestart)" \
