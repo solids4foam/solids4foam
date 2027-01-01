@@ -181,8 +181,15 @@ void accumulatedStabilisation::updateLambda
             ratio = min(1.0, mag(ds)/(margin*2*mu_[cellI]*magDe[cellI]));
         }
 
+        // The bound keeps it finite where the stress vanishes, as in failed
+        // cells. The earlier contributions are gone well below it
+        const scalar maxLambda = 50;
         lambdaI[cellI] =
-            (1 - ratio)*2*mu_[cellI]*magDe[cellI]/(mag(s) + VSMALL);
+            min
+            (
+                maxLambda,
+                (1 - ratio)*2*mu_[cellI]*magDe[cellI]/(mag(s) + SMALL)
+            );
     }
 
     lambda_.correctBoundaryConditions();

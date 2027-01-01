@@ -134,6 +134,9 @@ Known drawbacks:
 - Contact can need more correctors: `pipeCrush` takes about 60% longer. In
   `compressedSpheres`, the corrector loop stops converging at a compression of
   2.3 mm with the default `scaleFactor`. It converges with 0.05.
+- `notchedBarLemaitre` stops converging at a displacement of 0.94 mm of 1 mm,
+  when the force has fallen to about a sixth of its largest value. Without the
+  option it reaches the end.
 - The pressure differs more between neighbouring cells in the notched bars
   before the peak load, by a factor of about 2 to 3.
 

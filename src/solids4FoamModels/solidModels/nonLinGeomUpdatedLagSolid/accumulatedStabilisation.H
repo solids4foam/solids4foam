@@ -42,8 +42,9 @@ Description
     where |de| is the magnitude of the deviatoric strain increment, |s| is that
     of the deviatoric stress, mu is the elastic shear modulus and g is the
     ratio of the stress increment to the elastic one, limited to 0 to 1. This
-    is the rate at which the stress relaxes in J2 plasticity. lambda is that of
-    the last time step, so that it does not change within a time step.
+    is the rate at which the stress relaxes in J2 plasticity. lambda is at most
+    50, so that it is finite where the stress vanishes. It is that of the last
+    time step, so that it does not change within a time step.
 
     lambda is zero in the cells of laws that declare no persistent state.
 
