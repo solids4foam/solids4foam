@@ -129,6 +129,15 @@ class nonLinGeomUpdatedLagSolid
         //  previous time-steps
         void predict();
 
+        //- Displacement increment for updating the total displacement and
+        //  the points, with the patch values that DD sets from a traction
+        //  extrapolated from the cells instead.
+        //  tractionBoundarySnGrad adds the difference between the applied
+        //  traction and the traction of the total patch stress to the normal
+        //  gradient of DD. This difference does not decrease with the size
+        //  of the increment, so it would accumulate over the increments
+        tmp<volVectorField> displacementIncrementFromCells() const;
+
         //- Allocate the quadrature point deformation gradient fields
         void makeQuadratureKinematics() const;
 

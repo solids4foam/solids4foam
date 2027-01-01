@@ -607,6 +607,13 @@ public:
             //  the absolute flux (formResidual)
             tmp<surfaceScalarField> setResidualFlux();
 
+            //- Correct the transport and turbulence models with the current
+            //  velocity. Called once per time-step, after the solve, by
+            //  evolve(), and by a coupling that solves the fluid itself. The
+            //  viscosity in the residual is then that of the velocity at the
+            //  end of the previous time-step
+            void correctViscosity();
+
             //- Mark the cached viscous fields as out of date. The cache also
             //  checks the velocity, the mesh points, the time index and the
             //  time step itself; this is for changes it cannot see, such as

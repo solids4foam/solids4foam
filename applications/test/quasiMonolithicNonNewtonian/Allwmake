@@ -1,0 +1,4 @@
+#!/bin/bash
+cd "${0%/*}" || exit  # Run from this directory
+
+# Nothing to build: the case in case/ runs solids4Foam

@@ -1,6 +1,7 @@
 physicsModel/physicsModel.C
 
 solidModels/solidModel/solidModel.C
+solidModels/solidModel/initialMeshPoints.C
 solidModels/solidModel/lookupSolidModel.C
 solidModels/solidModel/checkConvergence.C
 solidModels/solidModel/setCellDisplacements/setCellDisplacements.C

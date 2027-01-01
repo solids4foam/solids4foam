@@ -18,6 +18,7 @@ License
 \*----------------------------------------------------------------------------*/
 
 #include "solidPointTemperature.H"
+#include "initialMeshPoints.H"
 #include "addToRunTimeSelectionTable.H"
 #include "volFields.H"
 #include "pointFields.H"
@@ -85,13 +86,8 @@ bool Foam::solidPointTemperature::writeData()
             dimensionedScalar("zero", T.dimensions(), 0.0)
         );
 
-#ifdef OPENFOAM_ORG
+#ifdef OPENFOAM_NOT_EXTEND
         volPointInterpolation::New(mesh).interpolate(T, pointT);
-#elif OPENFOAM_COM
-        mesh.lookupObject<volPointInterpolation>
-        (
-            "volPointInterpolation"
-        ).interpolate(T, pointT);
 #else
         mesh.lookupObject<newLeastSquaresVolPointInterpolation>
         (
@@ -156,12 +152,15 @@ Foam::solidPointTemperature::solidPointTemperature
     // Create history file if not already created
     if (historyFilePtr_.empty())
     {
-        // Find the closest point
+        // Find the closest point in the initial configuration
+        const tmp<pointField> tinitialPoints(initialMeshPoints(mesh));
+        const pointField& initialPoints = tinitialPoints();
+
         scalar minDist = GREAT;
 
-        forAll(mesh.points(), pI)
+        forAll(initialPoints, pI)
         {
-            scalar dist = mag(mesh.points()[pI] - point);
+            scalar dist = mag(initialPoints[pI] - point);
 
             if (dist < minDist)
             {
@@ -183,9 +182,10 @@ Foam::solidPointTemperature::solidPointTemperature
         }
 
         // More than one processor can have the point so we will take the proc
-        // with the lowest processor number
-        const int globalMinProc = returnReduce(procNo, minOp<int>());
-        if (mag(globalMinProc - procNo) > SMALL)
+        // with the highest processor number; procNo is -1 on a processor
+        // without the point
+        const int globalMaxProc = returnReduce(procNo, maxOp<int>());
+        if (globalMaxProc != procNo)
         {
             pointID_ = -1;
         }

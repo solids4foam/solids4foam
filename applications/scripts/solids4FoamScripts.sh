@@ -2159,6 +2159,12 @@ function solids4Foam::runParallel()
         if [ "$rc" -ne 0 ]
         then
             solids4Foam::recordFailedRun "$rc" "$logFile"
+            # The marker that runApplication writes too: the log of mpirun
+            # may not say that the run failed, e.g. if there are not enough
+            # slots and the program never starts
+            echo "ERROR" >> $logFile
+            echo "Error: $appName failed with exit code $rc;" \
+                 "see $PWD/$logFile" 1>&2
             return "$rc"
         fi
     fi

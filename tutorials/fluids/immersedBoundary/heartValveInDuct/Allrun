@@ -20,7 +20,7 @@ solids4Foam::runApplication blockMesh
 # across the thickness of the leaflets
 REFINE_LEVELS=${REFINE_LEVELS:-0}
 distance=0.002
-for level in $(seq 1 "$REFINE_LEVELS")
+for ((level = 1; level <= REFINE_LEVELS; level++))
 do
     solids4Foam::runApplication -s "$level" immersedBodyRefinementCells \
         -bodies "(valve)" -distance "$distance" -startTime 0 -endTime 0.8
