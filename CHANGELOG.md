@@ -2577,6 +2577,17 @@ release. For complete commit-level details and contributor information, see the
   predictor, so that initial conditions, restarts and fields set from
   outside (e.g. fluid-solid mesh motion) are no longer overwritten by a stale
   solution vector; on a restart the vector was zero.
+- `pimpleFluid` on OpenFOAM.com: on a moving mesh, the flux is relative to the
+  mesh motion in every pressure corrector, as in `pimpleFoam` and in
+  `pimpleFluid` on the other forks. It was absolute from the second corrector
+  on, also in v2.4. This affects cases with a pressure condition that reads the
+  flux (`windkesselPressure`, `backflowStabilisedOutletPressure`,
+  `totalPressure` and similar) on a patch that moves. With
+  `windkesselPressure`, the outlet pressure drifted away from the correct
+  value, faster for smaller time steps, without a message: such cases should be
+  run again. Other cases do not change. The new test case
+  `applications/test/windkesselMovingOutlet` compares the outlet pressure with
+  the exact solution.
 - `IQNILS`: `qrSolveTolerance` is relative to the norm of each secant column
   instead of the largest one. With the tolerance raised, e.g. to the `1e-3` of
   the `collapsibleChannel` tutorial, the newest secants were dropped once the

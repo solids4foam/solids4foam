@@ -213,6 +213,7 @@ REGRESSION_TESTS=(
     "../applications/test/quasiMonolithicNonNewtonian/case"
     "../applications/test/quasiMonolithicParallelRestart/case"
     "../applications/test/wallNormalViscousTerm/case"
+    "../applications/test/windkesselMovingOutlet/case"
     "../applications/test/stabilisationFourierCheck/case"
 )
 
