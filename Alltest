@@ -210,6 +210,7 @@ REGRESSION_TESTS=(
     "../applications/test/newMovingWallVelocity/case"
     "../applications/test/parallelPointDisplacement/case"
     "../applications/test/quasiMonolithicBodyForce/case"
+    "../applications/test/quasiMonolithicNonNewtonian/case"
     "../applications/test/quasiMonolithicParallelRestart/case"
     "../applications/test/wallNormalViscousTerm/case"
     "../applications/test/stabilisationFourierCheck/case"
@@ -476,7 +477,12 @@ run_smoke_test()
 # Print the result of a smoke test whose output is on the standard input, as
 # "<PASS|SKIP|FAIL><tab><reason>". The exit status of Allrun is not used, as
 # many Allrun scripts do not return that of the solver (#447). The case is
-#   - failed if a log file of the case has an error;
+#   - failed if a log file of the case has an error, which includes the marker
+#     that solids4Foam::runApplication and solids4Foam::runParallel write when a
+#     program ends with a non-zero exit code;
+#   - failed if the shell or mpirun reports, in the output or a log file, that
+#     a program crashed or did not start, for the programs that a script runs in
+#     another way;
 #   - skipped if the output has a declared skip message, see
 #     solids4Foam::skipReason;
 #   - failed if the output or a log file, e.g. of runParallel, says that a
@@ -489,22 +495,37 @@ classify_smoke_test()
     local caseDir="$1" output reason
     # The messages of bash and of dash, e.g. "sh: 1: gmsh: not found"
     local notFound=': command not found$|: [0-9]+: [^ ]+: not found$'
+    # The messages of the shell and of mpirun, whose log grep may take for a
+    # binary file
+    local crashed='Segmentation fault|Bus error|core dumped'
+    crashed="${crashed}|not enough slots available|exited on signal"
+    crashed="${crashed}|exited with a non-zero|non-zero exit code"
+    crashed="${crashed}|MPI_ABORT was invoked"
 
     output="$(cat)"
+
+    # firstMessage <extended regular expression>
+    # Print the first matching line of the output and the log files of the case
+    firstMessage()
+    {
+        {
+            echo "${output}"
+            find "${caseDir}" -type f -name 'log.*' \
+                -exec grep -ahE "$1" {} + || true
+        } | awk -v e="$1" '$0 ~ e && !n++ { print } END { exit !n }'
+    }
 
     if [[ -n "$(find "${caseDir}" -type f -name 'log.*' \
         -exec grep -lE 'FOAM FATAL|ERROR' {} +)" ]]
     then
-        printf 'FAIL\ta log file has an error, see the failed runs above'
+        reason="$(firstMessage "${notFound}|${crashed}")" \
+            || reason="a log file has an error, see the failed runs above"
+        printf 'FAIL\t%s' "${reason}"
+    elif reason="$(firstMessage "${crashed}")"; then
+        printf 'FAIL\t%s' "${reason}"
     elif reason="$(solids4Foam::skipReason <<< "${output}")"; then
         printf 'SKIP\t%s' "${reason}"
-    elif reason="$(
-        {
-            echo "${output}"
-            find "${caseDir}" -type f -name 'log.*' \
-                -exec grep -hE "${notFound}" {} + || true
-        } | awk -v e="${notFound}" '$0 ~ e && !n++ { print } END { exit !n }'
-    )"; then
+    elif reason="$(firstMessage "${notFound}")"; then
         printf 'FAIL\t%s' "${reason}"
     elif ! grep -q '^Running ' <<< "${output}" \
         && [[ -z "$(find "${caseDir}" -type f -name 'log.*' -size +0)" ]]

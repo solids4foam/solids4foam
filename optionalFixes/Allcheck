@@ -50,8 +50,9 @@ checkAndReport()
 . ./foamExtendFunctions.sh
 
 
-# Different checks required for each version of OpenFOAM/foam; no fixes are
-# required for OpenFOAM.com
+# Different checks required for each version of OpenFOAM/foam. No fixes are
+# required for OpenFOAM.com: only a file replaced for solids4foam v2.4 or older
+# is reported there
 result=0
 if [ "$WM_PROJECT" = "foam" ]
 then
@@ -93,6 +94,20 @@ then
         "$FOAM_SRC/OpenFOAM/fields/GeometricFields/GeometricField" \
         "$FOAM_SRC/OpenFOAM"
     if [ $? -ne 0 ]; then result=1; fi
+elif [ "$S4F_NO_FILE_FIXES" != "1" ]
+then
+    # The original file does not compare the time indices of the old times
+    ddtFile="$FOAM_SRC/finiteVolume/finiteVolume/ddtSchemes"
+    ddtFile="$ddtFile/backwardDdtScheme/backwardDdtScheme.C"
+
+    if grep -qF "oldTime().timeIndex()" "$ddtFile" 2> /dev/null
+    then
+        echo
+        echo "Note: the file"
+        echo "    $ddtFile"
+        echo "is the replacement of solids4foam v2.4 or older. Restore the"
+        echo "original file, as described in optionalFixes/README.md"
+    fi
 fi
 
 echo

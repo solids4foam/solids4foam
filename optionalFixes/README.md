@@ -38,6 +38,39 @@ the solids4foam fluid models stop with an error if a moving mesh uses the
 backward scheme with a changing time-step, so use a constant time-step or the
 Euler scheme there.
 
+## OpenFOAM.com
+
+No fixes are needed. solids4foam v2.4 and older offered a replacement of
+`backwardDdtScheme.C`. If you made this change, restore the original file. The
+replacement changes the first time steps of the `backward` scheme: solid models
+with the `backward` `d2dt2` scheme then give different results in the early time
+steps, and the regression test of `benchmark2` in `ArosticaEtAl2025` fails. The
+references of the tests are for the original file. The `BDF 2` `d2dt2` scheme
+does not depend on this file.
+
+`Allcheck` (with `export S4F_NO_FILE_FIXES=0`) prints a note if it finds the
+replacement. You can also look for it with this command, which prints nothing
+for the original file:
+
+```bash
+cd $FOAM_SRC/finiteVolume/finiteVolume/ddtSchemes/backwardDdtScheme
+grep "oldTime().timeIndex()" backwardDdtScheme.C
+```
+
+To restore the original file, download it for your version of OpenFOAM, and
+rebuild the library. If OpenFOAM is installed from packages, this needs
+administrator rights; reinstalling the packages also restores the file and the
+library.
+
+```bash
+cd $FOAM_SRC/finiteVolume/finiteVolume/ddtSchemes/backwardDdtScheme
+URL=https://gitlab.com/openfoam/core/openfoam/-/raw
+URL=$URL/OpenFOAM-$WM_PROJECT_VERSION/src/finiteVolume/finiteVolume
+curl -fL -o backwardDdtScheme.C \
+    $URL/ddtSchemes/backwardDdtScheme/backwardDdtScheme.C
+wmake libso $FOAM_SRC/finiteVolume
+```
+
 ## OpenFOAM.org
 
 - `GeometricField.C`: this fix is required for consistent time discretisation.

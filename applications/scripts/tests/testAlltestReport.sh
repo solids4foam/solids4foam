@@ -173,6 +173,38 @@ solids4Foam::runParallel -np 2 anApplication
 exit 0
 EOT
 
+# mpirun does not start the application. Its log is a binary file for grep
+addScript smoke/tooFewSlots Allrun <<'EOT'
+mpirun()
+{
+    printf 'There are not enough slots available in the system\n\377\000\n'
+    return 1
+}
+solids4Foam::runParallel -np 8 anApplication
+exit 0
+EOT
+
+# The same without solids4Foam::runParallel, so without its marker in the log
+addScript smoke/tooFewSlotsPlain Allrun <<'EOT'
+solids4Foam::runApplication echo End
+printf 'There are not enough slots available in the system\n\377\000\n' \
+    > log.anApplication
+exit 0
+EOT
+
+# A parallel run that fails without any message
+addScript smoke/parallelError Allrun <<'EOT'
+mpirun() { return 1; }
+solids4Foam::runParallel -np 2 anApplication
+exit 0
+EOT
+
+# A crash of a program that is run without solids4Foam::runApplication
+addScript smoke/crash Allrun <<'EOT'
+bash -c 'kill -SEGV $$' > log.anApplication 2>&1
+exit 0
+EOT
+
 addScript smoke/missingToolDash Allrun <<'EOT'
 solids4Foam::runApplication echo End
 echo "./Allrun: 7: aToolThatDoesNotExist: not found"
@@ -235,14 +267,23 @@ check "a smoke test with only an empty log fails" "${log}" \
     '^FAIL: .* smoke/emptyLog: no application ran'
 check "a smoke test with an error in a log fails" "${log}" \
     '^FAIL: .* smoke/solverError: a log file has an error'
+check "a smoke test with too few slots fails" "${log}" \
+    '^FAIL: .* smoke/tooFewSlots: There are not enough slots available'
+check "a smoke test with too few slots for a plain mpirun fails" "${log}" \
+    '^FAIL: .* smoke/tooFewSlotsPlain: There are not enough slots available'
+check "a smoke test with a failed parallel run fails" "${log}" \
+    '^FAIL: .* smoke/parallelError: a log file has an error'
+check "a smoke test with a crash fails" "${log}" \
+    '^FAIL: .* smoke/crash: .*Segmentation fault'
 check "a case runs after an error in another case of its unit" "${log}" \
     '^PASS: smoke test passed in smoke/unit/second$'
 check "the smoke summary counts the tests" "${log}" \
-    'smoke tests: 3 passed, 2 skipped, 6 failed$'
+    'smoke tests: 3 passed, 2 skipped, 10 failed$'
 
 echo "A run with skips and no failure"
 rm -rf "${WORK_DIR}"/tutorials/smoke/{missingTool*,missingMpirun} \
     "${WORK_DIR}"/tutorials/smoke/{nothingRan,emptyLog,solverError} \
+    "${WORK_DIR}"/tutorials/smoke/{tooFewSlots*,parallelError,crash} \
     "${WORK_DIR}/tutorials/reg/failing"
 log="${WORK_DIR}/log.skips"
 runAlltest "${log}" reg/full reg/partial reg/petsc reg/silent reg/bannerOnly

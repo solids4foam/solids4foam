@@ -1427,6 +1427,11 @@ release. For complete commit-level details and contributor information, see the
   labelled `test-openfoamv2512`, `test-openfoamv2412` or `test-openfoamv2312`,
   for pull requests into master, and when run manually. Every pull request is
   built and tested on OpenFOAM-v2612.
+- The workflow `buildAndRegressionTest.yml` has the option `all supported
+  versions` for manual runs, which also runs the regression tests on
+  OpenFOAM-v2606, v2512, v2412 and v2312. `docker-base-images.yml` builds images
+  with Gmsh and `unzip` for v2412 and v2312, and can build only the Gmsh layer
+  of the other versions.
 - The new top-level `Alltest` is the single test driver. By default, it runs
   the regression tests and the one-time-step smoke test of the other
   tutorials, skipping, as `-skip-regression-cases` does, the cases whose
@@ -2208,6 +2213,27 @@ release. For complete commit-level details and contributor information, see the
   is now read from the time the run started at. The `perforatedPlate`
   regression test restarts the case with the high-order residual and checks
   it against the uninterrupted run.
+- The quasi-monolithic coupling corrects the transport and turbulence models
+  of the fluid once per time step, as `newtonIcoFluid` does on its own. It
+  never did, so a non-Newtonian fluid kept the viscosity of the initial
+  velocity, often the zero-shear viscosity, for the whole run, without a
+  message. The new test case `applications/test/quasiMonolithicNonNewtonian`
+  compares a power-law channel flow with the exact solution.
+- `windkesselPressure` and other pressure conditions that depend on the outlet
+  flow rate work with `newtonIcoFluid` and with the quasi-monolithic coupling.
+  They read the flux of the previous residual evaluation, and the Newton solve
+  stalled. The new test case compares the outlet pressure with the exact
+  solution of the Windkessel equation.
+  `windkesselPressure` also uses the backward scheme for variable time steps,
+  with any fluid model; with a constant time step nothing changes.
+- `newtonIcoFluid` stops with an error for what its residual does not contain:
+  viscoelastic, Reynolds-stress and nonlinear eddy-viscosity models,
+  `fvOptions` that constrain or correct the velocity (such as
+  `meanVelocityForce`), and velocity or pressure conditions that need a flux
+  corrected by a pressure equation (such as `pressureInletVelocity`). They
+  were left out without a message. The quasi-monolithic coupling also warns
+  about conditions that switch with the direction of the flow, such as
+  `inletOutlet`.
 - `newtonQuasiMonolithicCouplingInterface` compiles with PETSc 3.20 and
   older again: it used the `SNESJacobianFn` type, which PETSc added in 3.21.
   The new Clang CI job, which uses Ubuntu 24.04's PETSc 3.19, found it.
@@ -2471,6 +2497,19 @@ release. For complete commit-level details and contributor information, see the
   or more points, and of constant yield stress, are not affected. The law
   also warns when its plasticity Newton loop reaches `NewtonMaxIter`; the
   warning was never printed.
+- The smoke test of `Alltest` fails a case if a program ends with a non-zero
+  exit code or cannot start, also in parallel. It passed `pipeClosedLoop` on
+  machines with fewer than 8 slots, where `mpirun` did not start the solver.
+  `solids4Foam::runParallel` marks a failed run in its log with `ERROR`, as
+  `solids4Foam::runApplication` does, and `pipeClosedLoop` runs on 2 processes
+  by default instead of 8.
+- `3dTube`: the regression test of a restart with the `backward` scheme uses
+  this scheme in the solid too, and the run must reach its end time. With
+  `backward` in the fluid only, it diverged in the second time step, and the
+  test compared the old-time velocity of the first step, which is zero.
+- `heartValveInDuct`: on macOS, `Allrun` refined the mesh twice although
+  `REFINE_LEVELS` is 0 by default, as `seq 1 0` counts down there. The run then
+  took much longer, and the regression test failed.
 - The `tutorials/Alltest` smoke test also limits the solver settings in the
   variants of `fvSolution` and `solidProperties`, such as
   `solidProperties.segregated`. A case whose `Allrun` copied a variant over
@@ -2491,7 +2530,10 @@ release. For complete commit-level details and contributor information, see the
   (first-step time schemes, restart fields not read, quantities recomputed
   on the deformed mesh), a plausible but different solution (#740). On
   OpenFOAM.com, decompose all regions in one call with `-copyUniform`, e.g.
-  `decomposePar -regions '(fluid solid)' -copyUniform -time <time>`. The
+  `decomposePar -regions '(fluid solid)' -copyUniform -time <time>`. With
+  versions older than v2512, this also needs the file
+  `constant/regionProperties` with the entry
+  `regions ( fluid (fluid) solid (solid) );`. The
   `perforatedPlate` regression test checks that a serial or parallel restart
   without the time state is refused.
 - `leastSquaresS4f` on OpenFOAM.org and foam-extend: each field now has its
@@ -2587,6 +2629,19 @@ release. For complete commit-level details and contributor information, see the
   written as `*.withDefaultValues`, but `Time` kept their old names, and so
   referred to them after they were deleted. The run could crash after `End`;
   its results were not affected (#849).
+- The `BDF` ddt scheme of order 3 to 6 on OpenFOAM-v2312: a run that was
+  itself continued from a written time wrote wrong values for the second and
+  older old-time levels, such as `U_0_0`, and a run continued from its results
+  used them. The affected runs are those that were restarted at least twice,
+  in serial or parallel, on a static mesh. OpenFOAM-v2312 keeps the copy of
+  the level that was read first registered, and writes it. Other versions, the
+  orders 1 and 2, the `backward` scheme and the displacement of the solid
+  models are not affected, and no release has the scheme yet.
+- `optionalFixes/README.md` describes how to restore the original
+  `backwardDdtScheme.C` of OpenFOAM.com if it was replaced for solids4foam v2.4
+  or older, and `Allcheck` (with `S4F_NO_FILE_FIXES=0`) prints a note if it
+  finds the replacement. With it, solid models that use the `backward` `d2dt2`
+  scheme give different results in the first time steps.
 - `womersleyTube`: `Allrun` now exits with the failing step's status when
   meshing, decomposition, the solver or reconstruction fails. It returned 0
   before, because the final optional plotting step set the status.

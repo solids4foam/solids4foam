@@ -114,7 +114,10 @@ Description
             << "regions in one call, copying it:" << nl
             << "        decomposePar -regions '(fluid solid)' -copyUniform "
             << "-time " << runTime.timeName() << nl
-            << "    rather than region by region"
+            << "    rather than region by region. OpenFOAM versions older "
+            << "than v2512 also need the entry" << nl
+            << "        regions ( fluid (fluid) solid (solid) );" << nl
+            << "    in constant/regionProperties for this"
 #endif
             << "." << exit(FatalError);
     }

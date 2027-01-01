@@ -20,6 +20,12 @@
 # release, and to check a change that depends on the foam-extend source:
 #   gh workflow run buildAndRegressionTest.yml --ref <branch> \
 #       -f versions=foam-extend-4.1-upstream
+#
+# A manual run with "all supported versions" tests, besides these, OpenFOAM-v2606,
+# OpenFOAM-v2512, OpenFOAM-v2412 and OpenFOAM-v2312, whose regression tests no
+# pull request runs. Run it before a release:
+#   gh workflow run buildAndRegressionTest.yml --ref <branch> \
+#       -f versions="all supported versions"
 name: Build and regression test
 
 on:
@@ -32,6 +38,7 @@ on:
         options:
           - "as on pull requests"
           - foam-extend-4.1-upstream
+          - "all supported versions"
         default: "as on pull requests"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -173,10 +180,53 @@ jobs:
         run: echo "::error::Alltest failed, marking job as failed"
 
   # Started by hand only. The steps are those of the job above
+  older-openfoam:
+    # Without the version if the job is skipped, as the matrix is not expanded
+    name: Build and regression test on ${{ matrix.container-image.name || 'the older OpenFOAM.com versions' }}
+    if: inputs.versions == 'all supported versions'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        container-image:
+          - name: "OpenFOAM-v2606-PETSc"
+            image: "philippic/openfoam-v2606:ubuntu-24.04-petsc-no-openmp-system-blas-gmsh"
+            source: "/usr/lib/openfoam/openfoam2606/etc/bashrc"
+            buildflags: "-j"
+            unity: "1"
+
+          - name: "OpenFOAM-v2512-PETSc"
+            image: "philippic/openfoam-v2512:ubuntu-24.04-petsc-no-openmp-system-blas-gmsh"
+            source: "/usr/lib/openfoam/openfoam2512/etc/bashrc"
+            buildflags: "-j"
+            unity: "1"
+
+          - name: "OpenFOAM-v2412-PETSc"
+            image: "philippic/openfoam-v2412:ubuntu-22.04-petsc-no-openmp-system-blas-gmsh"
+            source: "/usr/lib/openfoam/openfoam2412/etc/bashrc"
+            buildflags: "-j"
+            unity: "1"
+
+          - name: "OpenFOAM-v2312-PETSc"
+            image: "philippic/openfoam-v2312:ubuntu-22.04-petsc-no-openmp-system-blas-gmsh"
+            source: "/usr/lib/openfoam/openfoam2312/etc/bashrc"
+            buildflags: "-j"
+            unity: "1"
+    container:
+      image: ${{ matrix.container-image.image }}
+      options: --user 1001
+      env:
+        HOME: ${{ github.workspace }}
+    steps: *steps
+
+  # Started by hand only. The steps are those of the job above
   foam-extend-upstream:
     # Not from the matrix, which is not expanded when the job is skipped
     name: Build and regression test on foam-extend-4.1-upstream-PETSc
-    if: inputs.versions == 'foam-extend-4.1-upstream'
+    if: >-
+      inputs.versions == 'foam-extend-4.1-upstream' ||
+      inputs.versions == 'all supported versions'
     runs-on: ubuntu-22.04
     timeout-minutes: 150
     strategy:

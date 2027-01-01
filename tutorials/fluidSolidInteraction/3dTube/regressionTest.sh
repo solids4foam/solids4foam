@@ -178,8 +178,11 @@ prepare_backward_case() {
         "${BACKWARD_CASE_DIR}/system/controlDict"
     "${SOLIDS4FOAM_SED}" -i "s/^\(startFrom[[:space:]]*\).*/\1latestTime;/" \
         "${BACKWARD_CASE_DIR}/system/controlDict"
+    # In both regions: with backward in the fluid only, the coupling diverges
+    # without under-relaxation
     "${SOLIDS4FOAM_SED}" -i "s/default[[:space:]]*Euler;/default            backward;/" \
-        "${BACKWARD_CASE_DIR}/system/fluid/fvSchemes"
+        "${BACKWARD_CASE_DIR}/system/fluid/fvSchemes" \
+        "${BACKWARD_CASE_DIR}/system/solid/fvSchemes"
 }
 
 run_backward_restart_test() {
@@ -189,6 +192,25 @@ run_backward_restart_test() {
         ./Allclean > /dev/null 2>&1 || true
         ./Allrun > log.Allrun 2>&1
     )
+}
+
+# The restart is from the last time written, so the run must have reached its
+# end: the old-time level of the first time step is still the initial field
+check_backward_run() {
+    local log="${BACKWARD_CASE_DIR}/log.solids4Foam"
+    local time
+
+    time=$(awk '$1 == "Time" && $2 == "=" {sub(/,$/, "", $3); t = $3}
+        END {print t}' "${log}" 2>/dev/null || true)
+
+    if ! grep -q '^End' "${log}" 2>/dev/null \
+        || ! awk "BEGIN {exit !(${time:-0} >= ${BACKWARD_END_TIME} - 1e-12)}"
+    then
+        echo "FAIL: the run with the backward scheme did not reach the end time" \
+            "${BACKWARD_END_TIME} (see ${log})"
+        return 1
+    fi
+    echo "PASS: the run with the backward scheme reached the end time"
 }
 
 check_backward_restart() {
@@ -288,6 +310,7 @@ fi
 if [ "$CHECK_ONLY" = false ]; then
     run_backward_restart_test
 fi
+check_backward_run
 check_backward_restart
 
 # Said, so that a run which reached this check can be told from one which

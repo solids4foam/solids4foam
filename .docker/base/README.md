@@ -57,6 +57,20 @@ images take about 3.5 hours each to compile, and the foam-extend image takes
 hours too, so they are built by manual runs only: check a change to their
 Dockerfiles, or to the layers on top of them, with a manual run on the branch.
 
+The workflow also adds the Gmsh layer to the published PETSc images of v2412 and
+v2312, whose other layers it does not build (see
+[below](#images-of-the-older-openfoam-versions)). With `gmsh_only` ticked, it
+does the same for the version that is selected, which takes minutes, e.g. after a
+change of `Dockerfile.gmsh`:
+
+```bash
+gh workflow run docker-base-images.yml --ref development \
+    -f version=v2606 -f gmsh_only=true -f push=true
+```
+
+This replaces the published image with Gmsh, whose system libraries can then be
+newer: run the regression tests with it afterwards.
+
 The CI tests these versions as follows; `buildAndTest.yml` and
 `buildAndRegressionTest.yml` list the jobs:
 
@@ -65,6 +79,14 @@ The CI tests these versions as follows; `buildAndTest.yml` and
 | v2612 | yes | yes |
 | v2606 | with the label `test-openfoamv2606` | yes |
 | v2512 | with the label `test-openfoamv2512` | yes |
+
+The regression tests run on pull requests with v2612, OpenFOAM-9 and
+foam-extend-4.1. To run them with every supported version, before a release:
+
+```bash
+gh workflow run buildAndRegressionTest.yml --ref development \
+    -f versions="all supported versions"
+```
 
 ### The two foam-extend images
 
@@ -97,7 +119,8 @@ passes.
 
 The base images of the older versions are on Ubuntu 22.04 or 20.04. Their
 Dockerfiles are kept here so that it is clear what the images hold, and so that
-they can be rebuilt. No workflow builds or publishes them.
+they can be rebuilt. No workflow builds or publishes them, except the Gmsh layer
+of v2412 and v2312, which `docker-base-images.yml` builds.
 
 - `Dockerfile.openfoamv2412-ubuntu22.04`: OpenFOAM-v2412, published as
   `philippic/openfoam-v2412:ubuntu-22.04`.
@@ -119,7 +142,7 @@ OpenFOAM-v2312 has no Dockerfile of its own: its PETSc image is built on
 - `philippic/openfoam-9:ubuntu20.04-petsc-no-openmp-system-blas`
 - `philippic/foam-extend-4.1:ubuntu20.04-petsc-no-openmp-system-blas`
 
-The last two are also published with Gmsh, with `-gmsh` added to the tag. The
+They are also published with Gmsh, with `-gmsh` added to the tag. The
 foam-extend images run as `dockeruser`, which the PETSc and Gmsh layers need
 to know:
 
