@@ -97,7 +97,7 @@ non-smooth, closed-loop circuit.
 
 ```bash
 # blockMesh, circuit check, decomposePar, solids4Foam on the
-# numberOfSubdomains (8) ranks of system/decomposeParDict (1 runs serially),
+# numberOfSubdomains (2) ranks of system/decomposeParDict (1 runs serially),
 # then the plots
 ./Allrun
 # the same pipe solved by stock pimpleFoam
@@ -108,7 +108,7 @@ non-smooth, closed-loop circuit.
 ./Allclean
 ```
 
-The coupled run takes about a minute on 8 free cores; watch it with
+The coupled run takes about half a minute on 2 free cores; watch it with
 `tail -f log.solids4Foam`. `circulationFoam -check` prints the circuit as the
 program understood it (7 states, 7 nodes, 2 coupling ports) and checks that
 both patches exist in the mesh. Every accepted step is logged in

@@ -130,7 +130,7 @@ setDeltaT()
 # system/controlDict is left as it is in the repository
 trap 'setDeltaT "$rampDeltaT"' EXIT
 
-for pass in $(seq 1 "$nPasses")
+for ((pass = 1; pass <= nPasses; pass++))
 do
     echo "Prestress pass $pass of $nPasses"
     if [ "$pass" -eq 1 ]

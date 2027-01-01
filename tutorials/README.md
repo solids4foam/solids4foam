@@ -120,7 +120,8 @@ checks and left others out. Only failures change the exit status.
   `PASS` line, a test that returns 0 is reported as skipped.
 
 In the smoke test, a case also fails if it calls a command that is not found
-without declaring it, or if it runs no application at all.
+without declaring it, if a program ends with a non-zero exit code or cannot
+start, or if it runs no application at all.
 
 #### Smoke tests
 

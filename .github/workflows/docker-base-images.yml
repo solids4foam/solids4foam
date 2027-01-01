@@ -9,6 +9,11 @@
 # to the repository.
 # A manual run builds and pushes only the OpenFOAM version that it selects.
 #
+# The OpenFOAM and PETSc images of the older versions OpenFOAM-v2412 and
+# OpenFOAM-v2312 are not built here: only the Gmsh layer is added to the
+# published PETSc image. "gmsh_only" does the same for the other versions, e.g.
+# after a change of Dockerfile.gmsh, without compiling OpenFOAM again.
+#
 # OpenFOAM-v2612, OpenFOAM-v2606 and foam-extend-4.1-upstream are compiled from
 # source, which takes hours, so they are built only by manual runs. A pull
 # request that changes their Dockerfiles, or the layers on top of them, should
@@ -26,9 +31,16 @@ on:
           - v2612
           - v2606
           - v2512
+          - v2412
+          - v2312
           - foam-extend-4.1-upstream
           - all
         default: v2612
+      gmsh_only:
+        description: "Build only the Gmsh layer, on the published PETSc image"
+        required: true
+        type: boolean
+        default: false
       push:
         description: "Push the images to Docker Hub"
         required: true
@@ -58,6 +70,8 @@ jobs:
       images: ${{ steps.select.outputs.images }}
     env:
       # source: whether OpenFOAM is compiled from source
+      # gmsh_only: whether only the Gmsh layer is built, on the published
+      #     PETSc image
       # bashrc: the file to source, for the check of the images
       # user: the user of the images
       ALL_IMAGES: |
@@ -88,6 +102,24 @@ jobs:
             "bashrc": "/usr/lib/openfoam/openfoam2512/etc/bashrc",
             "user": "root",
             "source": false
+          },
+          {
+            "version": "v2412",
+            "repository": "philippic/openfoam-v2412",
+            "tag": "ubuntu-22.04",
+            "bashrc": "/usr/lib/openfoam/openfoam2412/etc/bashrc",
+            "user": "root",
+            "source": false,
+            "gmsh_only": true
+          },
+          {
+            "version": "v2312",
+            "repository": "philippic/openfoam-v2312",
+            "tag": "ubuntu-22.04",
+            "bashrc": "/usr/lib/openfoam/openfoam2312/etc/bashrc",
+            "user": "root",
+            "source": false,
+            "gmsh_only": true
           },
           {
             "version": "foam-extend-4.1-upstream",
@@ -134,6 +166,7 @@ jobs:
       PETSC_IMAGE: ${{ matrix.image.repository }}:${{ matrix.image.tag }}-petsc-no-openmp-system-blas
       GMSH_IMAGE: ${{ matrix.image.repository }}:${{ matrix.image.tag }}-petsc-no-openmp-system-blas-gmsh
       FINAL_USER: ${{ matrix.image.user }}
+      GMSH_ONLY: ${{ matrix.image.gmsh_only || inputs.gmsh_only || false }}
 
     steps:
       - uses: actions/checkout@v4
@@ -148,11 +181,13 @@ jobs:
       # Plain "docker build", without buildx, so that each layer is in the
       # local image store for the next one to build on
       - name: Build the OpenFOAM image
+        if: env.GMSH_ONLY != 'true'
         run: |
           docker build -t "${BASE_IMAGE}" \
               -f "${{ matrix.image.dockerfile }}" .docker/base
 
       - name: Build the PETSc image
+        if: env.GMSH_ONLY != 'true'
         run: |
           docker build --build-arg BASE="${BASE_IMAGE}" \
               --build-arg FINAL_USER="${FINAL_USER}" -t "${PETSC_IMAGE}" \
@@ -167,12 +202,17 @@ jobs:
       - name: Check the images
         run: |
           docker images
+          # Without the entry points of the images that others provide. That of
+          # the foam-extend image starts the command with sudo, which drops the
+          # variables set with -e, and that of the opencfd image, on which v2312
+          # is built, does not return the exit code of the command
           docker run --rm -e BASHRC="${{ matrix.image.bashrc }}" \
-              "${GMSH_IMAGE}" bash -c \
+              --entrypoint bash "${GMSH_IMAGE}" -c \
               'source "${BASHRC}"; \
                set -e; echo "${WM_PROJECT}-${WM_PROJECT_VERSION}"; \
                command -v simpleFoam; grep PRETTY /etc/os-release; \
-               test -f "${PETSC_DIR}/lib/libpetsc.so"; gmsh --version'
+               test -f "${PETSC_DIR}/lib/libpetsc.so"; gmsh --version; \
+               command -v unzip'
 
       - name: Log in to Docker Hub
         if: github.event_name == 'workflow_dispatch' && inputs.push
@@ -184,6 +224,9 @@ jobs:
       - name: Push the images
         if: github.event_name == 'workflow_dispatch' && inputs.push
         run: |
-          docker push "${BASE_IMAGE}"
-          docker push "${PETSC_IMAGE}"
+          if [ "${GMSH_ONLY}" != true ]
+          then
+              docker push "${BASE_IMAGE}"
+              docker push "${PETSC_IMAGE}"
+          fi
           docker push "${GMSH_IMAGE}"
