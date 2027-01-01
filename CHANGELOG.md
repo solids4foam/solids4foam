@@ -427,11 +427,11 @@ website goes through a case step by step.
   first-order accuracy where the interface tilts against the mesh. The
   `newtonIcoFluid` README, "Non-Orthogonal Walls and Interfaces", gives
   settings that are more accurate (#747).
-- `newtonIcoFluid`, also in the quasi-monolithic FSI coupling, corrects the
-  viscosity of a non-Newtonian fluid, and turbulence models, once per time step,
-  so the viscosity lags by one step. The solution is then first-order accurate
-  in time where the viscosity changes with time; steady solutions are not
-  affected.
+- `newtonIcoFluid`, on its own and in the quasi-monolithic FSI coupling,
+  corrects the viscosity of a non-Newtonian fluid, and turbulence models, once
+  per time step, after the solve. The viscosity in the solution is then that of
+  the previous step. This makes the solution first-order accurate in time where
+  the viscosity changes with time; steady solutions are not affected.
 - Turbulence models have not been compared with a reference in the
   quasi-monolithic FSI coupling.
 - The pressure stabilisation of the mixed displacement-pressure solid models
