@@ -15,6 +15,14 @@ License
     You should have received a copy of the GNU General Public License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 
+Partly based on
+    src/finiteVolume/finiteVolume/d2dt2Schemes/EulerD2dt2Scheme/
+        EulerD2dt2Scheme.C
+    of OpenFOAM-v2012, whose header says:
+        Copyright (C) 2011-2016 OpenFOAM Foundation
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+
 \*---------------------------------------------------------------------------*/
 
 #include "NewmarkBetaD2dt2Scheme.H"

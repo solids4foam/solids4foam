@@ -23,6 +23,15 @@ Description
 Author
     David Kelly, UCD.
 
+Partly based on
+    src/finiteVolume/finiteVolume/ddtSchemes/backwardDdtScheme/
+        backwardDdtScheme.C
+    of OpenFOAM-v2012, whose header says:
+        Copyright (C) 2011-2018 OpenFOAM Foundation
+        Copyright (C) 2017 OpenCFD Ltd.
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+
 \*---------------------------------------------------------------------------*/
 
 #include "bdfDdtScheme.H"

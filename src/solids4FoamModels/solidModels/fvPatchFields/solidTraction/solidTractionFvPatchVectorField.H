@@ -28,6 +28,16 @@ Author
 SourceFiles
     solidTractionFvPatchVectorField.C
 
+Based on
+    applications/solvers/stressAnalysis/solidDisplacementFoam/
+        derivedFvPatchFields/tractionDisplacement/
+        tractionDisplacementFvPatchVectorField.H
+    of OpenFOAM-7, whose header says:
+        Copyright (C) 2011-2019 OpenFOAM Foundation
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef solidTractionFvPatchVectorField_H

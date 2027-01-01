@@ -27,6 +27,15 @@ Description
 SourceFiles
     leastSquaresS4fGrad.C
 
+Based on
+    src/finiteVolume/finiteVolume/gradSchemes/leastSquaresGrad/
+        leastSquaresGrad.H
+    of OpenFOAM-v2012, whose header says:
+        Copyright (C) 2011-2016 OpenFOAM Foundation
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef leastSquaresS4fGrad_H
