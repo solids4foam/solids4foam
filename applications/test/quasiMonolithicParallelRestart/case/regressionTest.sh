@@ -166,6 +166,20 @@ prepare_case() {
                 -e '/Coeffs$/{n;s/{/{\n    restart yes;/}' "${props}"
         done
         set_subdomains "${N_PROCS}" "${METHOD}"
+        # decomposePar -regions takes the names of the regions from this file
+        # on OpenFOAM versions older than v2512
+        cat > constant/regionProperties <<'EOF'
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      regionProperties;
+}
+
+regions ( fluid (fluid) solid (solid) );
+EOF
         blockMesh -region solid > log.blockMesh.solid 2>&1
         # The stored fluid mesh, which the tutorial's Allrun also copies
         rm -rf constant/fluid/polyMesh

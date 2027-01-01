@@ -78,11 +78,12 @@ Description
     vanish at t = 0. On a static mesh a restart finds the old-time fields
     the previous run wrote and resumes at full order, also when that run was
     itself restarted; on a moving mesh it does not (see Moving meshes).
-    OpenFOAM (v2412, for example) does not register again the old levels
-    below the first that it reads back, which would then not be written
-    again, so the scheme registers them. Only levels of a field that is
-    itself registered are registered again: the mesh flux and its old
-    levels, which fvMesh does not register, are left as they are.
+    OpenFOAM does not register again the old levels below the first that it
+    reads back. They would then not be written again or, on OpenFOAM v2312,
+    be written with the values they were read with, so the scheme registers
+    them. Only levels of a field that is itself registered are registered
+    again: the mesh flux and its old levels, which fvMesh does not register,
+    are left as they are.
 
     Fields without stored history. A field may have fewer stored old levels
     than U, e.g. a rho derived rather than read on restart. Its copied levels
