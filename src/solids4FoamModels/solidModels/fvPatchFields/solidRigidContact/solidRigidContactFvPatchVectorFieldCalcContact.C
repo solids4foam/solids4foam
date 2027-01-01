@@ -18,6 +18,9 @@ License
 InClass
     solidRigidContactFvPatchVectorField
 
+Notice in an earlier header of this file
+    Copyright (C) 2004-2007 Hrvoje Jasak
+
 \*---------------------------------------------------------------------------*/
 
 #ifdef FOAMEXTEND

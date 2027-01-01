@@ -15,6 +15,9 @@ License
     You should have received a copy of the GNU General Public License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 
+Notice in an earlier header of this file
+    Copyright (C) 2004-2007 Hrvoje Jasak
+
 \*---------------------------------------------------------------------------*/
 
 #include "fixedDisplacementZeroShearFvPatchVectorField.H"

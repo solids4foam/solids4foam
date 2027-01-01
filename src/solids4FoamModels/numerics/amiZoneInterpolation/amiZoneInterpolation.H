@@ -28,6 +28,9 @@ Author
 SourceFiles
     amiZoneInterpolation.C
 
+Notice in an earlier header of this file
+    Copyright (C) 2011 OpenFOAM Foundation
+
 \*---------------------------------------------------------------------------*/
 
 #ifdef OPENFOAM_NOT_EXTEND

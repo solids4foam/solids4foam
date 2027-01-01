@@ -27,6 +27,9 @@ Author
 SourceFiles
     fixedValueCorrectedFvPatchScalarField.C
 
+Notice in an earlier header of this file
+    Copyright (C) 2016 OpenFOAM Foundation
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef fixedValueCorrectedFvPatchScalarField_H
