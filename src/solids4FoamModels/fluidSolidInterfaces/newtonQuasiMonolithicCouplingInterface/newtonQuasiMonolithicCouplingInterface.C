@@ -156,6 +156,48 @@ void checkSolidInterfaceTraction(const fvPatchVectorField& patchField)
 }
 
 
+// Warn about conditions that change between a fixed value and a zero gradient
+// with the sign of the face flux. They read the flux of the previous residual
+// evaluation, so where the flow reverses, the residual is not a function of
+// the unknowns alone and the Newton solve can stall
+template<class Type>
+void warnFlowDirectionSwitch
+(
+    const GeometricField<Type, fvPatchField, volMesh>& field
+)
+{
+    wordHashSet switching;
+    switching.insert("inletOutlet");
+    switching.insert("uniformInletOutlet");
+    switching.insert("outletInlet");
+    switching.insert("freestream");
+    switching.insert("freestreamVelocity");
+    switching.insert("pressureInletOutletVelocity");
+    switching.insert("pressureInletOutletParSlipVelocity");
+    switching.insert("rotatingPressureInletOutletVelocity");
+    switching.insert("fixedNormalInletOutletVelocity");
+    switching.insert("totalPressure");
+    switching.insert("uniformTotalPressure");
+
+    forAll(field.boundaryField(), patchI)
+    {
+        const fvPatchField<Type>& patchField = field.boundaryField()[patchI];
+
+        if (switching.found(patchField.type()))
+        {
+            WarningInFunction
+                << "The " << patchField.type() << " condition of "
+                << field.name() << " on patch " << patchField.patch().name()
+                << " switches with the direction of the flow. If the flow "
+                << "reverses on this patch, the Newton solve can stall and "
+                << "stop the run." << nl
+                << "    Consider a zeroGradient velocity with a prescribed "
+                << "pressure (see the README of the coupling)" << endl;
+        }
+    }
+}
+
+
 PetscBool petscOptionEnabled(const char* name)
 {
     PetscBool enabled = PETSC_FALSE;
@@ -2279,6 +2321,13 @@ void newtonQuasiMonolithicCouplingInterface::retrieveSolution
     {
         primitiveFieldRef(p) *= pressureUnknownScale;
     }
+
+    // Pressure conditions that depend on the outlet flow rate, e.g.
+    // windkesselPressure, read phi, so set it from the current velocity
+    const_cast<fluidModels::newtonIcoFluid&>
+    (
+        refCast<const fluidModels::newtonIcoFluid>(fluid())
+    ).setResidualFlux();
     p.correctBoundaryConditions();
 
     // Retrieve the solid velocity
@@ -2784,6 +2833,17 @@ newtonQuasiMonolithicCouplingInterface::newtonQuasiMonolithicCouplingInterface
             << exit(FatalError);
     }
 
+    // Conditions that switch with the direction of the flow
+    warnFlowDirectionSwitch(fluid().U());
+    warnFlowDirectionSwitch(fluid().p());
+
+    if (fluid().fluidProperties().lookupOrDefault<Switch>("predictor", false))
+    {
+        WarningInFunction
+            << "The predictor of newtonIcoFluid is not used by the "
+            << "quasi-monolithic coupling" << endl;
+    }
+
     // The interface pressure gradient must come from the wall-normal momentum
     // equation, which newtonIcoFluid does only on request
     if
@@ -3191,6 +3251,10 @@ bool newtonQuasiMonolithicCouplingInterface::evolve()
             newtonFluid.storeRhieChowHistory();
         }
     }
+
+    // Correct the viscosity of a non-Newtonian fluid, or a turbulence model,
+    // with the converged velocity, for the next time step
+    refCast<fluidModels::newtonIcoFluid>(fluid()).correctViscosity();
 
     // Set the solid displacement from the converged velocity: during the
     // solve, D held the predicted displacement that moved the fluid mesh

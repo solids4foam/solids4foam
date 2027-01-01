@@ -290,6 +290,30 @@ body force, as the `taylorGreenVortexSource` of the `decayingTaylorGreenVortex`
 tutorial computes them. An implicit part multiplies the cell-average velocity,
 which is only second order where its coefficient varies within a cell.
 
+### Models and Conditions that Are Not Supported
+
+The residual contains the viscous stress of an effective viscosity, the
+momentum sources of `fvOptions`, and the flux of the current velocity. The
+following would be left out of it without a sign in the results, and stop the
+run with an error instead:
+
+- laminar models with a stress of their own (`Maxwell`, `Giesekus`, `PTT`),
+  Reynolds-stress and nonlinear eddy-viscosity turbulence models;
+- `fvOptions` that constrain or correct the velocity: `meanVelocityForce`,
+  `patchMeanVelocityForce`, `directionalPressureGradientExplicitSource`,
+  `velocityDampingConstraint`, `limitVelocity`, `vectorFixedValueConstraint`
+  and `vectorMapFieldConstraint` (OpenFOAM.com). Momentum sources, including
+  porous zones given as an `explicitPorositySource`, are supported;
+- velocity conditions that take their value from the flux of a pressure
+  equation (`pressureInletVelocity`, `pressureNormalInletOutletVelocity`,
+  `pressureDirectedInletVelocity`, `pressureDirectedInletOutletVelocity`,
+  `pressurePIDControlInletVelocity`, `fluxCorrectedVelocity`), as there is no
+  such equation and the velocity would keep its first value, and
+  `flowRateOutletPressure`, whose correction of the flux would be lost.
+
+The viscosity of a non-Newtonian fluid and the turbulence model are corrected
+once per time step, after the solve.
+
 `newtonIcoFluid` honours `relaxationFactors.equations.U` from
 `system/fvSolution` by adding an implicit diagonal source to the
 velocity `fvMatrix` before PETSc insertion:
