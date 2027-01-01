@@ -18,6 +18,7 @@ License
 \*----------------------------------------------------------------------------*/
 
 #include "solidPointDisplacement.H"
+#include "initialMeshPoints.H"
 #include "addToRunTimeSelectionTable.H"
 #include "volFields.H"
 #include "pointFields.H"
@@ -230,12 +231,15 @@ Foam::solidPointDisplacement::solidPointDisplacement
     // Create history file if not already created
     if (historyFilePtr_.empty())
     {
-        // Find the closest point
+        // Find the closest point in the initial configuration
+        const tmp<pointField> tinitialPoints(initialMeshPoints(mesh));
+        const pointField& initialPoints = tinitialPoints();
+
         scalar minPointDist = GREAT;
 
-        forAll(mesh.points(), pI)
+        forAll(initialPoints, pI)
         {
-            scalar dist = mag(mesh.points()[pI] - point_);
+            scalar dist = mag(initialPoints[pI] - point_);
 
             if (dist < minPointDist)
             {

@@ -2607,6 +2607,19 @@ release. For complete commit-level details and contributor information, see the
   mesh flux. **This changes the results of existing Robin-Neumann cases.**
   `viscousTerm no` restores the earlier condition exactly. The terms are
   evaluated for both conditions by the new `wallNormalMomentum`.
+- Function objects of solids, all also in v2.4:
+  - `solidForcesDisplacements`: in parallel, the displacement was the average
+    over the faces of the master processor only, or zero if it has none. It is
+    now the average over all faces of the patch, as in serial. The forces were
+    right.
+  - `solidPointStress` and `solidPointTemperature`: in parallel, the output was
+    zero unless all processors share the point.
+  - `solidPointTemperature` no longer stops the run on OpenFOAM.com.
+  - `solidPointDisplacement`, `solidPointDisplacementAlongLine`,
+    `solidPointStress` and `solidPointTemperature`: after a restart with
+    `nonLinearGeometryUpdatedLagrangian`, which moves the mesh, the point was
+    searched in the deformed mesh, so another point could be reported. It is
+    now searched in the initial mesh.
 - A high-order (face-quadrature) parallel run no longer stops at the end of the
   first time step when a processor holds no cells. The constitutive law manager
   decided from the row count whether a compact integration-point layout was

@@ -19,7 +19,9 @@ solids4Foam::requireGnuSed
 # approximately, and it is held to that below
 # ============================================================
 # neckingBar regression test
-# Checks the final loading force after the necking curve.
+# Checks the final loading force after the necking curve, a restart, and the
+# displacements that the function objects report after the restart and in
+# parallel.
 # ============================================================
 
 FORCE_MIN=74.3
@@ -150,6 +152,35 @@ fi
 
 echo
 
+# solidPointDisplacementAlongLine is not compiled on foam-extend
+HAS_ALONG_LINE=true
+if [[ "$(solids4Foam::foamFlavour)" == "foamextend" ]]; then
+    HAS_ALONG_LINE=false
+fi
+
+# The last line of an output file of the function objects of a case
+last_output() {
+    local file
+    file=$(find "$1/postProcessing" -name "$2" -print 2>/dev/null | tail -n 1)
+    if [[ -n "${file}" ]]; then
+        tail -n 1 "${file}"
+    fi
+}
+
+# Do two such lines have the same number of values, equal to 1e-4 of the
+# largest of them?
+same_output() {
+    awk -v a="$1" -v b="$2" 'BEGIN {
+        n = split(a, x, " "); m = split(b, y, " ")
+        if (n < 2 || n != m) exit 1
+        for (i = 2; i <= n; i++) {
+            v = x[i] < 0 ? -x[i] : x[i]; if (v > largest) largest = v
+            e = x[i] - y[i]; if (e < 0) e = -e; if (e > error) error = e
+        }
+        exit !(largest > 0 && error <= 1e-4*largest)
+    }'
+}
+
 # ------------------------------------------------------------
 # Restart, under finite strain
 # ------------------------------------------------------------
@@ -173,6 +204,36 @@ run_restart_test() {
         "${SOLIDS4FOAM_SED}" -i.bak \
             's/^writePrecision.*/writePrecision  14;/; s/^endTime         1;/endTime         0.1;/; s/^deltaT          0.002;/deltaT          0.01;/; s/^writeInterval   10;/writeInterval   5;/' \
             "${d}/system/controlDict"
+        rm -f "${d}/system/controlDict.bak"
+
+        # Displacements to compare after a restart and in parallel. The
+        # closest mesh point to pointAxis is not the same one in the
+        # deformed mesh halfway, and the end of lineAxis has moved
+        "${SOLIDS4FOAM_SED}" -i.bak '/^functions/,/{/s/{/{\
+    pointAxis\
+    {\
+        type          solidPointDisplacement;\
+        point         (0.01774 0 0);\
+    }\
+    stressAxis\
+    {\
+        type          solidPointStress;\
+        point         (0.01774 0 0);\
+    }\
+    forceDispFree\
+    {\
+        type          solidForcesDisplacements;\
+        historyPatch  tracFree;\
+    }/' "${d}/system/controlDict"
+        if [[ "${HAS_ALONG_LINE}" = true ]]; then
+            "${SOLIDS4FOAM_SED}" -i.bak '/^functions/,/{/s/{/{\
+    lineAxis\
+    {\
+        type          solidPointDisplacementAlongLine;\
+        startPoint    (0 0 0);\
+        endPoint      (0.026667 0 0);\
+    }/' "${d}/system/controlDict"
+        fi
         rm -f "${d}/system/controlDict.bak"
 
         ( cd "${d}" && ./Allrun > log.Allrun 2>&1 ) || {
@@ -307,10 +368,110 @@ run_restart_test() {
         return 1
     fi
 
-    return 0
+    # The outputs at points must follow the same points after the restart
+    local file result=0
+    for file in solidPointDisplacement_pointAxis.dat \
+        solidPointStress_stressAxis.dat \
+        solidPointDisplacementAlongLine_lineAxis.dat
+    do
+        if [[ "${file}" == *AlongLine* && "${HAS_ALONG_LINE}" = false ]]; then
+            echo "SKIP: finite-strain restart: ${file%.dat} (foam-extend)"
+            continue
+        fi
+
+        if same_output "$(last_output "${d}" "${file}")" \
+            "$(last_output "${g}" "${file}")"
+        then
+            echo "PASS: finite-strain restart: ${file%.dat} is the same"
+        else
+            echo "FAIL: finite-strain restart: ${file%.dat} differs"
+            result=1
+        fi
+    done
+
+    return ${result}
 }
 
 if ! run_restart_test; then
+    failures=$((failures + 1))
+fi
+
+# ------------------------------------------------------------
+# Outputs of the function objects in parallel
+# ------------------------------------------------------------
+# The bar is split along its length into two processors, so the master holds no
+# faces of the loading patch and a part of the tracFree patch. The averages of
+# the function objects on these patches, and the values at a point that is on
+# one processor only, must be those of the serial run
+run_parallel_test() {
+    if ! command -v mpirun > /dev/null 2>&1; then
+        echo "SKIP: outputs in parallel (no mpirun)"
+        return 0
+    fi
+
+    local d="${REGRESSION_ROOT}/restart"
+    local p="${REGRESSION_ROOT}/parallel"
+
+    # Called under 'if !', where set -e does not apply
+    if [ "$CHECK_ONLY" = false ]; then
+        rm -rf "${p}" || return 1
+        cp -a "${d}" "${p}" || return 1
+        rm -rf "${p}"/0.* "${p}"/postProcessing || return 1
+
+        cat > "${p}/system/decomposeParDict" << EOD
+FoamFile { version 2.0; format ascii; class dictionary; object decomposeParDict; }
+numberOfSubdomains 2;
+method simple;
+simpleCoeffs { n (2 1 1); delta 0.001; }
+EOD
+        [[ $? -eq 0 ]] || return 1
+
+        if ! ( cd "${p}" && decomposePar > log.decomposePar 2>&1 ); then
+            echo "FAIL: outputs in parallel: decomposePar failed"
+            return 1
+        fi
+
+        if ! ( cd "${p}" \
+            && mpirun -np 2 solids4Foam -parallel > log.parallel 2>&1 )
+        then
+            echo "FAIL: outputs in parallel: the run failed"
+            grep -a -m1 -A3 "FOAM FATAL" "${p}/log.parallel" || true
+            return 1
+        fi
+    fi
+
+    local patch file serial parallel result=0
+    for patch in loading tracFree; do
+        file="solidForcesDisplacements${patch}.dat"
+        serial=$(last_output "${d}" "${file}" | cut -d ' ' -f 1-4)
+        parallel=$(last_output "${p}" "${file}" | cut -d ' ' -f 1-4)
+
+        if same_output "${serial}" "${parallel}"; then
+            echo "PASS: ${patch} displacement in parallel (${parallel#* })"
+        else
+            echo "FAIL: ${patch} displacement in parallel (${parallel#* })," \
+                "serial (${serial#* })"
+            result=1
+        fi
+    done
+
+    for file in solidPointDisplacement_pointAxis.dat \
+        solidPointStress_stressAxis.dat
+    do
+        if same_output "$(last_output "${d}" "${file}")" \
+            "$(last_output "${p}" "${file}")"
+        then
+            echo "PASS: ${file%.dat} is the same in parallel"
+        else
+            echo "FAIL: ${file%.dat} differs in parallel"
+            result=1
+        fi
+    done
+
+    return ${result}
+}
+
+if ! run_parallel_test; then
     failures=$((failures + 1))
 fi
 
