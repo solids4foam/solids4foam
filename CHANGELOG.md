@@ -274,7 +274,8 @@ website goes through a case step by step.
     solution itself was right.
   - Results of `nonLinearGeometryUpdatedLagrangian` change (#994): on
     foam-extend with one material, the whole solution; otherwise, only the
-    displacement, velocity and acceleration on some patches.
+    displacement, velocity and acceleration on some patches, and so also
+    Robin-Neumann FSI with `elasticWallPressure`, which uses the acceleration.
 - **Restarts.** Continuing a run from a later time now stops with an error if
   the fields that a consistent restart needs were not written and the solid
   model's coefficients do not set `restart`. v2.4 continued with part of the
@@ -426,11 +427,13 @@ website goes through a case step by step.
   first-order accuracy where the interface tilts against the mesh. The
   `newtonIcoFluid` README, "Non-Orthogonal Walls and Interfaces", gives
   settings that are more accurate (#747).
-- The quasi-monolithic FSI coupling corrects the viscosity of a non-Newtonian
-  fluid, and turbulence models, once per time step, so the viscosity lags by one
-  step. The solution is then first-order accurate in time where the viscosity
-  changes with time; steady solutions are not affected. Turbulence models with
-  this coupling have not been compared with a reference.
+- `newtonIcoFluid`, also in the quasi-monolithic FSI coupling, corrects the
+  viscosity of a non-Newtonian fluid, and turbulence models, once per time step,
+  so the viscosity lags by one step. The solution is then first-order accurate
+  in time where the viscosity changes with time; steady solutions are not
+  affected.
+- Turbulence models have not been compared with a reference in the
+  quasi-monolithic FSI coupling.
 - The pressure stabilisation of the mixed displacement-pressure solid models
   (`solvePressure yes`) weakens as the time step falls, so nearly
   incompressible solids can become too stiff at small time steps on coarse
@@ -2716,10 +2719,11 @@ website goes through a case step by step.
     change is about 1% or less where the steps converge. Runs with many small
     steps could give wrong results or stop.
   - On the other variants, and on foam-extend with several materials, only the
-    output on these patches changes: `D`, the velocity and the acceleration,
+    values on these patches change: `D`, the velocity and the acceleration,
     and the displacements that `solidDisplacements` and
     `solidForcesDisplacements` report. Fluid-solid interaction with the Robin
-    condition `elasticWallPressure` uses the acceleration.
+    condition `elasticWallPressure` uses the acceleration, so its results can
+    change too.
   - The same applies to the tangential displacement on
     `fixedDisplacementZeroShear` and `normalDisplacementZeroShear` patches.
   - The PETSc SNES algorithm was not affected on traction patches.
