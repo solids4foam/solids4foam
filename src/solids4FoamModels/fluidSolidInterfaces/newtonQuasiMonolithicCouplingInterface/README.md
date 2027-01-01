@@ -492,7 +492,35 @@ outlet with locally reversed flow, the residual then depends on the order of
 the evaluations and jumps when a flux changes sign, the Jacobian action is
 wrong, and Newton stalls in the first time step. Use conditions that depend on
 the unknowns only, e.g. `zeroGradient` velocity with a fixed pressure on an
-outlet that is long enough for backflow not to matter.
+outlet that is long enough for backflow not to matter. The coupling warns
+about velocity and pressure conditions that switch with the direction of the
+flow.
+
+A pressure condition that depends on the outlet flow rate, such as
+`windkesselPressure`, does not have this problem: the flux is set from the
+current velocity before the pressure conditions are evaluated.
+
+## Viscosity and Turbulence
+
+The transport and turbulence models of the fluid are corrected once per time
+step, after the solve, as by `newtonIcoFluid` on its own. The viscosity of a
+non-Newtonian fluid, or the eddy viscosity, in the residual and in the
+interface traction is then that of the velocity at the end of the previous
+time step. This makes the solution first-order accurate in time where the
+viscosity changes with time, although the time scheme is second order. The
+steady solution is not affected.
+
+In the test case `applications/test/quasiMonolithicNonNewtonian`, a power-law
+fluid (`n = 0.5`) in a channel whose flow rate is ramped from zero over 1 s,
+the pressure gradient at mid-ramp differs from its converged value by 1.1 %,
+0.6 %, 0.3 % and 0.14 % with time steps of 0.02, 0.01, 0.005 and 0.0025 s. At
+the end of the run, with constant flow rate, it is within 0.3 % of the exact
+steady value.
+
+The coupling has been tested with a power-law and a Carreau-Yasuda
+(`BirdCarreau`) viscosity. Turbulence models are not verified with it. The
+models, velocity and pressure conditions and `fvOptions` that `newtonIcoFluid`
+does not support stop the run (see its README).
 
 ## Files
 

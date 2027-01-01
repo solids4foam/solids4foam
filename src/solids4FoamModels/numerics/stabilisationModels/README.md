@@ -57,6 +57,14 @@ The currently available model types in this directory are:
 - `RhieChow` — Rhie-Chow-type stabilisation, implemented in
   [`diffStencilLaplacianStab/RhieChowStab`](https://github.com/solids4foam/solids4foam/blob/development/src/solids4FoamModels/numerics/stabilisationModels/diffStencilLaplacianStab/RhieChowStab)
 
+## Keeping the Contributions of Earlier Time Steps
+
+[`accumulatedStabilisation`](https://github.com/solids4foam/solids4foam/blob/development/src/solids4FoamModels/numerics/stabilisationModels/accumulatedStabilisation/accumulatedStabilisation.H)
+is not one of the selectable models, and is not derived from
+`stabilisationModel`. It keeps and relaxes the traction that one of them gives
+for the displacement increment of each time step. The updated Lagrangian solid
+model uses it if `accumulateStabilisation` is on.
+
 ## Fourier Symbols
 
 On a uniform, orthogonal, periodic Cartesian mesh of spacing h, the Fourier

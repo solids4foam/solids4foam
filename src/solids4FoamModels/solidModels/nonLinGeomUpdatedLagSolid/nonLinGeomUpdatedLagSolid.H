@@ -43,6 +43,7 @@ SourceFiles
 #include "solidModel.H"
 #include "mechanicalConstitutiveLawManager.H"
 #include "foamPetscSnesHelper.H"
+#include "accumulatedStabilisation.H"
 #include "hofvc.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -107,6 +108,10 @@ class nonLinGeomUpdatedLagSolid
         //- Predict new time-step fields using the velocity field
         const Switch predictor_;
 
+        //- Keeps the momentum stabilisation of the earlier time steps, if
+        //  accumulateStabilisation is on
+        autoPtr<accumulatedStabilisation> accumulatedStabPtr_;
+
         //- Number of unknowns per cell, used by PETSc SNES solver
         const label blockSize_;
 
@@ -128,6 +133,15 @@ class nonLinGeomUpdatedLagSolid
         //- Predict the fields for the next time-step based on the
         //  previous time-steps
         void predict();
+
+        //- Displacement increment for updating the total displacement and
+        //  the points, with the patch values that DD sets from a traction
+        //  extrapolated from the cells instead.
+        //  tractionBoundarySnGrad adds the difference between the applied
+        //  traction and the traction of the total patch stress to the normal
+        //  gradient of DD. This difference does not decrease with the size
+        //  of the increment, so it would accumulate over the increments
+        tmp<volVectorField> displacementIncrementFromCells() const;
 
         //- Allocate the quadrature point deformation gradient fields
         void makeQuadratureKinematics() const;
@@ -195,6 +209,9 @@ class nonLinGeomUpdatedLagSolid
             const surfaceVectorField& nCurrent,    // deformed unit normals
             const surfaceScalarField& magSfCurrent // deformed area magnitudes
         ) const;
+
+        //- Add the momentum stabilisation of DD to the traction at the faces
+        void addMomentumStabilisation(surfaceVectorField& traction) const;
 
         //- Evolve the solid solver using the segregated implicit approach
         bool evolveImplicitSegregated();

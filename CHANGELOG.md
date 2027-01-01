@@ -24,7 +24,9 @@ results.
     strong relaxation, because the solid is light, slender or very flexible, or
     encloses the fluid, as in blood vessels.
   - *What it needs:* OpenFOAM.com, and PETSc built with hypre for the tutorials.
-    The flow is laminar and incompressible, and the time step is fixed.
+    The flow is incompressible, with a Newtonian or non-Newtonian fluid, and the
+    time step is fixed. Turbulence models run, but have not been compared with a
+    reference.
   - *Where to start:* `./Allrun monolithic` in the `cavityFlexibleBottom`
     tutorial, one of eight with this coupling, and the [user
     guide](https://www.solids4foam.com/documentation/fluid-solid-interfaces/quasi-monolithic-fsi.html).
@@ -262,6 +264,17 @@ website goes through a case step by step.
   wrong part of the yield surface (#936). In `stripFooting` at 3.4 times the
   cohesion, the corrected law alone makes the largest displacement 20% larger.
   Rerun and recheck such cases.
+- **Results to check or run again.** v2.4 had these faults (see Fixed):
+  - On OpenFOAM.com, run cases again that use `pimpleFluid` with
+    `windkesselPressure` on an outlet that moves (#1000). The outlet pressure
+    drifted away from the correct value without a message. Other pressure
+    conditions that read the flux, such as `totalPressure`, are affected too.
+  - In parallel, `solidForcesDisplacements` reported a wrong displacement, and
+    `solidPointStress` and `solidPointTemperature` mostly wrote zero (#997). The
+    solution itself was right.
+  - Results of `nonLinearGeometryUpdatedLagrangian` change (#994): on
+    foam-extend with one material, the whole solution; otherwise, only the
+    displacement, velocity and acceleration on some patches.
 - **Restarts.** Continuing a run from a later time now stops with an error if
   the fields that a consistent restart needs were not written and the solid
   model's coefficients do not set `restart`. v2.4 continued with part of the
@@ -319,6 +332,10 @@ website goes through a case step by step.
     must give the scheme in `d2dt2Schemes`.
   - `newtonIcoFluid` needs a `div((nuEff*dev2(T(grad(U)))))` entry in
     `divSchemes`, e.g. `Gauss linear`.
+  - `newtonIcoFluid` stops with an error for some laminar and turbulence models,
+    `fvOptions` and boundary conditions that it does not support (#999). v2.4
+    ran such cases without a message, but did not treat them correctly. The list
+    is in `src/solids4FoamModels/fluidModels/newtonIcoFluid/README.md`.
   - `grad(U)` or `grad(p)` in the `cache` dictionary of the fluid `fvSolution`
     stops the run, except with OpenFOAM.com v2512 and later: remove it (#479).
   - With PETSc SNES, `solidTraction` with `secondOrder yes` or
@@ -395,15 +412,25 @@ website goes through a case step by step.
 - The updated Lagrangian solid model (`nonLinearGeometryUpdatedLagrangian`)
   calculates the momentum stabilisation from the displacement increment only, so
   the stabilisation weakens as the time or load step is reduced (#991). Results
-  can depend on the step size, runs with very small steps can stop, and a
-  displacement prescribed with `fixedDisplacementZeroShear` may not be reached.
+  can depend on the step size, runs with very small steps can stop, and the body
+  may not follow a displacement prescribed with `fixedDisplacementZeroShear`.
   Check that results do not change with both the step size and the mesh, and
   prefer `nonLinearGeometryTotalLagrangianTotalDisplacement` for elastic and
-  hyperelastic materials.
+  hyperelastic materials. The experimental option `accumulateStabilisation yes`
+  reduces the dependence on the step size. Its drawbacks, such as a stiffer
+  response on coarse meshes, are in the README of the solid model.
+- `solidPointDisplacement` with `extrapolate yes` (not on foam-extend) reports
+  wrong values with `nonLinearGeometryUpdatedLagrangian` at large deformation.
+  Use `extrapolate no`, the default (#996).
 - The quasi-monolithic FSI coupling computes the interface pressure with
   first-order accuracy where the interface tilts against the mesh. The
   `newtonIcoFluid` README, "Non-Orthogonal Walls and Interfaces", gives
   settings that are more accurate (#747).
+- The quasi-monolithic FSI coupling corrects the viscosity of a non-Newtonian
+  fluid, and turbulence models, once per time step, so the viscosity lags by one
+  step. The solution is then first-order accurate in time where the viscosity
+  changes with time; steady solutions are not affected. Turbulence models with
+  this coupling have not been compared with a reference.
 - The pressure stabilisation of the mixed displacement-pressure solid models
   (`solvePressure yes`) weakens as the time step falls, so nearly
   incompressible solids can become too stiff at small time steps on coarse
@@ -796,6 +823,15 @@ website goes through a case step by step.
   `ringAddedMass/verification/Allverify --study monolithic` and
   `--study nonconformal` verify the coupling against the exact added-mass
   solution.
+- The quasi-monolithic coupling supports non-Newtonian fluids, whose viscosity
+  it corrects once per time step, momentum sources from `fvOptions`, and outlet
+  pressures that depend on the flow rate, such as `windkesselPressure`. It stops
+  with an error for what `newtonIcoFluid` does not support (see Changed), and
+  warns about conditions that switch with the direction of the flow, such as
+  `inletOutlet`. Turbulence models run, but have not been compared with a
+  reference. The test case `applications/test/quasiMonolithicNonNewtonian`
+  compares a power-law channel flow with a Windkessel outlet with the exact
+  solution (#999).
 - The Newton solve of the quasi-monolithic coupling converges by a per-block
   test by default: the unscaled fluid momentum, fluid continuity and solid
   residuals must each meet `||r_b|| <= max(atol_b, rtol_b*S_b, floor_b*R_b)`,
@@ -1068,6 +1104,14 @@ website goes through a case step by step.
   `tractionPatchSurfaceGradient` (#756) and the outlet
   `fluxConsistentPatches` entry (#776). The coarse case is part of
   `tutorials/Alltest-regression`.
+- `nonLinearGeometryUpdatedLagrangian`: the option `accumulateStabilisation`
+  keeps the momentum stabilisation of the earlier time steps (#991). Without
+  it, the stabilisation acts on the displacement of one time step only, so
+  results can depend on the size of the step. The option is experimental and
+  off by default, and results without it do not change. It makes the model
+  stiffer on coarse meshes, can slow down contact cases, and can stop some
+  cases from converging. See
+  `src/solids4FoamModels/solidModels/nonLinGeomUpdatedLagSolid/README.md`.
 - `solids/poroelasticity/terzaghiConsolidation` tutorial: one-dimensional
   consolidation of a soil layer with `poroLinearGeometry`. Its regression test
   compares the pore pressure and the displacement with Terzaghi's exact
@@ -1911,6 +1955,12 @@ website goes through a case step by step.
   was set. The midpoint peak, trough and mean of the tutorial change by at
   most 0.21%; the regression references and the recorded verification results
   are updated.
+- **Breaking:** `newtonIcoFluid` stops with an error for what its residual does
+  not contain: viscoelastic, Reynolds-stress and nonlinear eddy-viscosity
+  models, `fvOptions` that constrain or correct the velocity (such as
+  `meanVelocityForce`), and velocity or pressure conditions that need a flux
+  corrected by a pressure equation (such as `pressureInletVelocity`). They were
+  left out without a message, or kept their first value (#999).
 - `newtonIcoFluid`, also in standalone runs:
   - the momentum residual includes the transpose part of the viscous
     stress, `div(nuEff*dev2(T(grad(U))))`, as in `pimpleFluid`; on walls with
@@ -2581,9 +2631,12 @@ website goes through a case step by step.
   (first-step time schemes, restart fields not read, quantities recomputed
   on the deformed mesh), a plausible but different solution (#740). On
   OpenFOAM.com, decompose all regions in one call with `-copyUniform`, e.g.
-  `decomposePar -regions '(fluid solid)' -copyUniform -time <time>`. The
-  `perforatedPlate` regression test checks that a serial or parallel restart
-  without the time state is refused.
+  `decomposePar -regions '(fluid solid)' -copyUniform -time <time>`. With
+  versions older than v2512, this also needs the file
+  `constant/regionProperties` with the entry
+  `regions ( fluid (fluid) solid (solid) );`. The `perforatedPlate` regression
+  test checks that a serial or parallel restart without the time state is
+  refused.
 - `leastSquaresS4f` on OpenFOAM.org and foam-extend: each field now has its
   own least-squares vectors, as on OpenFOAM.com (#634). There was one set per
   mesh, built for the first field whose gradient was taken. A second field
@@ -2625,6 +2678,21 @@ website goes through a case step by step.
   predictor, so that initial conditions, restarts and fields set from
   outside (e.g. fluid-solid mesh motion) are no longer overwritten by a stale
   solution vector; on a restart the vector was zero.
+- `windkesselPressure` uses the coefficients of the backward scheme for variable
+  time steps. With a changing time step, v2.4 used those for a constant step. In
+  a test with steps from 1 to 20 ms, the largest error of the outlet pressure
+  falls from 0.023% to 0.008%. With a constant time step nothing changes (#999).
+- `pimpleFluid` on OpenFOAM.com: on a moving mesh, the flux is relative to the
+  mesh motion in every pressure corrector, as in `pimpleFoam` and in
+  `pimpleFluid` on the other forks. It was absolute from the second corrector
+  on, also in v2.4. This affects cases with a pressure condition that reads the
+  flux (`windkesselPressure`, `backflowStabilisedOutletPressure`,
+  `totalPressure` and similar) on a patch that moves. With
+  `windkesselPressure`, the outlet pressure drifted away from the correct
+  value, faster for smaller time steps, without a message: such cases should be
+  run again. Other cases do not change. The new test case
+  `applications/test/windkesselMovingOutlet` compares the outlet pressure with
+  the exact solution.
 - `IQNILS`: `qrSolveTolerance` is relative to the norm of each secant column
   instead of the largest one. With the tolerance raised, e.g. to the `1e-3` of
   the `collapsibleChannel` tutorial, the newest secants were dropped once the
@@ -2637,6 +2705,24 @@ website goes through a case step by step.
   nearly dependent secants, whose update could invert cells. The
   `manufacturedSolutionFSI` tutorial gains an `./Allrun iqnils` option, which
   its regression test runs to check this.
+- `nonLinearGeometryUpdatedLagrangian`: the displacement `D` on traction and
+  contact patches no longer gains an error in each time or load step (#992).
+  The error came from the difference between the applied traction and the
+  traction of the stress on the patch. It was added to the displacement
+  increment in each step, so it grew with the number of steps. v2.4 has the
+  fault too.
+  - On foam-extend, with one material, the error also moved the mesh, so
+    results change with this model. With the steps of the tutorials, the
+    change is about 1% or less where the steps converge. Runs with many small
+    steps could give wrong results or stop.
+  - On the other variants, and on foam-extend with several materials, only the
+    output on these patches changes: `D`, the velocity and the acceleration,
+    and the displacements that `solidDisplacements` and
+    `solidForcesDisplacements` report. Fluid-solid interaction with the Robin
+    condition `elasticWallPressure` uses the acceleration.
+  - The same applies to the tangential displacement on
+    `fixedDisplacementZeroShear` and `normalDisplacementZeroShear` patches.
+  - The PETSc SNES algorithm was not affected on traction patches.
 - `IQNILS` with `combinedCouplingSystem yes` updates the acceleration and the
   pressure of the `elasticWallPressure` condition in every coupling iteration,
   and synchronises the interface displacement between processors. It did
@@ -2896,6 +2982,24 @@ website goes through a case step by step.
   between the old face velocity flux and the flux of the interpolated old
   cell velocity, for the Euler and backward ddt schemes, as the optional fixes
   did. Other ddt schemes stop with an error when `ddtCorr` is on.
+- `optionalFixes/README.md` describes how to restore the original
+  `backwardDdtScheme.C` of OpenFOAM.com if it was replaced for solids4foam v2.4
+  or older, and `Allcheck` (with `S4F_NO_FILE_FIXES=0`) prints a note if it
+  finds the replacement. With it, solid models that use the `backward` `d2dt2`
+  scheme give different results in the first time steps.
+- Function objects of solids, all also in v2.4:
+  - `solidForcesDisplacements`: in parallel, the displacement was the average
+    over the faces of the master processor only, or zero if it has none. It is
+    now the average over all faces of the patch, as in serial. The forces were
+    right.
+  - `solidPointStress` and `solidPointTemperature`: in parallel, the output was
+    zero unless all processors share the point.
+  - `solidPointTemperature` no longer stops the run on OpenFOAM.com.
+  - `solidPointDisplacement`, `solidPointDisplacementAlongLine`,
+    `solidPointStress` and `solidPointTemperature`: after a restart with
+    `nonLinearGeometryUpdatedLagrangian`, which moves the mesh, the point was
+    searched in the deformed mesh, so another point could be reported. It is
+    now searched in the initial mesh.
 - The files in `optionalFixes` had their OpenFOAM and foam-extend copyright
   and licence headers replaced by the solids4foam header. They now keep the
   upstream headers, with a note on what solids4foam changed, and the file

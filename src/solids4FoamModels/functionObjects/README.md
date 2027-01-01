@@ -490,7 +490,8 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
 
 - **Arguments**
 
-  - `point` - monitoring point vector.
+  - `point` - monitoring point vector, in the initial configuration. The
+    closest mesh point is used.
 
 - **Optional arguments**
 
@@ -560,7 +561,7 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
 - **Arguments**
 
   - `startPoint` line start point;
-  - `endPoint` line end point.
+  - `endPoint` line end point. Both are in the initial configuration.
 
 - **Optional arguments**
 
@@ -624,7 +625,8 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
 
 - **Arguments**
 
-  - `point` - monitoring point vector.
+  - `point` - monitoring point vector, in the initial configuration. The
+    closest mesh point is used.
 
 - **Optional arguments**
 
@@ -674,7 +676,8 @@ Prepared by Ivan Batistić with edits by Philip Cardiff
 
 - **Arguments**
 
-  - `point` - monitoring point vector.
+  - `point` - monitoring point vector, in the initial configuration. The
+    closest mesh point is used.
 
 - **Optional arguments**
 

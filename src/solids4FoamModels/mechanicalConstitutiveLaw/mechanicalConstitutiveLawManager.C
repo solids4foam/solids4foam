@@ -3706,6 +3706,27 @@ void Foam::mechanicalConstitutiveLawManager::checkVolumetricSplitSupported
 }
 
 
+Foam::boolList Foam::mechanicalConstitutiveLawManager::historyCells() const
+{
+    boolList result(mesh_.nCells(), false);
+
+    forAll(laws_, lawI)
+    {
+        if (stateSetup_.declaresPersistentState(laws_[lawI]))
+        {
+            const labelList& cells = lawCells_[lawI];
+
+            forAll(cells, i)
+            {
+                result[cells[i]] = true;
+            }
+        }
+    }
+
+    return result;
+}
+
+
 bool Foam::mechanicalConstitutiveLawManager::anyLawIncompressible() const
 {
     forAll(laws_, lawI)

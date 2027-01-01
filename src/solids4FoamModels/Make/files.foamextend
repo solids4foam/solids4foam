@@ -1,6 +1,7 @@
 physicsModel/physicsModel.C
 
 solidModels/solidModel/solidModel.C
+solidModels/solidModel/initialMeshPoints.C
 solidModels/solidModel/lookupSolidModel.C
 solidModels/solidModel/checkConvergence.C
 solidModels/solidModel/setCellDisplacements/setCellDisplacements.C
@@ -257,6 +258,7 @@ numerics/patchCorrectionVectors/patchCorrectionVectors.C
 numerics/pointGaussLeastSquaresGrad/pointGaussLeastSquaresGrads.C
 numerics/pointPointLeastSquaresVectors/pointPointLeastSquaresVectors.C
 numerics/stabilisationModels/stabilisationModel/stabilisationModel.C
+numerics/stabilisationModels/accumulatedStabilisation/accumulatedStabilisation.C
 numerics/stabilisationModels/alphaStab/alphaStab.C
 numerics/stabilisationModels/diffStencilLaplacianStab/diffStencilLaplacianStab.C
 numerics/stabilisationModels/diffStencilLaplacianStab/RhieChowStab/RhieChowStab.C

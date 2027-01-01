@@ -389,6 +389,12 @@ generated using the weakly compressible fluid model and Aitken's coupling;
 however, the same behaviour is expected with the other modelling and coupling
 approaches.
 
+Use the same time scheme in both regions. With `backward` in the fluid and
+`Euler` in the solid, the default Robin-Neumann approach diverges in the second
+time step unless it is under-relaxed: it converges with `relaxationFactor 0.5`
+in `constant/fsiProperties.robin`, in about 20 iterations per time step instead
+of eight.
+
 ![The effect of the time step size when using the first-order `Euler`
 time scheme](./images/radial-displacement-euler.png)
 
