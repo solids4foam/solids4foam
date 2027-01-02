@@ -122,7 +122,10 @@ struct prestressedLists
         const CompactListList<scalar>& J0In,
         const surfaceTensorField& Fpre,
         const surfaceTensorField& FpreInv,
-        const surfaceScalarField& Jpre
+        const surfaceScalarField& Jpre,
+        const volTensorField& FpreCell,
+        const volTensorField& FpreInvCell,
+        const volScalarField& JpreCell
     )
     :
         F(FIn.m()),
@@ -156,11 +159,34 @@ struct prestressedLists
             );
         }
 
-        // Faces of empty patches have no Fpre, and no quadrature points
         forAll(Fpre.boundaryField(), patchI)
         {
             const fvsPatchField<tensor>& pFpre = Fpre.boundaryField()[patchI];
-            const label start = mesh.boundaryMesh()[patchI].start();
+            const polyPatch& patch = mesh.boundaryMesh()[patchI];
+            const label start = patch.start();
+
+            // The faces of an empty patch have no face value, but they can
+            // have quadrature points: they take the Fpre of their cell
+            if (pFpre.size() != patch.size())
+            {
+                const labelList& faceCells = patch.faceCells();
+
+                forAll(faceCells, i)
+                {
+                    const label cellI = faceCells[i];
+
+                    compose
+                    (
+                        rowStarts[start + i],
+                        rowSizes[start + i],
+                        FpreCell[cellI],
+                        FpreInvCell[cellI],
+                        JpreCell[cellI]
+                    );
+                }
+
+                continue;
+            }
 
             forAll(pFpre, i)
             {
@@ -2098,9 +2124,8 @@ void Foam::mechanicalConstitutiveLawManager::checkCellCentredPrestress
             << "supported only on the "
             << cellCentredIntegrationPointTopology::typeName << ", where "
             << "Fpre at the cells is Fpre at the "
-            << "integration points, and for the rows of the mesh faces, as "
-            << "the high-order residual uses. So prestress is not supported "
-            << "with the high-order residual for more than one material"
+            << "integration points. The stress at the face quadrature points "
+            << "is supported through the CompactListList stress update only"
             << exit(FatalError);
     }
 
@@ -3760,12 +3785,25 @@ void Foam::mechanicalConstitutiveLawManager::updateStressFiniteStrain
     // prestress for any other layout
     if (prestress_ && rows == compactLayout::faces)
     {
+        // At the interface between two materials, the Fpre of a face would be
+        // the mean of two materials', and the neighbour side is evaluated
+        // from a flat list, which cannot be prestressed
+        if (laws_.size() > 1)
+        {
+            FatalErrorInFunction
+                << "Prestress is not supported with the high-order residual "
+                << "for more than one material" << exit(FatalError);
+        }
+
         const prestressedLists composed
         (
             F, F0, Finv, Finv0, J, J0,
             prestressPtr_->FpreSurface(),
             prestressPtr_->FpreInvSurface(),
-            prestressPtr_->JpreSurface()
+            prestressPtr_->JpreSurface(),
+            prestressPtr_->Fpre(),
+            prestressPtr_->FpreInv(),
+            prestressPtr_->Jpre()
         );
 
         evaluateFlat

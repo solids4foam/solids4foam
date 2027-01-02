@@ -1064,7 +1064,7 @@ int main(int argc, char *argv[])
             report
             (
                 "rows of cells are refused",
-                throwsFatalSaying("for the rows of the mesh faces", [&]()
+                throwsFatalSaying("through the CompactListList stress update only", [&]()
                 {
                     pre.updateStressFiniteStrain
                     (

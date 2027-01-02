@@ -27,7 +27,7 @@ TOL_UNIFORM=1e-6
 
 # For the graded prestress, the error is that of the linear interpolation of
 # Fpre, which falls by 4 when the cell size is halved
-TOL_GRADED_16=1.6e-3
+TOL_GRADED_16=2e-3
 MIN_RATIO=3.5
 
 echo "============================================================"

@@ -6,3 +6,7 @@
 cleanCase
 rm -rf constant/polyMesh constant/solidProperties 0/Fpre
 rm -rf postProcessing regressionTests
+
+# Allrun sets the number of cells along x
+sed 's/^nx .*/nx 8;/' system/blockMeshDict > system/blockMeshDict.tmp
+mv system/blockMeshDict.tmp system/blockMeshDict
