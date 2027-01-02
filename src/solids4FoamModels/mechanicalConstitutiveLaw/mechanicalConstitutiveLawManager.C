@@ -169,7 +169,7 @@ struct prestressedLists
             // have quadrature points: they take the Fpre of their cell
             if (pFpre.size() != patch.size())
             {
-                const labelList& faceCells = patch.faceCells();
+                const labelUList& faceCells = patch.faceCells();
 
                 forAll(faceCells, i)
                 {
