@@ -1064,15 +1064,20 @@ int main(int argc, char *argv[])
             report
             (
                 "rows of cells are refused",
-                throwsFatalSaying("through the CompactListList stress update only", [&]()
-                {
-                    pre.updateStressFiniteStrain
-                    (
-                        mechanicalConstitutiveLawManager::compactLayout::cells,
-                        rowsF, rowsF, rowsF, rowsF, rowsJ, rowsJ, dt,
-                        rowsSigma
-                    );
-                })
+                throwsFatalSaying
+                (
+                    "through the CompactListList stress update only",
+                    [&]()
+                    {
+                        pre.updateStressFiniteStrain
+                        (
+                            mechanicalConstitutiveLawManager::compactLayout
+                                ::cells,
+                            rowsF, rowsF, rowsF, rowsF, rowsJ, rowsJ, dt,
+                            rowsSigma
+                        );
+                    }
+                )
             );
         }
 
