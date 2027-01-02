@@ -33,7 +33,7 @@
 #     where the address of this script is updated as appropriate.
 #
 #------------------------------------------------------------------------------
-solids4foamVersion=v2.4
+solids4foamVersion=v3.0
 
 usage() {
     cat<<USAGE
