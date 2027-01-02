@@ -148,8 +148,8 @@ the linear field.
 - The totalLagrangianHighOrder bar with
   `nonLinearGeometryTotalLagrangianVelocity`, which solves for the velocity,
   with its second-order and its high-order residual.
-- The model is always dynamic, so the density is 1 kg/m³, which makes the
-  inertia negligible: the relative error is of the order of 1e-7.
+- The model is always dynamic, so the density is 0.01 kg/m³, which makes the
+  inertia negligible: its relative effect is of the order of 1e-9.
 
 The spring and dashpot act on the displacement at the new time, so the mean
 displacement of the spring face follows the same recurrence.

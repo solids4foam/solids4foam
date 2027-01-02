@@ -398,6 +398,10 @@ void nonLinGeomTotalLagVelocitySolid::enforceTractionBoundaries
     const surfaceScalarField& magSfCurrent
 ) const
 {
+    // Displacement at the new time for the high-order spring traction, made
+    // once, for the first patch that needs it
+    tmp<volVectorField> tDI;
+
     // Enforce traction conditions
     forAll(D.boundaryField(), patchI)
     {
@@ -530,12 +534,14 @@ void nonLinGeomTotalLagVelocitySolid::enforceTractionBoundaries
                 );
                 auto& faceGradD = compactListListCRef(gradDQuad());
 
+                if (!tDI.valid())
+                {
+                    tDI = DImplicitWithDBoundaries();
+                }
+
                 autoPtr<CompactListList<vector>> springTractionPtr
                 (
-                    springPatch.springDashpotTractionQuadrature
-                    (
-                        DImplicitWithDBoundaries()()
-                    )
+                    springPatch.springDashpotTractionQuadrature(tDI())
                 );
                 auto& springTraction =
                     compactListListCRef(springTractionPtr());

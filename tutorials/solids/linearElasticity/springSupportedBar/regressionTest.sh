@@ -188,7 +188,7 @@ run_velocity() (
             velocity_files velocity
             cp caseOptions/dashpotTraction/constant/mechanicalProperties \
                 constant/
-            sed -i.bak 's/] 1000;/] 1;/' constant/mechanicalProperties
+            sed -i.bak 's/] 1000;/] 0.01;/' constant/mechanicalProperties
             # The sides are symmetry planes
             awk '{print} /^boundaryField/ {b = 1} b && /^{/ {
                     print "    sides { type symmetry; }"; b = 0

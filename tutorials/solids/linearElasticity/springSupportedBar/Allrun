@@ -33,6 +33,10 @@ then
 fi
 
 echo "Using the ${OPTION} case"
+# Only the velocity options have schemes and a velocity of their own, so those
+# of an earlier run of another option are removed first
+cp caseOptions/linearGeometry/system/fvSchemes system/
+\rm -f 0/U
 cp -a "caseOptions/${OPTION}/." .
 
 # A mesh left by the other variant carries that variant's patch types, which
