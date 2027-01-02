@@ -22,7 +22,8 @@ Prepared by Conor Moore
 
 This case models pulsatile blood flow and compliant-wall deformation in the
 main pulmonary artery and its proximal branches. The geometry is based on
-model `h08` [1], and has one inlet and eleven outlets.
+model `h08` of the study in [1], from the open dataset of Goubergrits et
+al. [9] (see [Geometry](#geometry)), and has one inlet and eleven outlets.
 
 > **The parameter values in this case are representative only.** The wall
 > thickness, wall stiffness, inflow waveform, outflow (Windkessel) parameters
@@ -30,6 +31,24 @@ model `h08` [1], and has one inlet and eleven outlets.
 > taken from the literature or chosen for illustration; none is specific to
 > the subject whose geometry is used. The case demonstrates the numerical
 > workflow and is not intended as a clinically validated prediction.
+
+### Geometry
+
+The surface in `constant/triSurface/h08_capped.fms.gz` is derived from
+`human_008.stl` in the dataset by Goubergrits, L., Krüger, N. and Brüning, J.,
+*Data for "CT-based comparison of porcine, ovine, and human pulmonary arterial
+morphometry"*, figshare (2023),
+[doi:10.6084/m9.figshare.21919428](https://doi.org/10.6084/m9.figshare.21919428)
+[9], described in [10]. The dataset is available under the
+[Creative Commons Attribution 4.0 International licence](https://creativecommons.org/licenses/by/4.0/)
+(CC BY 4.0), so sharing the derived surface requires credit to the authors, a
+link to the licence and a note of the changes. The notice beside the surface,
+`constant/triSurface/h08_capped.txt`, gives all three.
+
+The surface was changed for this tutorial: it was moved closer to the origin
+and remeshed, the ends of the vessels were modified, and they were closed with
+flat faces, which are named as the inlet and the outlets. Keep this
+attribution if you use or share the surface, or images and videos of it.
 
 ### Blood
 
@@ -429,3 +448,11 @@ and the script skips the checks rather than reporting a failure. Like
 8. Azadani AN, Chitsaz S, Matthews PB, Jaussaud N, Leung J, Ge L, Tseng
    EE. Regional mechanical properties of human pulmonary root used for the Ross
    operation. J Heart Valve Dis. 2012 Jul;21(4):527-34. PMID: 22953683.
+9. Goubergrits, L., Krüger, N., & Brüning, J. (2023). Data for "CT-based
+   comparison of porcine, ovine, and human pulmonary arterial morphometry"
+   [Dataset]. figshare. <https://doi.org/10.6084/m9.figshare.21919428>.
+   Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+10. Goubergrits, L., Schafstedde, M., Cesarovic, N., et al. (2023). CT-based
+    comparison of porcine, ovine, and human pulmonary arterial
+    morphometry. Scientific Reports, 13, 20211.
+    <https://doi.org/10.1038/s41598-023-47532-8>.
