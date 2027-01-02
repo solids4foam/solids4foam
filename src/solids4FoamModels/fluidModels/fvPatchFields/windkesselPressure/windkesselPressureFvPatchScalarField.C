@@ -167,11 +167,17 @@ void Foam::windkesselPressureFvPatchScalarField::updateCoeffs()
 
     if (timeIndex > 1)
     {
-        pn = (3*Qn + Qoo_ - 4*Qo_)*C_*R_*Rch_/(2*dt)
-          + (Rch_ + R_)*Qn
-          - (poo_ - 4*po_)*C_*R_/(2*dt);
+        // Second-order backward scheme, for variable time-steps
+        const scalar r = dt/db().time().deltaT0Value();
+        const scalar c = (1 + 2*r)/(1 + r);
+        const scalar c0 = 1 + r;
+        const scalar c00 = sqr(r)/(1 + r);
 
-        pn /= (1.0 + 3*C_*R_/(2*dt)) + SMALL;
+        pn = (c*Qn - c0*Qo_ + c00*Qoo_)*C_*R_*Rch_/dt
+          + (Rch_ + R_)*Qn
+          + (c0*po_ - c00*poo_)*C_*R_/dt;
+
+        pn /= (1.0 + c*C_*R_/dt) + SMALL;
     }
     else
     {

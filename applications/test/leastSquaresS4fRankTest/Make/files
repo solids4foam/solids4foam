@@ -1,0 +1,3 @@
+Test-leastSquaresS4fRankTest.C
+
+EXE = $(FOAM_MODULE_APPBIN)/Test-leastSquaresS4fRankTest

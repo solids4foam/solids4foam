@@ -45,8 +45,9 @@ do
     esac
 done
 
-# PETSc is required for this case
-solids4Foam::requirePetscOrExitSilently
+# PETSc, built with hypre for the solid preconditioner, is required for this
+# case
+solids4Foam::requirePetscWithHypreOrExitSilently
 
 # The mesh-generation workflow is not supported on foam-extend
 solids4Foam::caseDoesNotRunWithFoamExtend
@@ -112,7 +113,8 @@ runApplication -o extrudeMesh
 
 # Standard extrudeMesh retains wall for the exposed outer face. Rename it to
 # the solid boundary-condition name and install the result as the solid region.
-runApplication -o createPatch -dict system/createPatchDict.solid -overwrite
+runApplication -o createPatch \
+    $(solids4Foam::createPatchOptions) -dict system/createPatchDict.solid -overwrite
 mkdir -p constant/solid
 mv constant/polyMesh constant/solid/polyMesh
 

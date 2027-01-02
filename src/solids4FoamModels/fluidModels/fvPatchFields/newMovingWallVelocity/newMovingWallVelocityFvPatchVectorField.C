@@ -18,16 +18,41 @@ License
 \*---------------------------------------------------------------------------*/
 
 #include "newMovingWallVelocityFvPatchVectorField.H"
+#include "patchCorrectionVectors.H"
 #include "addToRunTimeSelectionTable.H"
 #include "volFields.H"
 #include "surfaceFields.H"
 #include "fvcMeshPhi.H"
+#include "fvcGrad.H"
 #include "backwardDdtScheme.H"
+#ifdef OPENFOAM_COM
+    #include "bdfDdtScheme.H"
+#endif
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 namespace Foam
 {
+
+// * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
+
+const vectorField& newMovingWallVelocityFvPatchVectorField::oldFaceCentres
+(
+    const label k
+) const
+{
+    if (k == 1)
+    {
+        return oldFc_;
+    }
+    else if (k == 2)
+    {
+        return oldoldFc_;
+    }
+
+    return olderFc_[k - 3];
+}
+
 
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
@@ -46,7 +71,8 @@ newMovingWallVelocityFvPatchVectorField::newMovingWallVelocityFvPatchVectorField
     Fc_(p.patch().size(), vector::zero),
     oldFc_(p.patch().size(), vector::zero),
     oldoldFc_(p.patch().size(), vector::zero),
-    acceleration_(p.patch().size(), vector::zero)
+    acceleration_(p.patch().size(), vector::zero),
+    continuityNormalGradient_(true)
 {}
 
 
@@ -63,7 +89,8 @@ newMovingWallVelocityFvPatchVectorField::newMovingWallVelocityFvPatchVectorField
     Fc_(p.patch().size(), vector::zero),
     oldFc_(p.patch().size(), vector::zero),
     oldoldFc_(p.patch().size(), vector::zero),
-    acceleration_(p.patch().size(), vector::zero)
+    acceleration_(p.patch().size(), vector::zero),
+    continuityNormalGradient_(ptf.continuityNormalGradient_)
 {}
 
 
@@ -83,7 +110,11 @@ newMovingWallVelocityFvPatchVectorField::newMovingWallVelocityFvPatchVectorField
     Fc_(p.patch().size(), vector::zero),
     oldFc_(p.patch().size(), vector::zero),
     oldoldFc_(p.patch().size(), vector::zero),
-    acceleration_(p.patch().size(), vector::zero)
+    acceleration_(p.patch().size(), vector::zero),
+    continuityNormalGradient_
+    (
+        dict.lookupOrDefault<Switch>("continuityNormalGradient", true)
+    )
 {
     fvPatchVectorField::operator=(vectorField("value", dict, p.size()));
 
@@ -102,6 +133,29 @@ newMovingWallVelocityFvPatchVectorField::newMovingWallVelocityFvPatchVectorField
 
     oldFc_ = Fc_;
     oldoldFc_ = Fc_;
+
+    if (dict.found("oldFaceCentres") && dict.found("oldOldFaceCentres"))
+    {
+        // Restore the face-centre histories written by write(). myTimeIndex_
+        // is already the current time index, so the histories are not shifted
+        // again for this time
+        oldFc_ = vectorField("oldFaceCentres", dict, p.size());
+        oldoldFc_ = vectorField("oldOldFaceCentres", dict, p.size());
+    }
+    else if (dict.found("oldFaceCentres") || dict.found("oldOldFaceCentres"))
+    {
+        WarningInFunction
+            << "Only one of oldFaceCentres and oldOldFaceCentres is given"
+            << " for patch " << p.name() << " of field "
+#ifdef OPENFOAM_NOT_EXTEND
+            << internalField().name()
+#else
+            << dimensionedInternalField().name()
+#endif
+            << ": both entries are required to restore the face-centre"
+            << " history" << nl
+            << "    The current face centres will be used instead" << endl;
+    }
 }
 
 
@@ -116,7 +170,9 @@ newMovingWallVelocityFvPatchVectorField::newMovingWallVelocityFvPatchVectorField
     Fc_(pivpvf.Fc_),
     oldFc_(pivpvf.oldFc_),
     oldoldFc_(pivpvf.oldoldFc_),
-    acceleration_(pivpvf.acceleration_)
+    olderFc_(pivpvf.olderFc_),
+    acceleration_(pivpvf.acceleration_),
+    continuityNormalGradient_(pivpvf.continuityNormalGradient_)
 {}
 #endif
 
@@ -132,7 +188,9 @@ newMovingWallVelocityFvPatchVectorField::newMovingWallVelocityFvPatchVectorField
     Fc_(pivpvf.oldFc_),
     oldFc_(pivpvf.oldFc_),
     oldoldFc_(pivpvf.oldoldFc_),
-    acceleration_(pivpvf.acceleration_)
+    olderFc_(pivpvf.olderFc_),
+    acceleration_(pivpvf.acceleration_),
+    continuityNormalGradient_(pivpvf.continuityNormalGradient_)
 {}
 
 
@@ -176,21 +234,105 @@ void newMovingWallVelocityFvPatchVectorField::updateCoeffs()
 #endif
     );
 
-    if (ddtScheme == fv::backwardDdtScheme<vector>::typeName)
+    // The weights a_0..a_q that a BDF ddt scheme applies to U on this step,
+    // with the order q ramping up at the start of a run, and the old
+    // face-centre levels its full order needs beyond oldoldFc_. The weights
+    // are empty for the Euler and backward schemes
+    scalarList bdfWeights;
+    label nOlderFc = 0;
+
+#ifdef OPENFOAM_COM
+    // The formula is chosen from ddt(U), but interFluid solves with
+    // ddt(rho,U). Stop if only ddt(rho,U) is BDF, as the wall would then
+    // silently use a lower order than the momentum equation
     {
-        if (myTimeIndex_ < mesh.time().timeIndex())
-        {
-            oldoldFc_ = oldFc_;
-            oldFc_ = Fc_;
+        const word& bdfName = fv::bdfDdtScheme<vector>::typeName;
+        const word rhoUName("ddt(rho," + U.name() + ')');
+        const dictionary& ddtDict = mesh.schemesDict().subDict("ddtSchemes");
 
-            myTimeIndex_ = mesh.time().timeIndex();
+        if
+        (
+            ddtScheme != bdfName
+         && ddtDict.found(rhoUName)
+         && word(ddtDict.lookup(rhoUName)) == bdfName
+        )
+        {
+            FatalErrorInFunction
+                << "The ddt scheme of " << rhoUName << " is BDF, but that of"
+                << " ddt(" << U.name() << ") is " << ddtScheme << "." << nl
+                << "    newMovingWallVelocity takes its formula from ddt("
+                << U.name() << "), so the wall velocity would not be"
+                << " consistent with the momentum equation." << nl
+                << "    Give ddt(" << U.name() << ") the same BDF scheme."
+                << exit(FatalError);
+        }
+    }
+
+    if (ddtScheme == fv::bdfDdtScheme<vector>::typeName)
+    {
+        const tmp<fv::ddtScheme<vector>> tddtU
+        (
+            fv::ddtScheme<vector>::New
+            (
+                mesh,
+                mesh.ddtScheme("ddt(" + U.name() + ')')
+            )
+        );
+
+        const fv::bdfDdtScheme<vector>& bdfDdtU =
+            refCast<const fv::bdfDdtScheme<vector>>(tddtU());
+
+        bdfWeights = bdfDdtU.fieldWeights(U);
+        nOlderFc = max(bdfDdtU.maxOrder() - 2, 0);
+    }
+#endif
+
+    // Levels added here start as the oldest level held, as the whole
+    // history does at the start of a run. They are added before the first
+    // new time step too, as a restart on a static mesh resumes at full order
+    if (olderFc_.size() < nOlderFc)
+    {
+        const vectorField oldest
+        (
+            olderFc_.empty() ? oldoldFc_ : olderFc_.last()
+        );
+
+        olderFc_.setSize(nOlderFc, oldest);
+    }
+
+    if (myTimeIndex_ < mesh.time().timeIndex())
+    {
+        forAllReverse(olderFc_, i)
+        {
+            olderFc_[i] = i > 0 ? olderFc_[i - 1] : oldoldFc_;
         }
 
-        forAll(Fc_, i)
+        oldoldFc_ = oldFc_;
+        oldFc_ = Fc_;
+
+        myTimeIndex_ = mesh.time().timeIndex();
+    }
+
+    forAll(Fc_, i)
+    {
+        Fc_[i] = pp[i].centre(points);
+    }
+
+    if (bdfWeights.size())
+    {
+        // The weights sum to zero, so the old levels are taken relative to
+        // Fc_: this avoids the round-off of weighting absolute coordinates
+        Up = vector::zero;
+
+        for (label k = 1; k < bdfWeights.size(); ++k)
         {
-            Fc_[i] = pp[i].centre(points);
+            Up += bdfWeights[k]*(oldFaceCentres(k) - Fc_);
         }
 
+        Up /= mesh.time().deltaT().value();
+    }
+    else if (ddtScheme == fv::backwardDdtScheme<vector>::typeName)
+    {
         scalar deltaT = mesh.time().deltaT().value();
         scalar deltaT0 = mesh.time().deltaT0().value();
 
@@ -212,18 +354,6 @@ void newMovingWallVelocityFvPatchVectorField::updateCoeffs()
     }
     else // Euler
     {
-        if (myTimeIndex_ < mesh.time().timeIndex())
-        {
-            oldoldFc_ = oldFc_;
-            oldFc_ = Fc_;
-            myTimeIndex_ = mesh.time().timeIndex();
-        }
-
-        forAll(Fc_, i)
-        {
-            Fc_[i] = pp[i].centre(points);
-        }
-
         Up = (Fc_ - oldFc_)/mesh.time().deltaT().value();
     }
 
@@ -242,7 +372,25 @@ void newMovingWallVelocityFvPatchVectorField::updateCoeffs()
     vectorField::operator=(Up);
 
     // Update acceleration
-    if
+    if (bdfWeights.size())
+    {
+        // The same weights, applied to the wall velocity and to the old wall
+        // velocities held by U
+        acceleration_ = bdfWeights[0]*Up;
+
+        const volVectorField* Uk = &U;
+
+        for (label k = 1; k < bdfWeights.size(); ++k)
+        {
+            Uk = &Uk->oldTime();
+
+            acceleration_ +=
+                bdfWeights[k]*Uk->boundaryField()[this->patch().index()];
+        }
+
+        acceleration_ /= mesh.time().deltaT().value();
+    }
+    else if
     (
         (ddtScheme == fv::backwardDdtScheme<vector>::typeName)
      && (myTimeIndex_ > 1)
@@ -300,8 +448,7 @@ snGrad() const
             );
 
         const vectorField n(patch().nf());
-        const vectorField delta(patch().delta());
-        const vectorField k((I - sqr(n)) & delta);
+        const vectorField k(patchCorrectionVectors(patch()));
 
         const vectorField dUP(k & gradU.patchInternalField());
 
@@ -324,6 +471,11 @@ snGrad() const
               - nGradUP;
 
             tnGradU.ref() -= n*(n&tnGradU());
+
+            if (continuityNormalGradient_)
+            {
+                tnGradU.ref() += n*continuityNormalGradient(gradU);
+            }
     #else
             tnGradU() =
                 2
@@ -334,6 +486,11 @@ snGrad() const
               - nGradUP;
 
             tnGradU() -= n*(n&tnGradU());
+
+            if (continuityNormalGradient_)
+            {
+                tnGradU() += n*continuityNormalGradient(gradU);
+            }
     #endif
 
             return tnGradU;
@@ -358,6 +515,10 @@ snGrad() const
             )*this->patch().deltaCoeffs();
 
         tnGradU.ref() -= n*(n&tnGradU());
+        if (continuityNormalGradient_)
+        {
+            tnGradU.ref() += n*continuityNormalGradient(gradU);
+        }
     #else
         tnGradU() =
             (
@@ -366,6 +527,10 @@ snGrad() const
             )*this->patch().deltaCoeffs();
 
         tnGradU() -= n*(n&tnGradU());
+        if (continuityNormalGradient_)
+        {
+            tnGradU() += n*continuityNormalGradient(gradU);
+        }
     #endif
 
         return tnGradU;
@@ -376,13 +541,27 @@ snGrad() const
             << "Did not find grad(" + UName + ")!" << endl;
     }
 
-    return
+    // Named operands: see pimpleFluid::patchViscousForce
+    const symmTensorField Pn(I - sqr(patch().nf()));
+    const vectorField dU
     (
-        (I - sqr(patch().nf()))
-      & (
-         *this - patchInternalField()
-         )*this->patch().deltaCoeffs()
+        (*this - patchInternalField())*this->patch().deltaCoeffs()
     );
+
+    return Pn & dU;
+}
+
+
+tmp<scalarField> newMovingWallVelocityFvPatchVectorField::
+continuityNormalGradient(const fvPatchField<tensor>& gradU) const
+{
+    // Continuity, tr(grad U) = 0, at the wall gives
+    // n.(grad U).n = -tr((I - nn) & grad U), the tangential divergence of the
+    // velocity, which the wall velocity determines
+    const vectorField n(patch().nf());
+    const tensorField gradUP(gradU.patchInternalField());
+
+    return -tr((I - sqr(n)) & gradUP);
 }
 
 
@@ -397,15 +576,26 @@ gradientBoundaryCoeffs() const
     word UName = dimensionedInternalField().name();
 #endif
 
+    // The solids4foam fluid models register grad(U); a solver that does not,
+    // e.g. pimpleFoam on a moving mesh (OpenFOAM.com does not cache gradients
+    // on a changing mesh), gets it calculated here
+    const word gradUName("grad(" + UName + ")");
+    const bool registeredGradU = db().foundObject<volTensorField>(gradUName);
+
+    tmp<volTensorField> tgradU;
+
+    if (!registeredGradU)
+    {
+        tgradU = fvc::grad(db().lookupObject<volVectorField>(UName));
+    }
+
     const fvPatchField<tensor>& gradU =
-        patch().lookupPatchField<volTensorField, tensor>
-        (
-            "grad(" + UName + ")"
-        );
+        registeredGradU
+      ? patch().lookupPatchField<volTensorField, tensor>(gradUName)
+      : tgradU().boundaryField()[patch().index()];
 
     const vectorField n(patch().nf());
-    const vectorField delta(patch().delta());
-    const vectorField k((I - sqr(n)) & delta);
+    const vectorField k(patchCorrectionVectors(patch()));
 
     const vectorField dUP(k & gradU.patchInternalField());
 
@@ -455,7 +645,12 @@ gradientBoundaryCoeffs() const
         )*this->patch().deltaCoeffs()
     );
 
-    const vectorField nGradUn(sqr(n) & nGradU);
+    vectorField nGradUn(sqr(n) & nGradU);
+
+    if (continuityNormalGradient_)
+    {
+        nGradUn -= n*continuityNormalGradient(gradU);
+    }
 
     return
         this->patch().deltaCoeffs()
@@ -475,9 +670,18 @@ void newMovingWallVelocityFvPatchVectorField::write(Ostream& os) const
     fvPatchVectorField::write(os);
 #ifdef OPENFOAM_ORG
     writeEntry(os, "value", *this);
+    writeEntry(os, "oldFaceCentres", oldFc_);
+    writeEntry(os, "oldOldFaceCentres", oldoldFc_);
 #else
     writeEntry("value", os);
+    oldFc_.writeEntry("oldFaceCentres", os);
+    oldoldFc_.writeEntry("oldOldFaceCentres", os);
 #endif
+    if (!continuityNormalGradient_)
+    {
+        os.writeKeyword("continuityNormalGradient")
+            << continuityNormalGradient_ << token::END_STATEMENT << nl;
+    }
 }
 
 

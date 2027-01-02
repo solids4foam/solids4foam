@@ -17,22 +17,28 @@ License
 
 \*---------------------------------------------------------------------------*/
 
-#if defined(USE_PETSC) && !defined(FOAMEXTEND)
+#ifdef USE_PETSC
 
 #include <algorithm>
 
 #include "hofvm.H"
+#include "multiplyCoeff.H"
 #include "fvc.H"
 #include "fvmD2dt2.H"
 #include "compatibilityFunctions.H"
+#include "deltaVectors.H"
 #include "surfaceFields.H"
 #include "petscErrorHandling.H"
 #include "emptyPolyPatch.H"
 #include "processorPolyPatch.H"
+#include "processorFvPatch.H"
+#ifndef FOAMEXTEND
+    #include "PstreamBuffers.H"
+#endif
 #include "symmetryPolyPatch.H"
 #include "fixedGradientFvPatchFields.H"
 
-#ifdef OPENFOAM_COM
+#ifndef FOAMEXTEND
     #include "symmetryPlanePolyPatch.H"
 #endif
 
@@ -41,6 +47,119 @@ namespace Foam
 
 namespace
 {
+
+// Send one labelList per face of every processor patch to the neighbouring
+// processor and return the lists received for the same faces (processor
+// patch faces are ordered identically on both sides). Used to assemble the
+// high-order stabilisation across processor faces
+List<List<labelList>> swapProcessorFaceLists
+(
+    const fvMesh& mesh,
+    const List<List<labelList>>& sendLists
+)
+{
+    const polyBoundaryMesh& bm = mesh.boundaryMesh();
+    List<List<labelList>> recvLists(bm.size());
+
+    if (!Pstream::parRun())
+    {
+        return recvLists;
+    }
+
+#ifdef FOAMEXTEND
+    // foam-extend has no PstreamBuffers. Its blocking OPstream is buffered
+    // (MPI_Bsend), and the buffer would not hold a large mesh's stencils, so
+    // the lists are flattened per neighbouring processor - for each face, its
+    // size then its entries, the patches in order - and swapped with
+    // Pstream::exchange, as leastSquaresStencil does
+    List<labelList> sendBufs(Pstream::nProcs());
+    {
+        List<DynamicList<label>> bufs(Pstream::nProcs());
+
+        forAll(bm, patchI)
+        {
+            if (isA<processorPolyPatch>(bm[patchI]))
+            {
+                const label nbrProcNo =
+                    refCast<const processorPolyPatch>(bm[patchI])
+                   .neighbProcNo();
+                const List<labelList>& faceLists = sendLists[patchI];
+
+                forAll(faceLists, faceI)
+                {
+                    bufs[nbrProcNo].append(faceLists[faceI].size());
+                    bufs[nbrProcNo].append(faceLists[faceI]);
+                }
+            }
+        }
+
+        forAll(bufs, procI)
+        {
+            sendBufs[procI].transfer(bufs[procI]);
+        }
+    }
+
+    List<labelList> recvBufs;
+    labelListList sizes;
+    Pstream::exchange<labelList, label>(sendBufs, recvBufs, sizes);
+
+    // Read position in each processor's buffer
+    labelList pos(Pstream::nProcs(), 0);
+
+    forAll(bm, patchI)
+    {
+        if (isA<processorPolyPatch>(bm[patchI]))
+        {
+            const label nbrProcNo =
+                refCast<const processorPolyPatch>(bm[patchI]).neighbProcNo();
+            const labelList& buf = recvBufs[nbrProcNo];
+            label& i = pos[nbrProcNo];
+            List<labelList>& faceLists = recvLists[patchI];
+            faceLists.setSize(bm[patchI].size());
+
+            forAll(faceLists, faceI)
+            {
+                labelList& lst = faceLists[faceI];
+                lst.setSize(buf[i++]);
+
+                forAll(lst, j)
+                {
+                    lst[j] = buf[i++];
+                }
+            }
+        }
+    }
+#else
+    PstreamBuffers pBufs(Pstream::commsTypes::nonBlocking);
+
+    forAll(bm, patchI)
+    {
+        if (isA<processorPolyPatch>(bm[patchI]))
+        {
+            const processorPolyPatch& procPatch =
+                refCast<const processorPolyPatch>(bm[patchI]);
+            UOPstream os(procPatch.neighbProcNo(), pBufs);
+            os << sendLists[patchI];
+        }
+    }
+
+    pBufs.finishedSends();
+
+    forAll(bm, patchI)
+    {
+        if (isA<processorPolyPatch>(bm[patchI]))
+        {
+            const processorPolyPatch& procPatch =
+                refCast<const processorPolyPatch>(bm[patchI]);
+            UIPstream is(procPatch.neighbProcNo(), pBufs);
+            is >> recvLists[patchI];
+        }
+    }
+#endif
+
+    return recvLists;
+}
+
 
 inline label nDisplacementEqns(const fvMesh& mesh)
 {
@@ -176,9 +295,85 @@ Foam::tensor Foam::hofvm::laplacianTraceCoeff
 
 Foam::tmp<Foam::fvVectorMatrix> Foam::hofvm::d2dt2(const volVectorField& D)
 {
-    // Default to second-order method for now
-    // In the future, a consistent, higher-order scheme will be added
+    // The inertia block of the approximate Jacobian: the acceleration of the
+    // cell values. The coupling to the stencil cells that the cell averaging
+    // in the residual (hofvc::d2dt2) adds is not included here. Where the
+    // matrix has the stencil sparsity, cellAverageIntoPETScMatrix adds it;
+    // otherwise it is neglected, which affects only the convergence rate
+    // when this matrix preconditions a Jacobian-free Newton-Krylov solution
     return fvm::d2dt2(D);
+}
+
+
+void Foam::hofvm::cellAverageIntoPETScMatrix
+(
+    Mat jac,
+    const foamPetscSnesHelper& petscSnesHelper,
+    const leastSquaresScheme& reconstruction,
+    const scalarField& diagCoeffs,
+    const label rowOffset,
+    const label colOffset
+)
+{
+    // The residual does not average cell-average unknowns, and a zero term
+    // (steady state) has no coefficients to spread
+    if
+    (
+        reconstruction.cellAverageUnknowns()
+     || gMax(mag(diagCoeffs)) < VSMALL
+    )
+    {
+        return;
+    }
+
+    const fvMesh& mesh = reconstruction.mesh();
+    const label nScalarEqns = nDisplacementEqns(mesh);
+
+    auto& cellStencils = compactListListCRef
+    (
+        reconstruction.stencil().cellsStencil()
+    );
+    auto& averageCoeffs = compactListListCRef
+    (
+        reconstruction.cellAverageValueCoeffs()
+    );
+
+    label blockSize = -1;
+    AssertPETSc(MatGetBlockSize(jac, &blockSize));
+    List<PetscScalar> values(blockSize*blockSize, 0.0);
+
+    forAll(diagCoeffs, cellI)
+    {
+        const labelUList cellStencil = cellStencils[cellI];
+        const UList<scalar> coeffs = averageCoeffs[cellI];
+        const PetscInt globalRow =
+            petscSnesHelper.globalCells().toGlobal(cellI);
+
+        // Coefficients are ordered as the cell stencil followed by the cell
+        // itself. The diagonal already holds diagCoeffs, so one is
+        // subtracted from the coefficient of the cell itself
+        forAll(coeffs, coeffI)
+        {
+            const bool ownCell = coeffI >= cellStencil.size();
+            const PetscInt globalCol =
+                ownCell ? globalRow : PetscInt(cellStencil[coeffI]);
+            const scalar weight =
+                ownCell ? coeffs[coeffI] - 1.0 : coeffs[coeffI];
+
+            addTensorCoeff
+            (
+                jac,
+                values,
+                diagCoeffs[cellI]*weight*I,
+                globalRow,
+                globalCol,
+                blockSize,
+                nScalarEqns,
+                rowOffset,
+                colOffset
+            );
+        }
+    }
 }
 
 
@@ -189,9 +384,9 @@ static label hofvmLaplacianPETSc
 (
     Mat matrix,
     const foamPetscSnesHelper& petscSnesHelper,
-    const movingLeastSquares& mls,
+    const leastSquaresScheme& reconstruction,
     const volVectorField& D,
-    const volScalarField& diffusivity,
+    const volScalarField* diffusivityPtr,
     tensor (*calcCoeff)
     (
         const scalar& gamma,
@@ -199,13 +394,22 @@ static label hofvmLaplacianPETSc
         const vector& gradInterpCoeff,
         const vector& faceNormal
     ),
+    const List<mat66>* materialTangentPtr,
+    const surfaceScalarField* ownWeightPtr,
     const label rowOffset,
     const label colOffset
 )
 {
     const fvMesh& mesh = D.mesh();
 
-    const movingLeastSquaresStencil& stencil = mls.stencilData();
+    if (bool(diffusivityPtr) == bool(materialTangentPtr))
+    {
+        FatalErrorInFunction
+            << "Supply exactly one of a scalar diffusivity and a material "
+            << "tangent."
+            << abort(FatalError);
+    }
+
     const labelUList& owner = mesh.owner();
     const labelUList& neighbour = mesh.neighbour();
     const surfaceVectorField n(mesh.Sf()/mesh.magSf());
@@ -214,15 +418,73 @@ static label hofvmLaplacianPETSc
     // Diffusion coefficient linearly interpolated to face centres.
     // If Gamma is not constant, next step is to interpolate diffusivity to
     // quad points using  hofvc::interpolate
-    const surfaceScalarField gamma(fvc::interpolate(diffusivity));
-    const scalarField& gammaI = gamma.internalField();
+    // Interpolated only on the scalar-coefficient path. With a full material
+    // tangent there is no scalar diffusivity to interpolate
+    autoPtr<surfaceScalarField> gammaPtr;
+    if (diffusivityPtr)
+    {
+        gammaPtr.set(new surfaceScalarField(fvc::interpolate(*diffusivityPtr)));
+    }
+
+    const scalarField* gammaIPtr =
+        diffusivityPtr ? &Foam::primitiveField(gammaPtr()) : nullptr;
+
+    // Coefficient at one quadrature point.
+    // Either one of the three isotropic kernels scaled by a scalar
+    // diffusivity, or the full material tangent contracted with the face area
+    // vector and the gradient interpolation coefficient. The two agree
+    // identically for an isotropic tangent: summing the laplacian, transpose
+    // and trace kernels gives w*(mu*(n.g)*I + mu*g_i*n_j + lambda*n_i*g_j),
+    // which is Sf_m C_mikl g_k delta_lj with Sf = w*n
+    auto coeffAt =
+        [&]
+        (
+            const label faceID,
+            const scalar gammaFace,
+            const scalar quadPointW,
+            const vector& gradInterpCoeff,
+            const vector& faceNormal
+        ) -> tensor
+        {
+            if (materialTangentPtr)
+            {
+                tensor c(tensor::zero);
+                multiplyCoeff
+                (
+                    c,
+                    quadPointW*faceNormal,
+                    (*materialTangentPtr)[faceID],
+                    gradInterpCoeff
+                );
+                return c;
+            }
+
+            return calcCoeff
+            (
+                gammaFace, quadPointW, gradInterpCoeff, faceNormal
+            );
+        };
 
     // Face quadrature points weights, stencils and gradient interpolation
     // coefficients
-    const CompactListList<scalar>& faceQuadWeights =
-        mls.quadrature().faceQuadWeights();
-    const CompactListList<label>& stencils = stencil.facesStencil();
-    const List<CompactListList<vector>>& gradCoeffs = mls.faceGradCoeffsData();
+    auto& faceQuadWeights = compactListListCRef
+    (
+        reconstruction.quadrature().faceQuadWeights()
+    );
+    auto& stencils = compactListListCRef
+    (
+        reconstruction.faceGradStencil()
+    );
+#ifdef FOAMEXTEND
+    List<CompactListList<vector>>& gradCoeffs =
+        const_cast<List<CompactListList<vector>>&>
+        (
+            reconstruction.faceGradCoeffs()
+        );
+#else
+    const List<CompactListList<vector>>& gradCoeffs =
+        reconstruction.faceGradCoeffs();
+#endif
 
     // Get the blockSize
     label blockSize = -1;
@@ -232,11 +494,60 @@ static label hofvmLaplacianPETSc
     const label nCoeffCmpts = blockSize*blockSize;
     List<PetscScalar> values(nCoeffCmpts, 0.0);
 
+    // Faces between two materials. The residual
+    // takes the face traction as ownWeight*(owner side) + (1 - ownWeight)*
+    // (neighbour side), each side reconstructed from its own stencil and
+    // evaluated by its own material (solidModel::combineInterfaceTraction).
+    // Assemble the same combination here: the owner-side coefficients with
+    // the owner cell's coefficient, the neighbour-side coefficients
+    // (interfaceNeighbourFacesStencil) with the neighbour cell's, weighted by
+    // the owner weight that the residual supplies. Scalar-coefficient path
+    // only. A processor interface face assembles this side only, with this
+    // side's cell coefficient and weight, as the other side's stencil is on
+    // the other processor.
+    // The neighbour-side accessors may be collective, so every rank calls
+    // them, including a rank with no faces, whose interface face list is
+    // empty
+    const boolList& interfaceFaceFlags =
+        reconstruction.stencil().materialInterfaceFace();
+    const CompactListList<label>* neiStencilsPtr =
+        diffusivityPtr
+      ? reconstruction.interfaceNeighbourFaceGradStencilPtr()
+      : nullptr;
+#ifdef FOAMEXTEND
+    List<CompactListList<vector>>* neiGradCoeffsPtr =
+        neiStencilsPtr
+      ? const_cast<List<CompactListList<vector>>*>
+        (
+            reconstruction.interfaceNeighbourFaceGradCoeffsPtr()
+        )
+      : nullptr;
+#else
+    const List<CompactListList<vector>>* neiGradCoeffsPtr =
+        neiStencilsPtr
+      ? reconstruction.interfaceNeighbourFaceGradCoeffsPtr()
+      : nullptr;
+#endif
+
+    // With more than one material the weights are required: they come from
+    // the residual, which is evaluated before the Jacobian
+    if (neiGradCoeffsPtr && !ownWeightPtr)
+    {
+        FatalErrorInFunction
+            << "With more than one material the high-order Jacobian needs "
+            << "the interface owner weights of the residual, which were not "
+            << "supplied or not yet computed"
+            << abort(FatalError);
+    }
+
     // Loop over internal faces
     forAll(owner, faceI)
     {
         const vector& faceNormal = n[faceI];
-        const scalar gammaFace = gammaI[faceI];
+        const scalar gammaFace =
+            gammaIPtr
+          ? (*gammaIPtr)[faceI]
+          : 0.0;
         const label ownCellID = owner[faceI];
         const label neiCellID = neighbour[faceI];
         const PetscInt globalOwnRow =
@@ -245,48 +556,138 @@ static label hofvmLaplacianPETSc
             petscSnesHelper.globalCells().toGlobal(neiCellID);
         const labelUList stencil = stencils[faceI];
 
-        forAll(faceQuadWeights[faceI], qpI)
+        if (neiGradCoeffsPtr && interfaceFaceFlags[faceI])
         {
-            const scalar quadPointW = faceQuadWeights[faceI][qpI];
+            const scalar wOwn = Foam::primitiveField(*ownWeightPtr)[faceI];
+            const scalarField& gammaCells = *diffusivityPtr;
+            auto& neiStencils = compactListListCRef(*neiStencilsPtr);
+            const labelUList neiStencil = neiStencils[faceI];
 
-            forAll(stencil, cI)
+            for (label sideI = 0; sideI < 2; ++sideI)
             {
-                const PetscInt globalCellID = stencil[cI];
-                const tensor coeff =
-                    calcCoeff
+                const scalar w = (sideI == 0 ? wOwn : 1.0 - wOwn);
+                if (w == 0)
+                {
+                    continue;
+                }
+                const scalar gSide =
+                    gammaCells[sideI == 0 ? ownCellID : neiCellID];
+                const labelUList sideStencil =
+                    (sideI == 0 ? stencil : neiStencil);
+#ifdef FOAMEXTEND
+                CompactListList<vector>& sideCoeffs =
+#else
+                const CompactListList<vector>& sideCoeffs =
+#endif
+                (
+                    sideI == 0 ? gradCoeffs[faceI] : (*neiGradCoeffsPtr)[faceI]
+                );
+
+                // The weighted gradient interpolation coefficients are summed
+                // over the quadrature points, as on the other faces below
+                forAll(sideStencil, cI)
+                {
+                    vector weightedGradCoeff = vector::zero;
+
+                    forAll(faceQuadWeights[faceI], qpI)
+                    {
+                        weightedGradCoeff +=
+                            faceQuadWeights[faceI][qpI]*sideCoeffs[qpI][cI];
+                    }
+
+                    const tensor coeff =
+                        w*calcCoeff
+                        (
+                            gSide,
+                            1.0,
+                            weightedGradCoeff,
+                            faceNormal
+                        );
+
+                    addTensorCoeff
                     (
-                        gammaFace,
-                        quadPointW,
-                        gradCoeffs[faceI][qpI][cI],
-                        faceNormal
+                        matrix,
+                        values,
+                        coeff,
+                        globalOwnRow,
+                        sideStencil[cI],
+                        blockSize,
+                        nScalarEqns,
+                        rowOffset,
+                        colOffset
                     );
-
-                addTensorCoeff
-                (
-                    matrix,
-                    values,
-                    coeff,
-                    globalOwnRow,
-                    globalCellID,
-                    blockSize,
-                    nScalarEqns,
-                    rowOffset,
-                    colOffset
-                );
-
-                addTensorCoeff
-                (
-                    matrix,
-                    values,
-                    -coeff,
-                    globalNeiRow,
-                    globalCellID,
-                    blockSize,
-                    nScalarEqns,
-                    rowOffset,
-                    colOffset
-                );
+                    addTensorCoeff
+                    (
+                        matrix,
+                        values,
+                        -coeff,
+                        globalNeiRow,
+                        sideStencil[cI],
+                        blockSize,
+                        nScalarEqns,
+                        rowOffset,
+                        colOffset
+                    );
+                }
             }
+
+            continue;
+        }
+
+        // All quadrature points of the face contribute to the same matrix
+        // blocks: the owner and neighbour rows and the stencil cells. The
+        // coefficient is linear in the product of the quadrature weight and
+        // the gradient interpolation coefficient, and the normal and the
+        // stiffness are those of the face. The weighted gradient
+        // interpolation coefficients are therefore summed over the
+        // quadrature points first, so that every block is calculated and
+        // inserted once per face
+        forAll(stencil, cI)
+        {
+            vector weightedGradCoeff = vector::zero;
+
+            forAll(faceQuadWeights[faceI], qpI)
+            {
+                weightedGradCoeff +=
+                    faceQuadWeights[faceI][qpI]*gradCoeffs[faceI][qpI][cI];
+            }
+
+            const PetscInt globalCellID = stencil[cI];
+            const tensor coeff =
+                coeffAt
+                (
+                    faceI,
+                    gammaFace,
+                    1.0,
+                    weightedGradCoeff,
+                    faceNormal
+                );
+
+            addTensorCoeff
+            (
+                matrix,
+                values,
+                coeff,
+                globalOwnRow,
+                globalCellID,
+                blockSize,
+                nScalarEqns,
+                rowOffset,
+                colOffset
+            );
+
+            addTensorCoeff
+            (
+                matrix,
+                values,
+                -coeff,
+                globalNeiRow,
+                globalCellID,
+                blockSize,
+                nScalarEqns,
+                rowOffset,
+                colOffset
+            );
         }
     }
 
@@ -303,7 +704,10 @@ static label hofvmLaplacianPETSc
 
         if (isA<processorPolyPatch>(pp))
         {
-            const scalarField& pGamma = gamma.boundaryField()[patchI];
+            const scalarField* pGammaPtr =
+                diffusivityPtr
+              ? &gammaPtr().boundaryField()[patchI]
+              : nullptr;
             const vectorField patchNormal(mesh.boundary()[patchI].nf());
             const label start = pp.start();
 
@@ -314,7 +718,15 @@ static label hofvmLaplacianPETSc
                 const PetscInt globalOwnRow =
                     petscSnesHelper.globalCells().toGlobal(ownCellID);
                 const vector& faceNormal = patchNormal[faceI];
-                const scalar gammaFace = pGamma[faceI];
+                // The scalar coefficient is unused on the material-tangent path
+                scalar gammaFace =
+                    pGammaPtr ? (*pGammaPtr)[faceI] : 0.0;
+                if (neiGradCoeffsPtr && interfaceFaceFlags[faceID])
+                {
+                    const scalar wOwn =
+                        ownWeightPtr->boundaryField()[patchI][faceI];
+                    gammaFace = wOwn*(*diffusivityPtr)[ownCellID];
+                }
                 const labelUList stencil = stencils[faceID];
 
                 forAll(faceQuadWeights[faceID], qpI)
@@ -325,8 +737,9 @@ static label hofvmLaplacianPETSc
                     {
                         const PetscInt globalCellID = stencil[cI];
                         const tensor coeff =
-                            calcCoeff
+                            coeffAt
                             (
+                                faceID,
                                 gammaFace,
                                 quadPointW,
                                 gradCoeffs[faceID][qpI][cI],
@@ -361,18 +774,24 @@ static label hofvmLaplacianPETSc
                 << abort(FatalError);
         }
 
-        const scalarField& pGamma = gamma.boundaryField()[patchI];
+        const scalarField* pGammaPtr =
+            diffusivityPtr
+          ? &gammaPtr().boundaryField()[patchI]
+          : nullptr;
         const vectorField patchNormal(mesh.boundary()[patchI].nf());
         const label start = pp.start();
 
         if
         (
             isA<symmetryPolyPatch>(pp)
-#ifdef OPENFOAM_COM
+#ifndef FOAMEXTEND
          || isA<symmetryPlanePolyPatch>(pp)
 #endif
         )
         {
+            auto& cellStencils =
+                compactListListCRef(reconstruction.stencil().cellsStencil());
+
             forAll(pp, faceI)
             {
                 const label faceID = faceI + start;
@@ -384,33 +803,156 @@ static label hofvmLaplacianPETSc
                 const vector& faceNormal = patchNormal[faceI];
                 const tensor R = I - 2.0*sqr(faceNormal);
 
-                const scalar gammaFace = pGamma[faceI];
+                // The residual keeps only the normal component of the traction
+                // on a symmetry face (enforceTractionBoundaries), so the
+                // coefficients of the face are projected onto the normal too
+                const tensor projection = sqr(faceNormal);
+
+                // The scalar coefficient is unused on the material-tangent path
+                const scalar gammaFace =
+                    pGammaPtr ? (*pGammaPtr)[faceI] : 0.0;
                 const labelUList stencil = stencils[faceID];
                 const label stencilSize = stencil.size();
+                const labelUList cellStencil = cellStencils[ownCellID];
+                const label Nn = cellStencil.size();
 
                 forAll(faceQuadWeights[faceID], qpI)
                 {
                     const scalar quadPointW = faceQuadWeights[faceID][qpI];
+                    const UList<vector>& qpCoeffs = gradCoeffs[faceID][qpI];
 
-                    for (label cI = 0; cI < stencilSize; ++cI)
+                    if (qpCoeffs.size() == 2*stencilSize)
                     {
-                        const PetscInt globalCellID = stencil[cI];
+                        // movingLeastSquares layout: physical stencil followed
+                        // by mirrored stencil
+                        for (label cI = 0; cI < stencilSize; ++cI)
+                        {
+                            const PetscInt globalCellID = stencil[cI];
 
-                        const tensor coeff =
-                            calcCoeff
+                            const tensor coeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[cI],
+                                    faceNormal
+                                );
+
+                            const tensor mirrorCoeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[cI + stencilSize],
+                                    faceNormal
+                                ) & R;
+
+                            addTensorCoeff
                             (
+                                matrix,
+                                values,
+                                projection & coeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+
+                            addTensorCoeff
+                            (
+                                matrix,
+                                values,
+                                projection & mirrorCoeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+                        }
+                    }
+                    else if (qpCoeffs.size() == 2*Nn + 1)
+                    {
+                        // cellLeastSquares (kExact / pointLeastSquares) layout:
+                        // physical cellStencil [0..Nn-1], mirrored owner [Nn],
+                        // mirrored cellStencil [Nn+1..2*Nn], all acting on
+                        // differences from ownerValue
+                        vector sumAll = qpCoeffs[Nn];
+
+                        for (label sI = 0; sI < Nn; ++sI)
+                        {
+                            const PetscInt globalCellID = cellStencil[sI];
+                            sumAll += qpCoeffs[sI] + qpCoeffs[Nn + 1 + sI];
+
+                            const tensor coeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[sI],
+                                    faceNormal
+                                );
+
+                            const tensor mirrorCoeff =
+                                coeffAt
+                                (
+                                    faceID,
+                                    gammaFace,
+                                    quadPointW,
+                                    qpCoeffs[Nn + 1 + sI],
+                                    faceNormal
+                                ) & R;
+
+                            addTensorCoeff
+                            (
+                                matrix,
+                                values,
+                                projection & coeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+
+                            addTensorCoeff
+                            (
+                                matrix,
+                                values,
+                                projection & mirrorCoeff,
+                                globalOwnRow,
+                                globalCellID,
+                                blockSize,
+                                nScalarEqns,
+                                rowOffset,
+                                colOffset
+                            );
+                        }
+
+                        const tensor ownCoeff =
+                            coeffAt
+                            (
+                                faceID,
                                 gammaFace,
                                 quadPointW,
-                                gradCoeffs[faceID][qpI][cI],
+                                -sumAll,
                                 faceNormal
                             );
 
-                        const tensor mirrorCoeff =
-                            calcCoeff
+                        const tensor mirrorOwnCoeff =
+                            coeffAt
                             (
+                                faceID,
                                 gammaFace,
                                 quadPointW,
-                                gradCoeffs[faceID][qpI][cI + stencilSize],
+                                qpCoeffs[Nn],
                                 faceNormal
                             ) & R;
 
@@ -418,9 +960,9 @@ static label hofvmLaplacianPETSc
                         (
                             matrix,
                             values,
-                            coeff,
+                            projection & ownCoeff,
                             globalOwnRow,
-                            globalCellID,
+                            globalOwnRow,
                             blockSize,
                             nScalarEqns,
                             rowOffset,
@@ -431,14 +973,22 @@ static label hofvmLaplacianPETSc
                         (
                             matrix,
                             values,
-                            mirrorCoeff,
+                            projection & mirrorOwnCoeff,
                             globalOwnRow,
-                            globalCellID,
+                            globalOwnRow,
                             blockSize,
                             nScalarEqns,
                             rowOffset,
                             colOffset
                         );
+                    }
+                    else
+                    {
+                        FatalErrorInFunction
+                            << "Unexpected symmetry face coefficient count "
+                            << qpCoeffs.size() << " on face " << faceID
+                            << " (expected " << 2*stencilSize << " or "
+                            << 2*Nn + 1 << ")" << abort(FatalError);
                     }
                 }
             }
@@ -455,7 +1005,9 @@ static label hofvmLaplacianPETSc
                 const PetscInt globalOwnRow =
                     petscSnesHelper.globalCells().toGlobal(ownCellID);
                 const vector& faceNormal = patchNormal[faceI];
-                const scalar gammaFace = pGamma[faceI];
+                // The scalar coefficient is unused on the material-tangent path
+                const scalar gammaFace =
+                    pGammaPtr ? (*pGammaPtr)[faceI] : 0.0;
                 const labelUList stencil = stencils[faceID];
 
                 forAll(faceQuadWeights[faceID], qpI)
@@ -466,8 +1018,9 @@ static label hofvmLaplacianPETSc
                     {
                         const PetscInt globalCellID = stencil[cI];
                         const tensor coeff =
-                            calcCoeff
+                            coeffAt
                             (
+                                faceID,
                                 gammaFace,
                                 quadPointW,
                                 gradCoeffs[faceID][qpI][cI],
@@ -515,7 +1068,7 @@ label Foam::hofvm::initialiseJacobian
 (
     Mat& jac,
     const foamPetscSnesHelper& petscSnesHelper,
-    const movingLeastSquares& mls,
+    const leastSquaresScheme& reconstruction,
     const volVectorField& D,
     const label blockSize,
     const bool createMat
@@ -545,7 +1098,17 @@ label Foam::hofvm::initialiseJacobian
         AssertPETSc(MatSetFromOptions(jac));
     }
 
-    const CompactListList<label>& stencils = mls.stencilData().facesStencil();
+    auto& stencils = compactListListCRef
+    (
+        reconstruction.faceGradStencil()
+    );
+    auto& cellStencils = compactListListCRef
+    (
+        reconstruction.stencil().cellsStencil()
+    );
+    const globalIndex& reconstructionGlobalCells =
+        reconstruction.stencil().globalCells();
+
     const labelUList& owner = mesh.owner();
     const labelUList& neighbour = mesh.neighbour();
     List<labelHashSet> rowCols(blockn);
@@ -559,6 +1122,10 @@ label Foam::hofvm::initialiseJacobian
         );
     }
 
+    // Collective: called on every rank, including one with no faces
+    const CompactListList<label>* initNeiStencilsPtr =
+        reconstruction.interfaceNeighbourFaceGradStencilPtr();
+
     forAll(owner, faceI)
     {
         const label ownCellID = owner[faceI];
@@ -568,6 +1135,49 @@ label Foam::hofvm::initialiseJacobian
         forAll(faceStencil, cI)
         {
             const label globalCellID = faceStencil[cI];
+            rowCols[ownCellID].insert(globalCellID);
+            rowCols[neiCellID].insert(globalCellID);
+        }
+
+        // The neighbour-side stencil of a face between two materials enters
+        // the high-order Jacobian too
+        if
+        (
+            initNeiStencilsPtr
+         && reconstruction.stencil().materialInterfaceFace()[faceI]
+        )
+        {
+            auto& neiStencils = compactListListCRef(*initNeiStencilsPtr);
+            const labelUList neiStencil = neiStencils[faceI];
+            forAll(neiStencil, cI)
+            {
+                rowCols[ownCellID].insert(neiStencil[cI]);
+                rowCols[neiCellID].insert(neiStencil[cI]);
+            }
+        }
+
+        // Here we will insert cells that are being used by stabilisation
+        // Stabilisation is using cell centred stencils
+        const label globalOwnCellID =
+            reconstructionGlobalCells.toGlobal(ownCellID);
+        const label globalNeiCellID =
+            reconstructionGlobalCells.toGlobal(neiCellID);
+
+        rowCols[ownCellID].insert(globalOwnCellID);
+        rowCols[ownCellID].insert(globalNeiCellID);
+        rowCols[neiCellID].insert(globalOwnCellID);
+        rowCols[neiCellID].insert(globalNeiCellID);
+
+        forAll(cellStencils[ownCellID], cI)
+        {
+            const label globalCellID = cellStencils[ownCellID][cI];
+            rowCols[ownCellID].insert(globalCellID);
+            rowCols[neiCellID].insert(globalCellID);
+        }
+
+        forAll(cellStencils[neiCellID], cI)
+        {
+            const label globalCellID = cellStencils[neiCellID][cI];
             rowCols[ownCellID].insert(globalCellID);
             rowCols[neiCellID].insert(globalCellID);
         }
@@ -615,7 +1225,7 @@ label Foam::hofvm::initialiseJacobian
         (
             patchField.fixesValue()
          || isA<symmetryPolyPatch>(pp)
-#ifdef OPENFOAM_COM
+#ifndef FOAMEXTEND
          || isA<symmetryPlanePolyPatch>(pp)
 #endif
         )
@@ -632,11 +1242,90 @@ label Foam::hofvm::initialiseJacobian
                 {
                     rowCols[ownCellID].insert(faceStencil[cI]);
                 }
+
+                if (patchField.fixesValue())
+                {
+                    const labelUList cellStencil =
+                        cellStencils[ownCellID];
+
+                    forAll(cellStencil, cI)
+                    {
+                        rowCols[ownCellID].insert(cellStencil[cI]);
+                    }
+                }
             }
         }
     }
 
-#ifdef OPENFOAM_ORG
+    // Processor faces: the high-order alpha stabilisation couples the owner
+    // cell to the cell-centred stencil of the cell on the other side, and
+    // each processor inserts its own side into both rows (see
+    // insertAlphaStabIntoPETScMatrix). Reserve the columns of the
+    // neighbour's stencil in the local row. Only processor faces are
+    // affected, so serial runs allocate exactly as before.
+    if (Pstream::parRun())
+    {
+        const polyBoundaryMesh& bm = mesh.boundaryMesh();
+        List<List<labelList>> sendLists(bm.size());
+
+        forAll(bm, patchI)
+        {
+            if (!isA<processorPolyPatch>(bm[patchI]))
+            {
+                continue;
+            }
+
+            const polyPatch& pp = bm[patchI];
+            List<labelList>& faceLists = sendLists[patchI];
+            faceLists.setSize(pp.size());
+
+            forAll(pp, faceI)
+            {
+                const label ownCellID = mesh.faceOwner()[pp.start() + faceI];
+                const labelUList cellStencil = cellStencils[ownCellID];
+                labelList& cols = faceLists[faceI];
+                cols.setSize(cellStencil.size() + 1);
+                forAll(cellStencil, cI)
+                {
+                    cols[cI] = cellStencil[cI];
+                }
+                cols[cellStencil.size()] =
+                    reconstructionGlobalCells.toGlobal(ownCellID);
+
+                // Own side, inserted into the local row
+                forAll(cols, cI)
+                {
+                    rowCols[ownCellID].insert(cols[cI]);
+                }
+            }
+        }
+
+        const List<List<labelList>> recvLists =
+            swapProcessorFaceLists(mesh, sendLists);
+
+        forAll(bm, patchI)
+        {
+            if (!isA<processorPolyPatch>(bm[patchI]))
+            {
+                continue;
+            }
+
+            const polyPatch& pp = bm[patchI];
+
+            forAll(pp, faceI)
+            {
+                const label ownCellID = mesh.faceOwner()[pp.start() + faceI];
+                const labelList& cols = recvLists[patchI][faceI];
+
+                forAll(cols, cI)
+                {
+                    rowCols[ownCellID].insert(cols[cI]);
+                }
+            }
+        }
+    }
+
+#ifndef OPENFOAM_COM
     const label myProcNo = Pstream::myProcNo();
     const label gStart = petscSnesHelper.globalCells().offset(myProcNo);
     const label gEnd =
@@ -707,9 +1396,10 @@ void Foam::hofvm::laplacianIntoPETScMatrix
 (
     Mat jac,
     const foamPetscSnesHelper& petscSnesHelper,
-    const movingLeastSquares& mls,
+    const leastSquaresScheme& reconstruction,
     const volVectorField& D,
     const volScalarField& diffusivity,
+    const surfaceScalarField* interfaceOwnerWeight,
     const label rowOffset,
     const label colOffset
 )
@@ -718,10 +1408,12 @@ void Foam::hofvm::laplacianIntoPETScMatrix
     (
         jac,
         petscSnesHelper,
-        mls,
+        reconstruction,
         D,
-        diffusivity,
+        &diffusivity,
         hofvm::laplacianCoeff,
+        nullptr,          // no material tangent on this path
+        interfaceOwnerWeight,
         rowOffset,
         colOffset
     );
@@ -732,9 +1424,10 @@ void Foam::hofvm::laplacianTransposeIntoPETScMatrix
 (
     Mat jac,
     const foamPetscSnesHelper& petscSnesHelper,
-    const movingLeastSquares& mls,
+    const leastSquaresScheme& reconstruction,
     const volVectorField& D,
     const volScalarField& diffusivity,
+    const surfaceScalarField* interfaceOwnerWeight,
     const label rowOffset,
     const label colOffset
 )
@@ -743,10 +1436,12 @@ void Foam::hofvm::laplacianTransposeIntoPETScMatrix
     (
         jac,
         petscSnesHelper,
-        mls,
+        reconstruction,
         D,
-        diffusivity,
+        &diffusivity,
         hofvm::laplacianTransposeCoeff,
+        nullptr,          // no material tangent on this path
+        interfaceOwnerWeight,
         rowOffset,
         colOffset
     );
@@ -757,9 +1452,10 @@ void Foam::hofvm::laplacianTraceIntoPETScMatrix
 (
     Mat jac,
     const foamPetscSnesHelper& petscSnesHelper,
-    const movingLeastSquares& mls,
+    const leastSquaresScheme& reconstruction,
     const volVectorField& D,
     const volScalarField& diffusivity,
+    const surfaceScalarField* interfaceOwnerWeight,
     const label rowOffset,
     const label colOffset
 )
@@ -768,13 +1464,354 @@ void Foam::hofvm::laplacianTraceIntoPETScMatrix
     (
         jac,
         petscSnesHelper,
-        mls,
+        reconstruction,
         D,
-        diffusivity,
+        &diffusivity,
         hofvm::laplacianTraceCoeff,
+        nullptr,          // no material tangent on this path
+        interfaceOwnerWeight,
         rowOffset,
         colOffset
     );
+}
+
+
+void Foam::hofvm::divSigmaIntoPETScMatrix
+(
+    Mat jac,
+    const foamPetscSnesHelper& petscSnesHelper,
+    const leastSquaresScheme& reconstruction,
+    const volVectorField& D,
+    const List<mat66>& materialTangent,
+    const label rowOffset,
+    const label colOffset
+)
+{
+    if (materialTangent.size() != D.mesh().nFaces())
+    {
+        FatalErrorInFunction
+            << "The material tangent must be indexed by mesh face and sized "
+            << D.mesh().nFaces() << ", but it has "
+            << materialTangent.size() << " entries."
+            << exit(FatalError);
+    }
+
+    hofvm::hofvmLaplacianPETSc
+    (
+        jac,
+        petscSnesHelper,
+        reconstruction,
+        D,
+        nullptr,          // no scalar diffusivity on this path
+        nullptr,          // and so no scalar coefficient kernel
+        &materialTangent,
+        nullptr,          // more than one material is refused on this path
+        rowOffset,
+        colOffset
+    );
+}
+
+
+void Foam::hofvm::insertAlphaStabIntoPETScMatrix
+(
+    Mat jac,
+    const foamPetscSnesHelper& petscSnesHelper,
+    const leastSquaresScheme& reconstruction,
+    const volVectorField& D,
+    const surfaceScalarField& diffusivity,
+    const scalar scaleFactor,
+    const surfaceScalarField* interfaceMultPtr,
+    const label rowOffset,
+    const label colOffset
+)
+{
+     // Skip in the case of very small stabilisation factor
+    if ( mag(scaleFactor) < SMALL)
+    {
+        return;
+    }
+
+    // Preliminaries
+    const fvMesh& mesh = D.mesh();
+    const label nScalarEqns = nDisplacementEqns(mesh);
+    const labelUList& owner = mesh.owner();
+    const labelUList& neighbour = mesh.neighbour();
+    const vectorField& C = mesh.C();
+    const surfaceVectorField n(mesh.Sf()/mesh.magSf());
+    const vectorField& nI = n.internalField();
+    const vectorField deltaI(deltaVectors(mesh));
+    const scalarField& magSfI = mesh.magSf().internalField();
+    const scalarField& diffusivityI = diffusivity.internalField();
+
+    auto& cellStencils = compactListListCRef
+    (
+        reconstruction.stencil().cellsStencil()
+    );
+    const globalIndex& globalCells = reconstruction.stencil().globalCells();
+
+    // Get owner and neighbour side value reconstruction coefficients
+    auto& ownerCoeffs = compactListListCRef
+    (
+        reconstruction.ownerFaceCentreValueCoeffs()
+    );
+    auto& neighbourCoeffs = compactListListCRef
+    (
+        reconstruction.neighbourFaceCentreValueCoeffs()
+    );
+
+    label blockSize = -1;
+    AssertPETSc(MatGetBlockSize(jac, &blockSize));
+    List<PetscScalar> values(blockSize*blockSize, 0.0);
+
+    // Insert one reconstructed face value. Coefficients are ordered as the
+    // cell stencil followed by the reconstruction owner.
+    const auto insertReconstruction =
+    [&]
+    (
+        const label cellID,
+        const UList<scalar>& coeffs,
+        const scalar coeffScale,
+        const PetscInt globalRow,
+        const PetscInt* oppositeRow
+    )
+    {
+        const labelUList cellStencil = cellStencils[cellID];
+
+        forAll(coeffs, coeffI)
+        {
+            const PetscInt globalCellID =
+                coeffI < cellStencil.size()
+              ? cellStencil[coeffI]
+              : globalCells.toGlobal(cellID);
+            const tensor coeff = coeffScale*coeffs[coeffI]*I;
+
+            addTensorCoeff
+            (
+                jac,
+                values,
+                coeff,
+                globalRow,
+                globalCellID,
+                blockSize,
+                nScalarEqns,
+                rowOffset,
+                colOffset
+            );
+
+            if (oppositeRow != nullptr)
+            {
+                addTensorCoeff
+                (
+                    jac,
+                    values,
+                    -coeff,
+                    *oppositeRow,
+                    globalCellID,
+                    blockSize,
+                    nScalarEqns,
+                    rowOffset,
+                    colOffset
+                );
+            }
+        }
+    };
+
+    // On faces between two materials, internal and processor faces, the
+    // residual scales the stabilisation by
+    // interfaceStabilisationScaleFactor/scaleFactor
+    // (solidModel::addInterfaceStabilisation); apply the same factor here,
+    // which the residual supplies. It is required with more than one
+    // material, whose interface face list is non-empty on some rank
+    if
+    (
+        !interfaceMultPtr
+     && returnReduce
+        (
+            !reconstruction.stencil().materialInterfaceFace().empty(),
+            orOp<bool>()
+        )
+    )
+    {
+        FatalErrorInFunction
+            << "With more than one material the high-order Jacobian needs "
+            << "the interface stabilisation multiplier of the residual, which "
+            << "was not supplied or not yet computed"
+            << abort(FatalError);
+    }
+
+    // Internal-face stabilisation is added to the owner cell and subtracted
+    // from the neighbour cell.
+    forAll(owner, faceI)
+    {
+        const scalar interfaceMult =
+            interfaceMultPtr
+          ? Foam::primitiveField(*interfaceMultPtr)[faceI]
+          : 1.0;
+        const label ownCellID = owner[faceI];
+        const label neiCellID = neighbour[faceI];
+        const PetscInt globalOwnRow =
+            petscSnesHelper.globalCells().toGlobal(ownCellID);
+        const PetscInt globalNeiRow =
+            petscSnesHelper.globalCells().toGlobal(neiCellID);
+        const scalar faceScale =
+            interfaceMult*scaleFactor*diffusivityI[faceI]*magSfI[faceI]
+           /max(mag(nI[faceI] & deltaI[faceI]), VSMALL);
+
+        // Insert owner side
+        insertReconstruction
+        (
+            ownCellID,
+            ownerCoeffs[faceI],
+            -faceScale,
+            globalOwnRow,
+            &globalNeiRow
+        );
+        // Insert neighbour side
+        insertReconstruction
+        (
+            neiCellID,
+            neighbourCoeffs[faceI],
+            faceScale,
+            globalOwnRow,
+            &globalNeiRow
+        );
+    }
+
+    // On fixed-value boundaries, the prescribed face value is independent of
+    // the cell unknowns, so only the owner reconstruction is added.
+    forAll(mesh.boundary(), patchI)
+    {
+        const fvPatchVectorField& patchField = D.boundaryField()[patchI];
+
+        // Only patch that have prescribed value has stabilisation included
+        if (!patchField.fixesValue())
+        {
+            continue;
+        }
+
+        const fvPatch& patch = mesh.boundary()[patchI];
+        const labelUList& faceCells = patch.faceCells();
+        const vectorField patchN(patch.nf());
+        const vectorField& patchCf = patch.Cf();
+        const scalarField& patchMagSf = mesh.magSf().boundaryField()[patchI];
+        const scalarField& patchDiffusivity =
+            diffusivity.boundaryField()[patchI];
+
+        forAll(patch, patchFaceI)
+        {
+            const label faceI = patch.patch().start() + patchFaceI;
+            const label ownCellID = faceCells[patchFaceI];
+            const PetscInt globalOwnRow =
+                petscSnesHelper.globalCells().toGlobal(ownCellID);
+            const vector d = patchCf[patchFaceI] - C[ownCellID];
+
+            const scalar faceScale =
+                scaleFactor*patchDiffusivity[patchFaceI]
+               *patchMagSf[patchFaceI]
+               /max(mag(patchN[patchFaceI] & d), VSMALL);
+
+            // Insert owner side
+            insertReconstruction
+            (
+                ownCellID,
+                ownerCoeffs[faceI],
+                -faceScale,
+                globalOwnRow,
+                nullptr
+            );
+        }
+    }
+
+    // Processor faces. The residual uses the owner-side face value from
+    // this processor and the neighbour-side value from the other one. Each
+    // processor inserts the derivative of its own side's reconstruction into
+    // its own row and, with the opposite sign, into the row of the cell on
+    // the other side (an off-processor row, communicated by PETSc during
+    // assembly), so the face is assembled exactly as an internal face.
+    if (Pstream::parRun())
+    {
+        const polyBoundaryMesh& bm = mesh.boundaryMesh();
+        List<List<labelList>> sendRows(bm.size());
+
+        forAll(bm, patchI)
+        {
+            if (!isA<processorPolyPatch>(bm[patchI]))
+            {
+                continue;
+            }
+
+            const labelUList& faceCells = mesh.boundary()[patchI].faceCells();
+            List<labelList>& rows = sendRows[patchI];
+            rows.setSize(faceCells.size());
+
+            forAll(faceCells, faceI)
+            {
+                rows[faceI] = labelList
+                (
+                    1, petscSnesHelper.globalCells().toGlobal(faceCells[faceI])
+                );
+            }
+        }
+
+        const List<List<labelList>> neighbourRows =
+            swapProcessorFaceLists(mesh, sendRows);
+
+        forAll(mesh.boundary(), patchI)
+        {
+            const fvPatch& patch = mesh.boundary()[patchI];
+
+            if (!isA<processorFvPatch>(patch))
+            {
+                continue;
+            }
+
+#ifdef FOAMEXTEND
+            const vectorField& neighbourCellCentres =
+                refCast<const processorPolyPatch>(patch.patch())
+               .neighbFaceCellCentres();
+#else
+            const vectorField& neighbourCellCentres =
+                refCast<const processorFvPatch>(patch)
+               .procPolyPatch().neighbFaceCellCentres();
+#endif
+            const labelUList& faceCells = patch.faceCells();
+            const vectorField patchN(patch.nf());
+            const scalarField& patchMagSf =
+                mesh.magSf().boundaryField()[patchI];
+            const scalarField& patchDiffusivity =
+                diffusivity.boundaryField()[patchI];
+
+            forAll(patch, patchFaceI)
+            {
+                const label faceI = patch.patch().start() + patchFaceI;
+                const label ownCellID = faceCells[patchFaceI];
+                const PetscInt globalOwnRow =
+                    petscSnesHelper.globalCells().toGlobal(ownCellID);
+                const PetscInt globalNeiRow =
+                    neighbourRows[patchI][patchFaceI][0];
+                const vector d =
+                    neighbourCellCentres[patchFaceI] - C[ownCellID];
+
+                const scalar interfaceMult =
+                    interfaceMultPtr
+                  ? interfaceMultPtr->boundaryField()[patchI][patchFaceI]
+                  : 1.0;
+                const scalar faceScale =
+                    interfaceMult*scaleFactor*patchDiffusivity[patchFaceI]
+                   *patchMagSf[patchFaceI]
+                   /max(mag(patchN[patchFaceI] & d), VSMALL);
+
+                insertReconstruction
+                (
+                    ownCellID,
+                    ownerCoeffs[faceI],
+                    -faceScale,
+                    globalOwnRow,
+                    &globalNeiRow
+                );
+            }
+        }
+    }
 }
 
 } // End namespace Foam

@@ -7,3 +7,6 @@
 # Use this as an escape hatch for a source which cannot share a translation
 # unit with its neighbours, for example because it defines a macro or a
 # file-scope name which clashes with another source.
+
+# The PETSc header must precede every "using namespace Foam"
+solidModels/kirchhoffPlateSolid/kirchhoffPlateSolid.C

@@ -1,0 +1,61 @@
+#------------------------------------------------------------------------------
+# License
+#     This file is part of solids4foam, licensed under GNU General Public
+#     License <http://www.gnu.org/licenses/>.
+#
+# File
+#     tests/precice/perpendicular-flap/caseSetup
+#
+# Description
+#     Declares which preCICE tutorial and which participant combination this
+#     test runs. Sourced by Alltest-precice.
+#
+#------------------------------------------------------------------------------
+
+# Tutorial directory in the precice/tutorials clone
+TUTORIAL="perpendicular-flap"
+
+# Participant case directories, run concurrently
+PARTICIPANTS="fluid-openfoam solid-solids4foam"
+
+# The full tutorial runs to t = 5 s. Truncate it so the test is quick; this is
+# the same truncation the upstream system tests apply via the "max_time" key in
+# tests/tests.yaml (which uses 0.1 for this combination). 1.0 s spans the first
+# peak and the reversal, so the checks are sensitive to a period or phase error.
+MAX_TIME="1.0"
+
+# Wall-clock limit for the whole case, in seconds
+TIMEOUT="900"
+
+# Replace the tolerance entries of the upstream solid case, which the
+# linearGeometryTotalDisplacement solid model rejects, with the ones it reads.
+# The values are the defaults of the model, written out so that the reference
+# values in regressionTest.sh do not depend on the defaults.
+#
+# Fail if the upstream entries are missing: this function is then out of date
+# for the pinned TUTORIALS_REF and has to be removed or updated.
+adaptCase()
+{
+    local solidProperties="$1/solid-solids4foam/constant/solidProperties"
+    local entry
+
+    for entry in solutionTolerance alternativeTolerance
+    do
+        if ! grep -q "^[[:space:]]*${entry}[[:space:]]" "${solidProperties}"
+        then
+            echo "ERROR: no ${entry} entry found in ${solidProperties}" 1>&2
+            echo "       Remove or update adaptCase in" \
+                "tests/precice/perpendicular-flap/caseSetup" 1>&2
+            return 1
+        fi
+    done
+
+    echo "  Replacing the solid tolerances with rTol, aTol and sTol"
+
+    sed -i \
+        -e 's|^\([[:space:]]*\)solutionTolerance[[:space:]].*|\1rTol 1e-06;\
+\1aTol 1e-50;\
+\1sTol 1e-10;|' \
+        -e '/^[[:space:]]*alternativeTolerance[[:space:]]/d' \
+        "${solidProperties}"
+}

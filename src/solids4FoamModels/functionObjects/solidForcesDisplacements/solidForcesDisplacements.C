@@ -131,8 +131,8 @@ bool Foam::solidForcesDisplacements::writeData()
             "D"
         ).boundaryField()[historyPatchID_];
 
-    // Arithmetic average disp and force on patch
-    vector avDisp = average(D);
+    // Arithmetic average, over the faces of all processors, of the displacement
+    const vector avDisp = gAverage(D);
 
     if (Pstream::master())
     {
@@ -166,7 +166,7 @@ Foam::solidForcesDisplacements::solidForcesDisplacements
     historyPatchID_(-1),
     historyFilePtr_()
 {
-    Info << "Creating " << this->name() << " function object." << endl;
+    Info<< "Creating " << this->name() << " function object." << endl;
 
     word historyPatchName("notSpecified");
     if (dict.found("historyPatch"))

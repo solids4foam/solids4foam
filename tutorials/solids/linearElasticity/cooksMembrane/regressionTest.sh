@@ -23,13 +23,25 @@ fi
 TOP_RIGHT_MIN=0.031
 TOP_RIGHT_MAX=0.033
 
+# petscSnesPressure: the nearly incompressible material
+# (mechanicalProperties.petscSnesPressure). The 20 x 20 mesh gives
+# 7.52867e-3 m on OpenFOAM.com (v2312 macOS, v2512 Linux) and OpenFOAM.org
+# (OpenFOAM-9 CI) with PETSc, and 7.52575e-3 m (0.04% lower) on foam-extend
+# 4.1 (CI), 2.6% below the converged 7.73e-3 m of Bijelonja et al. (2006). The
+# band is about 2% either side
+MIXED_TOP_RIGHT_MIN=0.0074
+MIXED_TOP_RIGHT_MAX=0.0077
+
 SOLVER_LOGFILE="log.solids4Foam"
 ALLRUN_LOGFILE="log.Allrun"
 
 APPROACHES=(
     segregated
     petscSnes
-    highOrder
+    petscSnesPressure
+    highOrder-movingLeastSquares
+    highOrder-kExactLeastSquares
+    highOrder-pointLeastSquares
 )
 
 # Settings for Test-leastSquaresS4fGrad test
@@ -40,6 +52,7 @@ GRADIENT_LOGFILE="log.Test-leastSquaresS4fGrad.serial"
 echo "============================================================"
 echo "cooksMembrane regression test"
 echo "Top-right displacement in [${TOP_RIGHT_MIN}, ${TOP_RIGHT_MAX}] m"
+echo "(petscSnesPressure: [${MIXED_TOP_RIGHT_MIN}, ${MIXED_TOP_RIGHT_MAX}] m)"
 echo "Gradient relative tolerance: ${GRADIENT_REL_TOL}"
 echo "============================================================"
 echo
@@ -78,6 +91,24 @@ extract_top_right_disp() {
     fi
 
     awk 'END {print $3}' "${value_file}"
+}
+
+select_run_approach() {
+    local requested="$1"
+
+    case "${requested}" in
+        highOrder-movingLeastSquares|highOrder-kExactLeastSquares|highOrder-pointLeastSquares)
+            local least_squares_type="${requested#highOrder-}"
+            sed -E -i.bak \
+                "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\\1type ${least_squares_type};/" \
+                "${CASE_DIR}/constant/solidProperties.highOrder"
+            rm -f "${CASE_DIR}/constant/solidProperties.highOrder.bak"
+            RUN_APPROACH=highOrder
+            ;;
+        *)
+            RUN_APPROACH="${requested}"
+            ;;
+    esac
 }
 
 check_gradient_log() {
@@ -171,9 +202,105 @@ run_gradient_test() {
     )
 }
 
+run_rank_test() {
+    if ! command -v Test-leastSquaresS4fRankTest >/dev/null 2>&1; then
+        echo "FAIL: Test-leastSquaresS4fRankTest is not available"
+        return 1
+    fi
+
+    Test-leastSquaresS4fRankTest 2>&1 | grep -E "^(PASS|FAIL)"
+    return "${PIPESTATUS[0]}"
+}
+
+run_high_order_grad_test() {
+    local least_squares_type="$1"
+    local suffix="${least_squares_type}.serial"
+    local log_file="${CASE_DIR}/log.Test-highOrderGrad.${suffix}"
+
+    if ! command -v Test-highOrderGrad >/dev/null 2>&1; then
+        echo "SKIP: Test-highOrderGrad is not available"
+        return 0
+    fi
+
+    sed -E -i.bak \
+        "s/^([[:space:]]*)type[[:space:]]+(movingLeastSquares|kExactLeastSquares|pointLeastSquares);/\1type ${least_squares_type};/" \
+        "${CASE_DIR}/constant/solidProperties.highOrder"
+    rm -f "${CASE_DIR}/constant/solidProperties.highOrder.bak"
+
+    if ! grep -qE \
+        "^[[:space:]]*type[[:space:]]+${least_squares_type};" \
+        "${CASE_DIR}/constant/solidProperties.highOrder"
+    then
+        echo "FAIL: Could not select ${least_squares_type}"
+        return 1
+    fi
+
+    (
+        cd "${CASE_DIR}"
+        solids4Foam::runApplication \
+            -o -s "${suffix}" Test-highOrderGrad >/dev/null 2>&1
+    )
+
+    if grep -q "Overall result: PASSED" "${log_file}" \
+        && ! grep -q '^ERROR$' "${log_file}"
+    then
+        echo "PASS: Test-highOrderGrad (${least_squares_type}, serial)"
+        return 0
+    fi
+
+    echo "FAIL: Test-highOrderGrad (${least_squares_type}, serial)"
+    return 1
+}
+
+run_patch_quadrature_values_test() {
+    local least_squares_type="$1"
+    local suffix="${least_squares_type}.serial"
+    local log_file="${CASE_DIR}/log.Test-patchQuadratureValues.${suffix}"
+
+    if ! command -v Test-patchQuadratureValues >/dev/null 2>&1; then
+        echo "SKIP: Test-patchQuadratureValues is not available"
+        return 0
+    fi
+
+    (
+        cd "${CASE_DIR}"
+        solids4Foam::runApplication \
+            -o -s "${suffix}" Test-patchQuadratureValues >/dev/null 2>&1
+    )
+
+    if grep -q "Overall result: PASSED" "${log_file}"; then
+        echo "PASS: Test-patchQuadratureValues (${least_squares_type}, serial)"
+        return 0
+    fi
+
+    echo "FAIL: Test-patchQuadratureValues (${least_squares_type}, serial)"
+    if [[ ! -f "${log_file}" ]]; then
+        echo "    ${log_file} was not written"
+    elif grep -q "Overall result" "${log_file}"; then
+        grep -E "FAILED|Overall result" "${log_file}" | sed 's/^/    /'
+    else
+        tail -n 20 "${log_file}" | sed 's/^/    /'
+    fi
+    return 1
+}
+
 check_top_right_disp() {
     local approach="$1"
     local top_right_disp
+    local min="${TOP_RIGHT_MIN}"
+    local max="${TOP_RIGHT_MAX}"
+
+    if [[ "${approach}" == "petscSnesPressure" ]]; then
+        min="${MIXED_TOP_RIGHT_MIN}"
+        max="${MIXED_TOP_RIGHT_MAX}"
+        # The Newton solve must converge without a failed linear solve
+        if ! grep -q 'Nonlinear solve converged' "${CASE_DIR}/${SOLVER_LOGFILE}" \
+        || grep -q 'Linear solve did not converge' "${CASE_DIR}/${SOLVER_LOGFILE}"
+        then
+            echo "FAIL: petscSnesPressure did not converge cleanly"
+            return 1
+        fi
+    fi
 
     top_right_disp=$(extract_top_right_disp) || return 1
     if [[ -z "${top_right_disp}" ]]; then
@@ -181,7 +308,7 @@ check_top_right_disp() {
         return 1
     fi
 
-    if awk "BEGIN {exit !(${top_right_disp} >= ${TOP_RIGHT_MIN} && ${top_right_disp} <= ${TOP_RIGHT_MAX})}"; then
+    if awk "BEGIN {exit !(${top_right_disp} >= ${min} && ${top_right_disp} <= ${max})}"; then
         printf "PASS: Top-right displacement = %.6g\n" "${top_right_disp}"
         return 0
     fi
@@ -201,12 +328,25 @@ if [ "$CHECK_ONLY" = false ]; then
         echo "Testing approach: ${approach}"
         echo "------------------------------------------------------------"
 
+        select_run_approach "${approach}"
         ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
-        ( cd "${CASE_DIR}" && ./Allrun "${approach}" > "${ALLRUN_LOGFILE}" 2>&1 )
+        ( cd "${CASE_DIR}" && ./Allrun "${RUN_APPROACH}" > "${ALLRUN_LOGFILE}" 2>&1 )
 
         if solids4Foam::regressionCaseSkipped "${CASE_DIR}/${ALLRUN_LOGFILE}"; then
             echo "Skipping ${approach} because it is unavailable in this environment"
             continue
+        fi
+
+        if [[ "${approach}" == highOrder-* ]]; then
+            least_squares_type="${approach#highOrder-}"
+
+            if ! run_high_order_grad_test "${least_squares_type}"; then
+                failures=$((failures + 1))
+            fi
+
+            if ! run_patch_quadrature_values_test "${least_squares_type}"; then
+                failures=$((failures + 1))
+            fi
         fi
 
         if ! check_top_right_disp "${approach}"; then
@@ -223,6 +363,12 @@ if [ "$CHECK_ONLY" = false ]; then
     else
         failures=$((failures + 1))
     fi
+
+    echo
+    echo "Testing leastSquaresS4f stencil rank test"
+    if ! run_rank_test; then
+        failures=$((failures + 1))
+    fi
 else
     echo "Running in check-only mode: skipping Allclean and Allrun"
     if solids4Foam::regressionCaseSkipped "${CASE_DIR}/${ALLRUN_LOGFILE}"; then
@@ -234,6 +380,13 @@ else
         failures=$((failures + 1))
     fi
     if ! check_gradient_log; then
+        failures=$((failures + 1))
+    fi
+
+    # The stencil rank test uses no case output, so it runs here too
+    echo
+    echo "Testing leastSquaresS4f stencil rank test"
+    if ! run_rank_test; then
         failures=$((failures + 1))
     fi
 fi

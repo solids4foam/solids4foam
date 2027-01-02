@@ -1,0 +1,5 @@
+// Yield stress against equivalent plastic strain: linear softening
+(
+    ( 0     400e6 )
+    ( 0.01  300e6 )
+)

@@ -4,6 +4,15 @@ on:
   workflow_dispatch:
   pull_request:
 
+# A new push to a pull request cancels the run for the previous push
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The GITHUB_TOKEN is only needed to read the repository
+permissions:
+  contents: read
+
 jobs:
   check-tutorial-regression-scripts:
     runs-on: ubuntu-latest
@@ -20,3 +29,7 @@ jobs:
         if: steps.check-regression-scripts.outcome == 'failure'
         run: |
           echo "::warning::Some tutorial cases are missing regressionTest.sh files. This check is advisory only."
+
+      # Needs neither OpenFOAM nor a build of solids4foam
+      - name: Test how Alltest reports passed, skipped and failed tests
+        run: ./applications/scripts/tests/testAlltestReport.sh

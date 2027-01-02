@@ -1,0 +1,35 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      tangentialTractionDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Inputs of the writeTangentialTraction utility, which is compiled from the
+// src directory of the case. It writes constant/outerTraction, which 0/D
+// includes
+
+// Patch to which the traction is applied
+patch           outer;
+
+// Magnitude of the tangential traction, in Pa. A positive traction acts in the
+// direction of a right-handed rotation about the axis
+traction        4e+6;
+
+// Axis of the cylinder
+origin          (0 0 0);
+axis            (0 0 1);
+
+// ************************************************************************* //

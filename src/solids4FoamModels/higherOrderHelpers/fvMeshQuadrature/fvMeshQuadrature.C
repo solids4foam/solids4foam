@@ -24,18 +24,29 @@ License
 #include "volFields.H"
 #include "surfaceFields.H"
 #include "triFace.H"
-#ifdef OPENFOAM_ORG
+#ifndef OPENFOAM_COM
     #include "triPointRef.H"
+#endif
+#ifdef OPENFOAM_ORG
     #include "faceAreaIntersect.H"
 #endif
 #include "triQuadrature.H"
 #include "tetQuadrature.H"
 #include "lineQuadrature.H"
+#include "processorFvPatch.H"
+#include "DynamicList.H"
+#ifdef FOAMEXTEND
+    #include "Pstream.H"
+#else
+    #include "PstreamBuffers.H"
+#endif
+#include "cellModeller.H"
+#include "debug.H"
 
 namespace Foam
 {
 
-#ifdef OPENFOAM_ORG
+#ifndef OPENFOAM_COM
 typedef triangle<point, point> genericTriPoints;
 inline scalar genericTriQuality(const genericTriPoints& tri)
 {
@@ -49,7 +60,7 @@ inline scalar genericTriQuality(const genericTriPoints& tri)
 }
 #endif
 
-#ifdef OPENFOAM_ORG
+#ifndef OPENFOAM_COM
 namespace
 {
 
@@ -63,9 +74,9 @@ public:
 
     storedTriPoints()
     :
-        a_(Zero),
-        b_(Zero),
-        c_(Zero)
+        a_(point::zero),
+        b_(point::zero),
+        c_(point::zero)
     {}
 
     storedTriPoints(const point& a, const point& b, const point& c)
@@ -103,7 +114,11 @@ public:
 
 inline bool isTetCellShape(const cellShape& shape)
 {
+#ifdef FOAMEXTEND
+    return shape.model() == *cellModeller::lookup("tet");
+#else
     return shape.model().name() == "tet";
+#endif
 }
 
 }
@@ -115,12 +130,28 @@ defineTypeNameAndDebug(fvMeshQuadrature, 0);
 
 const scalar fvMeshQuadrature::minTriAreaRatio_
 (
+#ifdef FOAMEXTEND
+    debug::optimisationSwitches().lookupOrAddDefault<scalar>
+    (
+        "fvMeshQuadratureMinTriAreaRatio",
+        0.05
+    )
+#else
     debug::floatOptimisationSwitch("fvMeshQuadratureMinTriAreaRatio", 0.05)
+#endif
 );
 
 const scalar fvMeshQuadrature::minTriQuality_
 (
+#ifdef FOAMEXTEND
+    debug::optimisationSwitches().lookupOrAddDefault<scalar>
+    (
+        "fvMeshQuadratureMinTriQuality",
+        0.01
+    )
+#else
     debug::floatOptimisationSwitch("fvMeshQuadratureMinTriQuality", 0.01)
+#endif
 );
 
 // * * * * * * * * * * *  Private Member Functions * * * * * * * * * * * * * //
@@ -237,6 +268,274 @@ void fvMeshQuadrature::calcQuadPointsAndWeights() const
 }
 
 
+void fvMeshQuadrature::synchroniseProcessorFaceQuadrature() const
+{
+    if (processorFaceQuadratureSynchronised_)
+    {
+        return;
+    }
+
+    if (!Pstream::parRun())
+    {
+        processorFaceQuadratureSynchronised_ = true;
+        return;
+    }
+
+    if (faceQuadPointsPtr_.empty() || faceQuadWeightsPtr_.empty())
+    {
+        FatalErrorInFunction
+            << "Face quadrature points and weights must be calculated before "
+            << "processor-face synchronisation"
+            << abort(FatalError);
+    }
+
+    CompactListList<point>& faceQuadPoints = autoPtrRef(faceQuadPointsPtr_);
+    CompactListList<scalar>& faceQuadWeights = autoPtrRef(faceQuadWeightsPtr_);
+
+    // The lower processor rank supplies the ordering used on both sides. The
+    // data are packed per neighbouring processor and exchanged collectively
+    // with non-blocking communication: a one-sided buffered send is only
+    // progressed by the sender's next MPI call, so a blocking receive on the
+    // neighbour would otherwise wait until the sender has finished whatever
+    // it computes next.
+    // When several processor patches share the same neighbour, e.g.
+    // processorCyclic patches, the data of all of them are packed into one
+    // message in local patch order and the receiver unpacks in its own patch
+    // order. Both sides are assumed to list their patches to a given
+    // neighbour in the same order, as syncTools assumes; the per-face size
+    // check below catches most mismatches
+    const label nProcs = Pstream::nProcs();
+
+    // Processor patches on which this rank sends (lower rank) or receives
+    // (higher rank)
+    DynamicList<label> sendPatches;
+    DynamicList<label> recvPatches;
+
+    forAll(mesh_.boundary(), patchI)
+    {
+        const fvPatch& patch = mesh_.boundary()[patchI];
+
+        if (!isA<processorFvPatch>(patch))
+        {
+            continue;
+        }
+
+        const label nbrProc =
+            refCast<const processorFvPatch>(patch).neighbProcNo();
+
+        if (Pstream::myProcNo() < nbrProc)
+        {
+            sendPatches.append(patchI);
+        }
+        else
+        {
+            recvPatches.append(patchI);
+        }
+    }
+
+    labelList nSendFaces(nProcs, 0);
+    labelList nSendValues(nProcs, 0);
+    labelList nRecvFaces(nProcs, 0);
+
+    forAll(sendPatches, i)
+    {
+        const fvPatch& patch = mesh_.boundary()[sendPatches[i]];
+        const label nbrProc =
+            refCast<const processorFvPatch>(patch).neighbProcNo();
+        const label patchStart = patch.patch().start();
+
+        nSendFaces[nbrProc] += patch.size();
+
+        forAll(patch, patchFaceI)
+        {
+            nSendValues[nbrProc] +=
+                faceQuadPoints[patchStart + patchFaceI].size();
+        }
+    }
+
+    forAll(recvPatches, i)
+    {
+        const fvPatch& patch = mesh_.boundary()[recvPatches[i]];
+        const label nbrProc =
+            refCast<const processorFvPatch>(patch).neighbProcNo();
+
+        nRecvFaces[nbrProc] += patch.size();
+    }
+
+    List<labelList> sendSizes(nProcs);
+    List<pointField> sendPoints(nProcs);
+    List<scalarField> sendWeights(nProcs);
+
+    forAll(sendSizes, procI)
+    {
+        sendSizes[procI].setSize(nSendFaces[procI]);
+        sendPoints[procI].setSize(nSendValues[procI]);
+        sendWeights[procI].setSize(nSendValues[procI]);
+    }
+
+    labelList sendFaceI(nProcs, 0);
+    labelList sendValueI(nProcs, 0);
+
+    forAll(sendPatches, i)
+    {
+        const fvPatch& patch = mesh_.boundary()[sendPatches[i]];
+        const label nbrProc =
+            refCast<const processorFvPatch>(patch).neighbProcNo();
+        const label patchStart = patch.patch().start();
+
+        forAll(patch, patchFaceI)
+        {
+            const label faceI = patchStart + patchFaceI;
+
+            sendSizes[nbrProc][sendFaceI[nbrProc]++] =
+                faceQuadPoints[faceI].size();
+
+            forAll(faceQuadPoints[faceI], qpI)
+            {
+                sendPoints[nbrProc][sendValueI[nbrProc]] =
+                    faceQuadPoints[faceI][qpI];
+                sendWeights[nbrProc][sendValueI[nbrProc]] =
+                    faceQuadWeights[faceI][qpI];
+                ++sendValueI[nbrProc];
+            }
+        }
+    }
+
+    List<labelList> recvSizes(nProcs);
+    List<pointField> recvPoints(nProcs);
+    List<scalarField> recvWeights(nProcs);
+
+#ifdef FOAMEXTEND
+    // Each exchange takes its own size table: foam-extend fills the table
+    // with a listEq combine, so entries left from a previous call would be
+    // taken as the sizes of this one
+    labelListList sizesSizes;
+    Pstream::exchange<labelList, label>
+    (
+        sendSizes,
+        recvSizes,
+        sizesSizes
+    );
+
+    labelListList pointSizes;
+    Pstream::exchange<pointField, point>
+    (
+        sendPoints,
+        recvPoints,
+        pointSizes
+    );
+
+    labelListList weightSizes;
+    Pstream::exchange<scalarField, scalar>
+    (
+        sendWeights,
+        recvWeights,
+        weightSizes
+    );
+#else
+    PstreamBuffers pBufs(Pstream::commsTypes::nonBlocking);
+
+    forAll(sendSizes, procI)
+    {
+        if (nSendFaces[procI] > 0)
+        {
+            UOPstream os(procI, pBufs);
+            os << sendSizes[procI] << sendPoints[procI] << sendWeights[procI];
+        }
+    }
+
+    pBufs.finishedSends();
+
+    forAll(recvSizes, procI)
+    {
+        if (nRecvFaces[procI] == 0)
+        {
+            continue;
+        }
+
+#ifdef OPENFOAM_COM
+        if (!pBufs.recvDataCount(procI))
+        {
+            FatalErrorInFunction
+                << "Did not receive face quadrature data from processor "
+                << procI << abort(FatalError);
+        }
+#endif
+
+        UIPstream is(procI, pBufs);
+        is >> recvSizes[procI] >> recvPoints[procI] >> recvWeights[procI];
+    }
+#endif
+
+    forAll(recvSizes, procI)
+    {
+        if (recvSizes[procI].size() != nRecvFaces[procI])
+        {
+            FatalErrorInFunction
+                << "Expected quadrature sizes for " << nRecvFaces[procI]
+                << " faces from processor " << procI << " but received "
+                << recvSizes[procI].size()
+                << abort(FatalError);
+        }
+
+        const label nRecvValues = sum(recvSizes[procI]);
+
+        if
+        (
+            recvPoints[procI].size() != nRecvValues
+         || recvWeights[procI].size() != nRecvValues
+        )
+        {
+            FatalErrorInFunction
+                << "Expected " << nRecvValues
+                << " quadrature values from processor " << procI
+                << " but received " << recvPoints[procI].size()
+                << " points and " << recvWeights[procI].size() << " weights"
+                << abort(FatalError);
+        }
+    }
+
+    labelList recvFaceI(nProcs, 0);
+    labelList recvValueI(nProcs, 0);
+
+    forAll(recvPatches, i)
+    {
+        const fvPatch& patch = mesh_.boundary()[recvPatches[i]];
+        const label nbrProc =
+            refCast<const processorFvPatch>(patch).neighbProcNo();
+        const label patchStart = patch.patch().start();
+
+        forAll(patch, patchFaceI)
+        {
+            const label faceI = patchStart + patchFaceI;
+            const label nMasterPoints =
+                recvSizes[nbrProc][recvFaceI[nbrProc]++];
+
+            if (faceQuadPoints[faceI].size() != nMasterPoints)
+            {
+                FatalErrorInFunction
+                    << "Processor patch " << patch.name() << " face "
+                    << patchFaceI << " has " << faceQuadPoints[faceI].size()
+                    << " local quadrature points but " << nMasterPoints
+                    << " master quadrature points"
+                    << abort(FatalError);
+            }
+
+            forAll(faceQuadPoints[faceI], qpI)
+            {
+                faceQuadPoints[faceI][qpI] =
+                    recvPoints[nbrProc][recvValueI[nbrProc]];
+                faceQuadWeights[faceI][qpI] =
+                    recvWeights[nbrProc][recvValueI[nbrProc]];
+                ++recvValueI[nbrProc];
+            }
+        }
+    }
+
+    processorFaceQuadratureSynchronised_ = true;
+}
+
+
 void fvMeshQuadrature::calcQuadPointsAndWeights2D() const
 {
     if
@@ -280,7 +579,7 @@ void fvMeshQuadrature::calcQuadPointsAndWeights2D() const
     // Domain midpoint in empty direction
     const boundBox bb(pts);
     const scalar thickness = bb.span()[emptyCmpt];
-#ifdef OPENFOAM_ORG
+#ifndef OPENFOAM_COM
     const scalar mid = bb.midpoint()[emptyCmpt];
 #else
     const scalar mid = bb.centre()[emptyCmpt];
@@ -318,8 +617,8 @@ void fvMeshQuadrature::calcQuadPointsAndWeights2D() const
     faceQuadPointsPtr_.set(new CompactListList<point>(quadPtsPerFace));
     faceQuadWeightsPtr_.set(new CompactListList<scalar>(quadPtsPerFace));
 
-    CompactListList<point>& faceQP = *faceQuadPointsPtr_;
-    CompactListList<scalar>& faceQW = *faceQuadWeightsPtr_;
+    CompactListList<point>& faceQP = autoPtrRef(faceQuadPointsPtr_);
+    CompactListList<scalar>& faceQW = autoPtrRef(faceQuadWeightsPtr_);
 
     forAll(faces, faceI)
     {
@@ -436,8 +735,8 @@ void fvMeshQuadrature::calcQuadPointsAndWeights2D() const
     cellQuadPointsPtr_.set(new CompactListList<point>(quadPtsPerCell));
     cellQuadWeightsPtr_.set(new CompactListList<scalar>(quadPtsPerCell));
 
-    CompactListList<point>&  cellQP = *cellQuadPointsPtr_;
-    CompactListList<scalar>& cellQW = *cellQuadWeightsPtr_;
+    CompactListList<point>& cellQP = autoPtrRef(cellQuadPointsPtr_);
+    CompactListList<scalar>& cellQW = autoPtrRef(cellQuadWeightsPtr_);
 
     // Triangulate selected faces and fill cell quadrature
     forAll(selectedFace, cellI)
@@ -492,7 +791,7 @@ void fvMeshQuadrature::calcQuadPointsAndWeights2D() const
             const genericTriPoints tp(a, b, c);
             const scalar triArea = tp.mag();
 
-#ifdef OPENFOAM_ORG
+#ifndef OPENFOAM_COM
             const triQuadrature tq(tp.a(), tp.b(), tp.c(), cellOrder_);
 #else
             const triQuadrature tq(tp, cellOrder_);
@@ -508,6 +807,106 @@ void fvMeshQuadrature::calcQuadPointsAndWeights2D() const
                 cellQW[cellI][base + i] = weights[i]*triArea*thickness;
             }
         }
+    }
+}
+
+
+void fvMeshQuadrature::calcFaceTriangles() const
+{
+    if (faceTrianglesPtr_.valid())
+    {
+        FatalErrorInFunction
+            << "Pointer already set!" << abort(FatalError);
+    }
+
+    const pointField& pts = mesh_.points();
+    const faceList& faces = mesh_.faces();
+
+    faceTrianglesPtr_.set(new labelListList(mesh_.nFaces()));
+    labelListList& faceTriangles = autoPtrRef(faceTrianglesPtr_);
+
+    // Decompose faces into triangles.
+    // We have two options (N-number of face points):
+    //                      - central point triangulation (N triangles)
+    //                      - fan triangulation (N-2 triangles)
+    // We will use fan triangulation for face decomposition. In the case that
+    // resulting faces are small or invalid we will switch to more robust
+    // central point decomposition (for each face separately).
+    // Instead of central decomposition, the alternative is interior constrained
+    // Delaunay triangulation which is much more complex to implement.
+    // Note: We are using fan triangulation from face.H class which is smart
+    // and adaptive triangulation.
+
+    bool fallbackActivated = false;
+
+    forAll(faces, faceI)
+    {
+        const face& f = faces[faceI];
+        const label nPoints = f.size();
+
+        // Fan triangulation
+#ifdef OPENFOAM_ORG
+        triFaceList triFaces;
+        faceAreaIntersect::triangulate
+        (
+            f,
+            pts,
+            faceAreaIntersect::tmFan,
+            triFaces
+        );
+#else
+        const label nTri = f.nTriangles();
+        faceList triFaces(nTri);
+        label t2 = 0;
+        const label t1 = f.triangles(pts, t2, triFaces);
+
+        if (nTri != t1 || nTri != t2)
+        {
+            FatalErrorInFunction
+                << "The numbers of reported triangles in the face do not "
+                << "match that generated by the triangulation for face "
+                << faceI << abort(FatalError);
+        }
+#endif
+
+        labelList& triLabels = faceTriangles[faceI];
+
+        // Check decomposition and perform central point triangulation if needed
+        if (allowDegenerateTriFallback_ && poorTriangulation(triFaces, pts))
+        {
+            // Triangulation using central point, which is labelled -1
+            fallbackActivated = true;
+
+            triLabels.setSize(3*nPoints);
+
+            for (label pI = 0; pI < nPoints; ++pI)
+            {
+                const label nextpI = (pI + 1 < nPoints ? pI + 1 : 0);
+
+                triLabels[3*pI] = f[pI];
+                triLabels[3*pI + 1] = f[nextpI];
+                triLabels[3*pI + 2] = -1;
+            }
+        }
+        else
+        {
+            triLabels.setSize(3*triFaces.size());
+
+            forAll(triFaces, triI)
+            {
+                for (label i = 0; i < 3; ++i)
+                {
+                    triLabels[3*triI + i] = triFaces[triI][i];
+                }
+            }
+        }
+    }
+
+    if (fallbackActivated)
+    {
+        WarningInFunction
+            << "Switching to central point triangulation for one or more faces!"
+            << endl;
     }
 }
 
@@ -556,10 +955,10 @@ void fvMeshQuadrature::calcQuadPointsAndWeights3D() const
             new CompactListList<scalar>(labelList(mesh.nCells(), 1))
         );
 
-        CompactListList<point>& faceQP = *faceQuadPointsPtr_;
-        CompactListList<scalar>& faceQW = *faceQuadWeightsPtr_;
-        CompactListList<point>& cellQP = *cellQuadPointsPtr_;
-        CompactListList<scalar>& cellQW = *cellQuadWeightsPtr_;
+        CompactListList<point>& faceQP = autoPtrRef(faceQuadPointsPtr_);
+        CompactListList<scalar>& faceQW = autoPtrRef(faceQuadWeightsPtr_);
+        CompactListList<point>& cellQP = autoPtrRef(cellQuadPointsPtr_);
+        CompactListList<scalar>& cellQW = autoPtrRef(cellQuadWeightsPtr_);
 
         forAll(faces, faceI)
         {
@@ -576,127 +975,147 @@ void fvMeshQuadrature::calcQuadPointsAndWeights3D() const
         return;
     }
 
-    // Decompose faces into triangles.
-    // We have two options (N-number of face points):
-    //                      - central point triangulation (N triangles)
-    //                      - fan triangulation (N-2 triangles)
-    // We will use fan triangulation for face decomposition. In the case that
-    // resulting faces are small or invalid we will switch to more robust
-    // central point decomposition (for each face separately).
-    // Instead of central decomposition, the alternative is interior constrained
-    // Delaunay triangulation which is much more complex to implement.
-    // Note: We are using fan triangulation from face.H class which is smart
-    // and adaptive triangulation.
+    // The face triangulation is chosen once and then kept while the points
+    // move. OpenFOAM.com and foam-extend start the fan at the vertex with the
+    // largest angle, which differs between nearly equal angles as the mesh
+    // moves, and the fallback test also depends on the points. A triangulation
+    // chosen again from the moved points would place the face quadrature
+    // points elsewhere on the face, or change their number, so data stored at
+    // them would no longer belong to them
+    if (faceTrianglesPtr_.empty())
+    {
+        calcFaceTriangles();
+    }
+
+    const labelListList& faceTriangles = autoPtrRef(faceTrianglesPtr_);
+
+    // The stored triangulation holds the point labels of the faces it was
+    // chosen for, so it belongs to that topology only
+    if (faceTriangles.size() != mesh.nFaces())
+    {
+        FatalErrorInFunction
+            << "The stored face triangulation has " << faceTriangles.size()
+            << " faces, but the mesh has " << mesh.nFaces() << nl
+            << "    After a topology change, construct a new "
+            << "fvMeshQuadrature instead of clearing this one"
+            << abort(FatalError);
+    }
 
     // Points of each triangle sub-element
-#ifdef OPENFOAM_ORG
+#ifndef OPENFOAM_COM
     List<List<storedTriPoints>> faceTri(mesh.nFaces());
 #else
     List<List<genericTriPoints>> faceTri(mesh.nFaces());
 #endif
 
     labelList quadPtsPerFace(mesh.nFaces(), 0);
-    bool fallbackActivated = false;
     const label nTriQP = triQuadrature::nPoints(faceOrder_);
+
+    const vectorField& Sf = mesh.faceAreas();
+    label nFoldedFaces = 0;
 
     forAll(faces, faceI)
     {
         const face& f = faces[faceI];
-        const label nTri = f.nTriangles();
-        const label nPoints = f.size();
+        const labelList& triLabels = faceTriangles[faceI];
+        const label nTri = triLabels.size()/3;
 
-        // Fan triangulation
-#ifdef OPENFOAM_ORG
-        triFaceList triFaces;
-        faceAreaIntersect::triangulate
-        (
-            f,
-            pts,
-            faceAreaIntersect::tmFan,
-            triFaces
-        );
-#else
-        faceList triFaces(nTri);
-        label t2 = 0;
-        const label t1 = f.triangles(pts, t2, triFaces);
+        // A fan has N - 2 triangles and a split about the face centre N. Each
+        // vertex is a point of the face, or the face centre (-1) in the third
+        // place of a triangle
+        bool matches =
+            3*nTri == triLabels.size()
+         && (nTri == f.size() - 2 || nTri == f.size());
 
-        if (nTri != t1 || nTri != t2)
+        forAll(triLabels, i)
+        {
+            if (triLabels[i] == -1)
+            {
+                if (i % 3 != 2)
+                {
+                    matches = false;
+                }
+            }
+            else if (findIndex(f, triLabels[i]) == -1)
+            {
+                matches = false;
+            }
+        }
+
+        if (!matches)
         {
             FatalErrorInFunction
-                << "The numbers of reported triangles in the face do not "
-                << "match that generated by the triangulation for face "
-                << faceI << abort(FatalError);
+                << "The stored triangulation of face " << faceI
+                << " does not match its points " << f << nl
+                << "    After a topology change, construct a new "
+                << "fvMeshQuadrature instead of clearing this one"
+                << abort(FatalError);
         }
-#endif
 
         faceTri[faceI].setSize(nTri);
 
-        forAll(triFaces, triI)
+        bool folded = false;
+
+        for (label triI = 0; triI < nTri; ++triI)
         {
-#ifdef OPENFOAM_ORG
-            const triFace& triF = triFaces[triI];
-            const storedTriPoints tp
-            (
-                pts[triF[0]],
-                pts[triF[1]],
-                pts[triF[2]]
-            );
+            const point& a = pts[triLabels[3*triI]];
+            const point& b = pts[triLabels[3*triI + 1]];
+
+            // Only the third vertex can be the face centre
+            const label cI = triLabels[3*triI + 2];
+            const point c(cI == -1 ? f.centre(pts) : pts[cI]);
+
+            // A triangle whose normal opposes that of the face has folded
+            // over: the face has become concave at a vertex that the stored
+            // split does not start from
+            if ((((b - a) ^ (c - a)) & Sf[faceI]) < 0)
+            {
+                folded = true;
+            }
+
+#ifndef OPENFOAM_COM
+            const storedTriPoints tp(a, b, c);
 #else
-            const face& triF = triFaces[triI];
-            const genericTriPoints tp
-            (
-                pts[triF[0]],
-                pts[triF[1]],
-                pts[triF[2]]
-            );
+            const genericTriPoints tp(a, b, c);
 #endif
             faceTri[faceI][triI] = tp;
         }
 
-        // Check decomposition and perform central point triangulation if needed
-        if (allowDegenerateTriFallback_ && poorTriangulation(triFaces, pts))
+        if (folded)
         {
-            // Triangulation using central point
-            fallbackActivated = true;
-
-            faceTri[faceI].setSize(nPoints);
-            const point fc = f.centre(pts);
-
-            for (label pI = 0; pI<nPoints; ++pI)
-            {
-                const label nextpI = (pI + 1 < nPoints ? pI + 1 : 0);
-
-#ifdef OPENFOAM_ORG
-                const storedTriPoints tp(pts[f[pI]], pts[f[nextpI]], fc);
-#else
-                const genericTriPoints tp(pts[f[pI]], pts[f[nextpI]], fc);
-#endif
-                faceTri[faceI][pI] = tp;
-            }
+            ++nFoldedFaces;
         }
 
         // Final number of quadrature points is:
         // number of face triangles*quadrature points per triangle
-        quadPtsPerFace[faceI] = faceTri[faceI].size()*nTriQP;
+        quadPtsPerFace[faceI] = nTri*nTriQP;
     }
 
-    if (fallbackActivated)
+    // The weights below use the unsigned triangle areas, so a folded triangle
+    // adds to the face area instead of taking from it
+    reduce(nFoldedFaces, sumOp<label>());
+
+    if (nFoldedFaces > 0)
     {
         WarningInFunction
-            << "Switching to central point triangulation for one or more faces!"
-            << endl;
+            << nFoldedFaces << " faces have a triangle of their stored split "
+            << "folded over, so the integrals over them are too large" << nl
+            << "    The split of each face into triangles is chosen when the "
+            << "quadrature is first built and kept as the mesh moves, and "
+            << "these faces have since become concave. Check the deformed "
+            << "mesh with checkMesh -allGeometry" << endl;
     }
 
     // Allocate face quadrature storage and fill
     faceQuadPointsPtr_.set(new CompactListList<point>(quadPtsPerFace));
     faceQuadWeightsPtr_.set(new CompactListList<scalar>(quadPtsPerFace));
 
-    CompactListList<point>&  faceQP = *faceQuadPointsPtr_;
-    CompactListList<scalar>& faceQW = *faceQuadWeightsPtr_;
+    CompactListList<point>& faceQP = autoPtrRef(faceQuadPointsPtr_);
+    CompactListList<scalar>& faceQW = autoPtrRef(faceQuadWeightsPtr_);
 
     forAll(faceTri, faceI)
     {
-#ifdef OPENFOAM_ORG
+#ifndef OPENFOAM_COM
         const List<storedTriPoints>& fT = faceTri[faceI];
 #else
         const List<genericTriPoints>& fT = faceTri[faceI];
@@ -704,7 +1123,7 @@ void fvMeshQuadrature::calcQuadPointsAndWeights3D() const
 
         forAll(fT, tI)
         {
-#ifdef OPENFOAM_ORG
+#ifndef OPENFOAM_COM
             const storedTriPoints& tp = fT[tI];
             const triQuadrature tq(tp.a(), tp.b(), tp.c(), faceOrder_);
 #else
@@ -735,7 +1154,7 @@ void fvMeshQuadrature::calcQuadPointsAndWeights3D() const
     {
         const cellShape& shape = mesh.cellShapes()[cellI];
 
-#ifdef OPENFOAM_ORG
+#ifndef OPENFOAM_COM
         if (isTetCellShape(shape))
 #else
         if (shape.model() == cellModel::ref(cellModel::TET))
@@ -761,12 +1180,12 @@ void fvMeshQuadrature::calcQuadPointsAndWeights3D() const
     cellQuadPointsPtr_.set(new CompactListList<point>(quadPtsPerCell));
     cellQuadWeightsPtr_.set(new CompactListList<scalar>(quadPtsPerCell));
 
-    CompactListList<point>&  cellQP = *cellQuadPointsPtr_;
-    CompactListList<scalar>& cellQW = *cellQuadWeightsPtr_;
+    CompactListList<point>& cellQP = autoPtrRef(cellQuadPointsPtr_);
+    CompactListList<scalar>& cellQW = autoPtrRef(cellQuadWeightsPtr_);
 
     // Loop over cells
 
-    forAll (cells, cellI)
+    forAll(cells, cellI)
     {
         const cellShape& shape = mesh.cellShapes()[cellI];
         const labelList& cellPoints = mesh.cellPoints()[cellI];
@@ -774,7 +1193,7 @@ void fvMeshQuadrature::calcQuadPointsAndWeights3D() const
         const cell& c = mesh.cells()[cellI];
 
         // Skip decomposition for tetrahedral cells
-#ifdef OPENFOAM_ORG
+#ifndef OPENFOAM_COM
         if (isTetCellShape(shape))
         {
             const tetrahedron<point, point> tet
@@ -833,7 +1252,7 @@ void fvMeshQuadrature::calcQuadPointsAndWeights3D() const
             forAll(c, fI)
             {
                 const label faceI = c[fI];
-#ifdef OPENFOAM_ORG
+#ifndef OPENFOAM_COM
                 const List<storedTriPoints>& tris = faceTri[faceI];
 #else
                 const List<genericTriPoints>& tris = faceTri[faceI];
@@ -841,7 +1260,7 @@ void fvMeshQuadrature::calcQuadPointsAndWeights3D() const
 
                 forAll(tris, triI)
                 {
-#ifdef OPENFOAM_ORG
+#ifndef OPENFOAM_COM
                     const storedTriPoints& tp = tris[triI];
                     const tetrahedron<point, point> subTet
                     (
@@ -884,6 +1303,187 @@ void fvMeshQuadrature::calcQuadPointsAndWeights3D() const
     }
 }
 
+
+void fvMeshQuadrature::calcFirstOrderCellMoments() const
+{
+    if (firstOrderCellMomentsPtr_.valid())
+    {
+        FatalErrorInFunction
+            << "Pointer already set" << abort(FatalError);
+    }
+
+    if (cellOrder_ < 1)
+    {
+        FatalErrorInFunction
+            << "First-order cell moments are not available for integration "
+            << "order " << cellOrder_ << abort(FatalError);
+    }
+
+    const bool twoD = mesh_.nGeometricD() == 2;
+    if (twoD && mesh_.solutionD()[vector::Z] != -1)
+    {
+        FatalErrorInFunction
+            << "The empty direction must be vector::Z"
+            << abort(FatalError);
+    }
+
+#ifdef FOAMEXTEND
+    // foam-extend's const CompactListList::operator[] cannot construct its
+    // const sub-list with modern Clang, so initialise through the public
+    // accessors and use the mutable cached storage for read-only traversal.
+    cellQuadPoints();
+    cellQuadWeights();
+    CompactListList<point>& quadPoints = autoPtrRef(cellQuadPointsPtr_);
+    CompactListList<scalar>& quadWeights = autoPtrRef(cellQuadWeightsPtr_);
+#else
+    const CompactListList<point>& quadPoints = cellQuadPoints();
+    const CompactListList<scalar>& quadWeights = cellQuadWeights();
+#endif
+    const vectorField& cellCentres = mesh_.C();
+    const scalarField& cellVolumes = mesh_.V();
+
+    firstOrderCellMomentsPtr_.set
+    (
+        new List<vector>(mesh_.nCells(), vector::zero)
+    );
+
+    List<vector>& firstOrderCellMoments =
+        autoPtrRef(firstOrderCellMomentsPtr_);
+
+    forAll(cellCentres, cellI)
+    {
+        vector& firstMoment = firstOrderCellMoments[cellI];
+
+        forAll(quadPoints[cellI], qI)
+        {
+            const vector r = quadPoints[cellI][qI] - cellCentres[cellI];
+            const scalar w = quadWeights[cellI][qI];
+
+            firstMoment.x() += w*r.x();
+            firstMoment.y() += w*r.y();
+
+            if (!twoD)
+            {
+                firstMoment.z() += w*r.z();
+            }
+        }
+
+        firstMoment /= cellVolumes[cellI];
+    }
+}
+
+
+void fvMeshQuadrature::calcCellMoments() const
+{
+    if
+    (
+        secondOrderCellMomentsPtr_.valid()
+     || thirdOrderCellMomentsPtr_.valid()
+    )
+    {
+        FatalErrorInFunction
+            << "Pointers already set" << abort(FatalError);
+    }
+
+    if (cellOrder_ < 2)
+    {
+        FatalErrorInFunction
+            << "Cell moments are not required for integration order "
+            << cellOrder_ << abort(FatalError);
+    }
+
+    const bool twoD = mesh_.nGeometricD() == 2;
+    if (twoD && mesh_.solutionD()[vector::Z] != -1)
+    {
+        FatalErrorInFunction
+            << "The empty direction must be vector::Z"
+            << abort(FatalError);
+    }
+
+#ifdef FOAMEXTEND
+    // See calcFirstOrderCellMoments() for the CompactListList workaround.
+    cellQuadPoints();
+    cellQuadWeights();
+    CompactListList<point>& quadPoints = autoPtrRef(cellQuadPointsPtr_);
+    CompactListList<scalar>& quadWeights = autoPtrRef(cellQuadWeightsPtr_);
+#else
+    const CompactListList<point>& quadPoints = cellQuadPoints();
+    const CompactListList<scalar>& quadWeights = cellQuadWeights();
+#endif
+    const vectorField& cellCentres = mesh_.C();
+    const scalarField& cellVolumes = mesh_.V();
+
+    secondOrderCellMomentsPtr_.set
+    (
+        new List<symmTensor>(mesh_.nCells(), symmTensor::zero)
+    );
+
+    if (cellOrder_ > 2)
+    {
+        thirdOrderCellMomentsPtr_.set
+        (
+            new List<symmTensor3rdOrder>
+            (
+                mesh_.nCells(),
+                symmTensor3rdOrder::zero
+            )
+        );
+    }
+
+    List<symmTensor>& secondOrderCellMoments =
+        autoPtrRef(secondOrderCellMomentsPtr_);
+
+    forAll(cellCentres, cellI)
+    {
+        symmTensor& secondMoment = secondOrderCellMoments[cellI];
+
+        forAll(quadPoints[cellI], qI)
+        {
+            const vector r = quadPoints[cellI][qI] - cellCentres[cellI];
+            const scalar w = quadWeights[cellI][qI];
+
+            secondMoment.xx() += w*r.x()*r.x();
+            secondMoment.xy() += w*r.x()*r.y();
+            secondMoment.yy() += w*r.y()*r.y();
+
+            if (!twoD)
+            {
+                secondMoment.xz() += w*r.x()*r.z();
+                secondMoment.yz() += w*r.y()*r.z();
+                secondMoment.zz() += w*r.z()*r.z();
+            }
+
+            if (thirdOrderCellMomentsPtr_.valid())
+            {
+                symmTensor3rdOrder& thirdMoment =
+                    autoPtrRef(thirdOrderCellMomentsPtr_)[cellI];
+
+                thirdMoment.xxx() += w*r.x()*r.x()*r.x();
+                thirdMoment.xxy() += w*r.x()*r.x()*r.y();
+                thirdMoment.xyy() += w*r.x()*r.y()*r.y();
+                thirdMoment.yyy() += w*r.y()*r.y()*r.y();
+
+                if (!twoD)
+                {
+                    thirdMoment.xxz() += w*r.x()*r.x()*r.z();
+                    thirdMoment.xyz() += w*r.x()*r.y()*r.z();
+                    thirdMoment.xzz() += w*r.x()*r.z()*r.z();
+                    thirdMoment.yyz() += w*r.y()*r.y()*r.z();
+                    thirdMoment.yzz() += w*r.y()*r.z()*r.z();
+                    thirdMoment.zzz() += w*r.z()*r.z()*r.z();
+                }
+            }
+        }
+
+        secondMoment /= cellVolumes[cellI];
+        if (thirdOrderCellMomentsPtr_.valid())
+        {
+            autoPtrRef(thirdOrderCellMomentsPtr_)[cellI] /= cellVolumes[cellI];
+        }
+    }
+}
+
+
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
 fvMeshQuadrature::fvMeshQuadrature
@@ -898,10 +1498,15 @@ fvMeshQuadrature::fvMeshQuadrature
     cellOrder_(cellOrder),
     faceOrder_(faceOrder),
     allowDegenerateTriFallback_(allowDegenerateTriFallback),
+    faceTrianglesPtr_(),
     faceQuadPointsPtr_(),
     faceQuadWeightsPtr_(),
+    processorFaceQuadratureSynchronised_(false),
     cellQuadPointsPtr_(),
-    cellQuadWeightsPtr_()
+    cellQuadWeightsPtr_(),
+    firstOrderCellMomentsPtr_(),
+    secondOrderCellMomentsPtr_(),
+    thirdOrderCellMomentsPtr_()
 {
 }
 
@@ -924,6 +1529,8 @@ const CompactListList<point>& fvMeshQuadrature::faceQuadPoints() const
         calcQuadPointsAndWeights();
     }
 
+    synchroniseProcessorFaceQuadrature();
+
     return autoPtrRef(faceQuadPointsPtr_);
 }
 
@@ -934,6 +1541,8 @@ const CompactListList<scalar>& fvMeshQuadrature::faceQuadWeights() const
     {
         calcQuadPointsAndWeights();
     }
+
+    synchroniseProcessorFaceQuadrature();
 
     return autoPtrRef(faceQuadWeightsPtr_);
 }
@@ -959,12 +1568,72 @@ const CompactListList<scalar>& fvMeshQuadrature::cellQuadWeights() const
     return autoPtrRef(cellQuadWeightsPtr_);
 }
 
+
+const List<vector>& fvMeshQuadrature::firstOrderCellMoments() const
+{
+    if (cellOrder_ < 1)
+    {
+        FatalErrorInFunction
+            << "First-order cell moments are not available for integration "
+            << "order " << cellOrder_ << abort(FatalError);
+    }
+
+    if (firstOrderCellMomentsPtr_.empty())
+    {
+        calcFirstOrderCellMoments();
+    }
+
+    return autoPtrRef(firstOrderCellMomentsPtr_);
+}
+
+
+const List<symmTensor>& fvMeshQuadrature::secondOrderCellMoments() const
+{
+    if (cellOrder_ < 2)
+    {
+        FatalErrorInFunction
+            << "Second-order cell moments are not required for integration "
+            << "order " << cellOrder_ << abort(FatalError);
+    }
+
+    if (secondOrderCellMomentsPtr_.empty())
+    {
+        calcCellMoments();
+    }
+
+    return autoPtrRef(secondOrderCellMomentsPtr_);
+}
+
+
+const List<symmTensor3rdOrder>&
+fvMeshQuadrature::thirdOrderCellMoments() const
+{
+    if (cellOrder_ < 3)
+    {
+        FatalErrorInFunction
+            << "Third-order cell moments are not required for integration "
+            << "order " << cellOrder_ << abort(FatalError);
+    }
+
+    if (thirdOrderCellMomentsPtr_.empty())
+    {
+        calcCellMoments();
+    }
+
+    return autoPtrRef(thirdOrderCellMomentsPtr_);
+}
+
+
 void fvMeshQuadrature::clear()
 {
+    processorFaceQuadratureSynchronised_ = false;
     faceQuadPointsPtr_.clear();
     faceQuadWeightsPtr_.clear();
     cellQuadPointsPtr_.clear();
     cellQuadWeightsPtr_.clear();
+    firstOrderCellMomentsPtr_.clear();
+    secondOrderCellMomentsPtr_.clear();
+    thirdOrderCellMomentsPtr_.clear();
 }
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //

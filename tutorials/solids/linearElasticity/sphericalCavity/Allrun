@@ -110,7 +110,6 @@ select_approach() {
             ;;
         highOrder)
             echo "Using the highOrder approach"
-            solids4Foam::caseDoesNotRunWithFoamExtend
             link_files_for_suffix "highOrder"
             ;;
     esac
@@ -120,12 +119,14 @@ select_approach() {
 # Main workflow
 # -------------------------------------------------------------------------
 
-solids4Foam::caseDoesNotRunWithFoamExtend
 solids4Foam::caseDoesNotRunWithOpenFOAMOrg
 
 require_petsc_or_exit_silently
 
 select_approach
+
+# Check case version is correct
+solids4Foam::convertCaseFormat .
 
 echo
 echo "Compiling libraries..."

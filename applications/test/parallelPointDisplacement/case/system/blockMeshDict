@@ -1,0 +1,87 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      blockMeshDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+scale 1;
+
+// A 2-D block in two blocks, below and above y = 0. The left end has a
+// prescribed displacement below y = 0 (left) and is a symmetry plane above it
+// (leftSymmetry); the two patches meet at the origin
+vertices
+(
+    (0 -0.1 0)
+    (0.4 -0.1 0)
+    (0.4 0 0)
+    (0 0 0)
+    (0.4 0.1 0)
+    (0 0.1 0)
+
+    (0 -0.1 0.1)
+    (0.4 -0.1 0.1)
+    (0.4 0 0.1)
+    (0 0 0.1)
+    (0.4 0.1 0.1)
+    (0 0.1 0.1)
+);
+
+blocks
+(
+    hex (0 1 2 3 6 7 8 9) (8 8 1) simpleGrading (1 1 1)
+    hex (3 2 4 5 9 8 10 11) (8 8 1) simpleGrading (1 1 1)
+);
+
+edges
+(
+);
+
+patches
+(
+    patch left
+    (
+        (3 0 6 9)
+    )
+    symmetry leftSymmetry
+    (
+        (5 3 9 11)
+    )
+    patch right
+    (
+        (1 2 8 7)
+        (2 4 10 8)
+    )
+    patch top
+    (
+        (4 5 11 10)
+    )
+    patch bottom
+    (
+        (0 1 7 6)
+    )
+    empty frontAndBack
+    (
+        (0 3 2 1)
+        (3 5 4 2)
+        (6 7 8 9)
+        (9 8 10 11)
+    )
+);
+
+mergePatchPairs
+(
+);
+
+// ************************************************************************* //

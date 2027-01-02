@@ -21,7 +21,7 @@ solvers
     "p|pFinal"
     {
         solver          GAMG;
-        tolerance       1e-06;
+        tolerance       1e-10;
         relTol          0;
         minIter         1;
         maxIter         1000;
@@ -37,10 +37,10 @@ solvers
         mergeLevels     1;
     }
 
-    cellMotionU
+    "cellMotionU|cellDisplacement"
     {
         solver          GAMG;
-        tolerance       1e-06;
+        tolerance       1e-12;
         relTol          0;
         minIter         1;
         maxIter         100;
@@ -60,16 +60,30 @@ solvers
     {
         solver          PBiCG;
         preconditioner  DILU;
-        tolerance       1e-06;
+        tolerance       1e-10;
         relTol          0;
         minIter         1;
+    }
+
+    // solids4foamSolidModel mesh motion
+    "D|DD"
+    {
+        solver          PCG;
+        preconditioner  FDIC;
+        tolerance       1e-09;
+        relTol          0.1;
     }
 }
 
 PIMPLE
 {
     momentumPredictor   on;
-    nOuterCorrectors    1;
+    // Three PIMPLE correctors per FSI iteration make the fluid response to the
+    // interface motion independent of the history of the coupling iterations,
+    // so the strict coupling test converges (verification/README.md,
+    // finding 1). The tight p and U tolerances above avoid spurious,
+    // history-dependent steady states (finding 2)
+    nOuterCorrectors    3;
     nCorrectors         3;
     nNonOrthogonalCorrectors 1;
 
@@ -86,6 +100,15 @@ PIMPLE
             relTol    1e-5;
             tolerance 1e-5;
         }
+    }
+}
+
+// solids4foamSolidModel mesh motion
+relaxationFactors
+{
+    fields
+    {
+        "D|DD"          0.7;
     }
 }
 

@@ -6,8 +6,8 @@
 # Source solids4Foam scripts
 source solids4FoamScripts.sh
 
-# This case requires PETSc to be installed
-solids4Foam::requirePetscOrExitSilently
+# This case requires PETSc, built with hypre for petscOptions.mf.hypre
+solids4Foam::requirePetscWithHypreOrExitSilently
 
 # Check case version is correct
 solids4Foam::convertCaseFormat .

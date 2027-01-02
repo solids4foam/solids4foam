@@ -18,14 +18,12 @@ License
 \*----------------------------------------------------------------------------*/
 
 #include "solidPointDisplacement.H"
+#include "initialMeshPoints.H"
 #include "addToRunTimeSelectionTable.H"
 #include "volFields.H"
 #include "pointFields.H"
 #include "OSspecific.H"
 #include "lookupSolidModel.H"
-#ifndef FOAMEXTEND
-    #include "symmTensor3rdOrder.H"
-#endif
 #ifdef OPENFOAM_NOT_EXTEND
     #include "volPointInterpolation.H"
 #else
@@ -66,9 +64,23 @@ void Foam::solidPointDisplacement::extrapolatedPointDisplacement()
 
     if (mesh.foundObject<volVectorField>("D"))
     {
-        if (cellID_ > -1)
+        const volVectorField& D = mesh.lookupObject<volVectorField>("D");
+
+        if (solMod.highOrderResidual())
         {
-            const volVectorField& D = mesh.lookupObject<volVectorField>("D");
+            // This call is deliberately made on every processor. The scheme
+            // constructs the required reconstruction data collectively and
+            // returns zero where cellID_ is negative.
+            pointDValue =
+                solMod.displacementLeastSquares().valueAtPoint
+                (
+                    D,
+                    cellID_,
+                    point_
+                );
+        }
+        else if (cellID_ > -1)
+        {
             pointDValue = D[cellID_];
 
             const vector distance = point_ - mesh.C()[cellID_];
@@ -88,52 +100,6 @@ void Foam::solidPointDisplacement::extrapolatedPointDisplacement()
                 // Without gradient available we will write closest cell centre
                 // displacement
                 closestPointDisplacement();
-            }
-
-            // Extrapolate from cell using higher order gradient
-            if
-            (
-                solMod.highOrderResidual()
-             && solMod.displacementMLS().polynomialOrder() >= 2
-            )
-            {
-                volScalarField Dx(D.component(vector::X));
-                volScalarField Dy(D.component(vector::Y));
-                volScalarField Dz(D.component(vector::Z));
-
-                tmp<volSymmTensorField> tSecondGradDx =
-                    solMod.displacementMLS().secondGrad(Dx);
-                tmp<volSymmTensorField> tSecondGradDy =
-                    solMod.displacementMLS().secondGrad(Dy);
-                tmp<volSymmTensorField> tSecondGradDz =
-                    solMod.displacementMLS().secondGrad(Dz);
-
-                pointDValue.x() +=
-                    0.5*(distance & tSecondGradDx().internalField()[cellID_]
-                      & distance);
-                pointDValue.y() +=
-                    0.5*(distance & tSecondGradDy().internalField()[cellID_]
-                      & distance);
-                pointDValue.z() +=
-                    0.5*(distance & tSecondGradDz().internalField()[cellID_]
-                      & distance);
-
-                if (solMod.displacementMLS().polynomialOrder() >= 3)
-                {
-                    autoPtr<List<symmTensor3rdOrder>> tThirdGradDx =
-                        solMod.displacementMLS().thirdGrad(Dx);
-                    autoPtr<List<symmTensor3rdOrder>> tThirdGradDy =
-                        solMod.displacementMLS().thirdGrad(Dy);
-                    autoPtr<List<symmTensor3rdOrder>> tThirdGradDz =
-                        solMod.displacementMLS().thirdGrad(Dz);
-
-                    pointDValue.x() +=
-                        (1.0/6.0)*cubicForm((*tThirdGradDx)[cellID_], distance);
-                    pointDValue.y() +=
-                        (1.0/6.0)*cubicForm((*tThirdGradDy)[cellID_], distance);
-                    pointDValue.z() +=
-                        (1.0/6.0)*cubicForm((*tThirdGradDz)[cellID_], distance);
-                }
             }
         }
     }
@@ -265,12 +231,15 @@ Foam::solidPointDisplacement::solidPointDisplacement
     // Create history file if not already created
     if (historyFilePtr_.empty())
     {
-        // Find the closest point
+        // Find the closest point in the initial configuration
+        const tmp<pointField> tinitialPoints(initialMeshPoints(mesh));
+        const pointField& initialPoints = tinitialPoints();
+
         scalar minPointDist = GREAT;
 
-        forAll(mesh.points(), pI)
+        forAll(initialPoints, pI)
         {
-            scalar dist = mag(mesh.points()[pI] - point_);
+            scalar dist = mag(initialPoints[pI] - point_);
 
             if (dist < minPointDist)
             {
@@ -340,10 +309,10 @@ Foam::solidPointDisplacement::solidPointDisplacement
         }
 
         if
-	(
-	    returnReduce(pointID_, maxOp<int>()) == -1
-	 || returnReduce(cellID_, maxOp<int>()) == -1
-	)
+        (
+            returnReduce(pointID_, maxOp<int>()) == -1
+         || returnReduce(cellID_, maxOp<int>()) == -1
+        )
         {
             FatalErrorIn("solidPointDisplacement::solidPointDisplacement")
                 << "Something went wrong: no proc found a closest point/cell!"

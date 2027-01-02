@@ -49,6 +49,7 @@ Figure 1 - Problem geometry (dimensions in m) [4]
 - Under plane strain conditions, the analytical solution to the problem is
 
 [[1]](https://onlinelibrary.wiley.com/doi/abs/10.1002/%28SICI%291097-0207%2820000530%2948%3A3%3C435%3A%3AAID-NME891%3E3.0.CO%3B2-V):
+
 $$
 \sigma_{x} = \tau_{xy}=0\qquad \sigma_{y} = \dfrac{E}{1-\nu^2}\Delta \qquad
 \sigma_z = \nu \sigma_y.
@@ -121,6 +122,14 @@ be run using the included `Allrun` script, i.e. `> ./Allrun`. In this case, the
 `Allrun` script compiles the tutorial-local library in the `src` directory,
 creates the mesh using `blockMesh` (`> blockMesh`), and runs the `solids4foam`
 solver (`> solids4Foam`).
+
+### Verification study
+
+The opt-in [`verification`](./verification/README.md) directory holds a
+formulation study. Its `Allverify` driver runs
+`linearGeometryTotalDisplacement` on an isolated copy of this case and checks
+the transmitted stress against the analytical solution. This study is not run
+by the standard tutorial regression suite.
 
 ---
 

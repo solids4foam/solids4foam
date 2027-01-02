@@ -36,6 +36,29 @@ APPROACHES=(
     highOrderUpdatedLagrangian
 )
 
+# The high-order arms take their stress at the face quadrature points from the
+# mechanicalConstitutiveLaw framework. Their final D, as written, matched the
+# removed legacy mechanicalModel's exactly, and still must. It is recorded as
+# the max and mean component magnitude of its internal values, from the last
+# commit that had the legacy model (mcl-stage8-coverage, c3a92b3d), on
+# OpenFOAM.com v2512 and OpenFOAM.org 9, where the high-order arms run, and the
+# same on both. The tolerance, 1e-5 of the largest value, is a few units in the
+# last of the six figures written.
+#
+# At those six figures, D is the rigid rotation itself: every arm here writes
+# the same field. So this says the high-order arms still rotate the block
+# rigidly to that precision, as they did on the legacy model; the stress bound
+# above is the check on how rigidly
+declare -A REF_D_MAX=(
+    [highOrder]=2.05053
+    [highOrderUpdatedLagrangian]=2.05053
+)
+declare -A REF_D_MEAN=(
+    [highOrder]=0.4825039126
+    [highOrderUpdatedLagrangian]=0.4825039126
+)
+REF_D_REL_TOL=1e-5
+
 failures=0
 
 echo "============================================================"
@@ -96,6 +119,24 @@ for approach in "${APPROACHES[@]}"; do
         printf "FAIL: final sigmaEq = %.6g exceeds threshold %.6g\n" \
             "${sigma}" "${SIGMA_TOL}"
         failures=$((failures + 1))
+    fi
+
+    if ! grep -q "Selecting mechanical constitutive law" \
+        "${CASE_DIR}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: ${approach} constructed no mechanical constitutive law"
+        failures=$((failures + 1))
+    fi
+
+    if [[ -n "${REF_D_MAX[${approach}]:-}" ]]; then
+        latest_time=$(solids4Foam::latestTime "${CASE_DIR}")
+
+        if ! solids4Foam::checkFieldNorms "${approach} D" \
+            "${CASE_DIR}/${latest_time}/D" "${REF_D_MAX[${approach}]}" \
+            "${REF_D_MEAN[${approach}]}" "${REF_D_REL_TOL}"
+        then
+            failures=$((failures + 1))
+        fi
     fi
 done
 

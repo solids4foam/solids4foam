@@ -1,0 +1,34 @@
+--- a/src/OpenFOAM/fields/GeometricFields/GeometricField/GeometricField.C
++++ b/src/OpenFOAM/fields/GeometricFields/GeometricField/GeometricField.C
+@@ -1040,10 +1040,14 @@
+     )
+     {
+         storeOldTime();
+-    }
+-
+-    // Correct time index
+-    timeIndex_ = this->time().timeIndex();
++
++        // Bug-fix Zeljko Tukovic
++        // Correct time index.
++        timeIndex_ = this->time().timeIndex();
++    }
++
++    // // Correct time index
++    // timeIndex_ = this->time().timeIndex();
+ }
+
+
+--- a/src/finiteVolume/finiteVolume/ddtSchemes/backwardDdtScheme/backwardDdtScheme.C
++++ b/src/finiteVolume/finiteVolume/ddtSchemes/backwardDdtScheme/backwardDdtScheme.C
+@@ -58,7 +58,9 @@
+ template<class GeoField>
+ scalar backwardDdtScheme<Type>::deltaT0_(const GeoField& vf) const
+ {
+-    if (vf.nOldTimes() < 2)
++    // ZT
++    // if (vf.nOldTimes() < 2)
++    if (vf.oldTime().timeIndex() == vf.oldTime().oldTime().timeIndex())
+     {
+         return great;
+     }

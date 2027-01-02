@@ -19,19 +19,10 @@ FoamFile
 
 solidModel       linearGeometryTotalDisplacement;
 
-"linearGeometryTotalDisplacementCoeffs|unsLinearGeometryCoeffs"
+linearGeometryTotalDisplacementCoeffs
 {
     // Maximum number of momentum correctors
     nCorrectors     5000;
-
-    // Solution tolerance for displacement
-    solutionTolerance 1e-07;
-
-    // Alternative solution tolerance for displacement
-    //alternativeTolerance 1e-07;
-
-    // Material law solution tolerance
-    //materialTolerance 1e-05;
 
     // Write frequency for the residuals
     infoFrequency   100;

@@ -21,17 +21,15 @@ solidModel     poroLinearGeometry;
 
 poroLinearGeometryCoeffs
 {
-    // Maximum number of momentum correctors
-    nCorrectors     1000;
+    // Maximum number of momentum correctors. The last step, close to failure,
+    // needs about 6000
+    nCorrectors     20000;
 
-    // Solution tolerance for displacement
-    solutionTolerance 1e-06;
+    // Relative residual tolerance
+    rTol            1e-06;
 
-    // Alternative solution tolerance for displacement
-    alternativeTolerance 1e-07;
-
-    // Material law solution tolerance
-    materialTolerance 1e-05;
+    // Stop if a time step does not converge within nCorrectors
+    stopOnError     yes;
 
     // Write frequency for the residuals
     infoFrequency   100;

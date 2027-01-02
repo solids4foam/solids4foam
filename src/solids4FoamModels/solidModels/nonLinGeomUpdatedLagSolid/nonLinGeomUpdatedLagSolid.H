@@ -41,7 +41,9 @@ SourceFiles
 #define nonLinGeomUpdatedLagSolid_H
 
 #include "solidModel.H"
+#include "mechanicalConstitutiveLawManager.H"
 #include "foamPetscSnesHelper.H"
+#include "accumulatedStabilisation.H"
 #include "hofvc.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -106,10 +108,13 @@ class nonLinGeomUpdatedLagSolid
         //- Predict new time-step fields using the velocity field
         const Switch predictor_;
 
+        //- Keeps the momentum stabilisation of the earlier time steps, if
+        //  accumulateStabilisation is on
+        autoPtr<accumulatedStabilisation> accumulatedStabPtr_;
+
         //- Number of unknowns per cell, used by PETSc SNES solver
         const label blockSize_;
 
-#ifndef FOAMEXTEND
         //- Total deformation gradient at the face quadrature points at the
         //  start of the time step
         //  Only used by the high-order approach: the updated Lagrangian
@@ -121,7 +126,6 @@ class nonLinGeomUpdatedLagSolid
         //  Only used by the high-order approach: this is what the mechanical
         //  law expects, as opposed to the relative gradient held in gradDQuad()
         mutable autoPtr<CompactListList<tensor>> gradDTotalQuadPtr_;
-#endif
 
 
     // Private Member Functions
@@ -130,7 +134,15 @@ class nonLinGeomUpdatedLagSolid
         //  previous time-steps
         void predict();
 
-#ifndef FOAMEXTEND
+        //- Displacement increment for updating the total displacement and
+        //  the points, with the patch values that DD sets from a traction
+        //  extrapolated from the cells instead.
+        //  tractionBoundarySnGrad adds the difference between the applied
+        //  traction and the traction of the total patch stress to the normal
+        //  gradient of DD. This difference does not decrease with the size
+        //  of the increment, so it would accumulate over the increments
+        tmp<volVectorField> displacementIncrementFromCells() const;
+
         //- Allocate the quadrature point deformation gradient fields
         void makeQuadratureKinematics() const;
 
@@ -142,10 +154,49 @@ class nonLinGeomUpdatedLagSolid
         //- Store the current total deformation gradient at the face quadrature
         //  points as the reference for the next time step
         void storeQuadratureKinematicsOldTime() const;
-#endif
 
         //- Allocate the reciprocal of the bulk modulus
         void makeRKappa() const;
+
+        //- Inverse of the total deformation gradient, needed by the
+        //  framework and not otherwise kept by this solver. Built on first use
+        mutable autoPtr<volTensorField> FinvPtr_;
+
+        //- Update the cell-centred stress
+        void correctStress();
+
+        //- This model smooths the hydrostatic stress on request, in
+        //  correctStress(), in its implicit segregated algorithm
+        virtual bool supportsHydrostaticSmoothing() const
+        {
+            return true;
+        }
+
+        //- This model solves the implicit-gradient fields the laws read, in
+        //  correctStress()
+        virtual bool supportsImplicitGradientFields() const
+        {
+            return true;
+        }
+
+        //- Update the stress at the face quadrature points.
+        //  The high-order face quadrature does not exist on foam-extend
+        void correctStressQuad();
+
+        //- Finite-strain kinematics at the face quadrature points. The old
+        //  time needs no store of its own: FQuadOldPtr_ already holds the
+        //  converged total deformation gradient of the previous step
+        mutable autoPtr<CompactListList<tensor>> FQuadPtr_;
+        mutable autoPtr<CompactListList<tensor>> FinvQuadPtr_;
+        mutable autoPtr<CompactListList<tensor>> FinvQuad0Ptr_;
+        mutable autoPtr<CompactListList<scalar>> JQuadPtr_;
+        mutable autoPtr<CompactListList<scalar>> JQuad0Ptr_;
+
+        //- Construct impK from the framework
+        tmp<volScalarField> makeImpK() const;
+
+        //- Construct impKf to match impK
+        tmp<surfaceScalarField> makeImpKf() const;
 
         //- Return const access to the reciprocal of the bulk modulus
         const volScalarField& rKappa() const;
@@ -159,6 +210,9 @@ class nonLinGeomUpdatedLagSolid
             const surfaceScalarField& magSfCurrent // deformed area magnitudes
         ) const;
 
+        //- Add the momentum stabilisation of DD to the traction at the faces
+        void addMomentumStabilisation(surfaceVectorField& traction) const;
+
         //- Evolve the solid solver using the segregated implicit approach
         bool evolveImplicitSegregated();
 
@@ -167,7 +221,6 @@ class nonLinGeomUpdatedLagSolid
         //  approach) is provided to PETSc. A Jacobian-free Krylov-Newton method
         //  works well with this approach
         bool evolveSnes();
-
         //- Disallow default bitwise copy construct
         nonLinGeomUpdatedLagSolid(const nonLinGeomUpdatedLagSolid&);
 

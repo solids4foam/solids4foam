@@ -21,6 +21,9 @@ License
 #ifdef OPENFOAM_ORG
     #include "Time.H"
 #endif
+#ifdef OPENFOAM_COM
+    #include "surfaceFields.H"
+#endif
 
 // * * * * * * * * * * * * * * Static Data Members * * * * * * * * * * * * * //
 
@@ -132,7 +135,7 @@ Foam::autoPtr<Foam::physicsModel> Foam::physicsModel::New
 
     Info<< "Selecting physicsModel " << modelType << endl;
 
-#if (OPENFOAM >= 2112)
+#ifdef OPENFOAM_COM
     auto* ctorPtr = physicsModelConstructorTable(modelType);
 
     if (!ctorPtr)
@@ -171,6 +174,28 @@ Foam::autoPtr<Foam::physicsModel> Foam::physicsModel::New
 
 void Foam::physicsModel::writeFields(const Time& runTime)
 {
+#if defined(OPENFOAM_COM) && (OPENFOAM >= 2612)
+    // fvMesh writes its mesh flux, meshPhi, only if this is asked for. A
+    // restart of a moving mesh needs it, as the mesh flux of the first old time
+    // is otherwise zero. The solid models which update their mesh clear its
+    // moving flag, and their mesh flux is not needed
+    for (const fvMesh* meshPtr : runTime.lookupClass<fvMesh>())
+    {
+        if (meshPtr->moving())
+        {
+            refPtr<surfaceScalarField> tmeshPhi
+            (
+                const_cast<fvMesh&>(*meshPtr).setPhi()
+            );
+
+            if (tmeshPhi)
+            {
+                tmeshPhi.ref().writeOpt(IOobject::AUTO_WRITE);
+            }
+        }
+    }
+#endif
+
     runTime.write();
 }
 

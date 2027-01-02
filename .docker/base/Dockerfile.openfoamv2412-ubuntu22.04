@@ -1,0 +1,20 @@
+################################################################################
+# Base image: OpenFOAM-v2412 on Ubuntu 22.04
+#
+# Published as philippic/openfoam-v2412:ubuntu-22.04
+# Not built by a workflow; see .docker/base/README.md
+################################################################################
+
+FROM ubuntu:22.04
+
+LABEL maintainer="Philip Cardiff <philip.cardiff@ucd.ie>"
+
+SHELL ["/bin/bash", "-c"]
+
+# Install OpenFOAM-v2412 from the OpenCFD Debian repository
+RUN apt-get update && \
+    apt-get install -y wget && \
+    wget -q -O - https://dl.openfoam.com/add-debian-repo.sh | bash && \
+    DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC apt-get install -y \
+        openfoam2412-dev && \
+    rm -rf /var/lib/apt/lists/*

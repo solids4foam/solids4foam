@@ -1,0 +1,68 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      fvSchemes;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+ddtSchemes
+{
+    default    none;
+    ddt(U)     steadyState;
+    ddt(p)     steadyState;
+}
+
+gradSchemes
+{
+    default none;
+    grad(U) leastSquaresS4f;
+    grad(p) leastSquaresS4f;
+}
+
+divSchemes
+{
+    default none;
+    // Gauss linear is the central convective flux of the high-order
+    // residual, the only one it implements. jacobian-div(phi,U) is the
+    // convection of the Jacobian that preconditions it
+    div(phi,U)      Gauss linear;
+    jacobian-div(phi,U) Gauss upwind;
+    div(U) Gauss linear;
+    div((nuEff*dev2(T(grad(U))))) Gauss linear;
+    div(devRhoReff) Gauss linear;
+}
+
+laplacianSchemes
+{
+    default Gauss linear corrected;
+}
+
+interpolationSchemes
+{
+    default linear;
+}
+
+snGradSchemes
+{
+    default corrected;
+}
+
+fluxRequired
+{
+    default no;
+    p;
+}
+
+// ************************************************************************* //

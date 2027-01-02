@@ -1,7 +1,13 @@
+ifeq ($(SOLIDS4FOAM_ROOT),)
 SOLIDS4FOAM_ROOT := $(shell d="$(CURDIR)"; while [ "$$d" != "/" ]; do if [ -f "$$d/etc/wmake-options" ] && [ -d "$$d/src/solids4FoamModels" ]; then echo "$$d"; exit 0; fi; d="$$(dirname "$$d")"; done)
+endif
 
 sinclude $(SOLIDS4FOAM_ROOT)/etc/wmake-options
 sinclude $(SOLIDS4FOAM_ROOT)/../etc/wmake-options
+
+ifeq ($(VERSION_SPECIFIC_INC),)
+$(error Cannot find the solids4foam source tree: set SOLIDS4FOAM_ROOT to its path, e.g. export SOLIDS4FOAM_ROOT=/path/to/solids4foam)
+endif
 
 EXE_INC = \
     $(VERSION_SPECIFIC_INC) \

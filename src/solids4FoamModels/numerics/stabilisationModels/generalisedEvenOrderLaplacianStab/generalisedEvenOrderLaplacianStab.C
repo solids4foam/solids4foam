@@ -47,7 +47,14 @@ Foam::generalisedEvenOrderLaplacianStab::generalisedEvenOrderLaplacianStab
     stabilisationModel(mesh, dict, dims),
     scaleFactor_(readScalar(dict.lookup("scaleFactor"))),
     laplacianPower_(readInt(dict.lookup("laplacianPower")))
-{}
+{
+    if (laplacianPower_ < 0)
+    {
+        FatalIOErrorInFunction(dict)
+            << "laplacianPower must be non-negative, found "
+            << laplacianPower_ << exit(FatalIOError);
+    }
+}
 
 
 // * * * * * * * * * * * * * * * * Destructor  * * * * * * * * * * * * * * * //

@@ -1,0 +1,38 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      smoothlyDistortMeshPointsDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Smooth skew of the skewHex mesh, used by ./Allrun skewHex:
+//
+//     x -> x + a L sin(pi x/L) sin(2 pi y/W)
+//     y -> y + a W sin(2 pi x/L) sin(pi y/W)
+//
+// with L = W = 10 m and a = 0.05. The mapping vanishes on the plate edges, so
+// the edges stay straight, while the cells, including those along the edges,
+// become non-orthogonal by up to about 18 degrees. It does not depend on the
+// mesh, so the refinement levels form a consistent family
+
+// Amplitudes, and the multiples of pi*x and pi*y in the sines
+A               (0.5 0.5 0);
+B               (0.1 0.2 0);
+C               (0.2 0.1 0);
+
+// Patches whose points do not move
+fixedPatches    ();
+
+// ************************************************************************* //

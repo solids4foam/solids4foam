@@ -22,7 +22,7 @@ fi
 
 echo
 echo "Compiling libraries..."
-(cd src && bash ./Allwmake -s)
+(cd src && bash ./Allwmake -s) || exit 1
 
 # Create volume mesh
 solids4Foam::runApplication blockMesh

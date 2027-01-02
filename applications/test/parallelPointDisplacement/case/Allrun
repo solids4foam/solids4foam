@@ -1,0 +1,37 @@
+#!/bin/bash
+
+# Source tutorial run functions
+. $WM_PROJECT_DIR/bin/tools/RunFunctions
+
+# Source solids4Foam scripts
+source solids4FoamScripts.sh
+
+# Example usage
+# ./Allrun            # serial
+# ./Allrun parallel   # two processors, split at y = 0
+
+# The processor copies of the constrained point displacements are synchronised
+# on OpenFOAM.com and OpenFOAM.org only
+solids4Foam::caseDoesNotRunWithFoamExtend
+
+runMode=${1:-serial}
+
+case "${runMode}" in
+    serial|parallel) ;;
+    *)
+        echo "Unknown option: ${runMode}"
+        echo "Usage: ./Allrun [serial|parallel]"
+        exit 1
+        ;;
+esac
+
+# Create mesh
+solids4Foam::runApplication blockMesh
+
+# Run solver
+if [[ "${runMode}" == "parallel" ]]; then
+    solids4Foam::runApplication decomposePar
+    solids4Foam::runParallel solids4Foam
+else
+    solids4Foam::runApplication solids4Foam
+fi

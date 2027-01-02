@@ -1,0 +1,54 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      sample;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// The line runs from the axis of the cylinder along a radius, so the distance
+// along it is the radius. It is at 45.375 degrees from the x axis, which takes
+// it through the centres of a row of cells rather than along their faces
+
+type            sets;
+libs            ("libsampling.so");
+
+interpolationScheme cellPointFace;
+
+setFormat       raw;
+
+surfaceFormat   vtk;
+
+fields
+(
+    D
+    sigma:Transformed
+);
+
+sets
+(
+    line
+    {
+        type            face;
+        axis            distance;
+        start           (0 0 0.0005);
+        end             (0.0772710033 0.0782891567 0.0005);
+    }
+);
+
+surfaces
+(
+);
+
+// ************************************************************************* //

@@ -185,13 +185,17 @@ Foam::pointPointLeastSquaresVectors::vectors() const
 }
 
 
-bool Foam::pointPointLeastSquaresVectors::updateMesh(const mapPolyMesh& mpm) const
+bool Foam::pointPointLeastSquaresVectors::updateMesh
+(
+    const mapPolyMesh& mpm
+) const
 {
     if (debug)
     {
         InfoIn
         (
-            "bool pointPointLeastSquaresVectors::updateMesh(const mapPolyMesh&) const"
+            "bool pointPointLeastSquaresVectors::updateMesh"
+            "(const mapPolyMesh&) const"
         )   << "Clearing least square data" << endl;
     }
 
@@ -199,5 +203,14 @@ bool Foam::pointPointLeastSquaresVectors::updateMesh(const mapPolyMesh& mpm) con
 
     return true;
 }
+
+
+#ifdef FOAMEXTEND
+bool Foam::pointPointLeastSquaresVectors::deleteObject() const
+{
+    // Not mesh().thisDb(): see leastSquaresReconstruction::deleteObject()
+    return db().checkOut(const_cast<pointPointLeastSquaresVectors&>(*this));
+}
+#endif
 
 // ************************************************************************* //

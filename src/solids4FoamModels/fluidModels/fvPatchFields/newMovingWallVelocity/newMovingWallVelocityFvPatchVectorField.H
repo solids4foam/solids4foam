@@ -54,8 +54,35 @@ class newMovingWallVelocityFvPatchVectorField
     vectorField oldFc_;
     vectorField oldoldFc_;
 
+    //- Face centres of the old levels beyond oldoldFc_, kept for a BDF ddt
+    //  scheme of order 3 and above: element i is level i + 3. They are not
+    //  written: after a restart on a moving mesh the BDF order ramps up
+    //  again, and they are filled before it uses them; on a static mesh,
+    //  where the order does not ramp, all levels are equal
+    List<vectorField> olderFc_;
+
     // Acceleration
     vectorField acceleration_;
+
+    //- Face centres of old level k: oldFc_ for k = 1, oldoldFc_ for 2, then
+    //  olderFc_
+    const vectorField& oldFaceCentres(const label k) const;
+
+    //- Normal derivative of the normal velocity at the wall from continuity,
+    //  -div_s(U_wall), instead of zero. Zero is exact only for a wall whose
+    //  velocity has no surface divergence (a rigid or sliding wall); on a
+    //  deforming wall it removes most of the viscous normal stress.
+    //  Default yes; 'continuityNormalGradient no' restores the zero normal
+    //  gradient used before (#670)
+    Switch continuityNormalGradient_;
+
+    //- Normal derivative of the normal velocity at the wall from continuity:
+    //  minus the tangential divergence of the velocity, from the gradient in
+    //  the wall cells
+    tmp<scalarField> continuityNormalGradient
+    (
+        const fvPatchField<tensor>& gradU
+    ) const;
 
 public:
 

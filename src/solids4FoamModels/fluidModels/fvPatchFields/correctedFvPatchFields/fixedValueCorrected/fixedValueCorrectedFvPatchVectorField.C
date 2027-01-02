@@ -25,7 +25,8 @@ License
 
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
-Foam::fixedValueCorrectedFvPatchVectorField::fixedValueCorrectedFvPatchVectorField
+Foam::fixedValueCorrectedFvPatchVectorField::
+fixedValueCorrectedFvPatchVectorField
 (
     const fvPatch& p,
     const DimensionedField<vector, volMesh>& iF
@@ -36,7 +37,8 @@ Foam::fixedValueCorrectedFvPatchVectorField::fixedValueCorrectedFvPatchVectorFie
 {}
 
 
-Foam::fixedValueCorrectedFvPatchVectorField::fixedValueCorrectedFvPatchVectorField
+Foam::fixedValueCorrectedFvPatchVectorField::
+fixedValueCorrectedFvPatchVectorField
 (
     const fvPatch& p,
     const DimensionedField<vector, volMesh>& iF,
@@ -51,7 +53,8 @@ Foam::fixedValueCorrectedFvPatchVectorField::fixedValueCorrectedFvPatchVectorFie
 {}
 
 
-Foam::fixedValueCorrectedFvPatchVectorField::fixedValueCorrectedFvPatchVectorField
+Foam::fixedValueCorrectedFvPatchVectorField::
+fixedValueCorrectedFvPatchVectorField
 (
     const fixedValueCorrectedFvPatchVectorField& ptf,
     const fvPatch& p,
@@ -60,27 +63,31 @@ Foam::fixedValueCorrectedFvPatchVectorField::fixedValueCorrectedFvPatchVectorFie
 )
 :
     fixedValueFvPatchVectorField(ptf, p, iF, mapper),
-    nonOrthogonalCorrections_(true)
+    nonOrthogonalCorrections_(ptf.nonOrthogonalCorrections_)
 {}
 
 
 #ifndef OPENFOAM_ORG
-Foam::fixedValueCorrectedFvPatchVectorField::fixedValueCorrectedFvPatchVectorField
+Foam::fixedValueCorrectedFvPatchVectorField::
+fixedValueCorrectedFvPatchVectorField
 (
     const fixedValueCorrectedFvPatchVectorField& mwvpvf
 )
 :
-    fixedValueFvPatchVectorField(mwvpvf)
+    fixedValueFvPatchVectorField(mwvpvf),
+    nonOrthogonalCorrections_(mwvpvf.nonOrthogonalCorrections_)
 {}
 #endif
 
-Foam::fixedValueCorrectedFvPatchVectorField::fixedValueCorrectedFvPatchVectorField
+Foam::fixedValueCorrectedFvPatchVectorField::
+fixedValueCorrectedFvPatchVectorField
 (
     const fixedValueCorrectedFvPatchVectorField& mwvpvf,
     const DimensionedField<vector, volMesh>& iF
 )
 :
-    fixedValueFvPatchVectorField(mwvpvf, iF)
+    fixedValueFvPatchVectorField(mwvpvf, iF),
+    nonOrthogonalCorrections_(mwvpvf.nonOrthogonalCorrections_)
 {}
 
 

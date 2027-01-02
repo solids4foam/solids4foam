@@ -43,13 +43,37 @@ Author
 namespace Foam
 {
 
+class leastSquaresScheme;
+
 namespace hofvc
 {
-    //- Update the gradient of displacement for face quadrature points
+    //- Update the gradient of a vector field for face quadrature points,
+    //  using the given least squares scheme
+    void fGrad
+    (
+        const leastSquaresScheme& ls,
+        const volVectorField& vf,
+        CompactListList<tensor>& gradQuad
+    );
+
+    //- Update the gradient of displacement for face quadrature points,
+    //  using the displacement least squares scheme of the solid model
     void fGrad
     (
         const volVectorField& D,
         CompactListList<tensor>& gradDQuad
+    );
+
+    //- Surface integration of sigma using the quadrature points and weights
+    //  of the given least squares scheme
+    //  Integration of stress at quadrature points results with surface traction
+    //  with dimensions dims
+    tmp<surfaceVectorField> surfaceIntegrate
+    (
+        const leastSquaresScheme& ls,
+        const CompactListList<symmTensor>& quadSigma,
+        const fvMesh& mesh,
+        const dimensionSet& dims = dimPressure
     );
 
     //- Surface integration of sigma using quadrature points and their weights
@@ -57,6 +81,22 @@ namespace hofvc
     tmp<surfaceVectorField> surfaceIntegrate
     (
         const CompactListList<symmTensor>& quadSigma,
+        const fvMesh& mesh
+    );
+
+    //- Surface integration of the first Piola-Kirchhoff stress using the
+    //  quadrature points and weights of the given least squares scheme
+    //  The Cauchy stress and the displacement gradient at the quadrature points
+    //  are given, and the integration results with the nominal traction, i.e.
+    //  the force per unit undeformed area
+    //  Unlike the Cauchy version, this has no dims argument, because the
+    //  first Piola-Kirchhoff stress is used only by solids, so the traction is
+    //  always in dimPressure
+    tmp<surfaceVectorField> surfaceIntegrate
+    (
+        const leastSquaresScheme& ls,
+        const CompactListList<symmTensor>& quadSigma,
+        const CompactListList<tensor>& quadGradD,
         const fvMesh& mesh
     );
 
@@ -72,7 +112,40 @@ namespace hofvc
         const fvMesh& mesh
     );
 
+    //- Cell average of the reconstructed acceleration, for the inertia term
+    //  (per unit volume), using the given least squares scheme.
+    //  The d2dt2Schemes scheme gives the acceleration of the cell values,
+    //  which is then averaged over each cell with the cell polynomial.
+    //  The time scheme and the reconstruction are both weighted sums with
+    //  constant weights, so this equals the time scheme applied to the cell
+    //  averages of the displacement, at any order, on a fixed mesh. With
+    //  cell-average unknowns (k-exact) the acceleration is returned unchanged
     tmp<volVectorField> d2dt2
+    (
+        const leastSquaresScheme& ls,
+        const volVectorField& D
+    );
+
+    //- As above, using the displacement least squares scheme of the solid
+    //  model. The cell-centre acceleration would limit the inertia term to
+    //  second order in space for point-value reconstructions
+    tmp<volVectorField> d2dt2
+    (
+        const volVectorField& D
+    );
+
+    //- Cell average of the reconstructed velocity, for the damping term
+    //  (per unit volume), using the given least squares scheme; the ddtSchemes
+    //  scheme gives the velocity of the cell values
+    tmp<volVectorField> ddt
+    (
+        const leastSquaresScheme& ls,
+        const volVectorField& D
+    );
+
+    //- As above, using the displacement least squares scheme of the solid
+    //  model
+    tmp<volVectorField> ddt
     (
         const volVectorField& D
     );

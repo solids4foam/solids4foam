@@ -5,6 +5,11 @@ IFS=$'\n\t'
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REGRESSION_ROOT="${SCRIPT_DIR}/regressionTests"
 CASE_DIR="${REGRESSION_ROOT}/main"
+SOLIDS4FOAM_SCRIPTS="${SCRIPT_DIR}/../../../../applications/scripts/solids4FoamScripts.sh"
+
+if [[ -f "${SOLIDS4FOAM_SCRIPTS}" ]]; then
+    source "${SOLIDS4FOAM_SCRIPTS}"
+fi
 
 # ============================================================
 # slabCooling regression test
@@ -15,8 +20,10 @@ CASE_DIR="${REGRESSION_ROOT}/main"
 # Regression tolerances
 # ------------------------------------------------------------
 
-# Stress should be ~0 (numerical noise only)
-SIGMA_MAX=1e3      # Pa
+# Stress should be ~0 (numerical noise only): 576 Pa on OpenFOAM.com v2412 and
+# OpenFOAM.org 9 and 698 Pa on foam-extend 4.1, with the leastSquaresS4f
+# gradient for D
+SIGMA_MAX=1.1e3    # Pa
 
 # Strain should be O(1e-8)
 EPS_MIN=1e-9
@@ -29,16 +36,18 @@ EPS_MAX=1e-7
 SOLVER_LOGFILE="log.solids4Foam"
 ALLRUN_LOGFILE="log.Allrun"
 
-variant="openfoamcom"
-if [[ -n "${FOAMEXTEND:-}" || "${WM_PROJECT_VERSION:-}" == "4.1" ]]; then
-    variant="foamextend"
-elif [[ "${WM_PROJECT_VERSION:-}" != *"v"* ]]; then
-    variant="openfoamorg"
-fi
-
-if [[ "${variant}" != "openfoamcom" ]]; then
-    SIGMA_MAX=1.05e3
-fi
+# The final D, as the max and mean component magnitude of its internal values
+# as written. thermoMechanicalLaw is a composite: it owns a sub-law, delegates
+# to it, and subtracts the thermal term, and the framework reproduced the
+# removed legacy mechanicalModel's D field exactly, in every figure written, on
+# every fork (mcl-stage8-coverage, c3a92b3d). They were re-recorded when the
+# gradient scheme changed from pointCellsLeastSquares to leastSquaresS4f for D
+# (#572), which moved the max by 3e-3 (0.0484734 before). These are
+# OpenFOAM.com v2412's, the same as OpenFOAM.org 9's; foam-extend 4.1 gives a
+# max 7.4e-4 larger, and the tolerance, 2e-3 of the largest value, covers that
+REF_D_MAX=0.0483273
+REF_D_MEAN=0.0120251053114136
+REF_D_REL_TOL=2e-3
 
 echo "============================================================"
 echo "slabCooling regression test"
@@ -67,6 +76,30 @@ prepare_case() {
 prepare_case
 ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
 ( cd "${CASE_DIR}" && ./Allrun > "${ALLRUN_LOGFILE}" 2>&1 )
+
+check_against_reference() {
+    if ! grep -q "Selecting mechanical constitutive law" \
+        "${CASE_DIR}/${SOLVER_LOGFILE}"
+    then
+        echo "FAIL: the case constructed no mechanical constitutive law"
+        return 1
+    fi
+
+    local t end_time
+    t=$(solids4Foam::latestTime "${CASE_DIR}")
+    end_time=$(sed -n 's/^endTime[[:space:]]*\([^;]*\);.*/\1/p' \
+        "${CASE_DIR}/system/controlDict")
+
+    if [[ -z "${t}" || -z "${end_time}" ]] \
+        || ! awk "BEGIN {exit !((${t} - ${end_time})^2 <= 1e-20)}"
+    then
+        echo "FAIL: the case stopped at '${t}', not at the end time '${end_time}'"
+        return 1
+    fi
+
+    solids4Foam::checkFieldNorms "D" "${CASE_DIR}/${t}/D" \
+        "${REF_D_MAX}" "${REF_D_MEAN}" "${REF_D_REL_TOL}"
+}
 
 # ------------------------------------------------------------
 # Extract helpers
@@ -125,7 +158,10 @@ else
     failures=$((failures + 1))
 fi
 
-# Clean case again
+if ! check_against_reference; then
+    failures=$((failures + 1))
+fi
+
 ( cd "${CASE_DIR}" && ./Allclean > /dev/null 2>&1 ) || true
 
 # ------------------------------------------------------------

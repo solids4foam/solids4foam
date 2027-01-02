@@ -47,7 +47,8 @@ transformPoints -scale "(0.001 0.001 0.001)" >& log.transformPoints
 
 # Create patches
 solids4Foam::runApplication autoPatch 45 -overwrite
-solids4Foam::runApplication createPatch -overwrite
+solids4Foam::runApplication createPatch \
+    $(solids4Foam::createPatchOptions) -overwrite
 solids4Foam::runApplication splitPatch -overwrite
 
 # Create cell zones needed by the mechanical law

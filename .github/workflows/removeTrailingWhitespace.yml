@@ -3,12 +3,20 @@ name: Check for trailing whitespace
 
 on:
   push:
-    branches:
-      - '**'
+    branches: [development, master]
   pull_request:
     branches:
       - '**'
   workflow_dispatch:
+
+# A new push to a pull request cancels the run for the previous push
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The GITHUB_TOKEN is only needed to read the repository
+permissions:
+  contents: read
 
 jobs:
   check-whitespace:

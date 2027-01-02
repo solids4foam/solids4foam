@@ -17,7 +17,6 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-//solidModel     weakThermalLinearGeometry;
 solidModel     thermalLinearGeometry;
 //solidModel     linearGeometryTotalDisplacement;
 
@@ -26,11 +25,8 @@ solidModel     thermalLinearGeometry;
     // Maximum number of correctors
     nCorrectors     10000;
 
-    // Solution tolerance
-    solutionTolerance 1e-8;
-
-    // Alternative solution tolerance
-    alternativeTolerance 1e-8;
+    // Relative residual tolerance
+    rTol            1e-8;
 
     // Write frequency for the residuals
     infoFrequency  100;

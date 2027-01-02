@@ -2,7 +2,7 @@
 sort: 1
 ---
 
-# Tutorial: `longWall`
+# Stretching a long wall: `longWall`
 
 Prepared by Iago Lessa de Oliveira
 

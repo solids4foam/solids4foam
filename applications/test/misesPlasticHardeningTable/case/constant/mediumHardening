@@ -1,0 +1,6 @@
+// Yield stress against equivalent plastic strain: a slope of 300 GPa, a little
+// steeper than the elastic response, over a range that starts past zero
+(
+    ( 0.002 400e6 )
+    ( 0.003 700e6 )
+)

@@ -1,0 +1,101 @@
+--- a/src/foam/fields/GeometricFields/GeometricField/GeometricField.C
++++ b/src/foam/fields/GeometricFields/GeometricField/GeometricField.C
+@@ -20,6 +20,11 @@
+
+     You should have received a copy of the GNU General Public License
+     along with foam-extend.  If not, see <http://www.gnu.org/licenses/>.
++
++Modified by solids4foam
++    storeOldTimes() updates the time index only when it stores the old time, so
++    a missing old-old time level can be detected.
++    See optionalFixes/README.md in solids4foam.
+
+ \*---------------------------------------------------------------------------*/
+
+@@ -753,10 +758,13 @@
+     )
+     {
+         storeOldTime();
++
++        // Correct time index.
++        timeIndex_ = this->time().timeIndex();
+     }
+
+-    // Correct time index.  Bug fix, Zeljko Tukovic 14/Jun/2010
+-    timeIndex_ = this->time().timeIndex();
++    // // Correct time index.  Bug fix, Zeljko Tukovic 14/Jun/2010
++    // timeIndex_ = this->time().timeIndex();
+ }
+
+ // Store old-time field
+--- a/src/foam/meshes/pointMesh/pointBoundaryMesh/pointBoundaryMesh.C
++++ b/src/foam/meshes/pointMesh/pointBoundaryMesh/pointBoundaryMesh.C
+@@ -21,6 +21,11 @@
+     You should have received a copy of the GNU General Public License
+     along with foam-extend.  If not, see <http://www.gnu.org/licenses/>.
+
++Modified by solids4foam
++    updateMesh() keeps the existing patches, as clearing them invalidates the
++    boundaries of all point fields after a topological change.
++    See optionalFixes/README.md in solids4foam.
++
+ \*---------------------------------------------------------------------------*/
+
+ #include "pointBoundaryMesh.H"
+@@ -111,33 +116,35 @@
+     const polyMesh& pMesh
+ )
+ {
+-    const polyBoundaryMesh& pBoundary = pMesh.boundaryMesh();
++    // const polyBoundaryMesh& pBoundary = pMesh.boundaryMesh();
+     pointPatchList& patches = *this;
+
++    // PC: clearing the boundary will invalidate the boundary of all point
++    // fields
+     // 21.1.19 HR : Patches need to be recreated in PLB
+-    patches.clear();
+-    patches.setSize(pBoundary.size());
++    // patches.clear();
++    // patches.setSize(pBoundary.size());
+
+-    forAll(patches, patchI)
+-    {
+-        patches.set
+-        (
+-            patchI,
+-            facePointPatch::New(pBoundary[patchI], *this).ptr()
+-        );
+-    }
++    // forAll(patches, patchI)
++    // {
++    //     patches.set
++    //     (
++    //         patchI,
++    //         facePointPatch::New(pBoundary[patchI], *this).ptr()
++    //     );
++    // }
+
+-    // Add the globalPointPatch
+-    if(pMesh.globalData().nGlobalPoints())
+-    {
+-        patches.setSize(pBoundary.size() + 1);
++    // // Add the globalPointPatch
++    // if(pMesh.globalData().nGlobalPoints())
++    // {
++    //     patches.setSize(pBoundary.size() + 1);
+
+-        patches.set
+-        (
+-            patches.size() - 1,
+-            new globalPointPatch(*this, patches.size() - 1)
+-        );
+-    }
++    //     patches.set
++    //     (
++    //         patches.size() - 1,
++    //         new globalPointPatch(*this, patches.size() - 1)
++    //     );
++    // }
+
+     forAll(patches, patchi)
+     {

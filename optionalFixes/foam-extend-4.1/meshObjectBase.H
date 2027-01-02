@@ -1,19 +1,31 @@
 /*---------------------------------------------------------------------------*\
+  =========                 |
+  \\      /  F ield         | foam-extend: Open Source CFD
+   \\    /   O peration     | Version:     4.1
+    \\  /    A nd           | Web:         http://www.foam-extend.org
+     \\/     M anipulation  | For copyright notice see file Copyright
+-------------------------------------------------------------------------------
 License
-    This file is part of solids4foam.
+    This file is part of foam-extend.
 
-    solids4foam is free software: you can redistribute it and/or modify it
+    foam-extend is free software: you can redistribute it and/or modify it
     under the terms of the GNU General Public License as published by the
     Free Software Foundation, either version 3 of the License, or (at your
     option) any later version.
 
-    solids4foam is distributed in the hope that it will be useful, but
+    foam-extend is distributed in the hope that it will be useful, but
     WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
     General Public License for more details.
 
     You should have received a copy of the GNU General Public License
-    along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
+    along with foam-extend.  If not, see <http://www.gnu.org/licenses/>.
+
+Modified by solids4foam
+    allDelete() does not delete the mesh objects, as polyMesh::clearGeom() of
+    the foam-extend v4.1 release calls it at every change of the mesh topology,
+    while the solid model and its point fields still refer to the pointMesh.
+    See optionalFixes/README.md in solids4foam.
 
 Class
     meshObjectBase
@@ -21,8 +33,6 @@ Class
 Description
     Abstract base-class for dynamic mesh objects used to automate
     their allocation to the mesh database and mesh-related updates
-
-    This is a modified version of meshObjectBase.C from foam-extend-4.1.
 
 SourceFiles
     meshObjectBase.C
@@ -166,9 +176,7 @@ public:
                     Info << "Deleting object " << obj.type() << endl;
                 }
 
-                // In foam-extend-4.0, this was within the if scope above but
-                // when placed here it causes mesh objects to be freed twice,
-                // giving a segmentation fault at the end of a run
+                // Not deleted: see the note in the header
                 // obj.deleteObject();
             }
         }

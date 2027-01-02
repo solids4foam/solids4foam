@@ -1,0 +1,60 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volScalarField;
+    location    "0";
+    object      p;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dimensions      [0 2 -2 0 0 0 0];
+
+internalField   uniform 0;
+
+// The exact normal gradient of p = (1 - exp(2 lambda x))/2 for Re = 40. It is
+// uniform on each patch, as p depends on x only. The high-order residual
+// takes the boundary pressure from the owner cell reconstruction and does not
+// use these gradients; the second-order residual does
+boundaryField
+{
+    left
+    {
+        type            fixedGradientCorrected;
+        gradient        uniform -2.52643035248779;
+    }
+
+    right
+    {
+        type            fixedGradientCorrected;
+        gradient        uniform 0.140238006412097;
+    }
+
+    bottom
+    {
+        type            fixedGradientCorrected;
+        gradient        uniform 0;
+    }
+
+    top
+    {
+        type            fixedGradientCorrected;
+        gradient        uniform 0;
+    }
+
+    frontAndBack
+    {
+        type            empty;
+    }
+}
+
+// ************************************************************************* //

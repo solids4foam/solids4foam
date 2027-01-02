@@ -1,0 +1,34 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      solidProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+solidModel     linearGeometryTotalDisplacement;
+
+linearGeometryTotalDisplacementCoeffs
+{
+    // Predict the displacement at the start of a new time step
+    predictor yes;
+
+    // Newton-Krylov solution with PETSc SNES: the residual is evaluated
+    // matrix-free, including the plastic return mapping, and the compact
+    // approximate Jacobian only preconditions it. The PETSc options are in
+    // system/fvSolution.petscSnes
+    solutionAlgorithm PETScSNES;
+}
+
+// ************************************************************************* //
