@@ -23,6 +23,7 @@ License
 #include "fvMatrices.H"
 #include "addToRunTimeSelectionTable.H"
 #include "solidTractionFvPatchVectorField.H"
+#include "solidSpringDashpotFvPatchVectorField.H"
 #include "fixedDisplacementFvPatchVectorField.H"
 #include "fixedDisplacementZeroShearFvPatchVectorField.H"
 #include "normalDisplacementZeroShearFvPatchVectorField.H"
@@ -397,6 +398,10 @@ void nonLinGeomTotalLagVelocitySolid::enforceTractionBoundaries
     const surfaceScalarField& magSfCurrent
 ) const
 {
+    // Displacement at the new time for the high-order spring traction, made
+    // once, for the first patch that needs it
+    tmp<volVectorField> tDI;
+
     // Enforce traction conditions
     forAll(D.boundaryField(), patchI)
     {
@@ -499,6 +504,87 @@ void nonLinGeomTotalLagVelocitySolid::enforceTractionBoundaries
             else
             {
                 forceP = totalTraction*magSfCurrent.boundaryField()[patchI];
+            }
+        }
+        else if
+        (
+            isA<solidSpringDashpotFvPatchVectorField>
+            (
+                D.boundaryField()[patchI]
+            )
+        )
+        {
+            // As in nonLinGeomTotalLagTotalDispSolid, but with the
+            // displacement at the new time given by the velocity, DImplicit,
+            // as D holds a predicted value during the solve
+            const solidSpringDashpotFvPatchVectorField& springPatch =
+                refCast<const solidSpringDashpotFvPatchVectorField>
+                (
+                    D.boundaryField()[patchI]
+                );
+            const scalarField& magSfCurrentPatch =
+                magSfCurrent.boundaryField()[patchI];
+            const vectorField& nPatch = nCurrent.boundaryField()[patchI];
+
+            if (highOrderResidual())
+            {
+                auto& faceQuadWeights = compactListListCRef
+                (
+                    displacementLeastSquares().quadrature().faceQuadWeights()
+                );
+                auto& faceGradD = compactListListCRef(gradDQuad());
+
+                if (!tDI.valid())
+                {
+                    tDI = DImplicitWithDBoundaries();
+                }
+
+                autoPtr<CompactListList<vector>> springTractionPtr
+                (
+                    springPatch.springDashpotTractionQuadrature(tDI())
+                );
+                auto& springTraction =
+                    compactListListCRef(springTractionPtr());
+
+                const vectorField& addedTraction = springPatch.traction();
+                const scalarField& pressure = springPatch.pressure();
+                const vectorField nRef(mesh().boundary()[patchI].nf());
+                const label start = mesh().boundaryMesh()[patchI].start();
+
+                forAll(forceP, faceI)
+                {
+                    const label faceID = start + faceI;
+
+                    forceP[faceI] =
+                       -pressure[faceI]*nPatch[faceI]*magSfCurrentPatch[faceI];
+
+                    forAll(faceQuadWeights[faceID], pointI)
+                    {
+                        const tensor F(I + faceGradD[faceID][pointI].T());
+                        const vector areaMap(cof(F) & nRef[faceI]);
+
+                        forceP[faceI] +=
+                            faceQuadWeights[faceID][pointI]
+                           *(
+                                springTraction[faceI][pointI]
+                              + mag(areaMap)*addedTraction[faceI]
+                            );
+                    }
+                }
+            }
+            else
+            {
+                forceP =
+                    magSfCurrentPatch
+                   *springPatch.springDashpotTraction
+                    (
+                        DImplicit_.boundaryField()
+                        [
+                            patchI
+                        ].patchInternalField()(),
+                        nPatch,
+                        D.mesh().boundary()[patchI].magSf()/magSfCurrentPatch
+                    );
             }
         }
         else if
@@ -1081,6 +1167,19 @@ void nonLinGeomTotalLagVelocitySolid::updateDisplacement()
 
     correctStress();
 
+    // solidSpringDashpot builds its boundary value from the stress, so
+    // evaluate it again with that of the converged displacement. The residual
+    // does not use this value; the output and pointD do
+    forAll(D().boundaryField(), patchI)
+    {
+        fvPatchVectorField& DP = boundaryFieldRef(D())[patchI];
+
+        if (isA<solidSpringDashpotFvPatchVectorField>(DP))
+        {
+            DP.evaluate();
+        }
+    }
+
     // Increments of the time step, as in the displacement-based models
     DD() = D() - D().oldTime();
     gradDD() = gradD() - gradD().oldTime();
@@ -1389,6 +1488,44 @@ label nonLinGeomTotalLagVelocitySolid::formJacobian
     {
         // Implicit, so that the damping enters the Jacobian coefficients
         approxJ -= fvm::Sp(dampingCoeff()*rho(), U);
+    }
+
+    // solidSpringDashpot acts through the traction of the residual and not
+    // through a boundary condition of U, so its stiffness is added here, with
+    // the cell-to-face stiffness in series. Without it, the matrix of a body
+    // that is held by springs only is close to singular when the inertia is
+    // small. The mean of the three directions is used, as the matrix has one
+    // diagonal coefficient for them
+    forAll(D().boundaryField(), patchI)
+    {
+        if
+        (
+            isA<solidSpringDashpotFvPatchVectorField>
+            (
+                D().boundaryField()[patchI]
+            )
+        )
+        {
+            const solidSpringDashpotFvPatchVectorField& springPatch =
+                refCast<const solidSpringDashpotFvPatchVectorField>
+                (
+                    D().boundaryField()[patchI]
+                );
+            const fvPatch& patch = springPatch.patch();
+            const labelList& faceCells = patch.faceCells();
+            const scalarField springCoeff
+            (
+                (tr(springPatch.valueFraction())/3.0)
+               *impK_.boundaryField()[patchI]
+               *patch.deltaCoeffs()*patch.magSf()
+               *DImplicitVelocityCoeff().value()
+            );
+
+            forAll(springCoeff, faceI)
+            {
+                approxJ.diag()[faceCells[faceI]] -= springCoeff[faceI];
+            }
+        }
     }
 
     // Optional: under-relaxation of the linear system

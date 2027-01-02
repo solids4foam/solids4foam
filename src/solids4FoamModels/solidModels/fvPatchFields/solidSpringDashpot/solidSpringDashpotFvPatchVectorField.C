@@ -24,6 +24,7 @@ License
 #include "lookupSolidModel.H"
 #include "linGeomTotalDispSolid.H"
 #include "nonLinGeomTotalLagTotalDispSolid.H"
+#include "linGeomVelocitySolid.H"
 #include "compatibilityFunctions.H"
 #include "IStringStream.H"
 #include "patchCorrectionVectors.H"
@@ -288,6 +289,20 @@ tmp<vectorField> solidSpringDashpotFvPatchVectorField::springDashpotTraction
     const scalarField& areaRatio
 ) const
 {
+    return springDashpotTraction
+    (
+        patchInternalField()(), nPressure, areaRatio
+    );
+}
+
+
+tmp<vectorField> solidSpringDashpotFvPatchVectorField::springDashpotTraction
+(
+    const vectorField& DCell,
+    const vectorField& nPressure,
+    const scalarField& areaRatio
+) const
+{
     const vectorField n(patch().nf());
     const scalar rDeltaT = 1.0/db().time().deltaTValue();
 
@@ -309,7 +324,7 @@ tmp<vectorField> solidSpringDashpotFvPatchVectorField::springDashpotTraction
     );
     const vectorField DP
     (
-        patchInternalField() + (k & gradDP) + (n & gradDP)/deltaCoeffs
+        DCell + (k & gradDP) + (n & gradDP)/deltaCoeffs
     );
 
     // The old-time gradient is reconstructed here, once per time step, rather
@@ -384,12 +399,22 @@ tmp<vectorField> solidSpringDashpotFvPatchVectorField::springDashpotTraction
 autoPtr<CompactListList<vector>>
 solidSpringDashpotFvPatchVectorField::springDashpotTractionQuadrature() const
 {
+    return springDashpotTractionQuadrature
+    (
+        db().lookupObject<volVectorField>(internalFieldName(*this))
+    );
+}
+
+
+autoPtr<CompactListList<vector>>
+solidSpringDashpotFvPatchVectorField::springDashpotTractionQuadrature
+(
+    const volVectorField& D
+) const
+{
     const solidModel& solMod = lookupSolidModel(patch().boundaryMesh().mesh());
     const leastSquaresScheme& scheme = solMod.displacementLeastSquares();
     const label patchID = patch().index();
-
-    const volVectorField& D =
-        db().lookupObject<volVectorField>(internalFieldName(*this));
 
     // Both time levels are evaluated from the cell polynomials, so the
     // traction is a function of the cell unknowns only and the dashpot
@@ -408,7 +433,14 @@ solidSpringDashpotFvPatchVectorField::springDashpotTractionQuadrature() const
     )
     {
         DoldQuadPtr_ =
-            scheme.extrapolatedPatchFaceQuadValues(D.oldTime(), patchID);
+            scheme.extrapolatedPatchFaceQuadValues
+            (
+                db().lookupObject<volVectorField>
+                (
+                    internalFieldName(*this)
+                ).oldTime(),
+                patchID
+            );
         DoldQuadTimeIndex_ = db().time().timeIndex();
     }
 
@@ -517,12 +549,15 @@ void solidSpringDashpotFvPatchVectorField::updateCoeffs()
     (
         !isA<solidModels::linGeomTotalDispSolid>(solMod)
      && !isA<solidModels::nonLinGeomTotalLagTotalDispSolid>(solMod)
+     && !isA<solidModels::nonLinGeomTotalLagVelocitySolid>(solMod)
     )
     {
         FatalErrorIn("solidSpringDashpotFvPatchVectorField::updateCoeffs()")
             << "solidSpringDashpot is supported only by the "
-            << solidModels::linGeomTotalDispSolid::typeName << " and "
-            << solidModels::nonLinGeomTotalLagTotalDispSolid::typeName
+            << solidModels::linGeomTotalDispSolid::typeName << ", "
+            << solidModels::nonLinGeomTotalLagTotalDispSolid::typeName << ", "
+            << solidModels::nonLinGeomTotalLagVelocitySolid::typeName << " and "
+            << solidModels::linGeomVelocitySolid::typeName
             << " solid models, not by " << solMod.type() << " (patch "
             << patch().name() << ")" << exit(FatalError);
     }
@@ -537,19 +572,24 @@ void solidSpringDashpotFvPatchVectorField::updateCoeffs()
             << patch().name() << ")" << exit(FatalError);
     }
 
-    // Only the total Lagrangian model integrates the traction at the face
-    // quadrature points (springDashpotTractionQuadrature)
+    // Only the total Lagrangian models integrate the traction at the face
+    // quadrature points (springDashpotTractionQuadrature). The linear velocity
+    // model, which derives from the total Lagrangian one, refuses the
+    // high-order residual itself
     if
     (
         solMod.highOrderResidual()
      && !isA<solidModels::nonLinGeomTotalLagTotalDispSolid>(solMod)
+     && !isA<solidModels::nonLinGeomTotalLagVelocitySolid>(solMod)
     )
     {
         FatalErrorIn("solidSpringDashpotFvPatchVectorField::updateCoeffs()")
             << "solidSpringDashpot supports the high-order residual of the "
             << "PETSc SNES algorithm only with the "
             << solidModels::nonLinGeomTotalLagTotalDispSolid::typeName
-            << " solid model, not with " << solMod.type() << " (patch "
+            << " and "
+            << solidModels::nonLinGeomTotalLagVelocitySolid::typeName
+            << " solid models, not with " << solMod.type() << " (patch "
             << patch().name() << ")" << exit(FatalError);
     }
 

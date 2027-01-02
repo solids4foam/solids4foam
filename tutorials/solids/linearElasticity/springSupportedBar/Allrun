@@ -6,8 +6,8 @@ IFS=$'\n\t'
 # Usage:
 #   ./Allrun [option]
 # where option is a directory of caseOptions: linearGeometry (default),
-# totalLagrangian, dashpot, dashpotTraction, totalLagrangianHighOrder or
-# totalLagrangianHighOrderNonuniform
+# totalLagrangian, dashpot, dashpotTraction, totalLagrangianHighOrder,
+# totalLagrangianHighOrderNonuniform, velocity or velocityHighOrder
 # -------------------------------------------------------------------------
 
 export DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH:-}"
@@ -25,13 +25,18 @@ if [[ ! -d "caseOptions/${OPTION}" ]]; then
     exit 1
 fi
 
-# The high-order residual uses PETSc SNES
-if [[ "${OPTION}" == totalLagrangianHighOrder* ]]; then
+# The high-order residual and the velocity models use PETSc SNES
+if [[ "${OPTION}" == totalLagrangianHighOrder* || "${OPTION}" == velocity* ]]
+then
     solids4Foam::requirePetscOrExitSilently
     solids4Foam::caseDoesNotRunWithFoamExtend
 fi
 
 echo "Using the ${OPTION} case"
+# Only the velocity options have schemes and a velocity of their own, so those
+# of an earlier run of another option are removed first
+cp caseOptions/linearGeometry/system/fvSchemes system/
+\rm -f 0/U
 cp -a "caseOptions/${OPTION}/." .
 
 # A mesh left by the other variant carries that variant's patch types, which

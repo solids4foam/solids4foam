@@ -777,6 +777,13 @@ release. For complete commit-level details and contributor information, see the
   linear geometry, are still refused. The `springSupportedBar` tutorial gains
   `totalLagrangianHighOrder` and `totalLagrangianHighOrderNonuniform` cases,
   checked against exact solutions in serial and on 2 processors.
+- `solidSpringDashpot` supports the solid models that solve for the velocity,
+  `nonLinearGeometryTotalLagrangianVelocity`, also with the high-order
+  residual, and `linearGeometryVelocity`, so it can be used with the
+  quasi-monolithic fluid-solid coupling. These models stopped with an error
+  before. The `springSupportedBar` tutorial gains `velocity` and
+  `velocityHighOrder` cases, checked against exact solutions in serial, on 2
+  processors and after a restart.
 - `solidSpringDashpot`, a spring-dashpot (Robin) displacement boundary
   condition for elastic supports such as the pericardium or perivascular
   tissue: the traction is proportional to the displacement and the velocity,
