@@ -74,8 +74,10 @@ jobs:
 
           # The script rewrites a file whose header differs from the expected
           # one, or that has trailing whitespace, and then exits with 1; it
-          # exits with 0 when the file is unchanged. Every file is checked,
-          # and the step fails if any was rewritten, showing the change
+          # exits with 0 when the file is unchanged, and with 2, without a
+          # change, when it would have to remove a copyright notice. Every file
+          # is checked, and the step fails if any was not as expected, showing
+          # the change
           chmod +x ./applications/scripts/solids4FoamChangeCopyright.sh
           failed=0
           while IFS= read -r -d '' file; do
@@ -91,7 +93,8 @@ jobs:
                   echo "::error file=${file}::The header is not the" \
                       "expected one, or a line ends in whitespace; run" \
                       "applications/scripts/solids4FoamChangeCopyright.sh" \
-                      "on it"
+                      "on it. Never remove a copyright notice: see \"Code" \
+                      "from other projects\" in CONTRIBUTING.md"
                   git --no-pager diff -- "${file}" || true
                   failed=1
               fi

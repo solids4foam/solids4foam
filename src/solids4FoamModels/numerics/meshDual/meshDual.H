@@ -30,6 +30,13 @@ Author
 SourceFiles
     meshDual.C
 
+Partly based on
+    applications/utilities/mesh/conversion/polyDualMesh/polyDualMeshApp.C
+    of foam-extend-4.1, whose header says:
+        For copyright notice see file Copyright
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef meshDual_H

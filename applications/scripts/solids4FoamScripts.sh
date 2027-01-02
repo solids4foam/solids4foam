@@ -13,8 +13,29 @@
 #     Philip Cardiff, UCD
 #
 # License
-#     GNU Lesser General Public License, version 3.
-#     https://www.gnu.org/licenses/lgpl-3.0.en.html
+#     This file is part of solids4foam.
+#
+#     solids4foam is free software: you can redistribute it and/or modify it
+#     under the terms of the GNU General Public License as published by the
+#     Free Software Foundation, either version 3 of the License, or (at your
+#     option) any later version.
+#
+#     solids4foam is distributed in the hope that it will be useful, but
+#     WITHOUT ANY WARRANTY; without even the implied warranty of
+#     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+#     General Public License for more details.
+#
+#     You should have received a copy of the GNU General Public License
+#     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
+#
+# Partly based on
+#     bin/tools/RunFunctions
+#     of OpenFOAM-v2012 (runApplication, runParallel and
+#     getNumberOfProcessors), whose header says:
+#         Copyright (C) 2011-2016 OpenFOAM Foundation
+#         Copyright (C) 2015-2020 OpenCFD Ltd.
+#     It is distributed under the GNU General Public License, version 3 or
+#     (at your option) any later version.
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 
 # On macOS, ensure OpenFOAM libraries remain discoverable for child processes.
@@ -1897,35 +1918,43 @@ function solids4Foam::checkSnesRestart()
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # removeEmptyDirs
-#     Ported from preCICE toolbox
-#     Remove empty time directories that are generated when running FSI cases
-#     with preCICE
+#     Remove the time directories of the case, and of its processor
+#     directories, that hold none of the fields U, T, D, DD, pointD and
+#     pointDD, compressed or not. Running FSI cases with preCICE can leave such
+#     directories
 # Arguments:
 #     None
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 function solids4Foam::removeEmptyDirs()
 {
-    (
-        set -e -u
-        echo "Removing time directories without results"
+    local root="" timeDir="" field="" hasResults=""
+    local isTime='^[0-9]+([.][0-9]+)?(e[-+]?[0-9]+)?$'
 
-        for f in [0-9]* [0-9]*.[0-9]*; do
-            if ! [ -f "${f}/U" ] && ! [ -f "${f}/T" ] && ! [ -f "${f}/U.gz" ] && ! [ -f "${f}/T.gz" ] && ! [ -f "${f}/D" ] && ! [ -f "${f}/pointD" ] && ! [ -f "${f}/DD" ] && ! [ -f "${f}/pointDD" ] && ! [ -f "${f}/D.gz" ] && ! [ -f "${f}/pointD.gz" ] && ! [ -f "${f}/DD.gz" ] && ! [ -f "${f}/pointDD.gz" ]; then
-                rm -rfv "${f}"
-            fi
-        done
-        if [ -d processor0 ]; then
-            for d in processor*; do
-                cd "${d}"
-                for f in [0-9]* [0-9]*.[0-9]*; do
-                    if ! [ -f "${f}/U" ] && ! [ -f "${f}/T" ] && ! [ -f "${f}/U.gz" ] && ! [ -f "${f}/T.gz" ] && ! [ -f "${f}/D" ] && ! [ -f "${f}/pointD" ] && ! [ -f "${f}/DD" ] && ! [ -f "${f}/pointDD" ] && ! [ -f "${f}/D.gz" ] && ! [ -f "${f}/pointD.gz" ] && ! [ -f "${f}/DD.gz" ] && ! [ -f "${f}/pointDD.gz" ]; then
-                        rm -rfv "${f}"
+    echo "Removing time directories without results"
+
+    for root in . processor[0-9]*
+    do
+        for timeDir in "${root}"/[0-9]*
+        do
+            if [[ -d "${timeDir}" && "${timeDir##*/}" =~ ${isTime} ]]
+            then
+                hasResults=false
+                for field in U T D DD pointD pointDD
+                do
+                    if [[ -e "${timeDir}/${field}" \
+                       || -e "${timeDir}/${field}.gz" ]]
+                    then
+                        hasResults=true
                     fi
                 done
-                cd ..
-            done
-        fi
-    )
+
+                if [[ "${hasResults}" == false ]]
+                then
+                    rm -rfv "${timeDir}"
+                fi
+            fi
+        done
+    done
 }
 
 

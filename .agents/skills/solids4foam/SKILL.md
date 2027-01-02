@@ -144,9 +144,12 @@ criteria; section 6 applies only when making changes.
 - New C++ files use the solids4foam licence block ("This file is part of
   solids4foam"), not the OpenFOAM one. CI runs
   `applications/scripts/solids4FoamChangeCopyright.sh`, which rewrites
-  headers in place, on changed `.C`/`.H` files. `optionalFixes/` holds
-  upstream copies that keep their original headers. Do not change existing
-  copyright headers unless asked.
+  headers in place, on changed `.C`/`.H` files. It stops at a header with a
+  copyright notice, which must never be removed. Code based on another project
+  gets a `Based on` block that quotes the original notice: see "Code from
+  other projects" in `CONTRIBUTING.md`. `optionalFixes/` holds upstream copies
+  that keep their original headers. Do not change existing copyright headers
+  unless asked.
 
 ## 4) Cases, tutorials, tests and scripts
 

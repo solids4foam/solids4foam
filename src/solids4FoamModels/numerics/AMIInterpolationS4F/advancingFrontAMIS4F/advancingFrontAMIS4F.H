@@ -24,6 +24,16 @@ Description
 SourceFiles
     advancingFrontAMIS4F.C
 
+Based on
+    src/meshTools/AMIInterpolation/AMIInterpolation/advancingFrontAMI/
+        advancingFrontAMI.H
+    of OpenFOAM-v2012, whose header says:
+        Copyright (C) 2013-2016 OpenFOAM Foundation
+        Copyright (C) 2016-2020 OpenCFD Ltd.
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef advancingFrontAMIS4F_H

@@ -32,6 +32,15 @@ Description
     orientations (opposite normals).  The 'reverseTarget' flag can be used to
     reverse the orientation of the target patch.
 
+Based on
+    src/meshTools/AMIInterpolation/AMIInterpolation/AMIInterpolation.H
+    of OpenFOAM-v2012, whose header says:
+        Copyright (C) 2011-2017 OpenFOAM Foundation
+        Copyright (C) 2016-2020 OpenCFD Ltd.
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef AMIInterpolationS4F_H

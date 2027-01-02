@@ -15,6 +15,13 @@ License
     You should have received a copy of the GNU General Public License
     along with solids4foam.  If not, see <http://www.gnu.org/licenses/>.
 
+Partly based on
+    src/meshTools/AMIInterpolation/AMIInterpolation/AMIInterpolationI.H
+    of OpenFOAM-7, whose header says:
+        Copyright (C) 2011-2018 OpenFOAM Foundation
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+
 \*---------------------------------------------------------------------------*/
 
 #ifdef OPENFOAM_ORG

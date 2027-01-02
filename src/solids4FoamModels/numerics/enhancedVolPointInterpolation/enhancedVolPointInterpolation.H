@@ -38,6 +38,16 @@ SourceFiles
 Author
     Extension to gradient approach by Philip Cardiff based on the method above
 
+Based on
+    src/finiteVolume/interpolation/volPointInterpolation/
+        volPointInterpolation.H
+    of OpenFOAM-v2012, whose header says:
+        Copyright (C) 2011-2016 OpenFOAM Foundation
+        Copyright (C) 2016-2020 OpenCFD Ltd.
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef enhancedVolPointInterpolation_H

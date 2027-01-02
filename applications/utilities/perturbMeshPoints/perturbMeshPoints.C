@@ -47,6 +47,14 @@ Description
 Author
     Philip Cardiff, UCD.
 
+Partly based on
+    src/conversion/polyDualMesh/polyDualMesh.C
+    of OpenFOAM-v2312, whose header says:
+        Copyright (C) 2011-2016 OpenFOAM Foundation
+        Copyright (C) 2022 OpenCFD Ltd.
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+
 \*---------------------------------------------------------------------------*/
 
 #include "fvCFD.H"

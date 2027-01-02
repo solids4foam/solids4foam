@@ -85,6 +85,20 @@ We welcome ideas for new features! To suggest a feature:
   ([shellcheck](https://www.shellcheck.net/#),
   [markdownlint](https://dlaa.me/markdownlint/)).
 
+##### Code from other projects
+
+If a file is based on code from OpenFOAM, foam-extend or another project, keep
+the solids4foam header and add a `Based on` block to it. The block names the
+original file and the version, and quotes the original copyright lines; see
+`src/solids4FoamModels/numerics/AMIInterpolationS4F/AMIInterpolationS4F.C` for
+an example. The licence of the code must be compatible with GPL-3.0-or-later.
+
+CI checks the headers of changed `.C` and `.H` files with
+`applications/scripts/solids4FoamChangeCopyright.sh`. Run on a file with the
+OpenFOAM or foam-extend banner, the script replaces the header by the
+solids4foam one. If that header holds a copyright notice, the script stops and
+leaves the file as it is, and the header must be written by hand as above.
+
 #### Step 3: Commit Your Changes
 
 Write clear and descriptive commit messages and commit your changes. Reference

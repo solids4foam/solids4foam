@@ -38,6 +38,14 @@ SourceFiles
     newAMIInterpolationName.C
     newAMIInterpolationParallelOps.C
 
+Based on
+    src/meshTools/AMIInterpolation/AMIInterpolation/AMIInterpolation.H
+    of OpenFOAM-7, whose header says:
+        Copyright (C) 2011-2019 OpenFOAM Foundation
+    It is distributed under the GNU General Public License, version 3 or
+    (at your option) any later version.
+    It was modified for solids4foam.
+
 \*---------------------------------------------------------------------------*/
 
 #ifdef OPENFOAM_ORG
