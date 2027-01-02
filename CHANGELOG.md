@@ -388,6 +388,13 @@ release. For complete commit-level details and contributor information, see the
   `Test-highOrderGrad` use it instead of checking the scheme type. The
   high-order regression suites and the manufactured-solution tutorials run
   the new scheme as `highOrder-pointLeastSquares`.
+- Prestress (`prestress yes;`) with the high-order residual of the total
+  Lagrangian solid models, which stopped with an error before. The `Fpre` of a
+  face is interpolated linearly from the cells and constant over its quadrature
+  points, so it stays second-order accurate. It is still refused with more than
+  one material. The test `applications/test/highOrderPrestress` checks both
+  models against an exact solution, in serial, on 2 processors and after a
+  restart.
 - More than one material with the high-order face-quadrature discretisation,
   in `linearGeometryTotalDisplacement` and
   `nonLinearGeometryTotalLagrangianTotalDisplacement` (other solid models

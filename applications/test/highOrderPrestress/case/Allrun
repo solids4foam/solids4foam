@@ -1,0 +1,95 @@
+#!/bin/bash
+
+# Usage: ./Allrun [uniform|graded] [displacement|velocity] [nx] [parallel]
+#   uniform|graded           the prestress, see README.md
+#   displacement|velocity    the solid model
+#   nx                       number of cells along x
+
+# Source tutorial run functions
+. $WM_PROJECT_DIR/bin/tools/RunFunctions
+
+# Source solids4Foam scripts
+source solids4FoamScripts.sh
+
+prestress=${1:-uniform}
+model=${2:-displacement}
+nx=${3:-8}
+
+# The high-order residual uses PETSc SNES
+solids4Foam::requirePetscOrExitSilently
+solids4Foam::caseDoesNotRunWithFoamExtend
+
+cp "constant/solidProperties.${model}" constant/solidProperties
+sed "s/^nx .*/nx ${nx};/" system/blockMeshDict > system/blockMeshDict.tmp
+mv system/blockMeshDict.tmp system/blockMeshDict
+
+# Check case version is correct
+solids4Foam::convertCaseFormat .
+
+solids4Foam::runApplication blockMesh
+
+# The prestress at the cell centres and on the patches. blockMesh numbers the
+# cells along x first. A face of xMin or xMax takes the prestress at its
+# centre, and a face of the other patches, whose centre has the x of its owner
+# cell, that of the cell
+awk -v type="${prestress}" -v nx="${nx}" '
+    # The body is stress free in the configuration xi = X + D(X), where X is
+    # the position in the mesh. D = b x for the uniform and D = b x^2 for the
+    # graded prestress, so that Fpre = dX/dxi = inv(I + g ex), with
+    # g = dD/dx
+    function Fpre(x,    gx, gy, gz)
+    {
+        if (type == "uniform") { gx = -0.08; gy = 0.05; gz = -0.03 }
+        else { gx = -0.8*2*x; gy = 0.5*2*x; gz = -0.3*2*x }
+        return sprintf("(%.15g 0 0 %.15g 1 0 %.15g 0 1)", \
+            1/(1 + gx), -gy/(1 + gx), -gz/(1 + gx))
+    }
+    function cellX(c) { return 0.1*(c % nx + 0.5)/nx }
+
+    # The owner cell of every face
+    FNR == 1 { file++ }
+    file == 1 && $1 == "(" { inList = 1; next }
+    file == 1 && $1 == ")" { inList = 0 }
+    file == 1 && inList { owner[nFaces++] = $1 }
+
+    # The patches
+    file == 2 && $1 ~ /^[xyz](Min|Max)$/ { name = $1; names[nPatches++] = $1 }
+    file == 2 && $1 == "nFaces" { size[name] = $2 + 0 }
+    file == 2 && $1 == "startFace" { start[name] = $2 + 0 }
+
+    END {
+        print "FoamFile { version 2.0; format ascii;"
+        print "class volTensorField; object Fpre; }"
+        print "dimensions [0 0 0 0 0 0 0];"
+        print "internalField nonuniform List<tensor>"
+        print 16*nx
+        print "("
+        for (c = 0; c < 16*nx; c++) print Fpre(cellX(c))
+        print ");"
+        print "boundaryField"
+        print "{"
+        for (p = 0; p < nPatches; p++)
+        {
+            n = names[p]
+            print n " { type calculated; value nonuniform List<tensor>"
+            print size[n]
+            print "("
+            for (i = 0; i < size[n]; i++)
+            {
+                x = cellX(owner[start[n] + i])
+                if (n == "xMin") x = 0
+                if (n == "xMax") x = 0.1
+                print Fpre(x)
+            }
+            print "); }"
+        }
+        print "}"
+    }' constant/polyMesh/owner constant/polyMesh/boundary > 0/Fpre
+
+if [ "$4" = parallel ]
+then
+    solids4Foam::runApplication decomposePar
+    solids4Foam::runParallel solids4Foam
+else
+    solids4Foam::runApplication solids4Foam
+fi

@@ -425,9 +425,17 @@ by default), which holds for laws whose stress is a function of the total
 Laws with material directions list them through `stressFreeDirections()`, and
 the manager warns that they are taken in the stress-free configuration.
 
+With the high-order residual, each quadrature point of a face takes the `Fpre`
+of the face: the cell values interpolated linearly to the face, as in the
+second-order models, and constant over it. So the displacement is reconstructed
+with the chosen order, but `Fpre` is second-order accurate, and so is the
+solution where `Fpre` varies in space.
+
 Prestress is not supported, and is refused, for small-strain evaluations,
-flat-list evaluations on any topology but the cell-centred one, fourth-order
-tangents, `coupledPressureDisplacementSolid`, and topology changes.
+flat-list evaluations on any topology but the cell-centred one and the rows of
+the mesh faces, the high-order residual with more than one material,
+fourth-order tangents, `coupledPressureDisplacementSolid`, and topology
+changes.
 
 `Fpre` itself is produced outside the solver by the `updatePrestress` utility;
 see `applications/utilities/README.md`.
@@ -465,14 +473,17 @@ a tangent query has history to disturb), `viscoTube` (viscoelasticity),
 `LandEtAl2015/problem2` and `LandEtAl2015/problem3` (hyperelasticity).
 
 `Test-prestress` checks the `prestress` switch on a case mesh with
-finite-strain laws: that the prestressed volField, surfaceField and flat-list
-stress updates match a manager without prestress given the composed
-kinematics, that the order of composition is visible to that check, that each
-of the six composed fields, old times included, is the product with `Fpre`,
-and that the unsupported evaluations are refused. The scalar tangent of these
-laws is a material constant, so whether the scalar tangent update composes the
-kinematics is not tested. The test moves the case's own `Fpre` aside while it
-runs and puts it back after.
+finite-strain laws: that the prestressed volField, surfaceField, face
+quadrature and flat-list stress updates match a manager without prestress given
+the composed kinematics, that the order of composition is visible to that
+check, that each of the six composed fields, old times included, is the product
+with `Fpre`, and that the unsupported evaluations are refused. The scalar
+tangent of these laws is a material constant, so whether the scalar tangent
+update composes the kinematics is not tested. The test moves the case's own
+`Fpre` aside while it runs and puts it back after.
+`applications/test/highOrderPrestress` runs it, after checking both total
+Lagrangian models with the high-order residual and a prestress against an exact
+solution.
 
 Every solid model takes its stress and tangent from this framework, so every
 tutorial's regression test is runtime coverage of it as well.
