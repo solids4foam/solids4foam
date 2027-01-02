@@ -24,18 +24,20 @@ FoamFile
 //
 // The plasticity laws read constant/plasticStrainVsYieldStress, which has
 // more than two rows, so that the nonlinear hardening branch is the one run.
-// electroMechanicalLaw appears three times: with its tension ramped over a long time
+// electroMechanicalLaw appears four times: with its tension ramped over a long time
 // from zero, so that at time 0 the reference state is stress free and the
 // reference checks apply, and with the tension on from the start, so that the
 // objectivity check sees the active term; the reference checks, which assume
-// a stress-free reference, are off for that one. It appears a third time with
-// its tension tabulated in time (constant/activeTensionSeries, the
-// ArosticaEtAl2025 tutorials' set-up) over viscousHolzapfelOgden, so that the
-// objectivity check sees a nonzero tabulated tension on that law too. The two
-// plasticity laws give yieldBounds, the initial yield stress and the last of
-// the hardening table. linearElasticMohrCoulombPlastic appears with no
-// dilation, with associated flow and in between, as the regions of its return
-// mapping depend on the dilation angle
+// a stress-free reference, are off for that one, and referenceStress gives the
+// tension along the fibre instead. It appears a third time with its tension
+// read from a registered Ta field, and a fourth with its tension tabulated in
+// time (constant/activeTensionSeries, the ArosticaEtAl2025 tutorials' set-up)
+// over viscousHolzapfelOgden, so that the objectivity check sees a nonzero
+// tabulated tension on that law too. The two plasticity laws give yieldBounds,
+// the initial yield stress and the last of the hardening table.
+// linearElasticMohrCoulombPlastic appears with no dilation, with associated
+// flow and in between, as the regions of its return mapping depend on the
+// dilation angle
 
 linearElastic
 {
@@ -624,6 +626,12 @@ electroMechanicalLawActive
     isotropic       no;
     linear          no;
     referenceChecks no;
+    referenceStress (0 0 0 0 0 6e4);
+    fields
+    {
+        // Registered but not asked for, so the constant is used
+        Ta              Ta [1 -1 -2 0 0 0 0] 3e4;
+    }
     law
     {
         type            electroMechanicalLaw;
@@ -646,12 +654,44 @@ electroMechanicalLawActive
     }
 }
 
+electroMechanicalLawField
+{
+    finiteStrain    yes;
+    isotropic       no;
+    linear          no;
+    referenceChecks no;
+    referenceStress (0 0 0 0 0 3e4);
+    fields
+    {
+        Ta              Ta [1 -1 -2 0 0 0 0] 3e4;
+    }
+    law
+    {
+        type            electroMechanicalLaw;
+        rho             rho [1 -3 0 0 0 0 0] 1000;
+        uniformFibreField yes;
+        f0              (0 0 1);
+        passiveMechanicalLaw
+        {
+            type            GuccioneElastic;
+            k               k [1 -1 -2 0 0 0 0] 2e3;
+            cf              8.0;
+            ct              2.0;
+            cfs             4.0;
+            uniformFibreField yes;
+            f0              (0 0 1);
+            bulkModulus     bulkModulus [1 -1 -2 0 0 0 0] 16e6;
+        }
+    }
+}
+
 electroMechanicalLawSeries
 {
     finiteStrain    yes;
     isotropic       no;
     linear          no;
     referenceChecks no;
+    referenceStress (0 0 0 0 0 5e4);
     law
     {
         type            electroMechanicalLaw;

@@ -9,7 +9,8 @@ The laws, with the constants of the tutorials that use them, are listed in
 `constant/lawChecks`. For each, a fresh manager is built from a
 `mechanicalProperties` holding that one law, and the following are checked:
 
-1. The reference state, `F = I` or no strain, is stress free.
+1. The reference state, `F = I` or no strain, is stress free, or has the
+   stress given as `referenceStress`.
 2. The tangent at the reference state, by central differences of the
    stress, has major symmetry.
 3. For an isotropic law, the scalar tangent is `lambda + 2 mu` and the
@@ -26,9 +27,11 @@ The laws, with the constants of the tutorials that use them, are listed in
 
 Every law is also checked for a positive, finite stiffness and a nonzero
 stress under load, so a law that is never reached cannot pass by returning
-nothing. `electroMechanicalLaw` is listed twice, with its active tension off
-at the reference state and on from the start, so that the objectivity check
-sees the active term.
+nothing. `electroMechanicalLaw` is listed four times: with its active tension
+off at the reference state, and on from the start as a constant, from a
+registered `Ta` field and from a table. For the last three, `referenceStress`
+checks that the tension used is the one selected; the constant is used although
+a `Ta` field of another value is registered.
 
 Run it with:
 
