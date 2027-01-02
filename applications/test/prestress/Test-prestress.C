@@ -47,6 +47,9 @@ Description
          composes the kinematics; that is not tested.
       5. The surfaceField stress matches the plain manager's at Ff composed
          with Fpre interpolated to faces.
+      5a. The stress at the face quadrature points, in rows of the mesh faces
+         with a different deformation at each point, matches the plain
+         manager's at the kinematics composed with the Fpre of the face.
       6. The flat-list update on the cell-centred topology matches the
          volField update.
       7. The six fields the cell and face updates compose, F, F0, Finv,
@@ -54,7 +57,8 @@ Description
          values that differ from the current ones, and again after update()
          composes new values into the same fields.
       8. The guards fire: a small-strain update, a flat-list update on a
-         topology other than the cell-centred one, a fourth-order tangent,
+         topology other than the cell-centred one, rows of cells with more
+         than one point, a fourth-order tangent,
          a flat list of the wrong size, asking a manager without prestress
          for its Fpre, building a prestressed manager with a law that cannot
          be prestressed, reading an Fpre whose patches set their own values,
@@ -789,6 +793,98 @@ int main(int argc, char *argv[])
 
 
     // -------------------------------------------------------------------------
+    Info<< nl << "5a. Stress at the face quadrature points" << endl;
+
+    {
+        const surfaceTensorField Ff("Ff", fvc::interpolate(F));
+        const surfaceTensorField Fpref("FprefRef", fvc::interpolate(Fpre));
+
+        // Two points per face, and none on faces without a value (empty)
+        labelList sizes(mesh.nFaces(), 0);
+        List<tensor> faceF(mesh.nFaces(), tensor::I);
+        List<tensor> faceFpre(mesh.nFaces(), tensor::I);
+
+        forAll(Ff, faceI)
+        {
+            sizes[faceI] = 2;
+            faceF[faceI] = Ff[faceI];
+            faceFpre[faceI] = Fpref[faceI];
+        }
+
+        forAll(Ff.boundaryField(), patchI)
+        {
+            const label start = mesh.boundaryMesh()[patchI].start();
+
+            forAll(Ff.boundaryField()[patchI], i)
+            {
+                sizes[start + i] = 2;
+                faceF[start + i] = Ff.boundaryField()[patchI][i];
+                faceFpre[start + i] = Fpref.boundaryField()[patchI][i];
+            }
+        }
+
+        // The step and the composed kinematics, at the new and the old time
+        List<CompactListList<tensor>> Fq(4);
+        List<CompactListList<tensor>> Finvq(4);
+        List<CompactListList<scalar>> Jq(4);
+
+        for (label k = 0; k < 4; ++k)
+        {
+            Fq[k] = CompactListList<tensor>(sizes, tensor::I);
+            Finvq[k] = CompactListList<tensor>(sizes, tensor::I);
+            Jq[k] = CompactListList<scalar>(sizes, 1.0);
+        }
+
+        forAll(sizes, faceI)
+        {
+            for (label pointI = 0; pointI < sizes[faceI]; ++pointI)
+            {
+                for (label k = 0; k < 4; ++k)
+                {
+                    // A different deformation at each point and time
+                    const scalar s = 0.01*(pointI + 1) + 0.005*(k % 2);
+                    const tensor Fstep
+                    (
+                        faceF[faceI] + tensor(s, 2*s, 0, -s, 0, s, 0, 0, -s)
+                    );
+                    const tensor Fk
+                    (
+                        k < 2 ? Fstep : (Fstep & faceFpre[faceI])
+                    );
+
+                    Fq[k](faceI, pointI) = Fk;
+                    Finvq[k](faceI, pointI) = inv(Fk);
+                    Jq[k](faceI, pointI) = det(Fk);
+                }
+            }
+        }
+
+        CompactListList<symmTensor> sigmaPre(sizes, symmTensor::zero);
+        CompactListList<symmTensor> sigmaRef(sizes, symmTensor::zero);
+
+        pre.updateStressFiniteStrain
+        (
+            mechanicalConstitutiveLawManager::compactLayout::faces,
+            Fq[0], Fq[1], Finvq[0], Finvq[1], Jq[0], Jq[1], dt, sigmaPre
+        );
+
+        plain.updateStressFiniteStrain
+        (
+            mechanicalConstitutiveLawManager::compactLayout::faces,
+            Fq[2], Fq[3], Finvq[2], Finvq[3], Jq[2], Jq[3], dt, sigmaRef
+        );
+
+        reportError
+        (
+            "prestressed stress at the face quadrature points matches the "
+            "plain one at the Fpre of the face",
+            relativeDifference(sigmaPre.m(), sigmaRef.m()),
+            1e-10
+        );
+    }
+
+
+    // -------------------------------------------------------------------------
     Info<< nl << "6. Flat list on the cell-centred topology" << endl;
 
     const integrationPointTopology& cellTopo =
@@ -958,6 +1054,32 @@ int main(int argc, char *argv[])
                 );
             })
         );
+
+        {
+            const labelList cellRows(mesh.nCells(), 2);
+            const CompactListList<tensor> rowsF(cellRows, tensor::I);
+            const CompactListList<scalar> rowsJ(cellRows, 1.0);
+            CompactListList<symmTensor> rowsSigma(cellRows, symmTensor::zero);
+
+            report
+            (
+                "rows of cells are refused",
+                throwsFatalSaying
+                (
+                    "through the CompactListList stress update only",
+                    [&]()
+                    {
+                        pre.updateStressFiniteStrain
+                        (
+                            mechanicalConstitutiveLawManager::compactLayout
+                                ::cells,
+                            rowsF, rowsF, rowsF, rowsF, rowsJ, rowsJ, dt,
+                            rowsSigma
+                        );
+                    }
+                )
+            );
+        }
 
         List<mat66> tangent4(mesh.nCells());
         symmTensorField sigmaFlat(mesh.nCells(), symmTensor::zero);

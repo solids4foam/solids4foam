@@ -1,0 +1,36 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| solids4foam: solid mechanics and fluid-solid interaction simulations        |
+| Version:     v2.4                                                           |
+| Web:         https://solids4foam.github.io                                  |
+| Disclaimer:  This offering is not approved or endorsed by OpenCFD Limited,  |
+|              producer and distributor of the OpenFOAM software via          |
+|              www.openfoam.com, and owner of the OPENFOAM® and OpenCFD®      |
+|              trade marks.                                                   |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      mechanicalProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+planeStress     no;
+
+// The stress-free configuration is given by 0/Fpre, which Allrun writes
+prestress       yes;
+
+mechanical
+(
+    block
+    {
+        type            neoHookeanElastic;
+        // Small, so that the inertia of the velocity model is negligible
+        rho             rho [1 -3 0 0 0 0 0] 0.01;
+        E               E [1 -1 -2 0 0 0 0] 1e5;
+        nu              nu [0 0 0 0 0 0 0] 0.3;
+    }
+);
+
+// ************************************************************************* //

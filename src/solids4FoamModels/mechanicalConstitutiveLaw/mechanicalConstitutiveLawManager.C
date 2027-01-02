@@ -50,19 +50,45 @@ namespace Foam
 namespace
 {
 
+// The number of values in each row of a compact layout.
+// OpenFOAM.org keeps size() in a member of its own, which a layout filled in
+// through offsets() and m() - as the quadrature layouts are - leaves at zero,
+// so there the rows are counted from the offset table, which holds one more
+// entry than there are rows. The other forks derive size() from their
+// offsets, and foam-extend's hold row ends rather than row starts, so they
+// keep size() and sizes()
+template<class Type>
+labelList compactRowSizes(const CompactListList<Type>& layout)
+{
+#ifdef OPENFOAM_ORG
+    const labelUList& offsets = layout.offsets();
+
+    labelList rowSizes(max(offsets.size() - 1, label(0)));
+    forAll(rowSizes, rowI)
+    {
+        rowSizes[rowI] = offsets[rowI + 1] - offsets[rowI];
+    }
+
+    return rowSizes;
+#else
+    return layout.sizes();
+#endif
+}
+
+
 // The flat-list twin of finiteStrainPrestressedFields: the solver's
-// kinematics at cell-centred integration points composed with Fpre
-// at the cells, held so that the views evaluateFlat builds have something to
-// refer to
+// kinematics at the integration points composed with Fpre, held so that the
+// views evaluateFlat builds have something to refer to
 struct prestressedLists
 {
-    const tensorField F;
-    const tensorField F0;
-    const tensorField Finv;
-    const tensorField Finv0;
-    const scalarField J;
-    const scalarField J0;
+    tensorField F;
+    tensorField F0;
+    tensorField Finv;
+    tensorField Finv0;
+    scalarField J;
+    scalarField J0;
 
+    //- Cell-centred integration points, with Fpre at the cells
     prestressedLists
     (
         const UList<tensor>& FIn,
@@ -83,6 +109,119 @@ struct prestressedLists
         J(JIn*Foam::primitiveField(Jpre)),
         J0(J0In*Foam::primitiveField(Jpre))
     {}
+
+    //- Face quadrature points, one row per mesh face, with Fpre interpolated
+    //  linearly to the face and taken to be constant over it
+    prestressedLists
+    (
+        const CompactListList<tensor>& FIn,
+        const CompactListList<tensor>& F0In,
+        const CompactListList<tensor>& FinvIn,
+        const CompactListList<tensor>& Finv0In,
+        const CompactListList<scalar>& JIn,
+        const CompactListList<scalar>& J0In,
+        const surfaceTensorField& Fpre,
+        const surfaceTensorField& FpreInv,
+        const surfaceScalarField& Jpre,
+        const volTensorField& FpreCell,
+        const volTensorField& FpreInvCell,
+        const volScalarField& JpreCell
+    )
+    :
+        F(FIn.m()),
+        F0(F0In.m()),
+        Finv(FinvIn.m()),
+        Finv0(Finv0In.m()),
+        J(JIn.m()),
+        J0(J0In.m())
+    {
+        const fvMesh& mesh = Fpre.mesh();
+
+        // The rows are stored one after the other
+        const labelList rowSizes(compactRowSizes(FIn));
+        labelList rowStarts(rowSizes.size());
+        label nPoints = 0;
+        forAll(rowSizes, rowI)
+        {
+            rowStarts[rowI] = nPoints;
+            nPoints += rowSizes[rowI];
+        }
+
+        forAll(Fpre, faceI)
+        {
+            compose
+            (
+                rowStarts[faceI],
+                rowSizes[faceI],
+                Fpre[faceI],
+                FpreInv[faceI],
+                Jpre[faceI]
+            );
+        }
+
+        forAll(Fpre.boundaryField(), patchI)
+        {
+            const fvsPatchField<tensor>& pFpre = Fpre.boundaryField()[patchI];
+            const polyPatch& patch = mesh.boundaryMesh()[patchI];
+            const label start = patch.start();
+
+            // The faces of an empty patch have no face value, but they can
+            // have quadrature points: they take the Fpre of their cell
+            if (pFpre.size() != patch.size())
+            {
+                const labelUList& faceCells = patch.faceCells();
+
+                forAll(faceCells, i)
+                {
+                    const label cellI = faceCells[i];
+
+                    compose
+                    (
+                        rowStarts[start + i],
+                        rowSizes[start + i],
+                        FpreCell[cellI],
+                        FpreInvCell[cellI],
+                        JpreCell[cellI]
+                    );
+                }
+
+                continue;
+            }
+
+            forAll(pFpre, i)
+            {
+                compose
+                (
+                    rowStarts[start + i],
+                    rowSizes[start + i],
+                    pFpre[i],
+                    FpreInv.boundaryField()[patchI][i],
+                    Jpre.boundaryField()[patchI][i]
+                );
+            }
+        }
+    }
+
+    //- Compose n integration points, from the one given, with one Fpre
+    void compose
+    (
+        const label start,
+        const label n,
+        const tensor& Fpre,
+        const tensor& FpreInv,
+        const scalar Jpre
+    )
+    {
+        for (label ip = start; ip < start + n; ++ip)
+        {
+            F[ip] = F[ip] & Fpre;
+            F0[ip] = F0[ip] & Fpre;
+            Finv[ip] = FpreInv & Finv[ip];
+            Finv0[ip] = FpreInv & Finv0[ip];
+            J[ip] *= Jpre;
+            J0[ip] *= Jpre;
+        }
+    }
 
     finiteStrainKinematicsFields fields() const
     {
@@ -515,25 +654,8 @@ Foam::mechanicalConstitutiveLawManager::compactCellTopologyFor
     const CompactListList<tensor>& layout
 ) const
 {
-    // OpenFOAM.org keeps size() in a member of its own, which a layout filled
-    // in through offsets() and m() - as the quadrature layouts are - leaves at
-    // zero, so there the rows are counted from the offset table, which holds
-    // one more entry than there are rows. The other forks derive size() from
-    // their offsets, and foam-extend's hold row ends rather than row starts,
-    // so they keep size(), sizes() and index()
-#ifdef OPENFOAM_ORG
-    const labelUList& offsets = layout.offsets();
-    const label nRows = max(offsets.size() - 1, label(0));
-
-    labelList rowSizes(nRows);
-    forAll(rowSizes, rowI)
-    {
-        rowSizes[rowI] = offsets[rowI + 1] - offsets[rowI];
-    }
-#else
-    const label nRows = layout.size();
-    const labelList rowSizes(layout.sizes());
-#endif
+    const labelList rowSizes(compactRowSizes(layout));
+    const label nRows = rowSizes.size();
 
     // Which entity indexes the rows is given by the caller, and the row count
     // is only checked against it. It cannot decide it: a rank with no cells
@@ -622,7 +744,7 @@ Foam::mechanicalConstitutiveLawManager::compactCellTopologyFor
         for (label j = 0; j < n; ++j)
         {
 #ifdef OPENFOAM_ORG
-            cellToIP(cellI, j) = offsets[cellI] + j;
+            cellToIP(cellI, j) = layout.offsets()[cellI] + j;
 #else
             cellToIP(cellI, j) = layout.index(cellI, j);
 #endif
@@ -2002,7 +2124,9 @@ void Foam::mechanicalConstitutiveLawManager::checkCellCentredPrestress
             << "supported only on the "
             << cellCentredIntegrationPointTopology::typeName << ", where "
             << "Fpre at the cells is Fpre at the "
-            << "integration points" << exit(FatalError);
+            << "integration points. The stress at the face quadrature points "
+            << "is supported through the CompactListList stress update only"
+            << exit(FatalError);
     }
 
     // The laws differentiate with respect to the composed deformation
@@ -3655,6 +3779,49 @@ void Foam::mechanicalConstitutiveLawManager::updateStressFiniteStrain
 
     // Look up the map and state for compact list topologies
     const integrationPointTopology& topo = compactCellTopologyFor(rows, F);
+
+    // The rows of a face layout say which face each integration point is on,
+    // so Fpre can be placed on them. The flat-list update below refuses
+    // prestress for any other layout
+    if (prestress_ && rows == compactLayout::faces)
+    {
+        // At the interface between two materials, the Fpre of a face would be
+        // the mean of two materials', and the neighbour side is evaluated
+        // from a flat list, which cannot be prestressed
+        if (laws_.size() > 1)
+        {
+            FatalErrorInFunction
+                << "Prestress is not supported with the high-order residual "
+                << "for more than one material" << exit(FatalError);
+        }
+
+        const prestressedLists composed
+        (
+            F, F0, Finv, Finv0, J, J0,
+            prestressPtr_->FpreSurface(),
+            prestressPtr_->FpreInvSurface(),
+            prestressPtr_->JpreSurface(),
+            prestressPtr_->Fpre(),
+            prestressPtr_->FpreInv(),
+            prestressPtr_->Jpre()
+        );
+
+        evaluateFlat
+        (
+            topo,
+            composed.fields(),
+            dt,
+            stress.m(),
+            scalarTangentPtr,
+            nullptr,
+            tangentReq,
+            false,          // commit the constitutive state
+            false,          // no cold state on the finite-strain path
+            nullptr
+        );
+
+        return;
+    }
 
     // Evaluate on the packed integration-point storage. A compact cell
     // topology maps each cell to its own integration points, so the packed
