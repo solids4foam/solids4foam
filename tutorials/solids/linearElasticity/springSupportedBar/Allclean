@@ -12,7 +12,7 @@ source solids4FoamScripts.sh
 set +u
 cleanCase
 set -u
-\rm -rf constant/polyMesh case.foam postProcessing
+\rm -rf constant/polyMesh case.foam postProcessing 0/U
 
 # Restore the default (linearGeometry) case files
 cp -a caseOptions/linearGeometry/. .

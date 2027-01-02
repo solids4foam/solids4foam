@@ -178,6 +178,15 @@ public:
                 const scalarField& areaRatio
             ) const;
 
+            //- As above, for the given displacement of the adjacent cells, for
+            //  models whose displacement at the new time is not this field
+            tmp<vectorField> springDashpotTraction
+            (
+                const vectorField& DCell,
+                const vectorField& nPressure,
+                const scalarField& areaRatio
+            ) const;
+
             //- Spring-dashpot traction per unit reference area at the face
             //  quadrature points, for the high-order residual. It does not
             //  include the additional traction and pressure, which act per
@@ -185,6 +194,10 @@ public:
             //  leastSquaresScheme::extrapolatedPatchFaceQuadValues
             autoPtr<CompactListList<vector>>
             springDashpotTractionQuadrature() const;
+
+            //- As above, for the given displacement field
+            autoPtr<CompactListList<vector>>
+            springDashpotTractionQuadrature(const volVectorField& D) const;
 
             //- Additional traction per unit current area
             const vectorField& traction() const

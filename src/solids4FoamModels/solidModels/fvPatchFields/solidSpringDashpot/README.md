@@ -80,8 +80,7 @@ stiffness, including `2μ` when `solvePressure` is used.
   `kTangential = 0`, Newton converges in two to three iterations per step
   with both solid models. If a stiff normal-only spring does not converge,
   try an isotropic or a softer spring.
-- **Imposed traction:** `linearGeometryTotalDisplacement` and
-  `nonLinearGeometryTotalLagrangianTotalDisplacement` impose
+- **Imposed traction:** the supported solid models impose
   `-K·D - C·(D - D_old)/Δt + t - p n` directly on the boundary faces,
   through `springDashpotTraction()`, as they do for `solidTraction`. This is
   used by the implicit segregated, explicit and PETSc SNES algorithms. `D`
@@ -121,8 +120,13 @@ stiffness, including `2μ` when `solvePressure` is used.
   `tractionPressureDisplacement`, whose boundary values `leastSquaresS4f`
   uses; for that condition the dependence on the previous evaluation is
   reduced, not removed.
+- **Velocity models:** `nonLinearGeometryTotalLagrangianVelocity` and
+  `linearGeometryVelocity` solve for the velocity, so the `D` above is the
+  displacement at the new time that the backward scheme gives from the current
+  velocity. The dashpot uses the same backward-Euler rate of `D` as in the
+  other models, not the velocity unknown `U`.
 - **High-order residual:** with `highOrderResidual`, the total Lagrangian
-  model integrates `-K·D - C·(D - D_old)/Δt` over the face quadrature points
+  models integrate `-K·D - C·(D - D_old)/Δt` over the face quadrature points
   (`springDashpotTractionQuadrature()`), with `D` and `D_old` evaluated from
   the polynomial of the adjacent cell, for any of the least-squares
   reconstructions. The quadrature weights include the reference face area, so
@@ -136,14 +140,16 @@ stiffness, including `2μ` when `solvePressure` is used.
   `Finv`, because `tractionBoundarySnGrad` expects a traction per unit current
   area there.
 
-Supported solid models: `linearGeometryTotalDisplacement` and
-`nonLinearGeometryTotalLagrangianTotalDisplacement`, the models that impose
-the spring-dashpot traction on the boundary faces. Other solid models are
-refused with a fatal error: incremental models solve for `DD`, updated
-Lagrangian patch normals are not reference normals, and the remaining models
-would ignore the imposed traction. The high-order residual of the PETSc SNES
-algorithm is supported by the total Lagrangian model only; the linear geometry
-model refuses it. The high-order Jacobian is refused by both.
+Supported solid models: `linearGeometryTotalDisplacement`,
+`nonLinearGeometryTotalLagrangianTotalDisplacement`,
+`nonLinearGeometryTotalLagrangianVelocity` and `linearGeometryVelocity`, the
+models that impose the spring-dashpot traction on the boundary faces. Other
+solid models are refused with a fatal error: incremental models solve for
+`DD`, updated Lagrangian patch normals are not reference normals, and the
+remaining models would ignore the imposed traction. The high-order residual of
+the PETSc SNES algorithm is supported by the two total Lagrangian models only;
+the linear geometry models refuse it. The high-order Jacobian is refused by
+all.
 
 The `nonOrthogonalCorrections` and `limitCoeff` entries of `solidDirectionMixed`
 are read. `secondOrder yes` is refused, because the valueFraction above assumes

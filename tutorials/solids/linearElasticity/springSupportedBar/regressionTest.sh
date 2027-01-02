@@ -18,7 +18,8 @@ fi
 # solutions, for the linearGeometry, totalLagrangian and dashpot cases, and
 # for the dashpot case with an additional traction on the support.
 # Also for the high-order residual (totalLagrangianHighOrder and
-# totalLagrangianHighOrderNonuniform), in serial and on 2 processors.
+# totalLagrangianHighOrderNonuniform), in serial and on 2 processors, and for
+# the velocity models, with both residuals, on 2 processors and restarted.
 # Also runs Test-solidModelMesh on the mesh of the linearGeometry case, to
 # check that a solid model deletes the mesh it creates
 # ============================================================
@@ -156,6 +157,89 @@ if [ "$CHECK_ONLY" = false ]; then
     done
 fi
 
+# The velocity models: one variant per line, with the case it is made from and
+# the case that gives its solid model and schemes. They have no exact value of
+# their own: the spring and dashpot act on the displacement, so the exact
+# displacements are those of the displacement models
+VELOCITY=velocity
+VELOCITY_LINEAR=velocityLinearGeometry
+VELOCITY_HO=velocityHighOrder
+VELOCITY_NU=velocityHighOrderNonuniform
+VELOCITY_RESTART=velocityHighOrderRestart
+
+# Copy the files of the velocity option $1 that do not depend on the load
+velocity_files() {
+    cp "caseOptions/$1/constant/solidProperties" \
+        "caseOptions/$1/constant/mechanicalProperties" constant/
+    cp "caseOptions/$1/system/fvSchemes" \
+        "caseOptions/$1/system/fvSolution" system/
+    cp "caseOptions/$1/0/U" 0/
+}
+
+run_velocity() (
+    variant="$1"
+    cd "${REGRESSION_ROOT}/${variant}"
+    solids4Foam::requirePetscOrExitSilently
+    solids4Foam::caseDoesNotRunWithFoamExtend
+
+    case "${variant}" in
+        "${VELOCITY_LINEAR}")
+            cp -a caseOptions/dashpotTraction/. .
+            velocity_files velocity
+            cp caseOptions/dashpotTraction/constant/mechanicalProperties \
+                constant/
+            sed -i.bak 's/] 1000;/] 1;/' constant/mechanicalProperties
+            # The sides are symmetry planes
+            awk '{print} /^boundaryField/ {b = 1} b && /^{/ {
+                    print "    sides { type symmetry; }"; b = 0
+                }' 0/U > 0/U.tmp
+            mv 0/U.tmp 0/U
+            sed -i.bak \
+                's/nonLinearGeometryTotalLagrangianVelocity/linearGeometryVelocity/' \
+                constant/solidProperties
+            ;;
+        "${VELOCITY_NU}"*)
+            cp -a caseOptions/totalLagrangianHighOrderNonuniform/. .
+            velocity_files velocityHighOrder
+            ;;
+        "${VELOCITY_HO}"*)
+            cp -a caseOptions/velocityHighOrder/. .
+            ;;
+        *)
+            cp -a caseOptions/velocity/. .
+            ;;
+    esac
+
+    solids4Foam::convertCaseFormat .
+    solids4Foam::runApplication blockMesh
+
+    if [[ "${variant}" == *Parallel ]]; then
+        solids4Foam::runApplication decomposePar
+        solids4Foam::runParallel solids4Foam
+    elif [[ "${variant}" == *Restart ]]; then
+        sed -i.bak 's/^endTime .*/endTime 0.5;/' system/controlDict
+        solids4Foam::runApplication -s first solids4Foam
+        sed -i.bak 's/^endTime .*/endTime 1;/; s/^startFrom .*/startFrom latestTime;/' \
+            system/controlDict
+        solids4Foam::runApplication -s second solids4Foam
+    else
+        solids4Foam::runApplication solids4Foam
+    fi
+)
+
+VELOCITY_VARIANTS=(
+    "${VELOCITY}" "${VELOCITY}Parallel" "${VELOCITY_LINEAR}"
+    "${VELOCITY_HO}" "${VELOCITY_RESTART}"
+    "${VELOCITY_NU}" "${VELOCITY_NU}Parallel"
+)
+if [ "$CHECK_ONLY" = false ]; then
+    for variant in "${VELOCITY_VARIANTS[@]}"; do
+        prepare_case "${REGRESSION_ROOT}/${variant}"
+        run_velocity "${variant}" \
+            > "${REGRESSION_ROOT}/${variant}/${ALLRUN_LOGFILE}" 2>&1 || true
+    done
+fi
+
 # Average x displacement of a patch at the last time, or at the time $3
 # (column 8 of the solidDisplacements file)
 extract_avg_dx() {
@@ -163,6 +247,15 @@ extract_avg_dx() {
     if [[ -f "${file}" ]]; then
         awk -v t="${3:-}" \
             '!/^#/ && (t == "" || $1 == t) {v = $8} END {print v}' "${file}"
+    fi
+}
+
+# As extract_avg_dx, for a run restarted at 0.5 s
+extract_restarted_dx() {
+    local dir="${REGRESSION_ROOT}/$1/postProcessing/0.5"
+    local file="${dir}/solidDisplacements$2.dat"
+    if [[ -f "${file}" ]]; then
+        awk '!/^#/ {v = $8} END {print v}' "${file}"
     fi
 }
 
@@ -265,12 +358,52 @@ else
     done
 fi
 
+if solids4Foam::regressionCaseSkipped \
+    "${REGRESSION_ROOT}/${VELOCITY}/${ALLRUN_LOGFILE}"
+then
+    echo "SKIP: ${VELOCITY} is not available in this environment"
+else
+    for case_name in "${VELOCITY}" "${VELOCITY}Parallel" "${VELOCITY_HO}"; do
+        check "${case_name} Dx(springEnd) at 0.1 s" \
+            "$(extract_avg_dx "${case_name}" springEnd 0.1)" \
+            "${HO_SPRING_END_STEP1}"
+        check "${case_name} Dx(springEnd)" \
+            "$(extract_avg_dx "${case_name}" springEnd)" "${HO_SPRING_END}"
+    done
+
+    # The restarted run writes its displacements from the restart time
+    check "${VELOCITY_RESTART} Dx(springEnd)" \
+        "$(extract_restarted_dx "${VELOCITY_RESTART}" springEnd)" \
+        "${HO_SPRING_END}"
+
+    check "${VELOCITY_LINEAR} Dx(springEnd) at 0.1 s" \
+        "$(extract_avg_dx "${VELOCITY_LINEAR}" springEnd 0.1)" \
+        "${DT_SPRING_END_STEP1}"
+    check "${VELOCITY_LINEAR} Dx(springEnd)" \
+        "$(extract_avg_dx "${VELOCITY_LINEAR}" springEnd)" \
+        "${DT_SPRING_END}"
+    check "${VELOCITY_LINEAR} Dx(loadedEnd)" \
+        "$(extract_avg_dx "${VELOCITY_LINEAR}" loadedEnd)" \
+        "${DT_LOADED_END}"
+
+    for case_name in "${VELOCITY_NU}" "${VELOCITY_NU}Parallel"; do
+        column=2
+        for quantity in minDx minDy minDz maxDx maxDy maxDz Dx Dy Dz; do
+            check "${case_name} ${quantity}(springEnd)" \
+                "$(extract_column "${case_name}" springEnd "${column}")" \
+                "${NU_SPRING_END[column - 2]}"
+            column=$((column + 1))
+        done
+    done
+fi
+
 # Clean cases again
 if [ "$CHECK_ONLY" = false ]; then
     for option in linearGeometry totalLagrangian dashpot \
         dashpotTraction "${TL_TRACTION}" \
         "${HIGH_ORDER}" "${HIGH_ORDER}Parallel" \
-        "${NONUNIFORM}" "${NONUNIFORM}Parallel"
+        "${NONUNIFORM}" "${NONUNIFORM}Parallel" \
+        "${VELOCITY_VARIANTS[@]}"
     do
         [[ -d "${REGRESSION_ROOT}/${option}" ]] || continue
         ( cd "${REGRESSION_ROOT}/${option}" && ./Allclean > /dev/null 2>&1 ) \

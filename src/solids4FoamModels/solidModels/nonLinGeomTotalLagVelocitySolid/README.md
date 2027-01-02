@@ -172,22 +172,26 @@ The model needs both `0/D` and `0/U`:
 
 - `0/D` holds the boundary conditions that apply the loads and constraints,
   as for the displacement-based models: `fixedDisplacement`,
-  `solidTraction`, `fixedDisplacementZeroShear`,
+  `solidTraction`, `solidSpringDashpot`, `fixedDisplacementZeroShear`,
   `normalDisplacementZeroShear`, `symmetry`, `slip`, and constraint types such
   as `wedge`, `empty` and `processor`.
 - `0/U` holds the initial velocity and conditions that match those of `D`:
   - where the displacement is prescribed, a `fixedValue` velocity equal to
     its rate (`uniform (0 0 0)` for a clamp);
-  - on traction patches, `zeroGradient`; the traction is applied through the
-    conditions of `D`;
+  - on traction and `solidSpringDashpot` patches, `zeroGradient`; the
+    traction is applied through the conditions of `D`;
   - on constraint patches, the same constraint type as `D`.
 
 On the prescribed-displacement patches the new-time displacement takes the
 values of `D`, so the velocity condition there only enters the velocity-based
 stabilisation and the time derivative of `U` on the boundary.
 
-`solidSpringDashpot` and other patch types that need special treatment in
-`nonLinGeomTotalLagTotalDispSolid` are not handled by this model.
+The spring and dashpot of `solidSpringDashpot` use the displacement at the new
+time given by the velocity, so they are implicit, also with the high-order
+residual. The dashpot velocity is that of the condition, the backward-Euler
+rate of the displacement, not `U`. Their stiffness is also added to the
+diagonal of the approximate Jacobian, so a body held by springs only can be
+solved when its inertia is small.
 
 Minimal `constant/solidProperties`:
 

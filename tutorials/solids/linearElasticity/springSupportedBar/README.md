@@ -12,6 +12,7 @@ sort: 16
   formulation at large strain.
 - Verify the dashpot term with a spring-dashpot (Kelvin-Voigt) support.
 - Verify the condition with the high-order residual.
+- Verify the condition with the solid models that solve for the velocity.
 
 ## Case overview
 
@@ -142,6 +143,17 @@ The displacement varies linearly over each face, so its integral over the face
 is exact with the value at the face centre, and the reconstruction reproduces
 the linear field.
 
+### velocity and velocityHighOrder
+
+- The totalLagrangianHighOrder bar with
+  `nonLinearGeometryTotalLagrangianVelocity`, which solves for the velocity,
+  with its second-order and its high-order residual.
+- The model is always dynamic, so the density is 1 kg/m³, which makes the
+  inertia negligible: the relative error is of the order of 1e-7.
+
+The spring and dashpot act on the displacement at the new time, so the mean
+displacement of the spring face follows the same recurrence.
+
 ## Running
 
 ```bash
@@ -149,9 +161,11 @@ the linear field.
 ./Allrun totalLagrangian
 ./Allrun dashpot
 ./Allrun dashpotTraction
-# The next two need OpenFOAM.com or OpenFOAM.org, with PETSc
+# The next four need OpenFOAM.com or OpenFOAM.org, with PETSc
 ./Allrun totalLagrangianHighOrder
 ./Allrun totalLagrangianHighOrderNonuniform
+./Allrun velocity
+./Allrun velocityHighOrder
 ```
 
 `Allrun` copies the files of the chosen `caseOptions/` entry into the case,
@@ -163,7 +177,7 @@ is column 8.
 
 ## Regression test
 
-`regressionTest.sh` runs the six cases and compares the mean x displacement of
+`regressionTest.sh` runs the eight cases and compares the mean x displacement of
 `springEnd` (all cases) and `loadedEnd` (linearGeometry, dashpot and
 dashpotTraction) with the exact values above, with a relative tolerance of
 1e-6. It also runs dashpotTraction with the total Lagrangian model. The spring
@@ -173,6 +187,16 @@ exact displacement is the same.
 For totalLagrangianHighOrderNonuniform it compares the minimum, maximum and
 mean of all three components on `springEnd`. It also runs the two high-order
 cases on 2 processors, which share the spring face.
+
+With the velocity models, it runs
+
+- velocity in serial and on 2 processors;
+- velocityHighOrder in serial, and in two parts with a restart at 0.5 s;
+- totalLagrangianHighOrderNonuniform with the velocity model, in serial and on
+  2 processors;
+- dashpotTraction with `linearGeometryVelocity`.
+
+Each has the exact solution of the case that it is made from.
 
 Finally, it runs `Test-solidModelMesh` on the mesh of the linearGeometry case,
 which checks that a solid model deletes the mesh it creates, and leaves a
